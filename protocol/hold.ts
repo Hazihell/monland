@@ -12,7 +12,7 @@
 import type * as net from "node:net";
 import { z } from "zod";
 import type { End, Event, Failure, Kind, Out, Spec, Whose } from "./model.ts";
-import { get, list, parse, text_of } from "../lib/json.ts";
+import { by_line, get, list, parse, text_of } from "../lib/json.ts";
 import { VENDORS, type SentPick, type Vendor } from "../lib/pick.ts";
 
 type Every<T extends string> = { [K in T]: K };
@@ -144,16 +144,12 @@ export namespace Wire {
   }
 
   export function lines<T>(parse: (line: string) => T | null, on: (msg: T) => void): (chunk: string) => void {
-    let rest = "";
-    return (chunk) => {
-      const parts = (rest + chunk).split("\n");
-      rest = parts.pop() ?? "";
-      for (const msg of parts.map(parse)) {
-        if (msg !== null) {
-          on(msg);
-        }
+    return by_line((line) => {
+      const msg = parse(line);
+      if (msg !== null) {
+        on(msg);
       }
-    };
+    });
   }
 
   export function from_hold(line: string): FromHold | null {

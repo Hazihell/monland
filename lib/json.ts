@@ -28,6 +28,16 @@ export function parse(text: string | null): unknown {
   }
 }
 
+// takes text as it comes, and gives each line once it's whole
+export function by_line(on: (line: string) => void): (chunk: string) => void {
+  let rest = "";
+  return (chunk) => {
+    const lines = (rest + chunk).split("\n");
+    rest = lines.pop() ?? "";
+    lines.forEach(on);
+  };
+}
+
 export function list(x: unknown): unknown[] {
   return Array.isArray(x) ? x : [];
 }

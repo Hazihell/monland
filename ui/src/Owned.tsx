@@ -38,12 +38,16 @@ const SETTING: Record<string, [string, string]> = {
   summary_context   : ["Summary context", "KB of chat each summary sees (1–128)."],
   archive_days      : ["Archive done submons", "Days a done submon whose work is pushed stays before it's archived (0: never)."],
   worktree_days     : ["Remove old worktrees", "Days a clean, pushed worktree in a mon's scratch folder stays before the weekly sweep removes it (0: never)."],
+  command_days      : ["Keep ended commands", "Days a command's output stays on its device after its end (0: no limit)."],
+  command_gb        : ["Space for ended commands", "GB they take on each device at most, the oldest removed first (0: no limit)."],
 };
 
 const RANGE: Record<string, { min: number; max?: number }> = {
   summary_context   : { min: 1, max: 128 },
   archive_days      : { min: 0 },
   worktree_days     : { min: 0 },
+  command_days      : { min: 0 },
+  command_gb        : { min: 0 },
 };
 
 const KEYS: Record<string, [string, string]> = {
@@ -56,10 +60,10 @@ const VENDOR_KEY: Record<string, string> = { "claude-api": "anthropic", "openai-
 const SECTIONS: Array<[string, string[]]> = [
   ["Chat", ["thinking"]],
   ["Models", ["vendors", "lists", "hidden_models", "default_model", "summary_model", "summary_context"]],
-  ["Cleanup", ["archive_days", "worktree_days"]],
+  ["Cleanup", ["archive_days", "worktree_days", "command_days", "command_gb"]],
 ];
 
-const SAVED = ["thinking", "vendors", "hidden_models", "default_model", "summary_model", "summary_context", "archive_days", "worktree_days"];
+const SAVED = ["thinking", "vendors", "hidden_models", "default_model", "summary_model", "summary_context", "archive_days", "worktree_days", "command_days", "command_gb"];
 
 const OFFERED = ["vendors", "hidden_models"];
 const REFUSED_OVER: Partial<Record<string, string[]>> = { default_model: [...OFFERED, "profiles"], summary_model: [...OFFERED, "profiles"], profiles: OFFERED };

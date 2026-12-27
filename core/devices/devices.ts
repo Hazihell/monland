@@ -4,13 +4,15 @@ import * as os from "node:os";
 import { z } from "zod";
 import type { Out } from "../../protocol/model.ts";
 import * as Client from "./client.ts";
-import { FRAME, type FromDevice, PING, QUIT, RETRY, SLOW, TICK, WIRE } from "../../protocol/app.ts";
-import { JOBS, DeviceTools, SCRATCH, WIN } from "./device-tools.ts";
+import { FRAME, type FromDevice, type JobEnd, PING, QUIT, RETRY, SLOW, TICK, WIRE } from "../../protocol/app.ts";
+import { DeviceTools, SCRATCH, type Server, WIN } from "./device-tools.ts";
 import { Mcp } from "./mcp.ts";
 import { err_code, err_why } from "../../lib/err.ts";
 import { get, parse } from "../../lib/json.ts";
 import * as Service from "../service/service.ts";
-import { delivery_text } from "../../lib/delivery.ts";
+import { Commands } from "../commands/commands.ts";
+import type { Command, End } from "../../protocol/command.ts";
+import type { DeviceName } from "../../lib/ids.ts";
 import { install_cmd } from "../../lib/version.ts";
 import { DATA_DIR, from_home } from "../../lib/env.ts";
 export { Client };
@@ -31,7 +33,9 @@ const SENDABLE = FRAME - 1024;
 const FROM_SERVER = z.discriminatedUnion("$", [
   z.object({ $: z.literal("request"), id: z.string(), request: z.unknown() }),
   z.object({ $: z.literal("requests"), ids: z.array(z.string()) }),
-  z.object({ $: z.literal("ack"), id: z.string() }),
+  z.object({ $: z.literal("stop"), id: z.string(), by: z.enum(["owner", "mon"]) }),
+  z.object({ $: z.literal("keep"), days: z.number(), gb: z.number() }),
+  z.object({ $: z.literal("ack"), id: z.string(), error: z.string().optional() }),
   z.object({ $: z.literal("error"), text: z.string(), wire: z.number().optional() }),
   z.object({ $: z.literal("note"), text: z.string() }),
 ]);
@@ -58,6 +62,11 @@ export async function run(given: string | undefined): Promise<void> {
   const query = "?tab=" + crypto.randomUUID() + "&wire=" + WIRE + "&device=" + encodeURIComponent(name) + "&work=" + encodeURIComponent(work) + "&scratch=" + encodeURIComponent(SCRATCH) + (WIN ? "&shell=PowerShell" : "");
   const asked = new Map<string, AbortController>();
   const outs = new Map<string, Extract<FromDevice, { $: "out" | "done" }> & { id: string }>();
+  // the requests the server waits for that it's about to send again; null:
+  // it hasn't said since the link was made
+  let coming: Set<string> | null = null;
+  // stopped while their call waited, whose mon knows
+  const quiet = new Set<string>();
   let ws: WebSocket | null = null;
   let quitting = false;
   let refused: boolean | null = null;
@@ -71,6 +80,36 @@ export async function run(given: string | undefined): Promise<void> {
     }
   };
   setInterval(tell, LOOK);
+  // a command no call waits for is a job
+  const is_job = (c: Command) => !asked.has(c.id) && coming?.has(c.id) === false;
+  let jobs_told = "";
+  // each job's end before the jobs left, so the server never sees one gone
+  // with no word of its end
+  const tell_jobs = () => {
+    if (coming === null) {
+      return;
+    }
+    const jobs = Commands.list().filter(is_job);
+    for (const c of jobs) {
+      if (c.state.$ === "running" || outs.has(end_id(c.id))) {
+        continue;
+      }
+      if (quiet.delete(c.id)) {
+        Commands.told(c.id);
+      } else {
+        put({ $: "done", id: end_id(c.id), ...end_of(c, c.state) });
+      }
+    }
+    const running = jobs.filter((c) => c.state.$ === "running").map((c) => ({ id: DeviceTools.job_id(c), request: c.id, mon: c.mon, command: c.command, since: c.since, tag: c.tag, submon: c.submon, task_index: c.task_index }));
+    if (JSON.stringify(running) !== jobs_told) {
+      jobs_told = JSON.stringify(running);
+      send({ $: "running", id: crypto.randomUUID(), jobs: running });
+    }
+  };
+  const put = (msg: Extract<FromDevice, { $: "out" | "done" }> & { id: string }) => {
+    outs.set(msg.id, msg);
+    send(msg);
+  };
   const open = () => {
     const sock = (ws = new Client.Socket(url.replace(/^http/, "ws") + "/ws" + query, { headers: Client.auth(token) }));
     let heard = Date.now();
@@ -84,7 +123,7 @@ export async function run(given: string | undefined): Promise<void> {
       outs.forEach((msg) => sock.send(JSON.stringify(msg)));
       told = "";
       tell();
-      JOBS.changed();
+      [coming, jobs_told] = [null, ""];
     };
     sock.onmessage = (ev) => {
       heard = Date.now();
@@ -96,8 +135,20 @@ export async function run(given: string | undefined): Promise<void> {
         void serve(msg.id, msg.request);
       } else if (msg?.$ === "requests") {
         asked.forEach((abort, id) => msg.ids.includes(id) || abort.abort());
+        coming = new Set(msg.ids.filter((id) => !asked.has(id) && ![...outs.values()].some((o) => o.$ === "out" && o.request === id)));
+        tell_jobs();
+      } else if (msg?.$ === "stop") {
+        if (asked.has(msg.id)) {
+          quiet.add(msg.id);
+        }
+        Commands.stop(msg.id, msg.by);
+      } else if (msg?.$ === "keep") {
+        Commands.limit(msg);
       } else if (msg?.$ === "ack") {
         outs.delete(msg.id);
+        if (msg.error === undefined && msg.id.startsWith(ENDED)) {
+          Commands.told(msg.id.slice(ENDED.length));
+        }
       } else if (msg?.$ === "error" && !joined) {
         const old = (msg.wire ?? 0) > WIRE;
         if (refused !== old) {
@@ -130,26 +181,27 @@ export async function run(given: string | undefined): Promise<void> {
   const serve = async (id: string, request: unknown) => {
     const abort = new AbortController();
     asked.set(id, abort);
-    const out = await run_request(request, url, token, abort.signal);
+    coming?.delete(id);
+    const out = await run_request(id, request, server, abort.signal);
     asked.delete(id);
-    const act = { $: "out" as const, id: crypto.randomUUID(), request: id, out: sendable_or_its_size(out) };
-    outs.set(act.id, act);
-    send(act);
-  };
-  JOBS.changed = () => send({ $: "running", id: crypto.randomUUID(), jobs: [...JOBS.running.values()] });
-  JOBS.spent = (its) => send({ $: "spent", id: crypto.randomUUID(), pids: Service.PIDS, ...its });
-  // its report before the jobs left, so the server never sees it gone with
-  // no word of its end
-  JOBS.ended = (job, text, ok) => {
-    if (text !== null) {
-      const done = { $: "done" as const, id: crypto.randomUUID(), mon: job.mon, text: delivery_text("job", job.id, name + ": " + text), ...(job.tag === undefined ? {} : { tag: job.tag, ok }), ...(job.submon === undefined ? {} : { submon: job.submon }) };
-      outs.set(done.id, done);
-      send(done);
+    const c = Commands.list().find((x) => x.id === id);
+    if (c?.state.$ === "ended" && c.tag === undefined && !quiet.has(id)) {
+      put({ $: "out", id: end_id(id), request: id, out: sendable_or_its_size(out), job: end_of(c, c.state) });
+    } else if (!abort.signal.aborted) {
+      put({ $: "out", id: crypto.randomUUID(), request: id, out: sendable_or_its_size(out) });
     }
-    JOBS.changed();
+    tell_jobs();
   };
-  process.on("exit", DeviceTools.end);
-  DeviceTools.end_orphans();
+  const spent: Server["spent"] = (its) => send({ $: "spent", id: crypto.randomUUID(), pids: Service.PIDS, ...its });
+  const server: Server = { url, token, device: name as DeviceName, spent };
+  Commands.boot({
+    changed : tell_jobs,
+    spent   : (c, { pid, cpu, since, at }) => {
+      if (pid !== undefined && cpu !== undefined) {
+        spent({ pid, cpu, mon: c.mon, submon: c.submon, ms: at - since });
+      }
+    },
+  });
   on_stop(() => {
     if (quitting) {
       return;
@@ -164,11 +216,24 @@ export async function run(given: string | undefined): Promise<void> {
   open();
 }
 
-function run_request(request: unknown, url: string, token: string, signal: AbortSignal): Promise<Out> {
+// what a command's end goes to the server by, however often it's sent: the
+// server takes it once
+const ENDED = "end ";
+
+function end_id(request: string): string {
+  return ENDED + request;
+}
+
+function end_of(c: Command, end: End): JobEnd {
+  const { text, ok } = DeviceTools.report(c, end);
+  return { mon: c.mon, text, tag: c.tag, ok, cut: end.how.$ !== "exit", submon: c.submon };
+}
+
+function run_request(id: string, request: unknown, server: Server, signal: AbortSignal): Promise<Out> {
   if (get(request, "name") === "mcp") {
     return Mcp.here(get(request, "input"), signal).catch((err: unknown) => ({ text: err_why(err), fail: true }));
   }
-  return DeviceTools.run(request, signal, { url, token });
+  return DeviceTools.run(id, request, signal, server);
 }
 
 function sendable_or_its_size(out: Out): Out {

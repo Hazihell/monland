@@ -22,7 +22,7 @@ import { err_why } from "../../lib/err.ts";
 import { START, HOLDER, Holders, type Holder } from "../holders/holders.ts";
 import type { MonId } from "../../lib/ids.ts";
 import { parse, rec } from "../../lib/json.ts";
-import { Tools } from "../tools/tools.ts";
+import { LEFT, Tools } from "../tools/tools.ts";
 import { Disk } from "../disk/disk.ts";
 import { read_json } from "../write/write.ts";
 import { Wire, type Told, type ToHold } from "../../protocol/hold.ts";
@@ -184,7 +184,12 @@ export namespace MonTurn {
         if (c.out === null) {
           const input = calls_input(kept.holder.dir, id);
           if (input !== null) {
-            Tools.adopt(port.tools, port.id, { id, name: input.tool, args: input.input }, { as: "mon" });
+            const asked = { id, name: input.tool, args: input.input };
+            if (kept.stopped) {
+              Tools.stop_kept(port.tools, port.id, asked);
+            } else {
+              Tools.adopt(port.tools, port.id, asked, { as: "mon" });
+            }
           }
         }
       }
@@ -292,7 +297,7 @@ export namespace MonTurn {
     }
     t.ended = true;
     clearTimeout(t.halt ?? undefined);
-    t.calls.forEach((c) => c.stop?.abort());
+    t.calls.forEach((c) => c.stop?.abort(LEFT));
     Holders.ack(t.rec.holder.id, t.last);
     fs.rmSync(path.join(t.port.dir, FILE), { force: true });
     t.port.end();

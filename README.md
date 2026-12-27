@@ -7,7 +7,7 @@ Features
 
 - **One chat, forever.** Forget about sessions or context engineering. Just talk to your mon, from any device.
 - **A memory system that keeps everything.** Messages are summarized into a tree that the mon sees every turn: recent messages in detail, older ones more broadly. It can zoom into any line, down to the original message.
-- **All your computers.** Run `monland device` on a machine and the mon can run commands and edit files there.
+- **All your computers.** Run `monland device` on a machine and the mon can run commands and edit files there. A command goes on while Monland restarts or updates.
 - **Claude and ChatGPT plans** as vendors (`claude-sub`, `openai-sub`) beside API keys; profiles that fall back to the next model when one is out; auto-resume after hitting usage limits.
 - **A team of mons** so each one can have specific knowledge.
 - **Submons** to delegate grunt work while the mon keeps the big picture.

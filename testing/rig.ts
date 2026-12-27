@@ -6,12 +6,15 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { z } from "zod";
 import type { Launch } from "../core/model/model.ts";
 import { Hold } from "../core/holders/holders.ts";
 import { delivery_text } from "../lib/delivery.ts";
+import { RECORD } from "../protocol/command.ts";
 import { VERSION } from "../protocol/hold.ts";
 import type { MonRow, State, SubmonRow } from "../protocol/app.ts";
 import { get } from "../lib/json.ts";
+import { sweep } from "../lib/proc.ts";
 import type { Vendor } from "../lib/pick.ts";
 import { claude_code } from "./fake/claude.ts";
 import { ACCOUNT, EMAIL, type Order } from "./fake/server.ts";
@@ -49,7 +52,7 @@ export function model(via: Via): Record<string, string> {
 // the servers and devices a test file started, killed after it
 // (afterAll(down)), so a failed test leaves none running
 const UP: Monland[] = [];
-const DEVICES: Bun.Subprocess[] = [];
+const DEVICES: Device[] = [];
 
 type Page = {
   status: string; limited: string | null; until: number | null; worktree: string; archived: boolean; timers: Array<{ id: string; at: string }>;
@@ -361,6 +364,7 @@ class Device {
   proc: Bun.Subprocess<"ignore", "pipe", "ignore"> | null = null;
 
   constructor(readonly home: string, readonly k: Monland) {
+    DEVICES.push(this);
     this.scratch = path.join(home, ".monland", "scratch");
   }
 
@@ -368,15 +372,23 @@ class Device {
   start(): Bun.Subprocess<"ignore", "pipe", "ignore"> {
     const conf = path.join(this.home, ".config");
     this.proc = Bun.spawn(["bun", this.k.cli, "device", this.k.url], { cwd: this.home, env: { ...process.env as Record<string, string>, HOME: this.home, MONLAND_DIR: path.join(this.home, ".monland"), XDG_CONFIG_HOME: conf }, stdio: ["ignore", "pipe", "ignore"] });
-    DEVICES.push(this.proc);
     return this.proc;
   }
 
-  // its process killed, as a computer gone off would leave it
+  // its process killed
   async kill(): Promise<void> {
     this.proc?.kill("SIGKILL");
     await this.proc?.exited;
     this.proc = null;
+  }
+
+  // and all its commands, as its computer gone off would leave it
+  end(): void {
+    this.proc?.kill("SIGKILL");
+    const top = path.join(this.home, ".monland", "commands");
+    for (const name of fs.existsSync(top) ? fs.readdirSync(top) : []) {
+      sweep(RECORD.parse(JSON.parse(fs.readFileSync(path.join(top, name, "command.json"), "utf8"))).unit, "SIGKILL");
+    }
   }
 
   // whether a server has run a job on it since forget()
@@ -466,7 +478,7 @@ function checkout(commit: string): string {
 }
 
 export async function down(): Promise<void> {
-  DEVICES.splice(0).forEach((p) => p.kill("SIGKILL"));
+  DEVICES.splice(0).forEach((d) => d.end());
   await Promise.all(UP.splice(0).map((k) => k.kill()));
 }
 
@@ -618,6 +630,39 @@ export async function chat(k: Monland, mon = k.mon): Promise<Array<{ kind: strin
   const keys = Array.from({ length: meta.count }, (_, i) => "-1." + i).join(",");
   const cards = (await k.api("GET", "/api/tree?mon=" + mon + "&get=" + keys)).json as unknown as Array<{ k?: string; t: string } | null>;
   return cards.flatMap((c) => (c === null ? [] : [{ kind: c.k ?? "", text: c.t }]));
+}
+
+const SAVED = z.looseObject({ timers: z.array(z.looseObject({ id: z.string(), at: z.string(), run: z.looseObject({ failed: z.number(), owed: z.string().nullable() }) })) });
+
+function saved(k: Monland): { file: string; view: z.infer<typeof SAVED> } {
+  const file = path.join(k.dir, "mons", k.mon, "chat.json");
+  return { file, view: SAVED.parse(JSON.parse(fs.readFileSync(file, "utf8"))) };
+}
+
+// the mon's run timers as its chat keeps them
+export function timers(k: Monland): z.infer<typeof SAVED>["timers"] {
+  return saved(k).view.timers;
+}
+
+// a run timer the mon schedules with its schedule tool, on device box,
+// its cron yearly so it comes only when a test makes it due
+export async function scheduled(k: Monland, t: string, command: string, more: Json = {}): Promise<string> {
+  await fake.next(t + ": schedule", { what: "tool", calls: [["schedule", { action: "run", cron: "0 0 1 1 *", zone: "UTC", device: "box", command, ...more }]] });
+  await k.tell(t + ": schedule");
+  return (await until("its timer", () => timers(k).at(0))).id;
+}
+
+// a timer of the mon's due now: the server killed, the timer's time set
+// past in its saved chat, and the server started again, which runs what
+// came due while it was down (the time it set)
+export async function due(k: Monland, id: string): Promise<string> {
+  await k.kill();
+  const { file, view } = saved(k);
+  const at = new Date(Date.now() - 1000).toISOString();
+  view.timers = view.timers.map((x) => (x.id === id ? { ...x, at } : x));
+  fs.writeFileSync(file, JSON.stringify(view));
+  await k.start();
+  return at;
 }
 
 // how many messages in a mon's chat start with text

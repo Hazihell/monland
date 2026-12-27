@@ -4,15 +4,17 @@ import * as path from "node:path";
 import { z } from "zod";
 import type { Out } from "../../protocol/model.ts";
 import { CAP, clip, clip_end } from "../../lib/clip.ts";
-import { err_code, err_why, misread } from "../../lib/err.ts";
+import { err_why, misread } from "../../lib/err.ts";
 import { get, parse } from "../../lib/json.ts";
 import { input_parse } from "../../lib/input.ts";
-import { type Bg, MOVED, type Spent } from "../../protocol/app.ts";
+import { MOVED, type Spent } from "../../protocol/app.ts";
 import { FIT, HEAD, IMAGE, image_kind, media_kind, PIXELS } from "../../lib/media.ts";
 import * as Client from "./client.ts";
-import type { MonId, SubmonId } from "../../lib/ids.ts";
-import { until } from "../../lib/wait.ts";
-import { DATA_DIR, DATA_NAMED, ENV, environment, from_home, MON_MARK, SUBMON_MARK, variable } from "../../lib/env.ts";
+import type { DeviceName, MonId, SubmonId } from "../../lib/ids.ts";
+import { delivery_text } from "../../lib/delivery.ts";
+import type { Command, End } from "../../protocol/command.ts";
+import { Commands } from "../commands/commands.ts";
+import { DATA_NAMED, ENV, environment, from_home, MON_MARK, SUBMON_MARK, variable } from "../../lib/env.ts";
 
 const STREAM = z.object({
   index: z.number(), codec_name: z.string(), width: z.number(), height: z.number(), sample_aspect_ratio: z.string(), avg_frame_rate: z.string(), r_frame_rate: z.string(),
@@ -40,21 +42,6 @@ export const WIN = process.platform === "win32";
 const SHELL = WIN ? Bun.which("pwsh") ?? "powershell.exe" : ENV.SHELL ?? "/bin/sh";
 const PWSH  = "$ProgressPreference = 'SilentlyContinue'; $OutputEncoding = [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); ";
 
-const UID = String(process.getuid?.() ?? "");
-const PS  = process.platform === "darwin" ? ["ps", "-wwE", "-U", UID, "-o", "pid=,pgid=,command="] : ["ps", "-wwe", "-u", UID, "-o", "pid=,pgid=,args=", "e"];
-
-const SHELLS = new Map<Bun.Subprocess, string>();
-
-// the shells that outlasted their call, and what the device does when one
-// starts or ends (core/devices/devices.ts; text: its report, null for one ended with its
-// mon; ok: it exited 0), or when any command does (spent)
-export const JOBS = { running: new Map<Bun.Subprocess, Bg>(), n: 0, changed: () => {}, ended: (_job: Bg, _text: string | null, _ok: boolean) => {}, spent: (_its: Omit<Spent, "pids">) => {} };
-
-// jobs ended with their mon: nothing is left to tell
-const KILLED = new Set<Bun.Subprocess>();
-
-const GONE = 3000;
-
 const CONTEXT = 3;
 
 const SHEET = 100;
@@ -80,6 +67,8 @@ const TIMEOUT_WRONG = { error: "the seconds to wait for the command, a whole num
 
 const WAIT = 60;
 
+const UNSAVED = "the rest of its output isn't saved: the disk had no room for it";
+
 const EDIT = z.object({ path: z.string(), old: z.string(), new: z.string(), all: z.boolean().optional() });
 
 type Job = { name: string; input: Record<string, unknown>; at: { $: "main" } | { $: "mon"; mon: MonId }; by: { submon: SubmonId; ask: number } | null };
@@ -101,7 +90,11 @@ const JOB: z.ZodType<Job> = z.object({
     by : submon === undefined || task_index === undefined ? null : { submon, ask: task_index },
   }));
 
-type Here = { cwd: string; job: Job; signal: AbortSignal; server: { url: string; token: string } };
+// server: how the server is reached, and what it's told of
+export type Server = { url: string; token: string; device: DeviceName; spent: (its: Omit<Spent, "pids">) => void };
+
+// id: the request's; signal: the server waits for it no more
+type Here = { id: string; cwd: string; job: Job; signal: AbortSignal; server: Server };
 
 type DeviceTool<S extends z.ZodObject = z.ZodObject> = { name: string; input: S; run(args: z.infer<S>, here: Here): Out | Promise<Out> };
 
@@ -134,9 +127,9 @@ export namespace DeviceTools {
   export const TOOLS: Offered[] = [
     offered({
       name: "shell",
-      info: "Run a command with the device's shell ($SHELL -c), stdout and stderr together, and return its output, then its exit code and time, as (exit 0 in 0.4 s); output past " + CAP + " characters keeps its head and tail. Each call is a new shell. The call waits until the command and everything holding its output end, up to timeout seconds. A command still running then moves to the background as a job: the call returns its output so far, its pid and its log file, and when it ends, its exit code and output reach you as a new message from a job, starting \"[Job id]\" (Jobs running lists those at work, and a later call can end one by its pid; stopping your turn leaves them running). So run builds and tests in the call, however long they take, and never sleep a fixed time to wait for something. Start only a server that never ends detached (&, with its own output file). Stopping the device kills every process the calls started.",
+      info: "Run a command with the device's shell ($SHELL -c), stdout and stderr together, and return its output, then its exit code and time, as (exit 0 in 0.4 s); output past " + CAP + " characters keeps its head and tail. Each call is a new shell. The call waits until the command and everything holding its output end, up to timeout seconds. A command still running then moves to the background as a job: the call returns its output so far, its pid and its log file, and when it ends, its exit code and output reach you as a new message from a job, starting \"[Job id]\" (Jobs running lists those at work, and a later call can end one by its pid; stopping your turn leaves them running). So run builds and tests in the call, however long they take, and never sleep a fixed time to wait for something. It goes on while Monland restarts or updates, and ends with the computer. Start only a server that never ends detached (&, with its own output file).",
       input: z.object({ command: z.string(), timeout: z.int(TIMEOUT_WRONG).min(TIMEOUT[0], TIMEOUT_WRONG).max(TIMEOUT[1], TIMEOUT_WRONG).describe("Seconds to wait here, " + TIMEOUT[0] + " to " + TIMEOUT[1] + " (default " + WAIT + "): then the command moves to the background and reports back when it ends.").optional() }),
-      run: (args, here) => shell(here.job, args.command, (args.timeout ?? WAIT) * 1e3, here.signal),
+      run: (args, here) => shell(here, args.command, (args.timeout ?? WAIT) * 1e3),
     }),
     offered({
       name: "read",
@@ -174,7 +167,7 @@ export namespace DeviceTools {
     asked({
       name: "run",
       input: z.object({ command: z.string(), env: z.record(z.string(), z.string()), tag: z.string() }),
-      run: (args, here) => shell(here.job, args.command, 0, here.signal, { env: { ...args.env, MONLAND_URL: here.server.url }, tag: args.tag }),
+      run: (args, here) => shell(here, args.command, 0, { env: { ...args.env, MONLAND_URL: here.server.url }, tag: args.tag }),
     }),
     asked({ name: "skills", input: z.object({}), run: () => ({ text: JSON.stringify(skills(os.homedir())), fail: false }) }),
     asked({ name: "skill", input: z.object({ name: z.string() }), run: (args) => skill(os.homedir(), args.name) }),
@@ -183,7 +176,7 @@ export namespace DeviceTools {
 
   const BY_NAME = new Map([...TOOLS, ...ASKED].map((t) => [t.name, t]));
 
-  export async function run(request: unknown, signal: AbortSignal, server: { url: string; token: string }): Promise<Out> {
+  export async function run(id: string, request: unknown, signal: AbortSignal, server: Server): Promise<Out> {
     const read = JOB.safeParse(request);
     if (!read.success) {
       return { text: "This device can't read the server's request: " + misread(read.error) + ".", fail: true };
@@ -200,7 +193,7 @@ export namespace DeviceTools {
     const cwd = mon_dir(folder(job.at));
     try {
       fs.mkdirSync(cwd, { recursive: true });
-      return await tool.run(args, { cwd, job, signal, server });
+      return await tool.run(args, { id, cwd, job, signal, server });
     } catch (err) {
       return { text: err_why(err), fail: true };
     }
@@ -221,165 +214,82 @@ export namespace DeviceTools {
 
   async function drop(given: string): Promise<Out> {
     const mon = path.basename(given);
-    if (mon === "main" || mon === "jobs" || mon === "") {
+    if (mon === "main" || mon === "") {
       return { text: "Not a mon's folder: " + mon, fail: true };
     }
-    await halt(mon);
+    await Commands.drop(mon);
     fs.rmSync(mon_dir(mon), { recursive: true, force: true });
     return { text: "Removed " + mon_dir(mon) + ".", fail: false };
   }
 
-  // ms: how long the call waits for it before it moves to the background
-  // as a job; its: a run timer's tag, which makes it a job at once, and
-  // its own variables
-  async function shell({ at, by }: Job, command: string, ms: number, signal: AbortSignal, its: { env?: Record<string, string>; tag?: string } = {}): Promise<Out> {
+  // ms: how long the call waits for it before it moves to the background as
+  // a job; its: a run timer's tag, which makes it a job at once, and its own
+  // variables
+  async function shell({ id, job: { at, by }, signal, server }: Here, command: string, ms: number, its: { env?: Record<string, string>; tag?: string } = {}): Promise<Out> {
     if (at.$ === "main") {
       return { text: "Not a mon's folder: main", fail: true };
     }
-    const mon = at.mon;
-    SHELLS.forEach((_, p) => group_may_hold_job(p) || SHELLS.delete(p));
-    const cwd = mon_dir(mon);
-    const start = performance.now();
-    const proc = spawn_in_group_marked(cwd, command, mon, by?.submon ?? null, its.env ?? {});
-    tell_spent(proc, mon, by?.submon ?? null);
-    const out = clip();
-    SHELLS.set(proc, mon);
-    const readers = decoded_output(proc);
-    const end_group = () => {
-      if (!WIN || group_may_hold_job(proc)) {
-        kill(-proc.pid);
-      }
-      readers.forEach((r) => {
-        r.cancel().catch(() => undefined);
-      });
-    };
-    signal.addEventListener("abort", end_group, { once: true });
-    const jobs = path.join(path.dirname(cwd), "jobs");
-    const log = { file: path.join(jobs, "." + crypto.randomUUID() + ".log"), ok: true };
-    try {
-      fs.mkdirSync(jobs, { recursive: true });
-      fs.writeFileSync(log.file, "");
-    } catch {
-      log.ok = false;
+    const argv = WIN ? [SHELL, "-NoProfile", "-NonInteractive", "-Command", PWSH + command] : [SHELL, "-c", "exec 2>&1\n" + command];
+    const asked = { id, mon: at.mon, command, cwd: mon_dir(at.mon), device: server.device, ...(its.tag === undefined ? {} : { tag: its.tag }), ...(by === null ? {} : { submon: by.submon, task_index: by.ask }) };
+    const why = Commands.begin(asked, { argv, env: { ...environment(), ...its.env, ...whose(at.mon, by?.submon ?? null) } });
+    if (why !== null) {
+      return { text: why, fail: true };
     }
-    const add = (str: string) => {
-      out.add(str);
-      try {
-        if (log.ok) {
-          fs.appendFileSync(log.file, str);
-        }
-      } catch {
-        log.ok = false;
-      }
-    };
-    const read = read_into(readers, { add }).then(() => proc.exited);
-    const ended = its.tag !== undefined ? "late" : await within(read, ms);
-    signal.removeEventListener("abort", end_group);
-    const shown = () => {
-      const text = (WIN ? out.text().replace(/\r\n/g, "\n") : out.text()).replace(/\n$/, "");
-      return text === "" ? "" : text + "\n";
-    };
-    const took = () => (performance.now() - start) / 1000;
-    if (ended === "late" && !signal.aborted) {
-      const job: Bg = { id: job_id(jobs), mon, command, since: Date.now(), ...(its.tag === undefined ? {} : { tag: its.tag }), ...(by === null ? {} : { submon: by.submon, task_index: by.ask }) };
-      const spool = log.file;
-      log.file = path.join(jobs, job.id + ".log");
-      try {
-        fs.renameSync(spool, log.file);
-      } catch {
-        log.ok = false;
-      }
-      const where = () => "output in " + log.file + (log.ok ? "" : " (incomplete: it couldn't be written)");
-      JOBS.running.set(proc, job);
-      JOBS.changed();
-      void read.then(() => {
-        JOBS.running.delete(proc);
-        JOBS.ended(job, KILLED.delete(proc) ? null : exit(proc) + " in " + Math.round(took()) + " s, " + where() + fenced(shown()), exit(proc) === "exit 0");
-      });
-      return { text: shown() + MOVED + Math.round(took()) + " s as job " + job.id + ", pid " + proc.pid + ", " + where() + "; it reports back when it ends)", fail: false };
+    const c = await Commands.wait(id, ms, signal);
+    if (c === null) {
+      return { text: "Left running.", fail: true };
     }
-    fs.rm(log.file, { force: true }, () => {});
-    await proc.exited;
-    const status = signal.aborted ? "stopped" : exit(proc);
-    return { text: shown() + "(" + status + " in " + took().toFixed(1) + " s)", fail: status !== "exit 0" };
+    // a run timer's end is told apart, however soon it comes
+    if (its.tag !== undefined) {
+      return { text: "Started.", fail: false };
+    }
+    const { text, file } = output(c);
+    const state = c.state;
+    if (state.$ === "running") {
+      return { text: text + MOVED + Math.round((Date.now() - state.since) / 1000) + " s as job " + job_id(c) + ", pid " + Commands.pid(id) + ", output in " + file + "; it reports back when it ends)", fail: false };
+    }
+    return { text: text + "(" + ended(state) + (state.how.$ === "cut" ? "" : " in " + ((state.at - state.since) / 1000).toFixed(1) + " s") + (state.unsaved === true ? ", " + UNSAVED : "") + ")", fail: !succeeded(state) };
   }
 
-  // the next job id on this device: one no log in jobs has, across restarts
-  function job_id(jobs: string): string {
-    JOBS.n ||= Math.max(0, ...fs.readdirSync(jobs).map((f) => Number(/^j(\d+)\.log$/.exec(f)?.[1] ?? 0)));
-    for (;;) {
-      const id = "j" + ++JOBS.n;
-      try {
-        fs.writeFileSync(path.join(jobs, id + ".log"), "", { flag: "wx" });
-        return id;
-      } catch (err) {
-        if (err_code(err) !== "EEXIST") {
-          return id;
-        }
+  // the report of a job that ended, to its mon
+  export function report(c: Command, end: End): { text: string; ok: boolean } {
+    const { text, file } = output(c);
+    const took = end.how.$ === "cut" ? "" : " in " + Math.round((end.at - end.since) / 1000) + " s";
+    return { text: delivery_text("job", job_id(c), c.device + ": " + ended(end) + took + ", output in " + file + (end.unsaved === true ? " (" + UNSAVED + ")" : "") + fenced(text)), ok: succeeded(end) };
+  }
+
+  // the short name a command goes by once it's a job
+  export function job_id(c: Command): string {
+    return "j" + (Bun.hash.crc32(c.id) % 1e6);
+  }
+
+  function ended({ how }: End): string {
+    switch (how.$) {
+      case "exit": {
+        return how.signal === undefined ? "exit " + how.code : "killed by " + how.signal;
+      }
+      case "stopped": {
+        return "stopped by " + (how.by === "owner" ? "the user" : "its mon");
+      }
+      case "cut": {
+        return "cut off: the computer restarted or something killed it, so it didn't finish and isn't started again";
       }
     }
+  }
+
+  function succeeded({ how }: End): boolean {
+    return how.$ === "exit" && how.code === 0;
+  }
+
+  function output(c: Command): { text: string; file: string } {
+    const { text, file } = Commands.output(c.id);
+    const shown = (WIN ? text.replace(/\r\n/g, "\n") : text).replace(/\n$/, "");
+    return { text: shown === "" ? "" : shown + "\n", file };
   }
 
   function fenced(text: string): string {
     const fence = "`".repeat(Math.max(2, ...[...text.matchAll(/`+/g)].map((m) => m[0].length)) + 1);
     return text === "" ? "" : "\n" + fence + "\n" + text + fence;
-  }
-
-  function exit(proc: Bun.Subprocess): string {
-    return proc.signalCode ? "killed by " + proc.signalCode : "exit " + String(proc.exitCode);
-  }
-
-  function spawn_in_group_marked(cwd: string, command: string, mon: MonId, submon: SubmonId | null, env: Record<string, string>): Bun.Subprocess<"ignore", "pipe", "pipe" | "ignore"> {
-    const argv = WIN ? [SHELL, "-NoProfile", "-NonInteractive", "-Command", PWSH + command] : [SHELL, "-c", "exec 2>&1\n" + command];
-    return Bun.spawn(argv, {
-      cwd,
-      env         : { ...environment(), ...env, MONLAND_MARK: MARK, ...whose(mon, submon) },
-      stdin       : "ignore",
-      stdout      : "pipe",
-      stderr      : WIN ? "pipe" : "ignore",
-      detached    : !WIN,
-      windowsHide : true,
-    });
-  }
-
-  function decoded_output(proc: Bun.Subprocess<"ignore", "pipe", "pipe" | "ignore">): ReadableStreamDefaultReader<string>[] {
-    const streams = [proc.stdout, ...(WIN && proc.stderr instanceof ReadableStream ? [proc.stderr] : [])];
-    return streams.map((s) => s.pipeThrough(new TextDecoderStream()).getReader());
-  }
-
-  async function read_into(readers: ReadableStreamDefaultReader<string>[], sink: { add: (str: string) => void }): Promise<void> {
-    await Promise.all(readers.map(async (reader) => {
-      try {
-        for (let got = await reader.read(); !got.done; got = await reader.read()) {
-          sink.add(got.value);
-        }
-      } catch {}
-    }));
-  }
-
-  async function within<T>(go: Promise<T>, ms: number): Promise<T | "late"> {
-    let timer: Timer | undefined;
-    const late = new Promise<"late">((ok) => (timer = setTimeout(() => ok("late"), ms)));
-    try {
-      return await Promise.race([go, late]);
-    } finally {
-      clearTimeout(timer);
-    }
-  }
-
-  function group_may_hold_job(proc: Bun.Subprocess): boolean {
-    const ended = proc.exitCode !== null || proc.signalCode !== null;
-    // Windows has no groups, and an ended shell's id may be reused
-    return !ended || (!WIN && !alive(proc.pid) && alive(-proc.pid));
-  }
-
-  function alive(pid: number): boolean {
-    try {
-      process.kill(pid, 0);
-      return true;
-    } catch (err) {
-      return err_code(err) === "EPERM";
-    }
   }
 
   export function kill(pid: number): void {
@@ -390,55 +300,6 @@ export namespace DeviceTools {
         process.kill(pid, "SIGKILL");
       }
     } catch {}
-  }
-
-  export function end(): void {
-    sweep(null);
-  }
-
-  // its background jobs too, which then report nothing
-  async function halt(mon: string): Promise<void> {
-    await until(() => (sweep(mon) ?? 0) === 0, 100, GONE);
-  }
-
-  function sweep(mon: string | null): number | null {
-    if (mon !== null) {
-      JOBS.running.forEach((job, proc) => job.mon === mon && KILLED.add(proc));
-    }
-    for (const [proc, who] of SHELLS) {
-      if ((mon === null || who === mon) && group_may_hold_job(proc)) {
-        kill(-proc.pid);
-      }
-    }
-    if (WIN) {
-      return null; // no ps: a process that left its shell's tree lives on
-    }
-    const marks = ["MONLAND_MARK=" + MARK, ...(mon === null ? [] : [MON_MARK + "=" + mon])];
-    const found = ps_lines().filter((words) => marks.every((m) => words.includes(m)));
-    found.forEach((words) => kill(Number(words[0])));
-    return found.length;
-  }
-
-  export function end_orphans(): void {
-    if (WIN) {
-      return;
-    }
-    const mark = "MONLAND_MARK=" + DIR + ":";
-    const lines = ps_lines();
-    // this process may be one a job started, its mark in its environment
-    const own = lines.find((words) => Number(words[0]) === process.pid)?.[1];
-    for (const [pid, group, ...words] of lines) {
-      const by = Number(words.find((w) => w.startsWith(mark))?.slice(mark.length));
-      // a container started again may give this process a dead one's pid
-      if (by > 0 && (by === process.pid || !alive(by)) && group !== own) {
-        kill(-Number(group));
-        kill(Number(pid));
-      }
-    }
-  }
-
-  function ps_lines(): string[][] {
-    return Bun.spawnSync(PS).stdout.toString().split("\n").map((line) => line.trim().split(/\s+/));
   }
 
   function read(file: string, offset: number, limit: number, at: number): Out {
@@ -664,20 +525,16 @@ export namespace DeviceTools {
     return a > 0 && b > 0 ? a / b : 0;
   }
 
-  function runner({ job: { at, by }, signal }: Here): Exec {
+  function runner({ job: { at, by }, signal, server }: Here): Exec {
     const [mon, submon] = [at.$ === "main" ? null : at.mon, by?.submon ?? null];
     const env = { ...environment(), ...whose(mon, submon) };
     return async (argv, stdin) => {
       const proc = Bun.spawn(argv, { env, stdin: stdin ?? "ignore", stdout: "pipe", stderr: "pipe", signal });
-      tell_spent(proc, mon, submon);
+      const start = performance.now();
+      mon !== null && void proc.exited.then(() => server.spent({ pid: proc.pid, mon, submon: submon ?? undefined, cpu: Number(proc.resourceUsage()?.cpuTime.total ?? 0), ms: performance.now() - start }));
       const [out, err] = await Promise.all([new Response(proc.stdout).arrayBuffer(), new Response(proc.stderr).text()]);
       return { out: Buffer.from(out), err, code: await proc.exited };
     };
-  }
-
-  function tell_spent(proc: Bun.Subprocess, mon: MonId | null, submon: SubmonId | null): void {
-    const start = performance.now();
-    mon !== null && void proc.exited.then(() => JOBS.spent({ pid: proc.pid, mon, submon: submon ?? undefined, cpu: Number(proc.resourceUsage()?.cpuTime.total ?? 0), ms: performance.now() - start }));
   }
 
   function whose(mon: MonId | null, submon: SubmonId | null): Record<string, string | undefined> {
@@ -788,9 +645,6 @@ export namespace DeviceTools {
   }
 
 }
-
-const DIR = Bun.hash(path.resolve(DATA_DIR)).toString(36);
-const MARK = DIR + ":" + process.pid;
 
 // a SKILL.md's YAML frontmatter, from its first 64 KB; a regular file only,
 // so a FIFO or device can't hang the device. Lenient like Claude Code: a
