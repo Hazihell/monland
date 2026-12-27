@@ -408,6 +408,7 @@ function port(chat: Chat): Port {
         used(chat, tokens);
       }
     },
+    cut    : (text) => after_write(chat, () => noted(chat, text)),
     unsaved: (why) => unsaved(chat, why),
   };
 }
@@ -555,7 +556,7 @@ async function ended(chat: Chat, end: End): Promise<boolean> {
   chat.gone = chat.gone.filter((at) => now - at < GONE_IN);
   if (!end.ok && end.failure.$ === "gone" && !halt.signal.aborted && chat.gone.length < GONE) {
     chat.gone.push(now);
-    const note: Pending = { kind: "note", text: Prompts.prompt("restarted"), images: [] };
+    const note: Pending = { kind: "note", text: Prompts.prompt(end.failure.restarted ? "restarted" : "turn-died"), images: [] };
     if (archived(chat)) {
       held(chat, note);
     } else {

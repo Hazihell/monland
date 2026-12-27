@@ -243,7 +243,7 @@ export namespace DeviceTools {
     const { text, file } = output(c);
     const state = c.state;
     if (state.$ === "running") {
-      return { text: text + MOVED + Math.round((Date.now() - state.since) / 1000) + " s as job " + job_id(c) + ", pid " + Commands.pid(id) + ", output in " + file + "; it reports back when it ends)", fail: false };
+      return { text: text + MOVED + Math.round((Date.now() - state.since) / 1000) + " s as job " + job_id(c.id) + ", pid " + Commands.pid(id) + ", output in " + file + "; it reports back when it ends)", fail: false };
     }
     return { text: text + "(" + ended(state) + (state.how.$ === "cut" ? "" : " in " + ((state.at - state.since) / 1000).toFixed(1) + " s") + (state.unsaved === true ? ", " + UNSAVED : "") + ")", fail: !succeeded(state) };
   }
@@ -251,11 +251,11 @@ export namespace DeviceTools {
   export function report(c: Command, end: End): { text: string; ok: boolean } {
     const { text, file } = output(c);
     const took = end.how.$ === "cut" ? "" : " in " + Math.round((end.at - end.since) / 1000) + " s";
-    return { text: delivery_text("job", job_id(c), c.device + ": " + ended(end) + took + ", output in " + file + (end.unsaved === true ? " (" + UNSAVED + ")" : "") + fenced(text)), ok: succeeded(end) };
+    return { text: delivery_text("job", job_id(c.id), c.device + ": " + ended(end) + took + ", output in " + file + (end.unsaved === true ? " (" + UNSAVED + ")" : "") + fenced(text)), ok: succeeded(end) };
   }
 
-  export function job_id(c: Command): string {
-    return "j" + (Bun.hash.crc32(c.id) % 1e6);
+  export function job_id(request: string): string {
+    return "j" + (Bun.hash.crc32(request) % 1e6);
   }
 
   function ended({ how }: End): string {

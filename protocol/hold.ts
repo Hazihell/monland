@@ -40,8 +40,9 @@ const ENDED: z.ZodType<Ended> = z.looseObject({
 });
 
 // a call of one of Monland's tools, which the server runs, once however
-// often it's told (id: the provider's tool use id)
-const CALLING = z.object({ id: z.string(), tool: z.string(), input: z.record(z.string(), z.unknown()) });
+// often it's told (id: the provider's tool use id, or, in a mon turn, the
+// holder's own, with the provider's as of)
+const CALLING = z.object({ id: z.string(), tool: z.string(), input: z.record(z.string(), z.unknown()), of: z.string().optional() });
 export type Calling = z.infer<typeof CALLING>;
 
 // Monland's one MCP server in Claude Code, the server's (ClaudeSub) and a
@@ -49,6 +50,10 @@ export type Calling = z.infer<typeof CALLING>;
 // mcp__monland__<name>
 export const MCP = "monland";
 export const MCP_PREFIX = "mcp__" + MCP + "__";
+
+// where a tool's call says in its _meta which use of the model's it is, as
+// Claude Code does
+export const TOOL_USE = "claudecode/toolUseId";
 
 // the per-process state a call reads and changes, as a held call's holder
 // is given it and gives back what it changed (null: deleted): models down
@@ -93,7 +98,7 @@ const TOLD = z.object({ seq: z.number(), at: z.number(), ev: EV });
 export type Told = z.infer<typeof TOLD>;
 
 // raised with each change to the messages: the upgrade test runs the holders of the version before
-export const VERSION = 15;
+export const VERSION = 16;
 
 const CLIP = 2000;
 

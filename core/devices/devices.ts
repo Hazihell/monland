@@ -99,7 +99,7 @@ export async function run(given: string | undefined): Promise<void> {
         put({ $: "done", id: end_id(c.id), ...end_of(c, c.state) });
       }
     }
-    const running = jobs.filter((c) => c.state.$ === "running").map((c) => ({ id: DeviceTools.job_id(c), request: c.id, mon: c.mon, command: c.command, since: c.since, tag: c.tag, submon: c.submon, task_index: c.task_index }));
+    const running = jobs.filter((c) => c.state.$ === "running").map((c) => ({ id: DeviceTools.job_id(c.id), request: c.id, mon: c.mon, command: c.command, since: c.since, tag: c.tag, submon: c.submon, task_index: c.task_index }));
     if (JSON.stringify(running) !== jobs_told) {
       jobs_told = JSON.stringify(running);
       send({ $: "running", id: crypto.randomUUID(), jobs: running });

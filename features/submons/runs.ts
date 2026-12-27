@@ -49,7 +49,7 @@ import type { Api, SubmonDetail, SubmonMode, SubmonRow, Limited } from "../../pr
 import { PICTURE, VIDEO } from "../../lib/media.ts";
 import { clock } from "../../lib/time.ts";
 import { backoff, until } from "../../lib/wait.ts";
-import type { Ev, Told } from "../../protocol/hold.ts";
+import type { Calling, Ev, Told } from "../../protocol/hold.ts";
 import { DATA_DIR } from "../../lib/env.ts";
 
 // what became of a message: into the run at work, kept for the next run,
@@ -191,7 +191,7 @@ export namespace Submons {
     ring();
     for (const s of Submon.list(null)) {
       if (s.status === "running") {
-        Submon.calls(s.id).filter((c) => c.out === null).forEach((c) => Tools.adopt(tools, s.mon, { id: c.id, name: c.tool, args: c.input }, { as: "submon", id: s.id }));
+        Submon.calls(s.id).filter((c) => c.out === null).forEach((c) => void Tools.adopt(tools, s.mon, { id: c.id, name: c.tool, args: c.input }, { as: "submon", id: s.id }));
         Holders.adopt(s.id);
         const { until, extra } = lately(s);
         if (until !== null && until > Date.now()) {
@@ -372,7 +372,7 @@ export namespace Submons {
   // as soon as it's in, and again each time the holder tells the call
   // again till it took it. One a server before this one started runs
   // again, as Tools.held_call says
-  function call(id: SubmonId, c: string, tool: string, input: Record<string, unknown>): void {
+  function call(id: SubmonId, { id: c, tool, input }: Calling): void {
     const s = Submon.get(id);
     const kept = Submon.call(c);
     if (s === null || HOOKS.tools === null || CALLS.has(c)) {

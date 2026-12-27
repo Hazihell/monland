@@ -29,7 +29,7 @@ type Device = {
 
 type Running = { link_id: string; request: DeviceRequest; out: Promise<Out>; end: (out: Out) => void };
 
-// a device's request a server before this one started for a submon's
+// a device's request a server before this one started for a held
 // call, kept till the call asks for it again: its device's request again once
 // the device is back (tracked), its result out; settled: its outcome told
 // unknown, its device not back in time
@@ -43,7 +43,7 @@ export type By = { as: "mon" } | { as: "script"; token: string; until: number } 
 
 const MON: By = { as: "mon" };
 
-type Asked = { id: string; name: string; args: Record<string, unknown> };
+export type Asked = { id: string; name: string; args: Record<string, unknown> };
 
 type Need = "memory" | "devices" | "skills" | "write" | "message" | "lead" | "manage" | "mcp";
 
@@ -412,11 +412,12 @@ export namespace Tools {
   // a call of a device's tool (by: whose), which a server before this
   // one started (id: the call's), kept till its device is back: then it's
   // the device's request again, so the device neither stops it nor runs it
-  // twice; a device not back in time leaves its outcome unknown
-  export function adopt(tools: Tools, who: MonId, { id, name, args }: Asked, by: By): void {
+  // twice; a device not back in time leaves its outcome unknown. What it
+  // did; null: no call of a device's tool
+  export function adopt(tools: Tools, who: MonId, { id, name, args }: Asked, by: By): Promise<Out> | null {
     const at = tools.kept.has(id) ? null : at_device(tools, who, tools.defs.get(by.as)?.get(name), args, by);
     if (at === null) {
-      return;
+      return null;
     }
     const { device, request } = at;
     const { promise, resolve } = Promise.withResolvers<Out>();
@@ -428,6 +429,29 @@ export namespace Tools {
         k.end({ text: "The device " + device + " that ran this wasn't back soon after the server restarted" + (is_command(request) ? GOES_ON : ", so whether it ran is unknown: check before running it again."), fail: true });
       }
     }, GRACE).unref();
+    return promise;
+  }
+
+  // the device a call of who's runs a command on; null: it runs none
+  export function command_on(tools: Tools, who: MonId, { name, args }: Omit<Asked, "id">): DeviceName | null {
+    const at = at_device(tools, who, tools.defs.get("mon")?.get(name), args, MON);
+    return at !== null && is_command(at.request) ? at.device : null;
+  }
+
+  // a command its turn waits for no more goes on as a job, its id
+  // answered; null: it doesn't run
+  export function leave(tools: Tools, device: DeviceName, id: string): string | null {
+    const kept = tools.kept.get(id);
+    const run = tools.devices.get(device)?.requests.get(id) ?? (kept?.tracked === false && !kept.settled ? kept : undefined);
+    tools.kept.delete(id);
+    if (run === undefined) {
+      return null;
+    }
+    if (kept !== undefined) {
+      kept.settled = true;
+    }
+    run.end({ text: "Its turn is over.", fail: true });
+    return DeviceTools.job_id(id);
   }
 
   export function mon_of(tools: Tools, id: MonId): MonTools | undefined {
@@ -701,13 +725,17 @@ export namespace Tools {
   export function on_device(tools: Tools, device: DeviceName, request: DeviceRequest, signal: AbortSignal, id: string): Promise<Out> {
     const kept = tools.kept.get(id);
     tools.kept.delete(id);
-    const run = tools.devices.get(device)?.requests.get(id) ?? kept ?? start_request(tools, device, request, id);
+    const known = tools.devices.get(device)?.requests.get(id) ?? kept;
+    if (known === undefined && signal.aborted) {
+      return Promise.resolve({ text: "Stopped before it started.", fail: true });
+    }
+    const run = known ?? start_request(tools, device, request, id);
     if (typeof run === "string") {
       return Promise.resolve({ text: run, fail: true });
     }
     const stop = () => {
-      if (is_command(request)) {
-        stop_command(tools, device, id, request.submon !== undefined || signal.reason === TURN_OVER ? "mon" : "owner");
+      if (is_command(request) && signal.reason !== TURN_OVER) {
+        stop_command(tools, device, id, request.submon === undefined ? "owner" : "mon");
       }
       run.end({ text: "Stopped.", fail: true });
     };
@@ -720,10 +748,10 @@ export namespace Tools {
     tools.devices.get(device)?.links.forEach((link) => link.send({ $: "stop", id, by }));
   }
 
-  export function stop_kept(tools: Tools, who: MonId, { id, name, args }: Asked): void {
-    const at = at_device(tools, who, tools.defs.get("mon")?.get(name), args, MON);
-    if (at !== null && is_command(at.request)) {
-      stop_command(tools, at.device, id, "owner");
+  export function stop_kept(tools: Tools, who: MonId, asked: Asked): void {
+    const device = command_on(tools, who, asked);
+    if (device !== null) {
+      stop_command(tools, device, asked.id, "owner");
     }
   }
 

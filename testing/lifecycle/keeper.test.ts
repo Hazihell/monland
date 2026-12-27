@@ -3,7 +3,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { get, parse } from "../../lib/json.ts";
-import { chat, down, due, fake, gate, Monland, procs, ROOT, scheduled, tag, until, waiting } from "../rig.ts";
+import { chat, down, due, fake, gate, Monland, procs, ROOT, scheduled, SUB, tag, until, waiting } from "../rig.ts";
 
 afterAll(down);
 
@@ -120,6 +120,123 @@ test.concurrent("a job the computer's restart ended is told once as cut off, and
   expect(told).toMatch(/^\[Job j\d+\] box: cut off: the computer restarted or something killed it, so it didn't finish and isn't started again, output in /);
   expect(more).toEqual([]);
   expect(waiting(t)).toBe(false);
+});
+
+type InCall = { k: Monland; box: Awaited<ReturnType<Monland["device"]>>; t: string; turn: number; open: () => void; ran: () => string };
+
+// a mon's command in the middle of its call; turn: the process its turn runs in
+async function in_call(more: Record<string, unknown> = {}): Promise<InCall> {
+  const k = await Monland.up(more);
+  const box = await k.device("box");
+  const t = tag();
+  await fake.next(t + ": go", { what: "tool", calls: [["shell", { device: "box", command: "echo x >> ran-" + t + "; " + gate(t) }]] });
+  await k.tell(t + ": go");
+  await until("the call's command", () => waiting(t));
+  const turn = await until("its turn's process", () => procs().find((p) => p.cmd.includes(" hold " + k.dir + "/mons/"))?.pid);
+  return { k, box, t, turn, open: () => fs.writeFileSync(path.join(box.scratch, k.mon, t), ""), ran: () => read(path.join(box.scratch, k.mon, "ran-" + t)) };
+}
+
+const RESTARTED = "The server restarted, cutting your turn: go on.";
+const DIED = "The process running your turn died, cutting your turn: go on.";
+const GOES_ON = /^Your command on box goes on as job (j\d+), which reports back when it ends: don't start it again\.$/;
+
+const notes = async (k: Monland) => (await chat(k)).filter((m) => m.kind === "note").map((m) => m.text);
+
+const quiet = (k: Monland) => until("nothing at work", async () => {
+  const { busy, bg, queue } = await k.state();
+  return !busy && bg.length === 0 && queue.length === 0;
+});
+
+for (const [name, more] of [["api", {}], ["claude code", SUB]] as const) {
+  for (const restarts of [false, true]) {
+    test.concurrent(name + ": a command whose turn's process is killed" + (restarts ? " with the server" : "") + " in the middle of its call goes on as a job: the mon is told so and why its turn was cut, and hears its end once", async () => {
+      const { k, t, turn, open, ran } = await in_call(more);
+      if (restarts) {
+        await k.kill();
+      }
+      process.kill(turn, "SIGKILL");
+      if (restarts) {
+        await k.start();
+        await k.login();
+      }
+
+      const { id } = await until("it in Running", async () => (await k.state()).bg.at(0));
+      const why = restarts ? RESTARTED : DIED;
+      const [goes_on, ...then] = await until("the mon told", async () => (await notes(k)).includes(why) && notes(k));
+      expect([GOES_ON.exec(goes_on)?.[1], then]).toEqual([id, [why]]);
+      expect(waiting(t)).toBe(true);
+      open();
+      await until("the word of its end", async () => (await ends(k)).length > 0);
+      await quiet(k);
+      const [told, ...again] = await ends(k);
+      expect(told).toStartWith("[Job " + id + "] box: exit 0 in ");
+      expect(told).toContain(t + "-done");
+      expect([again, ran(), await notes(k)]).toEqual([[], "x\n", [goes_on, why]]);
+      await k.tell(t + ": and then?");
+      expect((await until("its next request", async () => (await fake.last(t + ": and then?")).map((m) => m.text).join("\n") || null))).toContain(goes_on);
+    }, 60e3);
+  }
+}
+
+test.concurrent("a computer's restart in the middle of a call: the mon hears once that its command was cut off", async () => {
+  const { k, box, t, turn, ran } = await in_call();
+  await k.kill();
+  await box.kill();
+  box.end();
+  process.kill(turn, "SIGKILL");
+  await until("all of it gone", () => !waiting(t));
+  await k.start();
+  await k.login();
+  box.start();
+
+  await until("the word of its end", async () => (await ends(k)).length > 0);
+  await quiet(k);
+  const [told, ...more] = await ends(k);
+  expect(told).toContain("cut off: the computer restarted");
+  expect([more, ran()]).toEqual([[], "x\n"]);
+});
+
+// (the turn's process is held still, so it can't take the result)
+for (const when of ["before the server's restart", "after it", "with no restart"] as const) {
+  test.concurrent("a command's result that comes " + when + " to a turn whose process dies before it takes it is told to the mon, once", async () => {
+    const { k, t, turn, open, ran } = await in_call();
+    const noted = () => until("its result with the server", () => fs.globSync(k.dir + "/mons/*/turns/*/calls.jsonl").some((file) => read(file).includes(t + "-done\\n(exit 0")));
+    const restart = async () => {
+      await k.kill();
+      await k.start();
+      await k.login();
+    };
+    process.kill(turn, "SIGSTOP");
+    if (when === "after it") {
+      await restart();
+    }
+    open();
+    await noted();
+    if (when === "before the server's restart") {
+      await restart();
+    }
+    process.kill(turn, "SIGKILL");
+
+    const why = when === "with no restart" ? DIED : /^The (server restarted|process running your turn died), cutting your turn: go on\.$/;
+    const [answered] = await until("the mon told", async () => (await notes(k)).length === 2 && notes(k));
+    await quiet(k);
+    expect(answered).toMatch(new RegExp("^Your command on box answered as your turn was cut:\n" + t + "-done\n\\(exit 0 in .* s\\)$"));
+    expect([await notes(k), await ends(k), ran()]).toEqual([[answered, expect.stringMatching(why)], [], "x\n"]);
+  }, 60e3);
+}
+
+test.concurrent("a turn the user stops stops its command, also one started before the server's restart that its process hasn't asked for since", async () => {
+  const { k, t, turn } = await in_call();
+  process.kill(turn, "SIGSTOP");
+  await k.kill();
+  await k.start();
+  await k.login();
+  expect((await k.api("POST", "/api/act?$=stop&id=" + crypto.randomUUID() + "&mon=" + k.mon)).status).toBe(200);
+
+  await until("the command stopped", () => !waiting(t));
+  process.kill(turn, "SIGKILL");
+  await quiet(k);
+  expect([(await notes(k)).filter((x) => x.startsWith("Your command")), await ends(k)]).toEqual([[], []]);
 });
 
 test.concurrent("a run timer's run the user stops is told to its mon at once, however many failures it takes to hear of one", async () => {

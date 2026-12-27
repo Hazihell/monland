@@ -61,7 +61,8 @@ export type Limited = { $: "limit"; until: number | null; limits: number; vendor
 // fail: the model's answer ended it; lost: cut off; down's off: any other
 // call on this model would fail too; error: it broke here, or was stopped
 export type Failure =
-  | { $: "fail" | "lost" | "error" | "gone" }
+  | { $: "fail" | "lost" | "error" }
+  | { $: "gone"; restarted: boolean }
   | { $: "down"; off: boolean }
   | Limited
   | { $: "signed_out"; whose: Whose };

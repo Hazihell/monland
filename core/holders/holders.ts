@@ -16,7 +16,7 @@ import { tool_def } from "../tools/tools.ts";
 import { links } from "../links/links.ts";
 import { Hold, START, type Begin, type Start } from "./hold.ts";
 import { active, command, halt, transient } from "../service/service.ts";
-import { Wire, type FromHold, type Told, type ToHold } from "../../protocol/hold.ts";
+import { Wire, type Calling, type FromHold, type Told, type ToHold } from "../../protocol/hold.ts";
 import { DATA_DIR, variables_set } from "../../lib/env.ts";
 export { Hold, START } from "./hold.ts";
 
@@ -38,7 +38,7 @@ type Runner = {
   told    : (id: string, t: Told) => () => void;
   welcome : (id: string) => void;
   gone    : (id: string, holder: Holder) => void;
-  call    : (id: string, call: string, tool: string, input: Record<string, unknown>) => void;
+  call    : (id: string, call: Calling) => void;
   took    : (id: string, call: string) => void;
   mine    : (id: string) => boolean;
   acks?   : boolean;
@@ -165,7 +165,7 @@ export namespace Holders {
       }
       then();
     } else if (msg.$ === "call") {
-      on.call(id, msg.id, msg.tool, msg.input);
+      on.call(id, msg);
     } else if (msg.$ === "took") {
       on.took(id, msg.id);
     } else if (msg.$ === "live") {
