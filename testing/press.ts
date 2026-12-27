@@ -1,0 +1,39 @@
+import type { BrowserContext, Page } from "playwright-core";
+
+export type Spot = { x: number; y: number };
+
+// clicks what is at this spot, ms after the page's next click, or after its
+// message goes or reads this. The page times it: a busy computer can't make it
+// later than a pause of the app's
+export async function click_after(page: Page, at: Spot, ms: number, when: "click" | "gone" | { reads: string }): Promise<() => Promise<void>> {
+  const timed = await page.evaluateHandle(({ at, ms, when }) => ({
+    clicked: new Promise<void>((done) => {
+      const click = () => setTimeout(() => {
+        document.elementFromPoint(at.x, at.y)?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+        done();
+      }, ms);
+      if (when === "click") {
+        window.addEventListener("click", click, { capture: true, once: true });
+        return;
+      }
+      const watch = new MutationObserver(() => {
+        const message = document.querySelector("[data-slot=toast-title]")?.textContent;
+        if (message === (when === "gone" ? undefined : when.reads)) {
+          watch.disconnect();
+          click();
+        }
+      });
+      watch.observe(document, { subtree: true, childList: true, characterData: true });
+    }),
+  }), { at, ms, when });
+  return () => timed.evaluate(({ clicked }) => clicked);
+}
+
+// the first visit's intro stays until it is pressed, however slow the page: no
+// timer of 3 s or more ever ends
+export async function intro_stays(ctx: BrowserContext): Promise<void> {
+  await ctx.addInitScript(() => {
+    const later = window.setTimeout.bind(window);
+    Object.assign(window, { setTimeout: (run: () => void, ms?: number) => (ms !== undefined && ms >= 3000 ? 0 : later(run, ms)) });
+  });
+}

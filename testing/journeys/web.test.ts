@@ -3,6 +3,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { chromium, type Browser, type Locator, type Page } from "playwright-core";
 import { get, text_of } from "../../lib/json.ts";
+import { click_after, intro_stays } from "../press.ts";
 import { chat, fake, gate, ROOT, said, SUB, tag, Monland, repo, until, waiting } from "../rig.ts";
 import { off_end, path_of } from "../scroll.ts";
 
@@ -631,10 +632,10 @@ for (const width of [390, 1440]) {
     await scroll(-1000);
     await scroll((await at(notice)).y - goal.y);
     expect((await at(notice)).y).toBeCloseTo(goal.y, 0);
+    const clicked = await click_after(page, goal, 200, "click");
     await press(goal.x, goal.y);
-    await Bun.sleep(200);
+    await clicked();
     expect((await at(first)).y).toBeCloseTo(goal.y, 0);
-    await press(goal.x, goal.y);
     await first.click({ trial: true });
     expect(sent()).toBe(0);
     await first.click();
@@ -656,17 +657,16 @@ for (const width of [390, 1440]) {
       return x;
     };
     const x = await under_x();
+    const twice = await click_after(page, x, 250, "click");
     await press(x.x, x.y);
-    await Bun.sleep(250);
-    await press(x.x, x.y);
-    await Bun.sleep(200);
-    expect(sent()).toBe(1);
+    await twice();
     await message.waitFor({ state: "detached" });
+    await first.click({ trial: true });
+    expect(sent()).toBe(1);
 
     const then = await under_x();
-    await message.waitFor({ state: "detached" });
-    await press(then.x, then.y);
-    await Bun.sleep(200);
+    await (await click_after(page, then, 200, "gone"))();
+    await first.click({ trial: true });
     expect(sent()).toBe(2);
     await first.click();
     await until("a yes that counts", () => sent() === 3);
@@ -674,7 +674,7 @@ for (const width of [390, 1440]) {
   });
 
   test.concurrent("a press on the X of a message that a shorter one has just taken the place of gives no yes to the change under it, at " + width + " px", async () => {
-    const { k, page, yes, at, press, scroll } = await two_asked(width, "A long note. ".repeat(width < 1000 ? 40 : 150));
+    const { k, page, yes, at, scroll } = await two_asked(width, "A long note. ".repeat(width < 1000 ? 40 : 150));
     const [first, second] = [yes.first(), yes.nth(1)];
     let why = "A long message, so that its X stands to the far right of where the X of the shorter one that takes its place will be.";
     let answered = 0;
@@ -692,10 +692,10 @@ for (const width of [390, 1440]) {
     await until("the yeses awake", () => second.evaluate((el) => !el.hasAttribute("data-disabled")));
     expect((await at(first)).y).toBeCloseTo(x.y, 0);
     why = "Short.";
+    const clicked = await click_after(page, x, 0, { reads: "Short." });
     await second.evaluate((el: HTMLElement) => el.click());
-    await page.getByText("Short.").waitFor();
-    await press(x.x, x.y);
-    await Bun.sleep(200);
+    await clicked();
+    await first.click({ trial: true });
     expect(answered).toBe(2);
     await first.click();
     await until("a yes that counts", () => answered === 3);
@@ -733,6 +733,7 @@ test.concurrent("a second press on the editor's Save, or the press that skips th
   await k.api("POST", "/api/mons/" + k.mon + "/todo", { action: "add", items: [{ text: "Sign in", spec: { lines: ["It is free."] } }] });
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   await ctx.addCookies([{ name: "monland", value: k.cookie.slice("monland=".length), url: k.url }]);
+  await intro_stays(ctx);
   const page = await ctx.newPage();
   let sent = 0;
   await page.route("**/todo/answer", (route) => {
@@ -759,9 +760,14 @@ test.concurrent("a second press on the editor's Save, or the press that skips th
   const over = await box(save);
   const [x, y] = [(Math.max(over.left, under.left) + Math.min(over.right, under.right)) / 2, (Math.max(over.top, under.top) + Math.min(over.bottom, under.bottom)) / 2];
   expect([y > over.top && y < over.bottom, y > under.top && y < under.bottom]).toEqual([true, true]);
+  // a slow page is long done moving the editor away before it takes it as gone
+  const editor = page.locator("[data-slot=drawer-popup]");
+  await page.addStyleTag({ content: "[data-slot=drawer-popup] { transition: transform 300ms, height 60s !important; }" });
+  const clicked = await click_after(page, { x, y }, 1000, "click");
   await page.touchscreen.tap(x, y);
-  await Bun.sleep(300);
-  await page.touchscreen.tap(x, y);
+  await clicked();
+  expect(await editor.count()).toBe(1);
+  await editor.evaluate((el) => el.getAnimations().forEach((a) => a.finish()));
   await save.waitFor({ state: "detached" });
   await approve.click({ trial: true });
   expect(sent).toBe(0);

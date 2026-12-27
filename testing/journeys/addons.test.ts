@@ -5,6 +5,7 @@ import { chromium, type Browser, type BrowserContextOptions, type Locator, type 
 import type { MonId } from "../../lib/ids.ts";
 import type { Card, FromAddon } from "../../protocol/addon.ts";
 import { commit, example, kept, pids } from "../addons.ts";
+import { click_after, intro_stays, type Spot } from "../press.ts";
 import { chat, fake, Monland, said, tag, until } from "../rig.ts";
 import { off_end, path_of } from "../scroll.ts";
 
@@ -134,8 +135,6 @@ test.concurrent("a double click answers one question, not the one of another mon
   await k.kill();
 });
 
-type Spot = { x: number; y: number };
-
 async function middle(what: Locator): Promise<Spot> {
   const box = await what.boundingBox();
   return box === null ? { x: 0, y: 0 } : { x: box.x + box.width / 2, y: box.y + box.height / 2 };
@@ -153,6 +152,9 @@ async function four_asked(width: number, height = 844, seen = ["monland.intro", 
   const ctx = await browser.newContext(phone ? { ...PHONE, viewport: { width, height } } : { viewport: { width, height } });
   await ctx.addCookies([{ name: "monland", value: k.cookie.slice("monland=".length), url: k.url }]);
   await ctx.addInitScript((keys) => keys.forEach((x) => localStorage.setItem(x, "1")), seen);
+  if (!seen.includes("monland.intro")) {
+    await intro_stays(ctx);
+  }
   const page = await ctx.newPage();
   page.setDefaultTimeout(15000);
   const answers = { sent: 0, why: "Refused." };
@@ -203,15 +205,13 @@ for (const width of [390, 1440]) {
       await page.getByRole("button", { name: "Send" }).click();
       await page.getByText("A file didn't upload: remove it, then send.").waitFor();
       const x = await x_over_yes(page);
-      if (pressed === "twice on the X of a message") {
+      const twice = pressed === "twice on the X of a message";
+      const clicked = await click_after(page, x, 250, twice ? "click" : "gone");
+      if (twice) {
         await press(x);
-        await Bun.sleep(250);
-      } else {
-        await page.waitForFunction(() => document.querySelector("[data-slot=toast]") === null);
-        await Bun.sleep(200);
       }
-      await press(x);
-      await Bun.sleep(200);
+      await clicked();
+      await last.click({ trial: true });
       expect(answers.sent).toBe(0);
       await last.click();
       await until("a yes that counts", () => answers.sent === 1);
@@ -220,17 +220,17 @@ for (const width of [390, 1440]) {
   }
 
   test.concurrent("a press on the X of a message that a shorter one has just taken the place of gives no yes to the question under it, at " + width + " px", async () => {
-    const { k, page, press, answers, last, no } = await four_asked(width, width < 1000 ? 844 : 700);
+    const { k, page, answers, last, no } = await four_asked(width, width < 1000 ? 844 : 700);
     answers.why = "A long message, so that its X stands to the far right of where the X of the shorter one that takes its place will be.";
     await no.click();
     await page.getByText(answers.why).waitFor();
     await no.click({ trial: true });
     const x = await x_over_yes(page);
     answers.why = "Short.";
+    const clicked = await click_after(page, x, 0, { reads: "Short." });
     await no.evaluate((el: HTMLElement) => el.click());
-    await page.getByText("Short.").waitFor();
-    await press(x);
-    await Bun.sleep(200);
+    await clicked();
+    await last.click({ trial: true });
     expect(answers.sent).toBe(2);
     await last.click();
     await until("a yes that counts", () => answers.sent === 3);
@@ -268,9 +268,9 @@ test.concurrent("a second press on Save in the todo page's editor, or one as it 
     return at;
   };
   const twice = await save_over_yes();
+  const clicked = await click_after(page, twice, 300, "click");
   await press(twice);
-  await Bun.sleep(300);
-  await press(twice);
+  await clicked();
   await save.waitFor({ state: "detached" });
   await last.click({ trial: true });
   expect(answers.sent).toBe(0);
@@ -281,10 +281,9 @@ test.concurrent("a second press on Save in the todo page's editor, or one as it 
   });
   const slow = await save_over_yes();
   await page.getByRole("textbox", { name: "Its topic" }).fill("Shop");
+  const again = await click_after(page, slow, 1200, "click");
   await press(slow);
-  await page.waitForFunction(() => document.querySelector("[data-slot=drawer-popup]:not([data-ending-style])") === null);
-  await Bun.sleep(150);
-  await press(slow);
+  await again();
   await save.waitFor({ state: "detached" });
   await last.click({ trial: true });
   expect(answers.sent).toBe(0);
@@ -301,9 +300,9 @@ test.concurrent("a second press beside the mon's menu on a phone gives no yes to
   await page.getByRole("button", { name: /^Monland(,|$)/ }).click();
   await menu.waitFor();
   await until("the menu in its place", () => menu.evaluate((el) => el.getAnimations().length === 0));
+  const clicked = await click_after(page, beside, 250, "click");
   await press(beside);
-  await Bun.sleep(250);
-  await press(beside);
+  await clicked();
   await menu.waitFor({ state: "detached" });
   await last.click({ trial: true });
   expect(answers.sent).toBe(0);

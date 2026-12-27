@@ -13,7 +13,7 @@ import {
   DrawerTitle, Field, FieldGroup, FieldLabel, Input, InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput, Item, ItemContent, ItemDescription, Textarea,
 } from "./kit/kit.ts";
 import { useMedia } from "./media.ts";
-import { faded, note } from "./monland.ts";
+import { note, useMonland } from "./monland.ts";
 import { Answers, ToChat, Words } from "./Waiting.tsx";
 
 type Send = (args: Record<string, unknown>) => Promise<boolean>;
@@ -99,30 +99,37 @@ export function draft_of(i: Todo): Draft {
   return { id: i.id, text: i.text, topic: i.topic ?? "" };
 }
 
+// in the tree for as long as the editor is, its way out too
+function OnScreen(): null {
+  useEffect(() => {
+    useMonland.setState({ editing: true });
+    return () => useMonland.setState({ editing: false });
+  }, []);
+  return null;
+}
+
 export function Edit({ open, draft, set, items, send, close, closed, removed }: { open: boolean; draft: Draft; set: (d: Draft) => void; items: Todo[]; send: Send; close: () => void; closed?: () => void; removed?: () => void }): ReactNode {
   const box = useRef<HTMLTextAreaElement>(null);
   const last = useRef<HTMLInputElement | HTMLTextAreaElement>(null);
   const id = useId();
   const roomy = useMedia(ROOMY);
   const item = items.find((i) => i.id === draft.id);
-  // it lets a press through from the moment it starts to go
-  const shut = () => { faded(); close(); };
   const save = async () => {
     if (draft.text.trim() === "") {
       return;
     }
     const same = item !== undefined && draft.text.trim() === item.text && draft.topic.trim() === (item.topic ?? "");
     if (same || (await send({ action: "update", items: [{ id: draft.id, text: draft.text, topic: draft.topic }] }))) {
-      shut();
+      close();
     }
   };
   const remove = async () => {
     if (await send({ action: "remove", ids: [draft.id] })) {
-      shut();
+      close();
       removed?.();
     }
   };
-  const shown = { open, onOpenChange: (on: boolean) => on || shut(), onOpenChangeComplete: (on: boolean) => { if (!on) { faded(); closed?.(); } } };
+  const shown = { open, onOpenChange: (on: boolean) => on || close(), onOpenChangeComplete: (on: boolean) => on || closed?.() };
   useEffect(() => {
     if (!open) {
       last.current = null;
@@ -143,6 +150,7 @@ export function Edit({ open, draft, set, items, send, close, closed, removed }: 
   const submit = (ev: SyntheticEvent) => { ev.preventDefault(); void save(); };
   const fields = (
     <>
+      <OnScreen />
       <Field>
         <FieldLabel htmlFor={id + "text"}>Item</FieldLabel>
         <Textarea ref={box} id={id + "text"} className="min-h-11 py-2" value={draft.text} rows={1} maxLength={500} aria-label="The item" enterKeyHint="done" onFocus={used} onChange={(ev) => set({ ...draft, text: ev.target.value })} onKeyDown={(ev) => { if (ev.key === "Enter" && !ev.nativeEvent.isComposing) { ev.preventDefault(); ev.currentTarget.form?.requestSubmit(); } }} />
@@ -157,7 +165,7 @@ export function Edit({ open, draft, set, items, send, close, closed, removed }: 
   const buttons = (
     <>
       {item?.spec === undefined ? <Hint text="Remove">{trash}</Hint> : <Ask hint="Remove" title="Remove this item?" about="Its spec goes with it, its results and older versions too." verb="Remove" yes={() => void remove()}>{trash}</Ask>}
-      <Button variant="outline" size="lg" onClick={shut}>Cancel</Button>
+      <Button variant="outline" size="lg" onClick={close}>Cancel</Button>
       <Button type="submit" size="lg" disabled={draft.text.trim() === ""}>Save</Button>
     </>
   );
