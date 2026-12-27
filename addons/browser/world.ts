@@ -130,7 +130,6 @@ function injected(): World {
   let [looked_at, looked_before, look_took] = [0, 0, 0];
   let group: Element | null = null;
   let captchas: Element[] = [];
-  let approvals: Element[] = [];
   const named = new WeakMap<Element, string>();
   let marked_at: Element | null = null;
   let rows = new Set<Element>();
@@ -344,7 +343,6 @@ function injected(): World {
     return [
       ...(field === undefined ? [] : [{ ask: named.get(field) ?? "", el: field }]),
       ...captchas.slice(0, 1).map((el) => ({ ask: "captcha", el })),
-      ...approvals.slice(0, 1).map((el) => ({ ask: "approval", el })),
     ];
   };
 
@@ -399,19 +397,20 @@ function injected(): World {
     const parts = [...outer.querySelectorAll("*")].filter((el) => (el.matches(DRAWN) || says(el)) && seen(el));
     return parts.length === 0 ? rect(outer.getBoundingClientRect()) : joined(parts);
   };
-  const approvals_in = (page: Element): Element[] => {
-    const matching = [...page.querySelectorAll("*")].filter((el) => APPROVE.test(el.textContent.replace(/\s+/g, " ")) && seen(el));
-    return matching.filter((el) => !matching.some((x) => x !== el && el.contains(x)));
-  };
   // whatever isn't surely the site's own may be what the user needs
-  const approval_in = (page: Element, asks: Element[]): Rect => {
-    const { top } = (asks.at(0) ?? page).getBoundingClientRect();
+  const approval_in = (page: Element): Rect => {
+    const matching = [...page.querySelectorAll("*")].filter((el) => APPROVE.test(el.textContent.replace(/\s+/g, " ")) && seen(el));
+    const asks = matching.filter((el) => !matching.some((x) => x !== el && el.contains(x)));
+    const { top, bottom } = (asks.at(0) ?? page).getBoundingClientRect();
+    if (bottom > innerHeight) {
+      return { x: 0, y: 0, w: innerWidth, h: innerHeight };
+    }
     const sites = all(SITES_FRAME).filter((el) => !asks.some((x) => el.contains(x)) && (el.querySelector(PRESS) === null || el.getBoundingClientRect().bottom <= top));
     const only_holds = (el: Element) => !says(el) && [...asks, ...sites].some((x) => x !== el && holds(el, x));
     const { x, y, w, h } = joined([asks.at(0) ?? page, ...all("*").filter((el) => seen(el) && !only_holds(el) && !sites.some((x) => holds(x, el)))]);
     // the message is in view as the sheet opens, whatever stands above it
     const from = Math.max(y, top - innerHeight * LEAD);
-    return { x, y: from, w, h: y + h - from };
+    return { x, y: from, w, h: Math.min(y + h, innerHeight) - from };
   };
 
   const record = (frame_began = performance.now()): void => {
@@ -658,10 +657,8 @@ function injected(): World {
       captchas.map((el) => rect(el.getBoundingClientRect())).forEach((r) => needs.push({ kind: "captcha", rect: r, all: r }));
       group ??= captchas.at(0) ?? null;
       const text = window === top && needs.length === 0 && inputs.length === 0 ? document.body?.innerText ?? "" : "";
-      const approves = text.length < 1500 && APPROVE.test(text);
-      approvals = approves ? approvals_in(document.body) : [];
-      if (approves) {
-        needs.push({ kind: "approval", rect: drawn_in(document.body), all: approval_in(document.body, approvals) });
+      if (text.length < 1500 && APPROVE.test(text)) {
+        needs.push({ kind: "approval", rect: drawn_in(document.body), all: approval_in(document.body) });
       }
       const signs_in = needs.length > 0 ? undefined : inputs.find((el) => (kind_of(el) === "email" || (el.getAttribute("autocomplete") ?? "").includes("username")) && SIGN_IN.test([location.pathname, document.title, words_in(form_around([el]))].join(" / ")));
       const before = new Set(touch);

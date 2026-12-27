@@ -522,6 +522,30 @@ async function box_of(what: Locator): Promise<{ x: number; y: number; width: num
   return await what.boundingBox({ timeout: 1000 }).catch(() => null) ?? { x: 0, y: 0, width: 0, height: 0 };
 }
 
+// from which to which of the page's own pixels on the screen the user sees
+async function sees_of(screen: Locator): Promise<number[]> {
+  return await screen.locator("img").evaluate((el) => {
+    const [all, seen] = [el, el.parentElement?.parentElement ?? el].map((x) => x.getBoundingClientRect());
+    return [seen.top - all.top, seen.bottom - all.top].map((y) => (y * 390) / all.width);
+  });
+}
+
+async function swipe_up(page: Page, screen: Locator, by: number): Promise<void> {
+  const cdp = await page.context().newCDPSession(page);
+  const { x, y, width, height } = await screen.locator("img").evaluate((el) => (el.parentElement?.parentElement ?? el).getBoundingClientRect().toJSON() as Record<"x" | "y" | "width" | "height", number>);
+  const touch = async (type: "touchStart" | "touchMove" | "touchEnd", gone = 0) => await cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x: x + width / 2, y: y + (height + by) / 2 - by * gone }] });
+  await touch("touchStart");
+  for (let n = 1; n <= 20; n++) {
+    await touch("touchMove", n / 20);
+    await Bun.sleep(16);
+  }
+  await touch("touchEnd");
+  await Bun.sleep(1200);
+}
+
+const TELLS_PLACE = "<script>const told=()=>{const r=words.getBoundingClientRect();tell('words '+[innerWidth,r.top,r.bottom]);tell('y '+scrollY)};addEventListener('resize',told);addEventListener('scroll',told)</script>";
+const place_in = (did: string[], what: "words" | "y") => did.findLast((x) => x.startsWith(what + " "))?.slice(what.length + 1).split(",").map(Number) ?? [];
+
 const APPROVE = "<main style='padding:24px'><h1 id=words>Open the app\n on your phone</h1><p>Then enter this code there.</p><div style='margin-top:70px;font-size:32px'>WDJB-MJHT</div></main>";
 
 for (const [what, body] of [
@@ -529,29 +553,116 @@ for (const [what, body] of [
   ["a tall page", APPROVE + "<p style='height:1500px'>How it works</p>"],
   ["a tall page with a drawing over its message", "<div style='height:640px;background:#cde'></div>" + APPROVE + "<p style='height:1500px'>How it works</p>"],
   ["a page with its message at its end", "<div style='height:640px;background:#cde'></div><main style='padding:24px'><h1 id=words>Open the app on your phone</h1><p>Then come back here.</p></main>"],
-  ["a page with its message under the first screen", "<div style='height:1200px;background:#cde'></div>" + APPROVE + "<p style='height:1500px'>How it works</p>"],
   ["a page with a chat bubble", APPROVE + "<div style='position:fixed;right:16px;bottom:16px;width:56px;height:56px;background:#26c'></div>"],
   ["a page with a cookie bar", APPROVE + "<div style='position:fixed;left:0;right:0;bottom:0;padding:16px;background:#eee'>We use cookies.<button>Fine</button></div>"],
 ] as const) {
   test.concurrent("the sheet opens with an approval's message in view: " + what, async () => {
-    const site = tells(body + "<script>const told=()=>{const r=words.getBoundingClientRect();tell('words '+[innerWidth,r.top,r.bottom])};addEventListener('resize',told);addEventListener('scroll',told)</script>");
+    const site = tells(body + TELLS_PLACE);
     const { k, screen, sheet } = await given(site.at);
     await sheet();
-    const img = screen.locator("img");
-    await img.waitFor();
-    await until("the page at a phone's size", () => site.did.some((did) => did.startsWith("words 390,")));
+    await screen.locator("img").waitFor();
+    await until("the page at a phone's size", () => place_in(site.did, "words")[0] === 390);
     await Bun.sleep(4000);
-    const [, top, bottom] = site.did.findLast((did) => did.startsWith("words "))?.slice(6).split(",").map(Number) ?? [];
-    const [from, to] = await img.evaluate((el) => {
-      const [all, seen] = [el, el.parentElement?.parentElement ?? el].map((x) => x.getBoundingClientRect());
-      return [seen.top - all.top, seen.bottom - all.top].map((y) => (y * 390) / all.width);
-    });
+    const [, top, bottom] = place_in(site.did, "words");
+    const [from, to] = await sees_of(screen);
     expect(from).toBeLessThanOrEqual(top);
     expect(to).toBeGreaterThanOrEqual(bottom);
     await k.kill();
     await site.stop();
   }, 60000);
 }
+
+test.concurrent("an approval's message under the first screen leaves the page at its top, and swipes in the sheet reach it", async () => {
+  const site = tells("<div style='height:1200px;background:#cde'></div>" + APPROVE + "<p style='height:1500px'>How it works</p>" + TELLS_PLACE);
+  const { k, page, screen, sheet } = await given(site.at);
+  await sheet();
+  await screen.locator("img").waitFor();
+  await until("the page at a phone's size", () => place_in(site.did, "words")[0] === 390);
+  await Bun.sleep(4000);
+  expect((await sees_of(screen))[0]).toBeCloseTo(0, 0);
+  expect(place_in(site.did, "y")).toEqual([0]);
+  await until("the message in view", async () => {
+    await swipe_up(page, screen, 300);
+    const [[, top, bottom], [from, to]] = [place_in(site.did, "words"), await sees_of(screen)];
+    return from <= top && bottom <= to;
+  });
+  await k.kill();
+  await site.stop();
+}, 60000);
+
+test.concurrent("an approval page stays where the user swiped it as its message goes and comes back", async () => {
+  const site = tells(APPROVE + "<p style='height:1500px'>How it works</p>" + TELLS_PLACE + "<script>const says=words.textContent;setInterval(()=>{words.textContent='Checking';setTimeout(()=>{words.textContent=says;tell('back')},500)},4000)</script>");
+  const { k, page, screen, sheet } = await given(site.at);
+  await sheet();
+  await screen.locator("img").waitFor();
+  await until("the page swiped down", async () => {
+    await swipe_up(page, screen, 200);
+    return place_in(site.did, "y")[0] > 400;
+  });
+  const stood = [place_in(site.did, "y"), await sees_of(screen)];
+  site.did.push("swiped");
+  await until("the message back twice", () => site.did.slice(site.did.lastIndexOf("swiped")).filter((did) => did === "back").length >= 2);
+  await Bun.sleep(1000);
+  expect([place_in(site.did, "y"), await sees_of(screen)]).toEqual(stood);
+  await k.kill();
+  await site.stop();
+}, 60000);
+
+const HOURS = "<footer><p id=words>Open Monday to Friday, 9 to 18. Phone 555 0100</p></footer>";
+const CLINIC = "<header>Example Clinic</header><main><button onclick=\"location='/two'\">Our doctors</button>" + "<p style='height:50px'>We are near the old market.</p>".repeat(16) + "</main>" + HOURS + TELLS_PLACE + "<script>if(location.pathname==='/no-hours')words.textContent='Welcome';addEventListener('load',()=>tell('at '+location.pathname))</script>";
+
+for (const [when, first] of [["as the user takes control of it", "/"], ["as the user goes to it by a link", "/no-hours"]] as const) {
+  test.concurrent("a page with its opening hours at its end stays at its top " + when, async () => {
+    const site = tells(CLINIC);
+    const [k, t] = [await Monland.up(), tag()];
+    await up(k);
+    const page = await phone(k);
+    await does(t, ["open", { url: site.at + first }]);
+    await k.tell(t);
+    const host = new URL(site.at).host;
+    await page.getByRole("button", { name: "Browsing " + host }).tap();
+    await page.getByRole("group", { name: "Browsing " + host, exact: true }).getByRole("button", { name: "Take control" }).tap();
+    const { screen } = on_phone(page);
+    await screen.locator("img").waitFor();
+    await until("the page at a phone's size", () => place_in(site.did, "words")[0] === 390);
+    if (first === "/no-hours") {
+      await Bun.sleep(2000);
+      const { x, y } = await box_of(screen.locator("img"));
+      await page.touchscreen.tap(x + 195, y + 40);
+      await until("the next page", () => site.did.includes("at /two"));
+    }
+    await Bun.sleep(3000);
+    expect(place_in(site.did, "y")).toEqual([0]);
+    await k.kill();
+    await site.stop();
+  }, 60000);
+}
+
+test.concurrent("a page with its opening hours at its end opens at its top when the mon needs something else there", async () => {
+  const site = tells(CLINIC);
+  const { k, screen, sheet } = await given(site.at);
+  await sheet();
+  await screen.locator("img").waitFor();
+  await until("the page at a phone's size", () => place_in(site.did, "words")[0] === 390);
+  await Bun.sleep(4000);
+  expect(place_in(site.did, "y")).toEqual([0]);
+  expect((await sees_of(screen))[0]).toBeCloseTo(0, 0);
+  await k.kill();
+  await site.stop();
+}, 60000);
+
+test.concurrent("a short page with its opening hours on the first screen has its top within reach of a swipe in the sheet", async () => {
+  const site = tells("<main><h1>Choose a delivery time</h1>" + "<button>Morning</button>".repeat(10) + "</main>" + HOURS + TELLS_PLACE);
+  const { k, page, screen, sheet } = await given(site.at);
+  await sheet();
+  await screen.locator("img").waitFor();
+  await Bun.sleep(4000);
+  await swipe_up(page, screen, -300);
+  await swipe_up(page, screen, -300);
+  expect((await sees_of(screen))[0]).toBeCloseTo(0, 0);
+  await k.kill();
+  await site.stop();
+}, 60000);
 
 const PUZZLE = "<div style='width:900px;height:1px'></div><div class=captcha style='position:absolute;left:45px;top:500px;width:300px;height:180px;background:#eee'><h2 style='margin:0;padding:10px;height:60px'>Slide to complete the puzzle</h2><div id=knob style='position:absolute;left:4px;bottom:8px;width:48px;height:40px;background:#26c;touch-action:none'></div></div><script>"
   + "addEventListener('scrollend',()=>tell('at '+Math.round(scrollX/20)*20));let from=null;knob.onmousedown=e=>{from=e.clientX};onmousemove=e=>{if(from!==null)knob.style.left=4+Math.max(0,Math.min(240,e.clientX-from))+'px'};onmouseup=()=>{tell('knob '+Math.round(parseFloat(knob.style.left)/20));from=null}</script>";
