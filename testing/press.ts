@@ -40,6 +40,23 @@ export async function message_stays(page: Page): Promise<() => Promise<void>> {
   return () => kept.evaluate(({ later }) => { window.setTimeout = later; });
 }
 
+// every press from now on comes at one moment, as those of a double press do,
+// however slow the computer, until the function it gives has come back
+export async function double_press_lasts(page: Page): Promise<() => Promise<void>> {
+  const held = await page.evaluateHandle(() => {
+    const [at, now] = [performance.now(), performance.now.bind(performance)];
+    const stamp = Object.getOwnPropertyDescriptor(Event.prototype, "timeStamp") ?? {};
+    Object.defineProperty(Event.prototype, "timeStamp", { configurable: true, get: () => at });
+    performance.now = () => at;
+    return { over: async () => {
+      Object.defineProperty(Event.prototype, "timeStamp", stamp);
+      performance.now = now;
+      await new Promise((ok) => setTimeout(ok, at + 650 - now()));
+    } };
+  });
+  return () => held.evaluate(({ over }) => over());
+}
+
 // the first visit's intro stays until it is pressed, however slow the page: no
 // timer of 3 s or more ever ends
 export async function intro_stays(ctx: BrowserContext): Promise<void> {

@@ -13,6 +13,7 @@ import { useMedia } from "./media.ts";
 import { note, useMonland } from "./monland.ts";
 import { Place } from "./Rows.tsx";
 import { Screen } from "./Screen.tsx";
+import { counts } from "./settled.ts";
 import { draft_of, value_of, ValueField, type Draft } from "./ValueField.tsx";
 import { uuid } from "./view.ts";
 
@@ -54,7 +55,9 @@ function Shown({ addon, opening, card, step, pressed, ...typing }: ShownCard & T
   const sent = useRef(Promise.resolve(true));
   const pressing = useRef(false);
   const fields = card.blocks.flatMap((b) => (b.$ === "inputs" ? b.fields : []));
-  const main = card.blocks.flatMap((b) => (b.$ === "buttons" ? b.buttons : [])).find((b) => b.look === "main");
+  const buttons = card.blocks.flatMap((b) => (b.$ === "buttons" ? b.buttons : []));
+  const main = buttons.find((b) => b.look === "main");
+  const names = (what: string) => JSON.stringify([opening, fields.map((f) => f.key), buttons.map((b) => b.action), what]);
   const at = "/api/addons/" + addon + "/cards/" + card.key;
   const id = id_of({ addon, opening, card });
   const press = async (action: string, then = () => {}) => {
@@ -78,7 +81,7 @@ function Shown({ addon, opening, card, step, pressed, ...typing }: ShownCard & T
     }
   };
   const button = (b: Press) => (
-    <Button key={b.action} type={b === main ? "submit" : "button"} variant={LOOK[b.look]} className="h-auto min-h-10 max-w-full py-1 whitespace-normal wrap-anywhere" disabled={busy} onClick={b === main ? undefined : () => void press(b.action)}>{b.label}</Button>
+    <Button key={b.action} type={b === main ? "submit" : "button"} variant={LOOK[b.look]} className="h-auto min-h-10 max-w-full py-1 whitespace-normal wrap-anywhere" disabled={busy} data-press={names(b.action)} onClick={(ev) => (!counts(ev) ? ev.preventDefault() : b !== main && void press(b.action))}>{b.label}</Button>
   );
   const live = (b: Picture, fill?: Fill, under?: ReactNode) => <Live key={opening} at={at} opening={opening} title={card.title} block={b} sent={sent} pressing={pressing} fill={fill} under={under} {...typing} />;
   const block = (b: Block): ReactNode => {
@@ -90,7 +93,7 @@ function Shown({ addon, opening, card, step, pressed, ...typing }: ShownCard & T
       case "live": return live(b);
     }
   };
-  const form = (inside: ReactNode) => <form className="contents" autoComplete="off" onSubmit={(ev) => { ev.preventDefault(); main !== undefined && !busy && void press(main.action); }}>{inside}</form>;
+  const form = (inside: ReactNode) => <form className="contents" autoComplete="off" onKeyDown={(ev) => ev.key === "Enter" && ev.repeat && ev.preventDefault()} onSubmit={(ev) => { ev.preventDefault(); main !== undefined && !busy && void press(main.action); }}>{inside}</form>;
   const contents = (all: Block[]) => all.map((b, k) => <CardContent key={b.$ + all.slice(0, k).filter((x) => x.$ === b.$).length}>{block(b)}</CardContent>);
   const wrong = why === "" ? null : <CardContent><FieldError>{why}</FieldError></CardContent>;
   const picture = card.blocks.find((b) => b.$ === "live");
@@ -109,7 +112,7 @@ function Shown({ addon, opening, card, step, pressed, ...typing }: ShownCard & T
       <Card size="sm" role="group" aria-label={title}>
         <CardHeader><CardTitle className="text-lg text-pretty wrap-anywhere">{title}</CardTitle></CardHeader>
         {contents(texts.filter((b) => b.text !== ""))}
-        <CardContent><Button size="lg" className="w-full" onClick={() => step.show(id)}>Open</Button></CardContent>
+        <CardContent><Button size="lg" className="w-full" data-press={names("")} onClick={(ev) => counts(ev) && step.show(id)}>Open</Button></CardContent>
         {step.open !== id ? null : (
           <Screen place={place} what={texts.slice(0, 1).map(block)} over={JSON.stringify([over.map((b) => (b.$ === "buttons" ? b.buttons.map((x) => x.action) : b.$)), why, busy && over.length > 0])} busy={busy} full={full} fill={card.waits ? (on) => step.fill(id, on) : null} done={() => void press(done, () => step.hide(id))} hide={() => step.hide(id)}>
             {(fill) => form(<>{row(over, wrong)}{live(picture, fill, fill.keyboard ? null : row(under))}</>)}

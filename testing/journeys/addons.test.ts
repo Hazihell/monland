@@ -5,8 +5,8 @@ import { chromium, type Browser, type BrowserContextOptions, type Locator, type 
 import type { MonId } from "../../lib/ids.ts";
 import type { Card, FromAddon } from "../../protocol/addon.ts";
 import { commit, example, kept, pids } from "../addons.ts";
-import { click_after, intro_stays, message_stays, type Spot } from "../press.ts";
-import { chat, fake, Monland, said, tag, until } from "../rig.ts";
+import { click_after, double_press_lasts, intro_stays, message_stays, type Spot } from "../press.ts";
+import { chat, fake, Monland, ROOT, said, tag, until } from "../rig.ts";
 import { off_end, path_of } from "../scroll.ts";
 
 let browser: Browser;
@@ -62,8 +62,11 @@ async function works_and_stands_still(button: Locator): Promise<void> {
     const was = await button.boundingBox();
     await Bun.sleep(100);
     return await button.isEnabled() && Bun.deepEquals(await button.boundingBox(), was);
-  });
+  }, 5000);
 }
+
+// one spot pressed for two things: a second press any sooner is a double one's
+const APART_MS = 650;
 
 async function press(button: Locator): Promise<void> {
   await works_and_stands_still(button);
@@ -181,7 +184,23 @@ async function four_asked(width: number, height = 844, seen = ["monland.intro", 
     await awake(last.getByRole("button", { name: "Yes" }));
   }
   const press = (at: Spot) => (phone ? page.touchscreen.tap(at.x, at.y) : page.mouse.click(at.x, at.y));
-  return { k, page, press, answers, last: last.getByRole("button", { name: "Yes" }), no: last.getByRole("button", { name: "No" }) };
+  const yes = last.getByRole("button", { name: "Yes" });
+  const yes_counts = async (sent: number) => {
+    // a press before the page has drawn the move is refused, as it should be
+    await yes.evaluate(async (el) => {
+      el.scrollIntoView({ block: "center" });
+      await new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)));
+    });
+    const at = await awake(yes);
+    await press(at);
+    await until("a yes that counts", async () => {
+      if (answers.sent !== sent) {
+        throw new Error("sent " + answers.sent + ", at the press is " + await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest("button, [role]")?.outerHTML.slice(0, 600) ?? "nothing", at));
+      }
+      return true;
+    }, 5000);
+  };
+  return { k, page, press, answers, last: yes, no: last.getByRole("button", { name: "No" }), yes_counts };
 }
 
 // where the X of the message on screen is, the chat scrolled until a
@@ -214,7 +233,7 @@ async function x_over_yes(page: Page): Promise<Spot> {
 for (const width of [390, 1440]) {
   for (const pressed of ["twice on the X of a message", "just after a message went by itself"]) {
     test.concurrent("a press " + pressed + " gives no yes to the question under it, at " + width + " px", async () => {
-      const { k, page, press, answers, last } = await four_asked(width, 900);
+      const { k, page, press, answers, last, yes_counts } = await four_asked(width, 900);
       await page.route("**/api/media?*", (route) => route.abort());
       await page.locator("input[type=file]").setInputFiles({ name: "a.txt", mimeType: "text/plain", buffer: Buffer.from("a") });
       await page.getByText("Could not upload").waitFor();
@@ -227,16 +246,15 @@ for (const width of [390, 1440]) {
         await press(x);
       }
       await clicked();
-      await last.click({ trial: true });
+      await awake(last);
       expect(answers.sent).toBe(0);
-      await press(await awake(last));
-      await until("a yes that counts", () => answers.sent === 1);
+      await yes_counts(1);
       await k.kill();
     });
   }
 
   test.concurrent("a press on the X of a message that a shorter one has just taken the place of gives no yes to the question under it, at " + width + " px", async () => {
-    const { k, page, press, answers, last, no } = await four_asked(width, width < 1000 ? 844 : 700);
+    const { k, page, answers, last, no, yes_counts } = await four_asked(width, width < 1000 ? 844 : 700);
     answers.why = "A long message, so that its X stands to the far right of where the X of the shorter one that takes its place will be.";
     const goes = await message_stays(page);
     await no.click();
@@ -248,10 +266,9 @@ for (const width of [390, 1440]) {
     const clicked = await click_after(page, x, 0, { reads: "Short." });
     await no.evaluate((el: HTMLElement) => el.click());
     await clicked();
-    await last.click({ trial: true });
+    await awake(last);
     expect(answers.sent).toBe(2);
-    await press(await awake(last));
-    await until("a yes that counts", () => answers.sent === 3);
+    await yes_counts(3);
     await k.kill();
   });
 }
@@ -284,7 +301,7 @@ for (const width of [390, 1440]) {
   });
 
   test.concurrent("the press that takes the chat to its latest messages, and a second one, give no answer to the question that slides in, at " + width + " px", async () => {
-    const { k, page, press, answers, last } = await four_asked(width, width < 1000 ? 844 : 500);
+    const { k, page, press, answers, last, yes_counts } = await four_asked(width, width < 1000 ? 844 : 500);
     const always = page.getByRole("group", { name: "Post d?" }).getByRole("button", { name: "Always" });
     const under = await always.boundingBox();
     await page.mouse.move(width / 2, 300);
@@ -302,15 +319,14 @@ for (const width of [390, 1440]) {
     const clicked = await click_after(page, phone ? both : { x: under.x + under.width / 2, y: under.y + under.height / 2 }, 500, "click");
     await press(phone ? both : await middle(latest));
     await clicked();
-    const later = await awake(last);
+    await awake(last);
     expect(answers.sent).toBe(0);
-    await press(later);
-    await until("a yes that counts", () => answers.sent === 1);
+    await yes_counts(1);
     await k.kill();
   });
 
   test.concurrent("a second press on a skill picked from the list above the message field gives no answer to the question under it, at " + width + " px", async () => {
-    const { k, page, press, answers, last } = await four_asked(width);
+    const { k, page, press, answers, last, yes_counts } = await four_asked(width);
     await k.device("box", {}, Object.fromEntries(Array.from({ length: 9 }, (_, n) => ["skill" + n, "What it does."])));
     const field = page.getByRole("textbox", { name: "Message Monland" });
     await field.fill("/");
@@ -321,29 +337,263 @@ for (const width of [390, 1440]) {
     await press(at);
     await clicked();
     expect(await field.inputValue()).toStartWith("/skill");
-    const later = await awake(last);
+    await awake(last);
     expect(answers.sent).toBe(0);
-    await press(later);
-    await until("a yes that counts", () => answers.sent === 1);
+    await yes_counts(1);
     await k.kill();
   });
 }
 
+// a card of the addon at the chat's end, and a question under it if there is one
+async function card_shown(width: number, blocks: Card["blocks"], question = false, waits = false) {
+  const k = await Monland.up();
+  await installed(k, "twin", { watcher: k.mon });
+  await shows(k, "twin", { title: "Pay", blocks, waits });
+  if (question) {
+    await says(k, "twin", { $: "ask", id: "q", mon: k.mon as MonId, for: "send", text: "Post it?", scope: "a" }, false);
+  }
+  const phone = width < 1000;
+  const page = await open(k, "/m/" + k.mon, { ...(phone ? PHONE : {}), viewport: { width, height: 640 } });
+  const card = page.getByRole("group", { name: /^Pay$| needs you on / });
+  await card.waitFor();
+  await page.locator(".talk [data-slot=message-scroller-viewport]").evaluate((el) => el.scrollTo(0, el.scrollHeight));
+  const press = (at: Spot) => (phone ? page.touchscreen.tap(at.x, at.y) : page.mouse.click(at.x, at.y));
+  const under = (at: Spot, selector: string) => until("it under the press", () => page.evaluate(([{ x, y }, selector]) => document.elementFromPoint(x, y)?.closest(selector) instanceof Element, [at, selector] as const));
+  // the first press, on No, whose answer takes longer than a double press may
+  const pressed_no = async () => {
+    const asked = page.getByRole("group", { name: "Post it?" });
+    const at = await awake(asked.getByRole("button", { name: "No" }));
+    const { promise: slow, resolve: answer } = Promise.withResolvers<undefined>();
+    await page.route("**/api/asks/*", async (route) => {
+      await slow;
+      await route.continue();
+    });
+    await press(at);
+    await Bun.sleep(700);
+    const over = await double_press_lasts(page);
+    answer(undefined);
+    await asked.waitFor({ state: "detached" });
+    return { at, over };
+  };
+  return { k, page, card, press, under, pressed_no, acts: () => kept(k.dir, "twin", "acts").split("\n").filter(Boolean) };
+}
+
+const step = (action: string, later = "Later"): Card["blocks"] => [
+  { $: "inputs", fields: [{ $: "text", key: "name", label: "Name" }] },
+  { $: "buttons", buttons: [{ action, label: action, look: "main" }, { action: "later", label: later, look: "plain" }, { action: "back", label: "Hand back", look: "plain" }] },
+];
+
+for (const width of [390, 1440]) {
+  test.concurrent("a second press on a question's No, as a slow answer takes it away, presses no button of the addon's card that slides down under it, which then takes a press, Enter and Space, at " + width + " px", async () => {
+    const pay = width < 1000 ? "Pay 42 euro" : "Pay 42 euro with the card that ends in 4242, and send the receipt by mail";
+    const { k, page, card, press, under, pressed_no, acts } = await card_shown(width, [{ $: "text", text: "A bill." }, { $: "buttons", buttons: [{ action: "cancel", label: "Cancel", look: "plain" }, { action: "pay", label: pay, look: "main" }] }], true);
+    const { at, over } = await pressed_no();
+    await under(at, "[aria-label=Pay] button");
+    await press(at);
+    await over();
+    expect(acts()).toEqual([]);
+
+    const button = card.getByRole("button", { name: pay });
+    await press(await middle(button));
+    await until("a press that counts", () => acts().length === 1);
+    for (const key of ["Enter", "Space"]) {
+      await awake(button);
+      await button.focus();
+      await page.keyboard.press(key);
+      await until(key + " that counts", () => acts().length === (key === "Enter" ? 2 : 3));
+    }
+    expect(new Set(acts())).toEqual(new Set(["pay"]));
+    await k.kill();
+  });
+
+  test.concurrent("a second press on a question's No does nothing in the live picture that slides down under it, which says that what is typed goes nowhere and then takes a tap, at " + width + " px", async () => {
+    const { k, page, press, pressed_no } = await card_shown(width, [{ $: "live", width: 640, height: 400, takes: ["tap", "scroll", "text"], spots: [{ key: "name", kind: "text", label: "Name", x: 0, y: 0, w: 1, h: 1, focused: false }] }], true);
+    const live = page.getByRole("group", { name: "Pay, live" });
+    await live.locator("img").waitFor();
+    const { at: no, over } = await pressed_no();
+    // the question's buttons stand a little over where the picture ends
+    const picture = await live.boundingBox() ?? { x: 0, y: 0, width: 0, height: 0 };
+    const at = { x: no.x, y: Math.min(no.y, picture.y + picture.height - 5) };
+    expect([at.x > picture.x, at.x < picture.x + picture.width, no.y - at.y < 60]).toEqual([true, true, true]);
+    await press(at);
+    await page.getByText(NOWHERE).waitFor();
+    await page.keyboard.type("lost");
+    await page.mouse.move(at.x, at.y);
+    await page.mouse.wheel(0, 20);
+    await over();
+    expect(did(k, "twin")).toEqual([]);
+
+    await press(await middle(live));
+    await page.getByText(NOWHERE).waitFor({ state: "detached" });
+    await page.keyboard.type("ann");
+    await until("what is typed later", () => (did(k, "twin") as Array<{ text?: string }>).map((x) => x.text ?? "").join("") === "ann");
+    await k.kill();
+  });
+
+  test.concurrent("a second Enter in a card's field answers nothing it asks in the place of what was answered, a later one does, and a held one only once, at " + width + " px", async () => {
+    const { k, page, card, acts } = await card_shown(width, step("next"));
+    await card.getByRole("textbox", { name: "Name" }).fill("Ada");
+    const over = await double_press_lasts(page);
+    await page.keyboard.press("Enter");
+    await until("the first Enter", () => acts().length === 1);
+    await shows(k, "twin", { title: "Pay", blocks: step("pay") });
+    await awake(card.getByRole("button", { name: "pay" }));
+    await page.keyboard.press("Enter");
+    await over();
+    expect(acts()).toEqual(["next"]);
+    await page.keyboard.down("Enter");
+    await until("a later Enter", () => acts().length === 2);
+    await awake(card.getByRole("button", { name: "pay" }));
+    // the key is held
+    await page.keyboard.down("Enter");
+    await Bun.sleep(300);
+    expect(acts()).toEqual(["next", "pay"]);
+    await k.kill();
+  });
+
+  test.concurrent("Enter held on a card's button presses it once, not again in the next step, which has it too, at " + width + " px", async () => {
+    const { k, page, card, acts } = await card_shown(width, step("next"));
+    const later = card.getByRole("button", { name: "Later" });
+    await awake(later);
+    await later.focus();
+    const hold = async (ms: number) => {
+      for (const end = Date.now() + ms; Date.now() < end; await Bun.sleep(33)) {
+        await page.keyboard.down("Enter");
+      }
+    };
+    await hold(400);
+    await shows(k, "twin", { title: "Pay", blocks: step("pay") });
+    await card.getByRole("button", { name: "pay" }).waitFor();
+    await hold(1000);
+    expect(acts()).toEqual(["later"]);
+    await k.kill();
+  });
+
+  for (const [what, was, now, there] of [
+    ["another button in its place", step("next"), step("pay"), "pay"],
+    ["the next button, as a shorter word on its own makes room", step("next", "Not right now"), step("next"), "Hand back"],
+  ] as const) {
+    test.concurrent("a second press on a card's button doesn't press " + what + ", which then takes a press, at " + width + " px", async () => {
+      const { k, page, card, press, under, acts } = await card_shown(width, was);
+      const pressed = card.getByRole("button", { name: there === "pay" ? "next" : "Not right now" });
+      await awake(pressed);
+      const { x, y, width: wide } = await pressed.boundingBox() ?? { x: 0, y: 0, width: 0 };
+      const at = { x: x + wide - 15, y: y + 15 };
+      const over = await double_press_lasts(page);
+      await press(at);
+      await until("the first press", () => acts().length === 1);
+      await shows(k, "twin", { title: "Pay", blocks: now });
+      await pressed.waitFor({ state: "detached" });
+      const button = card.getByRole("button", { name: there });
+      await awake(button);
+      await under(at, "[aria-label=Pay] button");
+      await press(at);
+      await over();
+      expect(acts()).toHaveLength(1);
+      await press(await middle(button));
+      await until("a press that counts", () => acts().length === 2);
+      await k.kill();
+    });
+  }
+
+  test.concurrent("a card that gets a line every 400 ms takes a press on its button, at " + width + " px", async () => {
+    const k = await Monland.up();
+    const grows = `let n = 0;
+setInterval(() => send({ $: "card", id: "r", mon: ${JSON.stringify(k.mon)} as MonId, card: { key: "c", title: "Work", waits: false, folded: false, blocks: [{ $: "text", text: Array.from({ length: ++n }, (_, at) => "line " + at).join("\\n\\n") }, { $: "buttons", buttons: [{ action: "stop", label: "Stop", look: "danger" }] }] } }), 400);
+`;
+    const main = fs.readFileSync(path.join(ROOT, "testing/addon/main.ts"), "utf8").replace("for await", grows + "for await");
+    await k.api("POST", "/api/addons", { url: example("twin", () => {}, { "main.ts": main }) });
+    await until("its process up", () => pids(k.dir, "twin").length === 1);
+    await k.api("POST", "/api/addons/twin/settings", { set: { watcher: k.mon } });
+    const phone = width < 1000;
+    const page = await open(k, "/m/" + k.mon, { ...(phone ? PHONE : {}), viewport: { width, height: 640 } });
+    const card = page.getByRole("group", { name: "Work", exact: true });
+    await card.getByText("line 2", { exact: true }).waitFor();
+    const acts = () => kept(k.dir, "twin", "acts").split("\n").filter(Boolean);
+    const press = (at: Spot) => (phone ? page.touchscreen.tap(at.x, at.y) : page.mouse.click(at.x, at.y));
+    const lines = () => card.getByText(/^line \d+$/).count();
+    const before = await lines();
+    // a line that comes between the look and the press may take the button away from under it
+    for (let n = 0; n < 5 && acts().length === 0; n++) {
+      await press(await middle(card.getByRole("button", { name: "Stop" })));
+      await Bun.sleep(250);
+    }
+    expect(acts()[0]).toBe("stop");
+    await until("one more line", async () => await lines() > before);
+    await k.kill();
+  });
+
+  test.concurrent("what is typed in a live picture's field pressed just after the chat was scrolled to it reaches the page, at " + width + " px", async () => {
+    const { k, page, press } = await card_shown(width, [{ $: "text", text: "line\n\n".repeat(30) }, { $: "live", width: 640, height: 400, takes: ["tap", "text"], spots: [{ key: "name", kind: "text", label: "Name", x: 0.1, y: 0.1, w: 0.8, h: 0.3, focused: false }] }]);
+    const field = page.getByRole("textbox", { name: "Name", exact: true });
+    await field.waitFor();
+    const at = await awake(field);
+    await page.mouse.move(width / 2, 100);
+    await page.mouse.wheel(0, -150);
+    await until("the chat scrolled", async () => (await middle(field)).y - at.y > 140);
+    await Bun.sleep(700);
+    await page.mouse.wheel(0, 150);
+    await until("the field in its place", async () => Math.abs((await middle(field)).y - at.y) < 2);
+    await press(at);
+    await page.keyboard.type("ann");
+    await until("what was typed", () => (did(k, "twin") as Array<{ text?: string }>).map((x) => x.text ?? "").join("") === "ann", 5000);
+    await k.kill();
+  });
+}
+
+for (const [opens, waits] of [["the sheet", true], ["the whole screen", false]] as const) {
+  test.concurrent("a second press on a question's No doesn't open " + opens + " of the card that slides down under it, which a later one does, on a phone", async () => {
+    const { k, page, press, under, pressed_no } = await card_shown(390, [{ $: "text", text: "Sign in." }, { $: "live", width: 390, height: 640, takes: ["tap"], spots: [], screen: { place: "shop.example", done: "back" } }, { $: "buttons", buttons: [{ action: "back", label: "Hand back", look: "plain" }] }], true, waits);
+    const { at, over } = await pressed_no();
+    await under(at, "[data-slot=card] button");
+    await press(at);
+    await over();
+    expect(await page.getByRole("dialog").count()).toBe(0);
+    await press(await middle(page.getByRole("button", { name: "Open", exact: true })));
+    await page.getByRole("dialog", { name: "shop.example" }).waitFor();
+    await k.kill();
+  });
+}
+
+test.concurrent("a finger that scrolls the chat presses nothing: a press on a card's button counts right after it, as does a form a password manager sends", async () => {
+  const { k, page, card, press, acts } = await card_shown(390, [{ $: "text", text: "line\n\n".repeat(30) }, ...step("save")]);
+  const save = card.getByRole("button", { name: "save" });
+  const at = await awake(save);
+  await page.mouse.move(195, 200);
+  await page.mouse.wheel(0, -100);
+  await until("the chat scrolled", async () => (await middle(save)).y - at.y > 90);
+  await Bun.sleep(APART_MS);
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [at] });
+  for (const up of [30, 60, 90, 120, 150]) {
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: at.x, y: at.y - up }] });
+  }
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await until("the button back in its place", async () => Math.abs((await middle(save)).y - at.y) < 5);
+  await press(at);
+  await until("a press that counts", () => acts().length === 1);
+
+  await awake(save);
+  await card.locator("form").evaluate((form: HTMLFormElement) => form.requestSubmit());
+  await until("the form sent", () => acts().length === 2);
+  expect(acts()).toEqual(["save", "save"]);
+  await k.kill();
+});
+
 test.concurrent("the tap that skips the first visit's intro gives no yes to the question under it", async () => {
-  const { k, page, press, answers, last } = await four_asked(390, 844, ["monland.welcomed"]);
+  const { k, page, press, answers, last, yes_counts } = await four_asked(390, 844, ["monland.welcomed"]);
   await Bun.sleep(800);
   expect(await page.locator(".intro:not(.out)").count()).toBe(1);
   await press(await middle(last));
   await page.locator(".intro").waitFor({ state: "detached" });
-  await last.click({ trial: true });
+  await awake(last);
   expect(answers.sent).toBe(0);
-  await press(await awake(last));
-  await until("a yes that counts", () => answers.sent === 1);
+  await yes_counts(1);
   await k.kill();
 });
 
 test.concurrent("a second press on Save in the todo page's editor, one as it goes once a slow save is done, or one just after it has gone gives no yes to the question under it", async () => {
-  const { k, page, press, answers, last } = await four_asked(390);
+  const { k, page, press, answers, last, yes_counts } = await four_asked(390);
   await k.api("POST", "/api/mons/" + k.mon + "/todo", { action: "add", items: [{ text: "Buy milk" }] });
   await page.goto(k.url + "/m/" + k.mon + "/todo");
   const save = page.getByRole("button", { name: "Save" });
@@ -363,7 +613,7 @@ test.concurrent("a second press on Save in the todo page's editor, one as it goe
   await press(twice);
   await clicked();
   await save.waitFor({ state: "detached" });
-  await last.click({ trial: true });
+  await awake(last);
   expect(answers.sent).toBe(0);
 
   await page.route("**/api/mons/*/todo", async (route) => {
@@ -380,17 +630,16 @@ test.concurrent("a second press on Save in the todo page's editor, one as it goe
   const pressed = await yes_once_gone(page);
   await page.keyboard.press("Escape");
   expect(await pressed()).toBe(true);
-  await last.click({ trial: true });
+  await awake(last);
   expect(answers.sent).toBe(0);
-  await press(await awake(last));
-  await until("a yes that counts", () => answers.sent === 1);
+  await yes_counts(1);
   await k.kill();
 });
 
 test.concurrent("a second press beside the mon's menu on a phone gives no yes to the question under it", async () => {
-  const { k, page, press, answers, last } = await four_asked(390);
+  const { k, page, press, answers, last, yes_counts } = await four_asked(390);
   const menu = page.getByRole("menu");
-  await last.click({ trial: true });
+  await awake(last);
   const beside = await middle(last);
   await page.getByRole("button", { name: /^Monland(,|$)/ }).click();
   await menu.waitFor();
@@ -399,10 +648,9 @@ test.concurrent("a second press beside the mon's menu on a phone gives no yes to
   await press(beside);
   await clicked();
   await menu.waitFor({ state: "detached" });
-  await last.click({ trial: true });
+  await awake(last);
   expect(answers.sent).toBe(0);
-  await press(await awake(last));
-  await until("a yes that counts", () => answers.sent === 1);
+  await yes_counts(1);
   await k.kill();
 });
 
@@ -507,6 +755,7 @@ test.concurrent("a card shows its blocks in the chat, its button gives the addon
   await card.getByLabel("Pin", { exact: true }).fill("0007");
   await card.getByRole("combobox", { name: "How" }).selectOption("Call");
   await press(card.getByRole("switch", { name: "Keep me in" }));
+  await Bun.sleep(APART_MS);
   await press(card.getByRole("button", { name: "Go on" }));
   await until("the addon told", async () => await said(k, '[Addon carder] go {"first":"","code":"123","pin":"0007","tries":2,"keep":false,"how":"Call"}') === 1);
   await until("the secret gone from the field", async () => await card.getByLabel("Pin", { exact: true }).inputValue() === "");
@@ -1081,6 +1330,7 @@ test.concurrent("what is typed on a card put anew under its key gets there while
   await fake.next(t + ": go", { what: "tool", calls: [["viewer__say", { line: lines.map((x) => JSON.stringify(x)).join("\n"), waits: false }]] });
   await k.tell(t + ": go");
   await until("the new card's picture", async () => await picture() !== before);
+  await Bun.sleep(APART_MS);
   await field("Name").click();
   await page.keyboard.type("5");
   await Bun.sleep(300);
@@ -1644,10 +1894,10 @@ async function handed(as: BrowserContextOptions = { ...PHONE, viewport: ROOM }, 
   return {
     k, page, card, screen,
     show: async () => {
-      await card.getByRole("button", { name: "Open", exact: true }).tap();
+      await press(card.getByRole("button", { name: "Open", exact: true }));
       await screen.getByRole("button", { name: "Full screen" }).tap();
     },
-    sheet: async () => await card.getByRole("button", { name: "Open", exact: true }).tap(),
+    sheet: async () => await press(card.getByRole("button", { name: "Open", exact: true })),
     sizes: () => lines("sizes"),
     acts: () => lines("acts"),
   };
@@ -2099,7 +2349,10 @@ async function yes_once_gone(page: Page): Promise<() => Promise<boolean>> {
       watch.disconnect();
       setTimeout(() => {
         const at = [...document.querySelectorAll("[role=group] button")].filter((el) => el.textContent === "Yes").map((el) => el.getBoundingClientRect()).find(({ top, bottom }) => top > 150 && bottom < innerHeight - 150);
-        at !== undefined && document.elementFromPoint(at.x + at.width / 2, at.y + at.height / 2)?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+        if (at !== undefined) {
+          const [clientX, clientY] = [at.x + at.width / 2, at.y + at.height / 2];
+          document.elementFromPoint(clientX, clientY)?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1, clientX, clientY }));
+        }
         done(at !== undefined);
       }, 80);
     });
@@ -2110,7 +2363,7 @@ async function yes_once_gone(page: Page): Promise<() => Promise<boolean>> {
 
 for (const opens of ["the sheet", "the whole screen"]) {
   test.concurrent("a press just after " + opens + " of a page has gone gives no yes to the question under it, whichever way it went", async () => {
-    const { k, page, press, answers, last } = await four_asked(390, 1200);
+    const { k, page, answers, last } = await four_asked(390, 1200);
     await installed(k, "viewer", { watcher: k.mon });
     await shows(k, "viewer", { title: "Sign in to shop.example", waits: true, blocks: parted(PART) });
     const screen = page.getByRole("dialog", { name: "shop.example" });
@@ -2130,15 +2383,19 @@ for (const opens of ["the sheet", "the whole screen"]) {
       "its card gone": async () => await says(k, "viewer", { $: "uncard", id: "r", card: "c" }),
     };
     for (const [way, leave] of Object.entries(ways)) {
-      await page.getByRole("group", { name: / needs you on /, exact: true }).getByRole("button", { name: "Open", exact: true }).tap();
+      await Bun.sleep(APART_MS);
+      await press(page.getByRole("group", { name: / needs you on /, exact: true }).getByRole("button", { name: "Open", exact: true }));
       opens === "the sheet" || await screen.getByRole("button", { name: "Full screen" }).tap();
       await done.tap({ trial: true });
+      await Bun.sleep(APART_MS);
       const pressed = await yes_once_gone(page);
       await leave();
-      expect([way, await pressed(), answers.sent]).toEqual([way, true, 0]);
+      const found = await pressed();
+      await Bun.sleep(200);
+      expect([way, found, answers.sent]).toEqual([way, true, 0]);
     }
-    await last.scrollIntoViewIfNeeded();
-    await press(await awake(last));
+    await Bun.sleep(APART_MS);
+    await press(last);
     await until("a yes that counts", () => answers.sent === 1);
     await k.kill();
   });
@@ -2229,6 +2486,7 @@ test.concurrent("what was typed and hadn't left the phone as the screen was clos
   await page.keyboard.type("Hunter2");
   await screen.getByRole("button", { name: "Close", exact: true }).tap();
   await screen.waitFor({ state: "detached" });
+  await Bun.sleep(APART_MS);
   holds = false;
   await show();
   await screen.getByRole("textbox", { name: "Password" }).tap();

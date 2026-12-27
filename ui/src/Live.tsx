@@ -8,7 +8,7 @@ import { from_edge } from "./Back.tsx";
 import { Input, Spinner } from "./kit/kit.ts";
 import { note, useMonland, wake } from "./monland.ts";
 import { shift_for } from "./room.ts";
-import { useSettled } from "./settled.ts";
+import { counts, useSettled } from "./settled.ts";
 import { uuid } from "./view.ts";
 
 type Block = Extract<Card["blocks"][number], { $: "live" }>;
@@ -488,6 +488,7 @@ export function Live({ at, opening, title, block, sent, pressing, fill, under, t
   useLayoutEffect(() => shows?.(shown), [shows, shown]);
   const [tall] = useState(() => innerHeight * TALL);
   const finger = useRef<Finger | null>(null);
+  const refused = useRef(false);
   // a password manager may fill in the sign-in to Monland itself at this focus
   const first_focus = useRef(Infinity);
   const n = frame?.n;
@@ -595,6 +596,12 @@ export function Live({ at, opening, title, block, sent, pressing, fill, under, t
   });
 
   const down = (ev: PointerEvent) => {
+    refused.current = !counts(ev);
+    if (refused.current) {
+      box?.contains(document.activeElement) === true && (document.activeElement as HTMLElement).blur();
+      takes("text") && set_typed_in({ opening, in_field: false });
+      return;
+    }
     if (n !== undefined && ev.isPrimary && ev.button === 0) {
       finger.current = { x: ev.clientX, y: ev.clientY, on: n, at: place(ev), does: "tap", last: ev.clientY, up: up_by, was: moved?.by };
       // a tap's focus comes last, and goes to what is under the finger then
@@ -677,6 +684,9 @@ export function Live({ at, opening, title, block, sent, pressing, fill, under, t
   };
   const keeps = (ev: Event) => ev.stopPropagation();
   const wheel = (ev: WheelEvent) => {
+    if (!counts(ev)) {
+      return;
+    }
     ev.preventDefault();
     keeps(ev);
     const by = ev.deltaMode === WheelEvent.DOM_DELTA_LINE ? WHEEL_LINE : 1;
@@ -701,10 +711,12 @@ export function Live({ at, opening, title, block, sent, pressing, fill, under, t
       role="group"
       aria-label={title + ", live"}
       aria-busy={frame === null}
+      data-press={"picture " + opening}
       tabIndex={frame !== null && (takes("text") || takes("key")) ? 0 : undefined}
       className={cn("relative overflow-hidden bg-muted outline-none select-none", !settled && "pointer-events-none", fills ? "my-auto shrink-0" : "mx-auto w-full rounded-xl ring-1 ring-border focus-visible:ring-3 focus-visible:ring-ring/30", takes("scroll") ? "touch-none" : takes("drag") ? "touch-pan-y" : "touch-manipulation")}
       style={{ aspectRatio: block.width + " / " + block.height, ...(fills ? { width: 100 / part_wide + "%", translate: -left_by + "px " + -up_by + "px" } : { maxWidth: Math.min(block.width, (tall * block.width) / block.height) }) }}
       onPointerDown={down}
+      onMouseDown={(ev) => refused.current && ev.preventDefault()}
       onPointerMove={move}
       onPointerUp={up}
       onPointerCancel={up}

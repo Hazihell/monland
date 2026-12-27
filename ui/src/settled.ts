@@ -73,3 +73,50 @@ export function useStill(at: RefObject<HTMLElement | null>): { awake: boolean; s
   };
   return { awake: useSettledUncovered(JSON.stringify(stand), "[data-slot=card]"), still };
 }
+
+// as far apart as Android has the two taps of a double tap at most
+const DOUBLE_PLACE = 100;
+
+type Pressing = Pick<MouseEvent, "type" | "target" | "timeStamp" | "detail" | "clientX" | "clientY">;
+
+// on: the data-press it went to, null for anything else on the page. at: when,
+// or when that went away, as only then something else can stand there. place:
+// null for a key's
+type Press = { on: string | null; at: number; place: { x: number; y: number } | null; el: Element; pointer: number };
+let presses: Press[] = [];
+
+function pressed_on(el: EventTarget | null): string | null {
+  return el instanceof Element ? el.closest("[data-press]")?.getAttribute("data-press") ?? null : null;
+}
+
+function place_of({ type, detail, clientX, clientY }: Pressing): Press["place"] {
+  return type === "click" && detail === 0 ? null : { x: clientX, y: clientY };
+}
+
+const goes = new MutationObserver(() => {
+  const last = presses.at(-1);
+  if (last !== undefined && (!last.el.isConnected || pressed_on(last.el) !== last.on)) {
+    last.at = performance.now();
+    goes.disconnect();
+  }
+});
+
+for (const kind of ["pointerdown", "click"] as const) {
+  window.addEventListener(kind, (ev) => {
+    if (ev.target instanceof Element) {
+      presses = [...presses.filter((p) => ev.timeStamp - p.at < DOUBLE_CLICK), { on: pressed_on(ev.target), at: ev.timeStamp, place: place_of(ev), el: ev.target.closest("button") ?? ev.target, pointer: ev.pointerId }];
+      goes.observe(document, { subtree: true, childList: true, attributeFilter: ["data-press"] });
+    }
+  }, true);
+}
+// a finger that scrolls the page presses nothing
+window.addEventListener("pointercancel", (ev) => {
+  const last = presses.findLastIndex((p) => p.pointer === ev.pointerId);
+  presses = presses.filter((_, k) => k !== last);
+}, true);
+
+// false: the second half of a double press whose first went to something else
+export function counts(ev: Pressing): boolean {
+  const [on, place] = [pressed_on(ev.target), place_of(ev)];
+  return presses.every((p) => p.on === on || ev.timeStamp - p.at >= DOUBLE_CLICK || (p.place !== null && place !== null && Math.hypot(p.place.x - place.x, p.place.y - place.y) > DOUBLE_PLACE));
+}

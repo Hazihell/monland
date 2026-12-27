@@ -112,6 +112,8 @@ test.concurrent("a user on a phone opens the line of what the mon browses, takes
   const watched = page.getByRole("group", { name: "Browsing " + host, exact: true });
   await watched.locator("img").waitFor();
   expect(await watched.getByRole("textbox").count()).toBe(0);
+  // sooner, at the spot of the line, it is the second half of a double tap
+  await Bun.sleep(650);
   await watched.getByRole("button", { name: "Take control" }).tap();
   const { small, screen: card, sheet } = on_phone(page, new RegExp("^You have " + host + "$"));
   await card.locator("img").waitFor();
