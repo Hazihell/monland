@@ -90,19 +90,35 @@ export function useCardStep(mon: string): CardStep {
   const full = useSearch({ strict: false, select: (s: Steps) => s.full === 1 });
   const navigate = useNavigate();
   const hide = useHide(mon);
-  // going back takes a moment, and twice would leave the chat
+  const go = useCallback((card: string) => void navigate({ to: "/m/$mon", params: { mon }, search: (s) => ({ ...needs_of(s), card }) }), [navigate, mon]);
+  // going back takes a moment: twice would leave the chat, and a card opened
+  // meanwhile opens once back
   const to_leave = useRef(open);
+  const leaving = useRef(false);
+  const next = useRef<string>(undefined);
   useEffect(() => {
     to_leave.current = open;
-  }, [open]);
+    leaving.current = false;
+    if (next.current !== undefined) {
+      go(next.current);
+      next.current = undefined;
+    }
+  }, [open, go]);
   return {
     open,
     full,
-    show: useCallback((card) => void navigate({ to: "/m/$mon", params: { mon }, search: (s) => ({ ...needs_of(s), card }) }), [navigate, mon]),
+    show: useCallback((card) => {
+      if (leaving.current) {
+        next.current = card;
+      } else {
+        go(card);
+      }
+    }, [go]),
     fill: useCallback((card, full) => void navigate({ to: "/m/$mon", params: { mon }, search: (s) => ({ ...needs_of(s), card, ...(full ? { full: 1 } : {}) }), replace: true }), [navigate, mon]),
     hide: useCallback((card) => {
       if (to_leave.current === card) {
         to_leave.current = undefined;
+        leaving.current = true;
         hide();
       }
     }, [hide]),

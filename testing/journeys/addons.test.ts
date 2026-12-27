@@ -2098,11 +2098,30 @@ test.concurrent("the phone's keyboard takes from what is seen of the picture, no
   await k.kill();
 });
 
-test.concurrent("a screen closed and opened again at once keeps its room, and gives it back only once it stays closed", async () => {
-  const { k, page, card, screen, sheet, sizes } = await handed();
-  const open_at = await awake(card.getByRole("button", { name: "Open", exact: true }));
+test.concurrent("a screen opened again while the browser is still on its way back from it opens", async () => {
+  const { k, page, screen, card, sheet } = await handed();
   await sheet();
   await stands(screen);
+  const open_at = await middle(page.getByText("Open", { exact: true }));
+  await page.evaluate(() => {
+    const back = history.back.bind(history);
+    history.back = () => void setTimeout(back, 400);
+  });
+  const opened = await press_once_gone(page, "[role=dialog]", open_at, 100);
+  await screen.getByRole("button", { name: "Close", exact: true }).tap();
+  await opened();
+  await screen.locator("img").waitFor();
+  await page.goBack();
+  await screen.waitFor({ state: "detached" });
+  await card.waitFor();
+  await k.kill();
+});
+
+test.concurrent("a screen closed and opened again at once keeps its room, and gives it back only once it stays closed", async () => {
+  const { k, page, screen, sheet, sizes } = await handed();
+  await sheet();
+  await stands(screen);
+  const open_at = await middle(page.getByText("Open", { exact: true }));
   await page.touchscreen.tap(open_at.x, open_at.y);
   const opened = await press_once_gone(page, "[role=dialog]", open_at, 100);
   await screen.getByRole("button", { name: "Close", exact: true }).tap();
@@ -2390,7 +2409,12 @@ test.concurrent("Done takes no press as it comes to where the page was, with a l
   await keyboard(page, 460);
   await until("the sheet over the keyboard", async () => (await box_of(screen)).y + (await box_of(screen)).height === 460);
   expect(await pressed_as(() => keyboard(page, null))).toEqual(["lower"]);
+  // so slowly that no computer draws its way out in one frame
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Animation.enable");
+  await cdp.send("Animation.setPlaybackRate", { playbackRate: 0.1 });
   expect(await pressed_as(() => screen.getByRole("button", { name: "Close", exact: true }).tap(), 0)).toEqual(["lower"]);
+  await cdp.send("Animation.setPlaybackRate", { playbackRate: 1 });
   await screen.waitFor({ state: "detached" });
   await sheet();
   await done.tap();
@@ -2451,7 +2475,7 @@ async function four_cards() {
 }
 
 for (const [opens, under] of [["the sheet", "question"], ["the whole screen", "question"], ["the sheet", "addon's card"]] as const) {
-  for (const by of [[...(opens === "the sheet" ? ["handle"] : []), "X", "back"], ["back, drawn late", "a fast Done"], ["a slow Done", "its card gone"]]) {
+  for (const by of [[...(opens === "the sheet" ? ["handle"] : []), "X"], ["back", "back, drawn late"], ["a fast Done", "a slow Done"], ["its card gone"]]) {
     test.concurrent("a press just after " + opens + " of a page has gone gives no yes to the " + under + " under it, by " + by.join(" or "), async () => {
       const { k, page, answers, last } = await (under === "question" ? four_asked(390, 1200) : four_cards());
       await installed(k, "viewer", { watcher: k.mon });
