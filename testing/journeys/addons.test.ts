@@ -57,12 +57,16 @@ function did(k: Monland, id: string): unknown[] {
 }
 
 // Playwright scrolls before it tries a refused tap again
-async function press(button: Locator): Promise<void> {
+async function works_and_stands_still(button: Locator): Promise<void> {
   await until("it works and stands still", async () => {
     const was = await button.boundingBox();
     await Bun.sleep(100);
     return await button.isEnabled() && Bun.deepEquals(await button.boundingBox(), was);
   });
+}
+
+async function press(button: Locator): Promise<void> {
+  await works_and_stands_still(button);
   await button.tap();
 }
 
@@ -140,6 +144,13 @@ async function middle(what: Locator): Promise<Spot> {
   return box === null ? { x: 0, y: 0 } : { x: box.x + box.width / 2, y: box.y + box.height / 2 };
 }
 
+// where to press it, once it takes a press: Playwright's own click may scroll
+// the chat just before, and what has just moved takes none
+async function awake(button: Locator): Promise<Spot> {
+  await works_and_stands_still(button);
+  return await middle(button);
+}
+
 // four questions in a chat, and a browser this wide; what it answers goes
 // nowhere: sent counts the answers, and why is what each gets back
 async function four_asked(width: number, height = 844, seen = ["monland.intro", "monland.welcomed"]) {
@@ -165,6 +176,10 @@ async function four_asked(width: number, height = 844, seen = ["monland.intro", 
   await page.goto(k.url + "/m/" + k.mon);
   const last = page.getByRole("group", { name: "Post d?" });
   await last.waitFor();
+  await page.locator(".talk [data-slot=message-scroller-viewport]").evaluate((el) => el.scrollTo(0, el.scrollHeight));
+  if (seen.includes("monland.intro")) {
+    await awake(last.getByRole("button", { name: "Yes" }));
+  }
   const press = (at: Spot) => (phone ? page.touchscreen.tap(at.x, at.y) : page.mouse.click(at.x, at.y));
   return { k, page, press, answers, last: last.getByRole("button", { name: "Yes" }), no: last.getByRole("button", { name: "No" }) };
 }
@@ -192,6 +207,7 @@ async function x_over_yes(page: Page): Promise<Spot> {
     await Bun.sleep(300);
     return false;
   });
+  await page.locator(".talk [role=group] button:not([data-disabled])").first().waitFor();
   return at;
 }
 
@@ -213,14 +229,14 @@ for (const width of [390, 1440]) {
       await clicked();
       await last.click({ trial: true });
       expect(answers.sent).toBe(0);
-      await last.click();
+      await press(await awake(last));
       await until("a yes that counts", () => answers.sent === 1);
       await k.kill();
     });
   }
 
   test.concurrent("a press on the X of a message that a shorter one has just taken the place of gives no yes to the question under it, at " + width + " px", async () => {
-    const { k, page, answers, last, no } = await four_asked(width, width < 1000 ? 844 : 700);
+    const { k, page, press, answers, last, no } = await four_asked(width, width < 1000 ? 844 : 700);
     answers.why = "A long message, so that its X stands to the far right of where the X of the shorter one that takes its place will be.";
     const goes = await message_stays(page);
     await no.click();
@@ -234,8 +250,81 @@ for (const width of [390, 1440]) {
     await clicked();
     await last.click({ trial: true });
     expect(answers.sent).toBe(2);
-    await last.click();
+    await press(await awake(last));
     await until("a yes that counts", () => answers.sent === 3);
+    await k.kill();
+  });
+}
+
+for (const width of [390, 1440]) {
+  test.concurrent("a second press on the last question's Yes doesn't answer the one that slides down under it, which then takes a press and Enter, at " + width + " px", async () => {
+    const { k, page, press, answers, last } = await four_asked(width, width < 1000 ? 844 : 500);
+    await page.route("**/api/asks/*", (route) => {
+      answers.sent += 1;
+      return route.continue();
+    });
+    const now_last = page.getByRole("group", { name: /^Post .\?$/ }).last().getByRole("button", { name: "Yes" });
+    const at = await middle(last);
+    const clicked = await click_after(page, at, 400, "click");
+    await press(at);
+    await clicked();
+    await last.waitFor({ state: "detached" });
+    const next = await awake(now_last);
+    expect(answers.sent).toBe(1);
+    expect(Math.abs(next.y - at.y)).toBeLessThan(10);
+
+    await press(next);
+    await page.getByRole("group", { name: "Post c?" }).waitFor({ state: "detached" });
+    await now_last.focus();
+    await awake(now_last);
+    await page.keyboard.press("Enter");
+    await page.getByRole("group", { name: "Post b?" }).waitFor({ state: "detached" });
+    expect(answers.sent).toBe(3);
+    await k.kill();
+  });
+
+  test.concurrent("the press that takes the chat to its latest messages, and a second one, give no answer to the question that slides in, at " + width + " px", async () => {
+    const { k, page, press, answers, last } = await four_asked(width, width < 1000 ? 844 : 500);
+    const always = page.getByRole("group", { name: "Post d?" }).getByRole("button", { name: "Always" });
+    const under = await always.boundingBox();
+    await page.mouse.move(width / 2, 300);
+    await page.mouse.wheel(0, -500);
+    const latest = page.getByRole("button", { name: "Latest messages" });
+    await latest.click({ trial: true });
+    const arrow = await latest.boundingBox();
+    if (under === null || arrow === null) {
+      throw new Error("Always or the arrow isn't on the page");
+    }
+    // a phone's chat is so narrow that a part of Always comes to where a part of the arrow was
+    const both = { x: (under.x + arrow.x + arrow.width) / 2, y: (arrow.y + under.y + under.height) / 2 };
+    const phone = width < 1000;
+    expect(both.x > under.x && both.x > arrow.x && both.y > arrow.y && both.y > under.y).toBe(phone);
+    const clicked = await click_after(page, phone ? both : { x: under.x + under.width / 2, y: under.y + under.height / 2 }, 500, "click");
+    await press(phone ? both : await middle(latest));
+    await clicked();
+    const later = await awake(last);
+    expect(answers.sent).toBe(0);
+    await press(later);
+    await until("a yes that counts", () => answers.sent === 1);
+    await k.kill();
+  });
+
+  test.concurrent("a second press on a skill picked from the list above the message field gives no answer to the question under it, at " + width + " px", async () => {
+    const { k, page, press, answers, last } = await four_asked(width);
+    await k.device("box", {}, Object.fromEntries(Array.from({ length: 9 }, (_, n) => ["skill" + n, "What it does."])));
+    const field = page.getByRole("textbox", { name: "Message Monland" });
+    await field.fill("/");
+    await page.getByRole("option").nth(8).waitFor();
+    const at = await awake(last);
+    expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest("[role=option]") instanceof Element, at)).toBe(true);
+    const clicked = await click_after(page, at, 400, "click");
+    await press(at);
+    await clicked();
+    expect(await field.inputValue()).toStartWith("/skill");
+    const later = await awake(last);
+    expect(answers.sent).toBe(0);
+    await press(later);
+    await until("a yes that counts", () => answers.sent === 1);
     await k.kill();
   });
 }
@@ -248,7 +337,7 @@ test.concurrent("the tap that skips the first visit's intro gives no yes to the 
   await page.locator(".intro").waitFor({ state: "detached" });
   await last.click({ trial: true });
   expect(answers.sent).toBe(0);
-  await last.click();
+  await press(await awake(last));
   await until("a yes that counts", () => answers.sent === 1);
   await k.kill();
 });
@@ -289,7 +378,7 @@ test.concurrent("a second press on Save in the todo page's editor, or one as it 
   await save.waitFor({ state: "detached" });
   await last.click({ trial: true });
   expect(answers.sent).toBe(0);
-  await last.click();
+  await press(await awake(last));
   await until("a yes that counts", () => answers.sent === 1);
   await k.kill();
 });
@@ -308,7 +397,7 @@ test.concurrent("a second press beside the mon's menu on a phone gives no yes to
   await menu.waitFor({ state: "detached" });
   await last.click({ trial: true });
   expect(answers.sent).toBe(0);
-  await last.click();
+  await press(await awake(last));
   await until("a yes that counts", () => answers.sent === 1);
   await k.kill();
 });
