@@ -631,6 +631,7 @@ for (const [when, first] of [["as the user takes control of it", "/"], ["as the 
     await k.tell(t);
     const host = new URL(site.at).host;
     await page.getByRole("button", { name: "Browsing " + host }).tap();
+    await Bun.sleep(APART_MS);
     await page.getByRole("group", { name: "Browsing " + host, exact: true }).getByRole("button", { name: "Take control" }).tap();
     const { screen } = on_phone(page);
     await screen.locator("img").waitFor();
