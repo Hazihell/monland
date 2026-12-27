@@ -186,6 +186,11 @@ async function four_asked(width: number, height = 844, seen = ["monland.intro", 
   const press = (at: Spot) => (phone ? page.touchscreen.tap(at.x, at.y) : page.mouse.click(at.x, at.y));
   const yes = last.getByRole("button", { name: "Yes" });
   const yes_counts = async (sent: number) => {
+    // a press before the page has drawn the move is refused, as it should be
+    await yes.evaluate(async (el) => {
+      el.scrollIntoView({ block: "center" });
+      await new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)));
+    });
     const at = await awake(yes);
     await press(at);
     await until("a yes that counts", async () => {
@@ -241,7 +246,7 @@ for (const width of [390, 1440]) {
         await press(x);
       }
       await clicked();
-      await last.click({ trial: true });
+      await awake(last);
       expect(answers.sent).toBe(0);
       await yes_counts(1);
       await k.kill();
@@ -261,7 +266,7 @@ for (const width of [390, 1440]) {
     const clicked = await click_after(page, x, 0, { reads: "Short." });
     await no.evaluate((el: HTMLElement) => el.click());
     await clicked();
-    await last.click({ trial: true });
+    await awake(last);
     expect(answers.sent).toBe(2);
     await yes_counts(3);
     await k.kill();
@@ -579,7 +584,7 @@ test.concurrent("the tap that skips the first visit's intro gives no yes to the 
   expect(await page.locator(".intro:not(.out)").count()).toBe(1);
   await press(await middle(last));
   await page.locator(".intro").waitFor({ state: "detached" });
-  await last.click({ trial: true });
+  await awake(last);
   expect(answers.sent).toBe(0);
   await yes_counts(1);
   await k.kill();
@@ -606,7 +611,7 @@ test.concurrent("a second press on Save in the todo page's editor, or one as it 
   await press(twice);
   await clicked();
   await save.waitFor({ state: "detached" });
-  await last.click({ trial: true });
+  await awake(last);
   expect(answers.sent).toBe(0);
 
   await page.route("**/api/mons/*/todo", async (route) => {
@@ -619,7 +624,7 @@ test.concurrent("a second press on Save in the todo page's editor, or one as it 
   await press(slow);
   await again();
   await save.waitFor({ state: "detached" });
-  await last.click({ trial: true });
+  await awake(last);
   expect(answers.sent).toBe(0);
   await yes_counts(1);
   await k.kill();
@@ -628,7 +633,7 @@ test.concurrent("a second press on Save in the todo page's editor, or one as it 
 test.concurrent("a second press beside the mon's menu on a phone gives no yes to the question under it", async () => {
   const { k, page, press, answers, last, yes_counts } = await four_asked(390);
   const menu = page.getByRole("menu");
-  await last.click({ trial: true });
+  await awake(last);
   const beside = await middle(last);
   await page.getByRole("button", { name: /^Monland(,|$)/ }).click();
   await menu.waitFor();
@@ -637,7 +642,7 @@ test.concurrent("a second press beside the mon's menu on a phone gives no yes to
   await press(beside);
   await clicked();
   await menu.waitFor({ state: "detached" });
-  await last.click({ trial: true });
+  await awake(last);
   expect(answers.sent).toBe(0);
   await yes_counts(1);
   await k.kill();
