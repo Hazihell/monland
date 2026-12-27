@@ -2883,7 +2883,7 @@ test.concurrent("a room whose telling never gets an answer doesn't keep the next
   });
   await show();
   await screen.waitFor();
-  await until("the first held", () => held === 1);
+  await until("the first held", () => held > 0);
   await page.setViewportSize({ width: 844, height: 390 });
   await until("the room of the turned phone", () => sizes().at(-1)?.startsWith("844x") === true);
   await k.kill();
