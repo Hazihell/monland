@@ -146,7 +146,7 @@ test.concurrent("the user's yes to a spec its mon wrote starts the mon on it, wi
   await fake.next(t + ": plan", { what: "tool", calls: [["todo", with_spec(t)]] });
   await turn(k, t + ": plan");
   await until("the team told", () => seen.told[0]?.[0]?.waiting.length === 1);
-  expect(seen.told[0][0].waiting[0]).toMatchObject({ $: "todo", id: 1, spec: { n: 2, of: "line" } });
+  expect(seen.told[0][0].waiting[0]).toMatchObject({ $: "todo", id: 1, spec: { says: "2 lines", asks: "line" } });
 
   await fake.next("I approve the spec, go ahead: [Todo 1: Sign in " + t, { what: "tool", calls: [["todo", { action: "show", id: 1 }]] });
   await fake.next("1|unchecked|Open fills the " + t, { what: "reply", text: t + " under way" });

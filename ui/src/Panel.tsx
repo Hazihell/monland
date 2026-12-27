@@ -125,11 +125,14 @@ function HeldTodos({ mon, needs, waiting }: { mon: string; needs: boolean; waiti
   const [items, send] = useTodo(useMonland((s) => s.todo), "/api/mons/:id/todo", mon);
   const { id, arrivals, met } = useNamed();
   // an item answered leaves at once, and the next moves under the finger
-  const settled = useSettled([arrivals, ...waiting.map((w) => w.since), ...items.filter((i) => i.state === "waiting").map((i) => i.id)].join(" "));
-  const named = items.find((i) => String(i.id) === id);
+  const settled = useSettled([...waiting.map((w) => w.since), ...items.filter((i) => i.state === "waiting").map((i) => i.id)].join(" "));
+  const landed = useSettled(arrivals + "#" + id);
+  // the list can be an older copy till the server's has come
+  const current = useMonland((s) => s.greeted || s.offline);
+  const named = current ? items.find((i) => String(i.id) === id) : undefined;
   return named !== undefined && paged(named)
     ? <Navigate to="/m/$mon/todo/$item" params={{ mon, item: id }} replace />
-    : <div className={(needs || arrivals > 0) && !settled ? "pointer-events-none" : undefined}><TodoList items={items} send={send} mon={mon} needs={needs} named={named?.id} met={met} /></div>;
+    : <div className={(needs && !settled) || (arrivals > 0 && !landed) ? "pointer-events-none" : undefined}><TodoList items={items} send={send} mon={mon} needs={needs} named={named?.id} met={met} /></div>;
 }
 
 export function Heading({ className, children }: { className?: string; children: string }): ReactNode {

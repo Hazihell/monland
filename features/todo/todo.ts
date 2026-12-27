@@ -97,8 +97,8 @@ function save(whose: string, items: Item[], next: number): void {
 // an item is told as waiting while its spec waits for a yes; the state it
 // keeps stored is one the version before specs reads
 function told(item: Item): Item {
-  const waits = item.spec === undefined || item.state === "waiting" || item.state === "done" ? null : spec_waits(item.spec);
-  return waits === null ? item : { ...item, state: "waiting", since: waits.since };
+  const since = item.spec === undefined || item.state === "waiting" || item.state === "done" ? null : spec_waits(item.spec);
+  return since === null ? item : { ...item, state: "waiting", since };
 }
 
 function line(item: Item): string {

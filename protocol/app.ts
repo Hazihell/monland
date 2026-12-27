@@ -23,7 +23,7 @@ export type Live = { kind: Kind; text: string; of?: string };
 export type MonRow = { id: MonId; name: string; about: string; picture: string; unread: number; last: string; busy: boolean; archived: number; submons?: SubmonRow[]; edited?: number; waiting: Waiting[] };
 
 export type Waiting = { since: number } & (
-  | { $: "todo"; id: number; text: string; noted: boolean; options?: string[]; spec?: SpecWaits }
+  | { $: "todo"; id: number; text: string; noted: boolean; options?: string[]; spec?: SpecStand }
   | { $: "ask"; ask: Ask }
   | { $: "card"; addon: AddonId; key: string; title: string }
 );
@@ -237,7 +237,7 @@ export type LineChange = { at: number; n: number; was: string | null; now: strin
 export type Spec = { lines: SpecLine[]; not?: string }
   & ({ $: "asked"; id: string; since: number } | { $: "approved"; at: number; asks: LineAsk[]; past: LineChange[] });
 
-export type SpecWaits = { since: number; n: number; of: "line" | "change" };
+export type SpecStand = { says: string; asks: "line" | "change" | null };
 
 export type Pin = {
   id    : number;

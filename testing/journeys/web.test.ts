@@ -510,6 +510,27 @@ for (const width of [390, 1440]) {
     await link("nest").click();
     await meant("Nest 25", "Nest 24");
     expect(await at()).toBe("/m/" + heron + "/todo#25");
+    await chat_again();
+    await k.api("POST", "/api/mons/" + heron + "/todo", { action: "update", items: [{ id: 25, spec: { lines: ["It is dry."] } }] });
+    await link("nest").click();
+    await page.getByRole("button", { name: "Approve" }).waitFor();
+    expect(await at()).toBe("/m/" + heron + "/todo/25");
+    await k.kill();
+  });
+
+  test.concurrent("in a list opened by a link to an item, two items ticked one right after the other are both done, and no other, at " + width + " px", async () => {
+    const k = await Monland.up();
+    const url = "/api/mons/" + k.mon + "/todo";
+    await k.api("POST", url, { action: "add", items: ["Pay the invoice", "Pick a name", "Approve the release"].map((text) => ({ text, state: "waiting" })) });
+    const page = await phone(k, true);
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto(k.url + "/m/" + k.mon + "/todo#1");
+    const spots = [await middle(page.getByRole("checkbox", { name: "Waiting: Pay the invoice" })), await middle(page.getByRole("checkbox", { name: "Waiting: Pick a name" }))];
+    for (const { x, y } of spots) {
+      await (width < 1000 ? page.touchscreen.tap(x, y) : page.mouse.click(x, y));
+      await Bun.sleep(300);
+    }
+    await until("both ticked", async () => (get((await k.api("POST", url, { action: "show" })).json, "todo") as Array<{ state: string }>).map((i) => i.state).join() === "done,done,waiting", 5000);
     await k.kill();
   });
 
@@ -607,6 +628,10 @@ for (const width of [390, 1440]) {
       await opens(at, where, "Herb bed", "Spec, 2 lines", "Read and approve");
       await opens(at, where, "Ferry trip", "Spec, 1 change asked", "Read and answer");
     }
+    await k.api("POST", url, { action: "update", items: [{ id: 3, state: "waiting" }] });
+    await page.goto(k.url + "/waiting");
+    await card("Bird table").getByText("Spec, 1 of 2 done", { exact: true }).waitFor();
+    await card("Bird table").getByRole("button", { name: "Done" }).waitFor();
     await page.goto(list);
     await row("Bird table").getByText("Spec, 1 of 2 done", { exact: true }).waitFor();
     await page.getByRole("button", { name: /^Done/ }).click();
