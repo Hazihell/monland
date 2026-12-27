@@ -18,7 +18,7 @@ window.addEventListener("popstate", (ev) => {
   moved ||= ev.hasUAVisualTransition;
 });
 
-const STILL = matchMedia("(prefers-reduced-motion: reduce)");
+export const STILL = matchMedia("(prefers-reduced-motion: reduce)");
 
 // a browser that can't type a view transition gets none: it would run one
 // at every load, the first paint and a gesture's own among them

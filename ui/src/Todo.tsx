@@ -1,10 +1,11 @@
 import { CaretRightIcon, HandPalmIcon, PlusIcon, TrashIcon } from "@phosphor-icons/react";
 import { useNavigate } from "@tanstack/react-router";
 import { cn } from "cn";
-import { useEffect, useId, useRef, useState, type FocusEvent, type ReactNode, type SyntheticEvent } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type FocusEvent, type ReactNode, type SyntheticEvent } from "react";
 import type { TodoItem as Todo } from "../../protocol/app.ts";
 import { spec_count } from "../../lib/spec.ts";
 import { Ask } from "./Ask.tsx";
+import { STILL } from "./Back.tsx";
 import { Blank } from "./Blank.tsx";
 import { api, failure, posting } from "./api.ts";
 import { Hint } from "./Hint.tsx";
@@ -210,14 +211,24 @@ export function Tick({ item, send }: { item: Todo; send: Send }): ReactNode {
   );
 }
 
-function paged(item: Todo): boolean {
+export function paged(item: Todo): boolean {
   return item.spec !== undefined || item.files !== undefined;
 }
 
-function Row({ item, send, edit, topic, mon }: { item: Todo; send: Send; edit: () => void; topic: boolean; mon?: string }): ReactNode {
+const LIT = "color-mix(in oklab, var(--act) 18%, transparent)";
+
+function Row({ item, send, edit, topic, mon, met }: { item: Todo; send: Send; edit: () => void; topic: boolean; mon?: string; met?: () => void }): ReactNode {
   const done = item.state === "done";
+  const row = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (met !== undefined) {
+      row.current?.scrollIntoView({ block: "center" });
+      row.current?.animate({ backgroundColor: [LIT, LIT, "transparent"] }, { duration: 2000, easing: STILL.matches ? "step-end" : "linear" });
+      met();
+    }
+  }, [met]);
   return (
-    <Item size="xs" className="mx-1.5 w-auto items-start gap-0 py-0 ps-2.5 pe-4 text-base in-[.panel]:text-sm hover:bg-muted">
+    <Item ref={row} size="xs" className="mx-1.5 w-auto items-start gap-0 py-0 ps-2.5 pe-4 text-base in-[.panel]:text-sm hover:bg-muted">
       <Tick item={item} send={send} />
       <ItemContent className={cn("relative block min-w-0 cursor-pointer py-2.5 ps-1.5 text-pretty wrap-anywhere", TEXT[item.state])} onClick={(ev) => ev.target instanceof Element && ev.target.closest("a, [role=button]") === null && edit()}>
         <span className={done ? "line-through decoration-muted-foreground/70" : undefined}><Words text={item.text} /></span>
@@ -251,10 +262,11 @@ function Add({ send }: { send: Send }): ReactNode {
   );
 }
 
-export function TodoList({ items, send, mon, needs = false }: { items: Todo[]; send: Send; mon?: string; needs?: boolean }): ReactNode {
+export function TodoList({ items, send, mon, needs = false, named, met }: { items: Todo[]; send: Send; mon?: string; needs?: boolean; named?: number; met?: () => void }): ReactNode {
   const [shown, setShown] = useState(() => laid(items));
   const [draft, setDraft] = useState<Draft>({ id: 0, text: "", topic: "" });
   const [editing, setEditing] = useState(false);
+  const [unfolded, setUnfolded] = useState(false);
   const known = new Set([...shown.list, ...shown.fold]);
   const fresh = items.filter((i) => !known.has(i.id));
   if (fresh.length > 0) {
@@ -264,6 +276,9 @@ export function TodoList({ items, send, mon, needs = false }: { items: Todo[]; s
   const at = needs ? laid(items.filter((i) => i.state === "waiting")) : shown;
   const list = at.list.flatMap((id) => by.get(id) ?? []);
   const fold = at.fold.flatMap((id) => by.get(id) ?? []);
+  if (!unfolded && fold.some((i) => i.id === named)) {
+    setUnfolded(true);
+  }
   const navigate = useNavigate();
   const open = (i: Todo) => {
     if (mon !== undefined && paged(i)) {
@@ -291,16 +306,16 @@ export function TodoList({ items, send, mon, needs = false }: { items: Todo[]; s
         {runs(list).map((run) => (
           <div key={run[0].id} role="group" aria-label={run[0].topic ?? "No topic"}>
             {run[0].topic === null ? null : <h3 className="px-5.5 pt-3 font-sans text-sm font-semibold text-muted-foreground">{run[0].topic}</h3>}
-            {run.map((i) => <Row key={i.id} item={i} send={send} edit={() => open(i)} topic={false} mon={mon} />)}
+            {run.map((i) => <Row key={i.id} item={i} send={send} edit={() => open(i)} topic={false} mon={mon} met={i.id === named ? met : undefined} />)}
           </div>
         ))}
         {fold.length === 0 ? null : (
-          <Collapsible>
+          <Collapsible open={unfolded} onOpenChange={setUnfolded}>
             <CollapsibleTrigger className="group flex min-h-11 w-full items-center gap-1.5 ps-4 pe-5.5 text-sm text-muted-foreground">
               <span className="grid w-11 place-items-center"><CaretRightIcon size={13} weight="bold" className="transition-transform group-aria-expanded:rotate-90" /></span>
               Done<Badge variant="secondary" className="tabular-nums">{fold.length}</Badge>
             </CollapsibleTrigger>
-            <CollapsibleContent>{fold.map((i) => <Row key={i.id} item={i} send={send} edit={() => open(i)} topic mon={mon} />)}</CollapsibleContent>
+            <CollapsibleContent>{fold.map((i) => <Row key={i.id} item={i} send={send} edit={() => open(i)} topic mon={mon} met={i.id === named ? met : undefined} />)}</CollapsibleContent>
           </Collapsible>
         )}
       </div>

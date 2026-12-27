@@ -1,7 +1,7 @@
 import { AlarmIcon, ClockClockwiseIcon, GearSixIcon, ListChecksIcon, PaintBrushIcon, PlayIcon, TerminalWindowIcon, TreeStructureIcon, BrainIcon, XIcon } from "@phosphor-icons/react";
-import { Link, type LinkProps, useNavigate, useSearch } from "@tanstack/react-router";
+import { Link, type LinkProps, Navigate, useNavigate, useRouter, useSearch } from "@tanstack/react-router";
 import { cn } from "cn";
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Asked, useWaiting } from "./Asked.tsx";
 import type { Needs } from "./Back.tsx";
 import { Blank } from "./Blank.tsx";
@@ -19,7 +19,7 @@ import type { BgJob, Waiting } from "../../protocol/app.ts";
 import { act, useMonland } from "./monland.ts";
 import { MenuPieces, PanelPieces } from "./Pieces.tsx";
 import { useSettled } from "./settled.ts";
-import { todo_left, TodoList, useTodo } from "./Todo.tsx";
+import { paged, todo_left, TodoList, useTodo } from "./Todo.tsx";
 import { useSubmons, submon_live, SubmonRows } from "./Submons.tsx";
 
 // everything about one mon past its chat: what goes on for it, its memory,
@@ -112,11 +112,25 @@ export function Todos({ mon, beside = false }: { mon: string; beside?: boolean }
   );
 }
 
+// the item the address names (/m/<mon>/todo#<id>), until it is met. A link to
+// where the page is already leaves the address as it was, but loads it again
+function useNamed(): { id: string; presses: number; met: () => void } {
+  const router = useRouter();
+  const [named, setNamed] = useState(() => ({ id: router.state.location.hash, presses: router.state.location.hash === "" ? 0 : 1 }));
+  useEffect(() => router.subscribe("onLoad", ({ toLocation: { hash }, pathChanged }) => pathChanged || hash === "" || setNamed((was) => ({ id: hash, presses: was.presses + 1 }))), [router]);
+  return { ...named, met: () => setNamed((was) => ({ ...was, id: "" })) };
+}
+
 function HeldTodos({ mon, needs, waiting }: { mon: string; needs: boolean; waiting: Waiting[] }): ReactNode {
   const [items, send] = useTodo(useMonland((s) => s.todo), "/api/mons/:id/todo", mon);
-  // an item answered leaves at once, and the next moves under the finger
-  const settled = useSettled([...waiting.map((w) => w.since), ...items.filter((i) => i.state === "waiting").map((i) => i.id)].join(" "));
-  return <div className={needs && !settled ? "pointer-events-none" : undefined}><TodoList items={items} send={send} mon={mon} needs={needs} /></div>;
+  const { id, presses, met } = useNamed();
+  // an item answered leaves at once, and the next moves under the finger, as
+  // the list does at a link to an item
+  const settled = useSettled([presses, ...waiting.map((w) => w.since), ...items.filter((i) => i.state === "waiting").map((i) => i.id)].join(" "));
+  const named = items.find((i) => String(i.id) === id);
+  return named !== undefined && paged(named)
+    ? <Navigate to="/m/$mon/todo/$item" params={{ mon, item: id }} replace />
+    : <div className={(needs || presses > 0) && !settled ? "pointer-events-none" : undefined}><TodoList items={items} send={send} mon={mon} needs={needs} named={named?.id} met={met} /></div>;
 }
 
 export function Heading({ className, children }: { className?: string; children: string }): ReactNode {
