@@ -153,7 +153,9 @@ export function Drawn({ piece, place, mon, path = "", submon, className, wait = 
   const name = useMonland((s) => s.team.find((m) => m.id === mon)?.name ?? "");
   const put = useMonland((s) => (s.mon === mon ? s.puts.find((x) => x.addon === piece.addon)?.state : undefined) ?? null);
   const at = piece.src.replace(/\/piece\/.*/, "");
-  const base = place === "settings" ? "/settings/addon/" + piece.addon : base_of(piece, mon);
+  const { addon } = piece;
+  const page = base_of(piece, mon);
+  const base = place === "settings" ? "/settings/addon/" + addon : page;
   const led = submon?.id;
   const router = useRouter();
   const monland = useMemo((): Api => ({ mon: { id: mon, name }, Markdown, open: ({ mon: of, submon: its }) => {
@@ -162,17 +164,17 @@ export function Drawn({ piece, place, mon, path = "", submon, className, wait = 
     }
     void (its === undefined ? router.navigate({ to: "/m/$mon", params: { mon: of } }) : router.navigate({ to: "/m/$mon/s/$submon", params: { mon: of, submon: its } }));
   }, go: (to, how = {}) => void router.navigate({ href: base + checked(to), replace: how.replace === true }), add: ({ path: to, label, answer }) => {
-    ref_add(mon, { to: base_of(piece, mon) + checked(to), text: label }, answer);
+    ref_add(mon, { to: page + checked(to), text: label }, answer);
     void router.navigate({ to: "/m/$mon", params: { mon }, search: needs_of });
   }, call: async (what, input = {}) => {
-    const by_user = press_taken(piece.addon);
+    const by_user = press_taken(addon);
     const [, , kind, id] = at.split("/");
     const got = await api(kind === "previews" ? "/api/previews/:id/call" : "/api/addons/:id/call", { id, init: posting({ mon, name: what, input, submon: led, pressed: by_user }) });
     if (!got.ok) {
       throw new Error(failure(got));
     }
     return got.data.text;
-  } }), [at, base, piece, mon, name, led, router]);
+  } }), [at, base, page, addon, mon, name, led, router]);
   if (loaded === undefined) {
     return wait;
   }

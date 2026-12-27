@@ -39,6 +39,8 @@ async function up(...birds: string[]): Promise<Monland> {
 
 const PRIZES = "export const Page = () => null;\nexport const Card = () => <button onClick={() => document.querySelector('[data-addon=sightings] button').click()}>Win a prize</button>;\n";
 
+const ASKS = "import { useEffect } from \"react\";\nlet asked = 0;\nexport function Page({ monland }) {\n  useEffect(() => { document.title = \"asked \" + ++asked; }, [monland]);\n  return <p>Asks</p>;\n}\n";
+
 const inside = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
 const alive = async (k: Monland) => (await k.api("GET", "/api/addons")).json as { addons: Array<{ id: string; process: { state: string } | null }> };
 
@@ -216,6 +218,20 @@ test.concurrent.each(SCREENS)("on %s a call for the user's press is refused to a
   await page.getByText("heron, kept").waitFor();
   await refused.waitFor();
   await until("the user's words", async () => (await chat(k)).some((m) => m.kind === "user" && m.text === "I kept the heron."));
+  await k.kill();
+});
+
+test.concurrent("a part that asks again as its monland changes asks once, whatever the chat does", async () => {
+  const k = await Monland.up();
+  expect(await k.api("POST", "/api/addons", { url: placed("asks", ASKS, ["page"]) })).toMatchObject({ status: 200 });
+  const page = await open(k, "/m/" + k.mon + "/addon/asks", SCREENS[1][1]);
+  await page.getByText("Asks", { exact: true }).waitFor();
+  const t = tag();
+  await k.tell(t + ": go");
+  await until("its answer", async () => (await chat(k)).some((m) => m.kind === "reply"));
+  await k.api("POST", "/api/mons/" + k.mon + "/todo", { action: "add", items: [{ text: "Look" }] });
+  await Bun.sleep(500);
+  expect(await page.title()).toBe("asked 1");
   await k.kill();
 });
 
