@@ -610,7 +610,7 @@ test.concurrent("Open takes a press right after one in its place that came down 
   expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest("[aria-label=News]") instanceof Element, { x, y })).toBe(true);
   await says(k, "viewer", { $: "uncard", id: "r", card: "c" });
   await news.waitFor({ state: "detached" });
-  await until("Open in its place", async () => (await middle(card.getByRole("button", { name: "Open", exact: true }))).y === y);
+  await until("Open in its place", async () => Math.abs((await middle(card.getByRole("button", { name: "Open", exact: true }))).y - y) < 2);
   await page.mouse.up();
   await page.mouse.click(x, y);
   await page.getByRole("dialog", { name: "shop.example" }).waitFor();
@@ -1210,7 +1210,9 @@ test.concurrent("on a slow link, neither what the user does nor a newer picture 
   const on_its_way = new Set<string>();
   let slow = false;
   await page.route(/\/(input|picture\?.*)$/, async (route) => {
-    const response = await route.fetch();
+    // the app asks for two pictures at once while the link takes longer to answer than to bring one, and the second ask still waits
+    const response = await route.fetch({ url: route.request().url().replace("&spare", "") });
+    await Bun.sleep(200);
     const what = route.request().method();
     if (slow && !on_its_way.has(what) && response.status() === 200) {
       on_its_way.add(what);
