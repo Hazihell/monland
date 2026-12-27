@@ -2180,6 +2180,7 @@ test.concurrent("a reader the chat's end comes to isn't taken to it if it was on
   await from(600);
   await page.setViewportSize({ width: 412, height: 900 });
   await until("met", async () => await off() === 0);
+  await drawn(page);
   // as a fling goes on once the finger is off
   await view.evaluate((el) => el.scrollBy(0, -300));
   await Bun.sleep(500);
