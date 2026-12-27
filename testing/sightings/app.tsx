@@ -20,7 +20,7 @@ const listed = (path: string) => path === "" || path.startsWith("?");
 const at = (path: string, state: unknown) => all(state).find((s) => "/" + s.id === path);
 
 export function Menu({ state }: Piece): ReactNode {
-  return <div className="flex justify-between">Sightings <span className="text-muted-foreground tabular-nums">{all(state).filter((s) => !s.kept).length} new</span></div>;
+  return <div className="flex items-center gap-(--row-gap)"><svg className="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M4 18c8 0 12-4 12-10a3 3 0 0 1 6 0l-3 1c0 7-5 11-15 9z" /></svg><span className="flex-1">Sightings</span> <span className="text-muted-foreground tabular-nums">{all(state).filter((s) => !s.kept).length} new</span></div>;
 }
 
 export function Head({ path, state }: Piece): ReactNode {
@@ -34,9 +34,9 @@ export function Page(piece: Piece): ReactNode {
   }
   return (
     <>
-      <p className="pb-2 text-muted-foreground">Seen by {monland.mon.name}{path === "?new=1" ? ", the new ones" : ""}</p>
-      <ul className="grid gap-2">{all(state).map((s) => <li key={s.id}><button className="w-full rounded-2xl border p-4 text-left" onClick={() => monland.go("/" + s.id)}>{s.bird}</button></li>)}</ul>
-      <button className="mt-3 rounded-2xl border px-4 py-2" onClick={() => monland.go("?new=1", { replace: true })}>Only new ones</button>
+      <p className="pb-2 text-muted-foreground">Seen by {monland.mon.name}{path === "" ? "" : ", " + path}</p>
+      <ul className="grid gap-2">{all(state).map((s) => <li key={s.id}><button className="w-full rounded-2xl border border-border p-4 text-left" onClick={() => monland.go("/" + s.id)}>{s.bird}</button></li>)}</ul>
+      <button className="mt-3 rounded-2xl border border-border px-4 py-2" onClick={() => monland.go("?new=1", { replace: true })}>Only new ones</button>
     </>
   );
 }
@@ -52,8 +52,9 @@ function One({ monland, path, state }: Piece): ReactNode {
     <div className="grid justify-items-start gap-3">
       <monland.Markdown text={"A **" + s.bird + "**, " + (s.kept ? "kept" : "new") + ". See [the first](/m/" + monland.mon.id + "/sightings/1)."} />
       <button className="rounded-2xl bg-primary px-4 py-2 text-primary-foreground" onClick={() => void keep()}>Keep it</button>
-      <button className="rounded-2xl border px-4 py-2" onClick={() => setTimeout(() => void keep(), 50)}>Keep it later</button>
-      <button className="rounded-2xl border px-4 py-2" onClick={() => monland.add({ path, label: "The " + s.bird, answer: "What did it eat?" })}>Ask about it</button>
+      <button className="rounded-2xl border border-border px-4 py-2" onClick={() => { void keep(); void keep(); }}>Keep it twice</button>
+      <button className="rounded-2xl border border-border px-4 py-2" onClick={() => setTimeout(() => void keep(), 50)}>Keep it later</button>
+      <button className="rounded-2xl border border-border px-4 py-2" onClick={() => monland.add({ path, label: "The " + s.bird, answer: "What did it eat?" })}>Ask about it</button>
       <p role="status">{why}</p>
     </div>
   );
@@ -64,19 +65,19 @@ export function Panel({ state }: Piece): ReactNode {
 }
 
 export function Submon({ state }: Piece): ReactNode {
-  return all(state).length === 0 ? null : <p className="rounded-2xl border p-3 text-sm">It saw {all(state).map((s) => s.bird).join(" and ")}</p>;
+  return all(state).length === 0 ? null : <p className="rounded-2xl border border-border p-3 text-sm">It saw {all(state).map((s) => s.bird).join(" and ")}</p>;
 }
 
-export function Card({ path, state }: Piece): ReactNode {
+export function Card({ monland, path, state }: Piece): ReactNode {
   const s = at(path, state);
   if (s?.bird === "phoenix") {
     throw new Error("no such bird");
   }
-  return s === undefined ? null : <div className="rounded-3xl border bg-card p-4" role="group" aria-label={"Sighting " + s.id}><b>{s.bird}</b><p className="text-muted-foreground">{s.kept ? "Kept" : "New"}</p></div>;
+  return s === undefined ? null : <div className="rounded-3xl border border-border bg-card p-4" role="group" aria-label={"Sighting " + s.id}><b>{s.bird}</b><p className="text-muted-foreground">{s.kept ? "Kept" : "New"}</p>{s.kept ? null : <button className="mt-2 rounded-2xl border border-border px-4 py-2" onClick={() => void monland.call("keep", { key: String(s.id) }).catch(() => {})}>Keep</button>}</div>;
 }
 
 export function Settings({ monland, path }: Piece): ReactNode {
   const [word, setWord] = useState("");
   useEffect(() => setWord(path === "" ? "What to log" : "Only " + path.slice(1)), [path]);
-  return <><p>{word}</p>{path === "" ? <button className="mt-3 rounded-2xl border px-4 py-2" onClick={() => monland.go("/owls")}>Owls</button> : null}</>;
+  return <><p>{word}</p>{path === "" ? <button className="mt-3 rounded-2xl border border-border px-4 py-2" onClick={() => monland.go("/owls")}>Owls</button> : null}</>;
 }

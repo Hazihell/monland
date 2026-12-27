@@ -27,7 +27,7 @@ start({
       const was = BIRDS[call.submon ?? call.mon] ?? [];
       const id = was.length + 1;
       await change(call, [...was, { id, name, kept: false }]);
-      return "Logged. A line with only [" + name + "](/m/" + call.mon + "/birds/" + id + ") shows it in the chat.";
+      return call.submon !== undefined ? "Logged." : "Logged. A line with only [" + name + "](/m/" + call.mon + "/birds/" + id + ") shows it in the chat.";
     },
     keep: async ({ key }: { key: string }, call: Call) => {
       await change(call, (BIRDS[call.mon] ?? []).map((b) => (String(b.id) === key ? { ...b, kept: true } : b)));
@@ -47,7 +47,7 @@ Its `addon.json` has the tool `log`, and an `app` with the places `page` and `ca
 
 - state: any JSON, up to 256 KB, given to your places as `state`. It is sent whole to the browser at each change, so leave out what a list doesn't show, and get that with a call.
 - text: what the mon is told in each of its turns, a submon at the start of each run and after its context was compacted. Up to 50 KB, but each word is paid for in each turn: a few lines. Put only what the mon has to know, the same words for the same thing: no time, no count that changes by itself. It stands last, so what changes in it leaves the rest of the mon's context cached.
-- waits: what waits on the user, for a mon, not a submon, up to 100, each `{ key, text, … }`. They stand in the app's own "Waiting on you" and count there and beside the mon's name, with no notification. text and note are markdown.
+- waits: what waits on the user, for a mon, not a submon, up to 100, each `{ key, text, … }`. The key says what is asked: give new words a new key, such as "3-v2", so a press on the old ones finds nothing to do. They stand in the app's own "Waiting on you" and count there and beside the mon's name, with no notification. text and note are markdown.
   - since: from when, in ms since 1970; by itself, when the key was first put.
   - note: more, read when the user opens it.
   - needs: what is asked of the user, as a line that stands out: "Waiting for your yes".

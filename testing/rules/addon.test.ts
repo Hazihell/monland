@@ -45,10 +45,10 @@ test("a manifest's app says that it is experimental, which places it has and whi
 
 test("a wait's path stays inside its addon's page, and its options need one", () => {
   const waits = (more: object) => from_addon(JSON.stringify({ $: "put", id: "1", mon: "m", waits: [{ key: "a", text: "Look", ...more }] }));
-  for (const path of ["", "/3", "/a/b?all=1#5"]) {
+  for (const path of ["", "/3", "/a/b?all=1#5", "/caf%C3%A9"]) {
     expect(waits({ path })).toMatchObject({ $: "put", waits: [{ path }] });
   }
-  for (const path of ["/../memory", "/..", "/3/%2E%2e/%2e./memory", "3", "/a\nb"]) {
+  for (const path of ["/../memory", "/..", "/3/%2E%2e/%2e./memory", "3", "/a\nb", "/%", "/%zz"]) {
     expect(waits({ path })).toMatchObject({ $: "refused" });
   }
   expect(waits({ options: ["Yes"] })).toMatchObject({ $: "refused" });

@@ -30,8 +30,8 @@ export function Entry({ mon, w }: { mon: string; w: Extract<Waiting, { $: "put" 
     const got = await api("/api/addons/:id/call", { id: w.addon, init: posting({ mon, name: call, input: { key: w.key }, pressed: true }) });
     if (!got.ok) {
       note(failure(got));
+      setBusy(false);
     }
-    setBusy(false);
   };
   const read = () => void api("/api/addons/:id/note", { id: w.addon, query: { mon, key: w.key } }).then((got) => setText(got.ok ? got.data.note : null));
   return (

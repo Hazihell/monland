@@ -1,5 +1,5 @@
 import { HandPalmIcon, PlayIcon, SidebarSimpleIcon } from "@phosphor-icons/react";
-import { createRootRoute, createRoute, createRouter, lazyRouteComponent, Link, Outlet, useLocation, useMatches, useNavigate, useRouter } from "@tanstack/react-router";
+import { createRootRoute, createRoute, createRouter, lazyRouteComponent, Link, Outlet, parseSearchWith, stringifySearchWith, useLocation, useMatches, useNavigate, useRouter } from "@tanstack/react-router";
 import { cn } from "cn";
 import { Fragment, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { Blank } from "./Blank.tsx";
@@ -376,7 +376,16 @@ const settings = createRoute({ getParentRoute: () => root, path: "/settings", co
 const its      = createRoute({ getParentRoute: () => root, path: "/settings/addon/$addon/$", component: () => <AddonSettings addon={its.useParams().addon} /> });
 const waiting  = createRoute({ getParentRoute: () => root, path: "/waiting", component: Waiting });
 
-export const router = createRouter({ routeTree: root.addChildren([home, chat, fresh, edit, look, running, todo, item, submon, memory, tree, claimed, settings, its, waiting]), defaultViewTransition: TURNS && { types: turn } });
+// what reads as another text once parsed stays as it is, such as 12e45 in an addon's link
+function same(text: string): unknown {
+  const value: unknown = JSON.parse(text);
+  if (JSON.stringify(value) !== text) {
+    throw new Error("not the same");
+  }
+  return value;
+}
+
+export const router = createRouter({ parseSearch: parseSearchWith(same), stringifySearch: stringifySearchWith(JSON.stringify, same), routeTree: root.addChildren([home, chat, fresh, edit, look, running, todo, item, submon, memory, tree, claimed, settings, its, waiting]), defaultViewTransition: TURNS && { types: turn } });
 
 declare module "@tanstack/react-router" {
   interface Register {

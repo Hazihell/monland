@@ -18,7 +18,8 @@ import { until } from "../rig.ts";
 const TOOLS = Tools.serve({ note: () => {}, change: () => {}, off: () => [], task_index: () => 0, taken: () => false }, [Addons.TOOL]);
 const LED = "0a1b2c3d" as SubmonId;
 const SAID: string[] = [];
-const HOME = { uses: () => Promise.resolve(null), says: (mon: MonId, text: string) => Promise.resolve(mon === "deaf" ? "it is archived." : SAID.push(text) > 0 ? null : ""), leads: (_: MonId, submon: SubmonId) => submon === LED, put: () => {} };
+const SHOWN: unknown[][] = [];
+const HOME = { uses: () => Promise.resolve(null), says: (mon: MonId, text: string) => Promise.resolve(mon === "deaf" ? "it is archived." : SAID.push(text) > 0 ? null : ""), leads: (_: MonId, submon: SubmonId) => submon === LED, put: () => void SHOWN.push(Addons.puts(mon_id("m")).map((x) => x.state)) };
 
 let COOKIE = "";
 
@@ -64,7 +65,7 @@ async function line_answered(id: string, msg: object): Promise<unknown> {
 const text = (whose: MonId | SubmonId) => Addons.block(whose).text;
 const waits = (mon = "m") => Addons.waiting(mon_id(mon)).flatMap((w) => (w.$ === "put" ? [w] : []));
 
-test("an address another addon that is on has is refused, at an install, an update and as it is turned on, saying whose it is", async () => {
+test("an address another addon that is on has is refused, at an install, an update, a save in development and as it is turned on, saying whose it is", async () => {
   const claims = (id: string) => example(id, (m) => (m.app = { experimental: true, file: "app.tsx", places: ["page"], address: "lake" }), { "app.tsx": "export const Page = () => null;\n" });
   const why = (id: string, of: string) => id + " claims the address /m/<mon>/lake, which is " + of + "'s: turn " + of + " off first, or give one of them another address.";
   const [one, two] = [claims("one"), claims("two")];
@@ -80,6 +81,11 @@ test("an address another addon that is on has is refused, at an install, an upda
   commit(two, (m) => (m.app = { ...m.app, address: "lake" }));
   expect(await addon("update", { id: "two" })).toMatchObject({ fail: true, text: why("two", "one") });
   expect(Addons.pieces().filter((p) => p.address !== null).map((p) => [p.addon, p.address])).toEqual([["one", "lake"], ["two", "pond"]] as never);
+  expect(await addon("dev", { folder: two })).toMatchObject({ fail: true, text: why("two", "one") });
+  commit(two, (m) => (m.app = { ...m.app, address: "pond" }));
+  expect(await addon("dev", { folder: two })).toMatchObject({ fail: false });
+  commit(two, (m) => (m.app = { ...m.app, address: "lake" }));
+  expect((await addon("check", { folder: two })).text).toContain("(what is saved there now doesn't run, so the last version that did goes on: " + why("two", "one") + ")");
 });
 
 test("a call for the user's press runs only from the user's browser that marks the press, and what it says goes to the mon as the user's words", async () => {
@@ -149,16 +155,32 @@ test("a put is refused, with why, when it can't be shown: for a submon that isn'
   expect([text(mon_id("m")), waits().map((w) => w.key), Addons.puts(mon_id("m"))]).toEqual(["From the addon raw:\nWords\n\n", ["a"], []]);
 });
 
-test("the guide's example of putting runs as it is, beside its example of an app: what is logged waits, is told to the mon and shown, and Done keeps it", async () => {
-  const guide = async (topic: string, lang: string) => new RegExp("```" + lang + "\\n([\\s\\S]*?)```").exec((await addon("guide", { topic })).text)?.[1] ?? "";
+test("puts one after another are shown at once, then together, the last one too", async () => {
+  await addon("install", { url: example("fast") });
+  const before = SHOWN.length;
+  for (let n = 0; n < 30; n++) {
+    await line_answered("fast", { $: "put", mon: "m", state: n });
+  }
+  await until("the last shown", () => SHOWN.at(-1)?.includes(29));
+  expect(SHOWN.length - before).toBeLessThan(30);
+  await addon("remove", { id: "fast" });
+});
+
+test("the guide's example of putting runs as it is, beside its examples of an app: what is logged waits, is told to the mon and shown, and Done keeps it", async () => {
+  const guide = async (topic: string, lang: string) => [...(await addon("guide", { topic })).text.matchAll(new RegExp("```" + lang + "\\n([\\s\\S]*?)```", "g"))].map((x) => x[1]);
+  const [counts, draws] = await guide("app", "tsx");
+  const counted = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "author-")), "herons");
+  await addon("new", { folder: counted, app: true });
+  fs.writeFileSync(path.join(counted, "app.tsx"), counts);
+  expect((await addon("dev", { folder: counted })).text).toStartWith("herons: up");
   const folder = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "author-")), "birds");
   await addon("new", { folder, app: true });
-  fs.writeFileSync(path.join(folder, "main.ts"), await guide("put", "ts"));
-  fs.writeFileSync(path.join(folder, "app.tsx"), await guide("app", "tsx") + "export const Card = () => null;\n");
+  fs.writeFileSync(path.join(folder, "main.ts"), (await guide("put", "ts"))[0]);
+  fs.writeFileSync(path.join(folder, "app.tsx"), draws);
   const input = { type: "object" };
-  const app = { experimental: true, file: "app.tsx", places: ["page", "card"], address: "birds", calls: [{ name: "keep", info: "K.", input, press: true }] };
+  const app = { experimental: true, file: "app.tsx", places: ["page", "head", "card"], address: "birds", calls: [{ name: "keep", info: "K.", input, press: true }] };
   fs.writeFileSync(path.join(folder, "addon.json"), JSON.stringify({ protocol: 1, id: "birds", name: "Birds", about: "Logs birds.", main: "main.ts", tools: [{ name: "log", info: "L.", input }], app }));
-  expect(await addon("dev", { folder })).toMatchObject({ fail: false });
+  expect((await addon("dev", { folder })).text).toStartWith("birds: up");
 
   expect((await run("birds__log", { name: "heron" })).text).toContain("[heron](/m/m/birds/1)");
   const [wait] = waits().filter((w) => w.addon === "birds");

@@ -2,7 +2,7 @@ import { afterAll, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { z } from "zod";
-import { sightings } from "../addons.ts";
+import { commit, placed, sightings } from "../addons.ts";
 import { chat, down, fake, gate, Monland, tag, until, waiting } from "../rig.ts";
 
 afterAll(down);
@@ -31,7 +31,9 @@ test.concurrent("a mon is told its addon's text in each turn, the same words ove
   await fake.next(t + ": log", { what: "tool", calls: [["sightings__log", { bird: "heron " + t }]] });
   await turn(k, t + ": log");
   await turn(k, t + ": two");
-  expect(await sent(t + ": two")).toContain(birds("1 heron " + t));
+  const two = await sent(t + ": two");
+  expect(two).toContain(birds("1 heron " + t));
+  expect(two.indexOf("From the addon")).toBeGreaterThan(two.indexOf("Devices: the user's computers"));
   expect(await tools(t + ": two")).toContain("sightings__log");
   expect(await tools(t + ": two")).not.toContain("sightings__own");
   await k.kill();
@@ -74,4 +76,23 @@ test.concurrent("a bare submon has the addon's tool for it in place of the one i
   await k.submons({ task: t + ": plain", name: "plain", parts: [] });
   await sent(t + ": plain");
   expect((await tools(t + ": plain")).includes("ReportFindings")).toBe(true);
+});
+
+test.concurrent("Monland starts with two addons on one address, as an update of it can bring: one keeps it, the other is off, and the chat says why", async () => {
+  const k = await Monland.up();
+  const claims = (id: string, address: string) => {
+    const dir = placed(id, "export const Page = () => null;\n", ["page"]);
+    commit(dir, (m) => (m.app = { ...m.app, address }));
+    return dir;
+  };
+  for (const dir of [claims("one", "lake"), claims("two", "pond")]) {
+    expect(await k.api("POST", "/api/addons", { url: dir })).toMatchObject({ status: 200 });
+  }
+  await k.kill();
+  const file = path.join(k.dir, "addons", "two", "code", "addon.json");
+  fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace("\"pond\"", "\"lake\""));
+  await k.start();
+  const { addons } = (await k.api("GET", "/api/addons")).json as { addons: Array<{ id: string; on: boolean }> };
+  expect(addons.filter((x) => ["one", "two"].includes(x.id)).map((x) => [x.id, x.on])).toEqual([["one", false], ["two", true]]);
+  await until("why in the chat", async () => (await chat(k)).some((m) => m.text.includes("The addon one is off now: one claims the address /m/<mon>/lake, which is two's")));
 });

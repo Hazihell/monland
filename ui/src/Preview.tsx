@@ -7,7 +7,7 @@ import { Cards } from "./Cards.tsx";
 import { Addon } from "./Addons.tsx";
 import { Group } from "./Form.tsx";
 import { useMonland } from "./monland.ts";
-import { Drawn, usePieces } from "./Pieces.tsx";
+import { Drawn, load as load_piece } from "./Pieces.tsx";
 import { Place } from "./Rows.tsx";
 
 // whoever opens it may be signed in: what is pressed here is still no one's
@@ -19,12 +19,12 @@ const NOWHERE = createRouter({ routeTree: createRootRoute(), history: createMemo
 const TITLES = { head: "Its page's head", page: "Its page", panel: "Beside the chat", submon: "On a submon's page", card: "The card for a link to its page", settings: "Its settings screen" } satisfies Partial<Record<In, string>>;
 
 function Places(): ReactNode {
-  const menu = usePieces("menu");
   const pieces = useMonland((s) => s.pieces);
+  useEffect(() => pieces.forEach(load_piece), [pieces]);
   const gone = <Blank>It crashed or can't be loaded. The console says why.</Blank>;
   return (
     <>
-      {menu.map((piece) => <Place key="menu"><Group title="In the mon menu"><div className="w-70 max-w-full rounded-3xl bg-popover px-4.5 py-4 font-medium ring-1 ring-foreground/5 [--row-gap:--spacing(3.5)] dark:ring-foreground/20 [&_svg]:text-act-ink"><Drawn piece={piece} place="menu" mon="" fallback={gone} /></div></Group></Place>)}
+      {pieces.filter((piece) => piece.places.includes("menu")).map((piece) => <Place key="menu"><Group title="In the mon menu"><div className="w-70 max-w-full rounded-3xl bg-popover px-4.5 py-4 font-medium ring-1 ring-foreground/5 [--row-gap:--spacing(3.5)] dark:ring-foreground/20 [&_svg]:text-act-ink"><Drawn piece={piece} place="menu" mon="" fallback={gone} /></div></Group></Place>)}
       {pieces.flatMap((piece) => (Object.keys(TITLES) as Array<keyof typeof TITLES>).filter((place) => piece.places.includes(place)).map((place) => <Place key={place}><Group title={TITLES[place]}><Drawn piece={piece} place={place} mon="" fallback={gone} /></Group></Place>))}
     </>
   );

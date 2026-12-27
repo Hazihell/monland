@@ -57,7 +57,7 @@ export async function serve(port: number): Promise<void> {
     }
   });
   const meter = Usage.meter("/proc", workers);
-  await Addons.boot(tools, port, {
+  const { turned_off } = await Addons.boot(tools, port, {
     uses  : meter.uses,
     says  : async (mon, text) => {
       const chat = Chat.get(mon);
@@ -81,6 +81,7 @@ export async function serve(port: number): Promise<void> {
     spent  : meter.spent,
     drops  : [Pins.drop, Todo.drop, Addons.drop],
   });
+  turned_off.forEach(tools.hub.note);
   Submons.boot(tools, async (w) => {
     const chat = Chat.get(w.mon);
     return chat !== undefined && (await Chat.wake(chat, w)).error === undefined;

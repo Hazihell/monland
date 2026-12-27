@@ -38,6 +38,9 @@ function called(call: Call): { text: string; say?: string } {
       change(call, was.map((s) => (s.bird === bird ? { ...s, kept: true } : s)));
       return { text: "kept", say: "I kept the " + bird + "." };
     }
+    case "rename":
+      change(call, was.map((s) => (String(s.id) === call.input.key ? { ...s, bird: String(call.input.bird) } : s)));
+      return { text: "renamed" };
     case "crash":
       return process.exit(7);
     default:

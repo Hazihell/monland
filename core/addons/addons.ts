@@ -205,7 +205,7 @@ function shown_for(whose: Whose): Array<[Program, ReturnType<typeof Puts.of>[num
 
 export namespace Addons {
 
-  export async function boot(tools: Tools, port: number, home: Home): Promise<void> {
+  export async function boot(tools: Tools, port: number, home: Home): Promise<{ turned_off: string[] }> {
     PORT = port;
     HOME = home;
     VAULT = Vault.on();
@@ -214,7 +214,7 @@ export namespace Addons {
       Programs.end_left(addon);
       ALL.set(addon.id, made(tools, addon));
     }
-    turn_off_clashing(tools);
+    const turned_off = turn_off_clashing();
     list_tools(tools);
     // an app left open over a restart keeps its rows and pages; before run,
     // which tells of a piece built later to chats not there yet
@@ -224,6 +224,7 @@ export namespace Addons {
       run(tools, p);
       watch(tools, p);
     });
+    return { turned_off };
   }
 
   export const cards = Cards.of;
@@ -607,15 +608,17 @@ function clash(program: Code | string, id: AddonId): string | null {
   return other === undefined ? null : id + " claims the address /m/<mon>/" + address + ", which is " + other.addon.id + "'s: turn " + other.addon.id + " off first, or give one of them another address.";
 }
 
-function turn_off_clashing(tools: Tools): void {
+function turn_off_clashing(): string[] {
+  const said: string[] = [];
   for (const p of [...ALL.values()].filter(live).sort((a, b) => Number(shipped(b)) - Number(shipped(a)))) {
     const why = clash(p.addon.program, p.addon.id);
     if (why !== null) {
       Store.save(p.addon, { on: false });
       console.error("monland: " + why);
-      setTimeout(() => tools.hub.note("The addon " + p.addon.id + " is off now: " + why));
+      said.push("The addon " + p.addon.id + " is off now: " + why);
     }
   }
+  return said;
 }
 
 function tell_mons(p: Program): void {
@@ -907,7 +910,7 @@ const PLACE: Record<Piece["places"][number], string> = { menu: "in the mon menu"
 function line(r: AddonRow): string {
   const now = !r.on ? "off" : r.broken !== null ? "broken (" + r.broken + ")" : r.process === null ? "on" : r.process.state + (r.process.state === "down" ? " (it " + r.process.why + ")" : r.process.state === "up" && r.process.notice !== null ? " (it says: " + r.process.notice + ")" : "");
   const from = r.dev !== null ? "in dev from " + r.dev.from + (r.dev.failed === null ? "" : " (what is saved there now doesn't run, " + (r.broken === null ? "so the last version that did goes on" : "and nothing did before") + ": " + r.dev.failed + ")") : r.shipped ? "comes with Monland" : short(r.commit) + " of " + r.url;
-  return r.id + ": " + now + ", " + from + (r.tools.length === 0 ? "" : ", tools " + r.tools.map((t) => r.id + "__" + t.name).join(", ")) + (r.app === null ? "" : ", in the app " + listed(r.app.places.map((place) => PLACE[place])) + (r.app.address === null ? "" : " at /m/<mon>/" + r.app.address) + (r.app.failed === null ? "" : " (not shown: " + r.app.failed + ")")) + (r.about === "" ? "" : ": " + r.about)
+  return r.id + ": " + now + ", " + from + (r.tools.length === 0 ? "" : ", tools " + r.tools.map((t) => r.id + "__" + t.name).join(", ")) + (r.app === null ? "" : ", in the app " + listed(r.app.places.map((place) => PLACE[place] + (place === "page" && r.app?.address != null ? " at /m/<mon>/" + r.app.address : ""))) + (r.app.failed === null ? "" : " (not shown: " + r.app.failed + ")")) + (r.about === "" ? "" : ": " + r.about)
     + r.commands.map((c) => "\n  For scripts, `monland addon " + r.id + " " + c.name + "`: " + c.info).join("");
 }
 
