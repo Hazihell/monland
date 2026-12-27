@@ -638,11 +638,12 @@ test.concurrent("a tap after a swipe that moves nothing, on a page at its end, p
   await b.sees();
   const before = b.n();
   // the first picture a swipe brings isn't sure of its place, so a tap on it is refused
-  for (let k = 0; b.n() < before + 2; k++) {
-    expect(k).toBeLessThan(500);
+  // on a busy computer it may come only once the swipe rests, as nothing on the page has moved
+  for (let k = 0; k < 125 && b.n() < before + 2; k++) {
     b.input({ $: "scroll", x: 0.5, y: 0.5, dx: 0, dy: -0.02 });
     await Bun.sleep(16);
   }
+  await until("a picture sure of its place", () => b.n() >= before + 2);
   b.input({ $: "tap", x: 0.5, y: 96 / 640 }, { $: "scroll", x: 0.5, y: 0.5, dx: 0.01, dy: 0 });
   await until("the tap done", () => site.did.length > 0);
   expect(site.did).toEqual(["1,0,0"]);
