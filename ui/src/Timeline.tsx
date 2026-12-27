@@ -31,6 +31,11 @@ function said_at(items: Item[], from: number): number[] {
 
 type End = { end: number; line: string; line_at: number };
 
+function after(items: Item[], key: string | undefined): Item[] {
+  const at = items.findLastIndex((item) => item.key === key);
+  return at < 0 ? [] : items.slice(at + 1);
+}
+
 function end_of(el: Element): number {
   return el.scrollHeight - el.clientHeight;
 }
@@ -128,9 +133,7 @@ export function Timeline({ head }: { head: HTMLElement | null }): ReactNode {
   if (came.keys !== keys || came.last !== last || came.greeted !== greeted) {
     const was = new Set(came.keys.split("\n"));
     const fresh = came.greeted && greeted ? may.filter((item) => !was.has(item.key) && !(item === end && came.waited)) : [];
-    // a message of theirs can land with its reply already after it
-    const at = came.greeted && greeted && !came.waited ? chat.items.findLastIndex((item) => item.key === came.last) : -1;
-    const theirs = fresh.some(said) || (at >= 0 && chat.items.slice(at + 1).some(said));
+    const theirs = fresh.some(said) || (came.greeted && greeted && !came.waited && after(chat.items, came.last).some(said));
     const back = left && theirs && view !== null && end_of(view) - view.scrollTop <= CLOSE * view.clientHeight;
     back && setLeft(false);
     setCame({ keys, last, greeted, fresh: new Set(fresh.length > FEW ? [] : fresh.map((item) => item.key)), waited: live.some(said), back });

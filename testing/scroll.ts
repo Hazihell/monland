@@ -32,16 +32,15 @@ export async function path_of(view: Locator): Promise<() => Promise<string>> {
   return async () => "the chat's path: " + (await seen.jsonValue()).join("; ");
 }
 
-// the page draws no frame until the function it gives is called, as on a busy phone
-export async function draws_nothing(page: Page): Promise<() => Promise<void>> {
+export async function hold_frames(page: Page): Promise<() => Promise<void>> {
   const held = await page.evaluateHandle(() => {
     const frame = window.requestAnimationFrame.bind(window);
     const kept: FrameRequestCallback[] = [];
     window.requestAnimationFrame = (then) => -kept.push(then);
-    return { over: () => {
+    return { go: () => {
       window.requestAnimationFrame = frame;
       kept.forEach((then) => frame(then));
     } };
   });
-  return () => held.evaluate(({ over }) => over());
+  return () => held.evaluate(({ go }) => go());
 }
