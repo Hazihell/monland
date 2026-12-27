@@ -9,7 +9,7 @@ import { needs_of } from "./Back.tsx";
 import { Dots } from "./Dots.tsx";
 import { Badge, Button, buttonVariants, Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "./kit/kit.ts";
 import { note, useMonland } from "./monland.ts";
-import { useSettled } from "./settled.ts";
+import { useSettledUncovered } from "./settled.ts";
 import { useNow } from "./Submons.tsx";
 
 const MINUTE = 60e3;
@@ -33,7 +33,7 @@ export function From({ parts }: { parts: ReactNode[] }): ReactNode {
 }
 
 function Question({ ask, since, place }: { ask: Ask; since: number; place: string }): ReactNode {
-  const settled = useSettled(place);
+  const settled = useSettledUncovered(place);
   const [busy, setBusy] = useState(false);
   const answer = async (ok: boolean, always = false) => {
     setBusy(true);

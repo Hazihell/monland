@@ -20,7 +20,7 @@ import { useMedia } from "./media.ts";
 import { note, useMonland } from "./monland.ts";
 import { useHold } from "./Pages.tsx";
 import { Loading, useHeld } from "./Panel.tsx";
-import { useSettled } from "./settled.ts";
+import { useSettledUncovered } from "./settled.ts";
 import { draft_of, Edit, ROOMY, Tick, useTodo } from "./Todo.tsx";
 import { viewer_open } from "./Viewer.tsx";
 import { ToChat, useAdd, Words } from "./Waiting.tsx";
@@ -287,12 +287,8 @@ const stand_of = (page: HTMLElement) => [...page.querySelectorAll("li[id^=ask-]"
 
 // awake: whether nothing but the owner's own scrolling has put another button
 // under their finger for a moment. still: the same as a press comes, which can
-// be before the page shows a move. shift: the page moves by itself, or what
-// was over it is gone
+// be before the page shows a move. shift: the page moves by itself
 function useAwake(at: RefObject<HTMLElement | null>, place: string): { awake: boolean; still: () => boolean; shift: () => void } {
-  const told = useMonland((s) => s.banner !== null);
-  const faded = useMonland((s) => s.faded);
-  const intro = useMonland((s) => s.intro);
   const [stand, setStand] = useState<{ changes: number[]; end: number | null }>({ changes: [], end: null });
   const [shifts, setShifts] = useState(0);
   const shift = () => setShifts((n) => n + 1);
@@ -311,12 +307,6 @@ function useAwake(at: RefObject<HTMLElement | null>, place: string): { awake: bo
     [page, ...page.querySelectorAll(":scope > *, :scope > * > *, li")].forEach((el) => watch.observe(el, { box: "border-box" }));
     return () => watch.disconnect();
   }, [at, place]);
-  // a press on what lies over the page closes it, and a second one is meant for it too
-  useEffect(() => {
-    const press = (ev: MouseEvent) => ev.target instanceof Element && ev.target.closest(".page") === null && shift();
-    window.addEventListener("click", press, true);
-    return () => window.removeEventListener("click", press, true);
-  }, []);
   const still = () => {
     const changes = at.current === null ? [] : stand_of(at.current);
     const same = changes.every((x, k) => Math.abs(x - (stand.changes[k] ?? NaN)) < 4);
@@ -325,7 +315,7 @@ function useAwake(at: RefObject<HTMLElement | null>, place: string): { awake: bo
     }
     return same;
   };
-  return { awake: useSettled(JSON.stringify([place, stand, shifts, told, faded, intro])) && !intro, still, shift };
+  return { awake: useSettledUncovered(JSON.stringify([place, stand, shifts])), still, shift };
 }
 
 const asking = (spec: Spec | undefined) => (spec === undefined ? [] : spec.$ === "asked" ? [spec.id] : spec.asks.map((a) => a.id));
@@ -378,7 +368,7 @@ function Held({ mon, id }: { mon: string; id: number }): ReactNode {
         </div>
       )}
       {item === undefined || asked === null ? null : <Approve item={item} spec={asked} mon={mon} say={say} {...reading} top={() => page.current?.scrollTo({ top: 0 })} />}
-      <Edit open={editing} draft={draft} set={setDraft} items={items} send={send} close={() => setEditing(false)} closed={shift} removed={back} />
+      <Edit open={editing} draft={draft} set={setDraft} items={items} send={send} close={() => setEditing(false)} removed={back} />
     </>
   );
 }

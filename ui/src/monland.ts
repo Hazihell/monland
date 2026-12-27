@@ -41,7 +41,7 @@ type Monland = {
   hearing   : boolean;
   importing : Progress | null;
   banner    : Banner | null;
-  faded     : number; // how many messages have left the screen
+  faded     : number; // raised as a message or the todo editor goes, and once it is gone
   intro     : boolean;
   welcome   : boolean;
 };

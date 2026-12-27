@@ -13,7 +13,7 @@ import {
   DrawerTitle, Field, FieldGroup, FieldLabel, Input, InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput, Item, ItemContent, ItemDescription, Textarea,
 } from "./kit/kit.ts";
 import { useMedia } from "./media.ts";
-import { note } from "./monland.ts";
+import { faded, note } from "./monland.ts";
 import { Answers, ToChat, Words } from "./Waiting.tsx";
 
 type Send = (args: Record<string, unknown>) => Promise<boolean>;
@@ -105,22 +105,24 @@ export function Edit({ open, draft, set, items, send, close, closed, removed }: 
   const id = useId();
   const roomy = useMedia(ROOMY);
   const item = items.find((i) => i.id === draft.id);
+  // it lets a press through from the moment it starts to go
+  const shut = () => { faded(); close(); };
   const save = async () => {
     if (draft.text.trim() === "") {
       return;
     }
     const same = item !== undefined && draft.text.trim() === item.text && draft.topic.trim() === (item.topic ?? "");
     if (same || (await send({ action: "update", items: [{ id: draft.id, text: draft.text, topic: draft.topic }] }))) {
-      close();
+      shut();
     }
   };
   const remove = async () => {
     if (await send({ action: "remove", ids: [draft.id] })) {
-      close();
+      shut();
       removed?.();
     }
   };
-  const shown = { open, onOpenChange: (on: boolean) => on || close(), onOpenChangeComplete: (on: boolean) => on || closed?.() };
+  const shown = { open, onOpenChange: (on: boolean) => on || shut(), onOpenChangeComplete: (on: boolean) => { if (!on) { faded(); closed?.(); } } };
   useEffect(() => {
     if (!open) {
       last.current = null;
@@ -155,7 +157,7 @@ export function Edit({ open, draft, set, items, send, close, closed, removed }: 
   const buttons = (
     <>
       {item?.spec === undefined ? <Hint text="Remove">{trash}</Hint> : <Ask hint="Remove" title="Remove this item?" about="Its spec goes with it, its results and older versions too." verb="Remove" yes={() => void remove()}>{trash}</Ask>}
-      <Button variant="outline" size="lg" onClick={close}>Cancel</Button>
+      <Button variant="outline" size="lg" onClick={shut}>Cancel</Button>
       <Button type="submit" size="lg" disabled={draft.text.trim() === ""}>Save</Button>
     </>
   );

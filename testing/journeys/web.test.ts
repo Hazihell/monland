@@ -673,6 +673,35 @@ for (const width of [390, 1440]) {
     await k.kill();
   });
 
+  test.concurrent("a press on the X of a message that a shorter one has just taken the place of gives no yes to the change under it, at " + width + " px", async () => {
+    const { k, page, yes, at, press, scroll } = await two_asked(width, "A long note. ".repeat(width < 1000 ? 40 : 150));
+    const [first, second] = [yes.first(), yes.nth(1)];
+    let why = "A long message, so that its X stands to the far right of where the X of the shorter one that takes its place will be.";
+    let answered = 0;
+    await page.route("**/todo/answer", (route) => {
+      answered += 1;
+      return route.fulfill({ status: 400, json: { error: why } });
+    });
+    await second.click();
+    await page.getByText(why).waitFor();
+    await page.mouse.move(0, 0);
+    await until("the message in its place", () => page.locator("[data-slot=toast]").evaluate((el) => el.getAnimations().length === 0));
+    const x = await at(page.locator("[data-slot=toast-close]"));
+    await second.click({ trial: true });
+    await scroll((await at(first)).y - x.y);
+    await until("the yeses awake", () => second.evaluate((el) => !el.hasAttribute("data-disabled")));
+    expect((await at(first)).y).toBeCloseTo(x.y, 0);
+    why = "Short.";
+    await second.evaluate((el: HTMLElement) => el.click());
+    await page.getByText("Short.").waitFor();
+    await press(x.x, x.y);
+    await Bun.sleep(200);
+    expect(answered).toBe(2);
+    await first.click();
+    await until("a yes that counts", () => answered === 3);
+    await k.kill();
+  });
+
   test.concurrent("a press on a change's yes that a picture above has just moved, before the page shows it, gives no yes, at " + width + " px", async () => {
     const { k, page, yes, sent } = await two_asked(width);
     const kept = await fetch(k.url + "/api/media?mon=" + k.mon + "&name=late.svg", { method: "POST", headers: { cookie: k.cookie }, body: '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="300"/>' });

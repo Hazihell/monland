@@ -134,6 +134,184 @@ test.concurrent("a double click answers one question, not the one of another mon
   await k.kill();
 });
 
+type Spot = { x: number; y: number };
+
+async function middle(what: Locator): Promise<Spot> {
+  const box = await what.boundingBox();
+  return box === null ? { x: 0, y: 0 } : { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+}
+
+// four questions in a chat, and a browser this wide; what it answers goes
+// nowhere: sent counts the answers, and why is what each gets back
+async function four_asked(width: number, height = 844, seen = ["monland.intro", "monland.welcomed"]) {
+  const k = await Monland.up();
+  await installed(k, "twin");
+  for (const id of ["a", "b", "c", "d"]) {
+    await says(k, "twin", { $: "ask", id, mon: k.mon as MonId, for: "send", text: "Post " + id + "?", scope: id }, false);
+  }
+  const phone = width < 1000;
+  const ctx = await browser.newContext(phone ? { ...PHONE, viewport: { width, height } } : { viewport: { width, height } });
+  await ctx.addCookies([{ name: "monland", value: k.cookie.slice("monland=".length), url: k.url }]);
+  await ctx.addInitScript((keys) => keys.forEach((x) => localStorage.setItem(x, "1")), seen);
+  const page = await ctx.newPage();
+  page.setDefaultTimeout(15000);
+  const answers = { sent: 0, why: "Refused." };
+  await page.route("**/api/asks/*", (route) => {
+    answers.sent += 1;
+    return route.fulfill({ status: 400, json: { error: answers.why } });
+  });
+  await page.goto(k.url + "/m/" + k.mon);
+  const last = page.getByRole("group", { name: "Post d?" });
+  await last.waitFor();
+  const press = (at: Spot) => (phone ? page.touchscreen.tap(at.x, at.y) : page.mouse.click(at.x, at.y));
+  return { k, page, press, answers, last: last.getByRole("button", { name: "Yes" }), no: last.getByRole("button", { name: "No" }) };
+}
+
+// where the X of the message on screen is, the chat scrolled until a
+// question's Yes or Always is under it
+async function x_over_yes(page: Page): Promise<Spot> {
+  // a message stays for as long as the pointer is on it
+  await page.mouse.move((page.viewportSize()?.width ?? 0) / 2, 500);
+  await until("the message in its place", () => page.locator("[data-slot=toast]").evaluate((el) => el.getAnimations().length === 0));
+  const at = await middle(page.locator("[data-slot=toast-close]"));
+  await until("a yes under the X", async () => {
+    const ups = await page.evaluate(({ x, y }) => [...document.querySelectorAll(".talk [role=group] button")].flatMap((el) => {
+      const { left, right, top, bottom } = el.getBoundingClientRect();
+      return !/^(Yes|Always)$/.test(el.textContent) || x < left || x > right ? [] : [y >= top && y < bottom ? 0 : y - (top + bottom) / 2];
+    }), at);
+    // at the chat's end only what is above can come to it
+    const above = ups.filter((up) => up >= 0);
+    const up = above.length > 0 ? Math.min(...above) : Math.max(...ups);
+    if (up === 0) {
+      return true;
+    }
+    expect(ups).not.toEqual([]);
+    await page.mouse.wheel(0, -up);
+    await Bun.sleep(300);
+    return false;
+  });
+  return at;
+}
+
+for (const width of [390, 1440]) {
+  for (const pressed of ["twice on the X of a message", "just after a message went by itself"]) {
+    test.concurrent("a press " + pressed + " gives no yes to the question under it, at " + width + " px", async () => {
+      const { k, page, press, answers, last } = await four_asked(width, 900);
+      await page.route("**/api/media?*", (route) => route.abort());
+      await page.locator("input[type=file]").setInputFiles({ name: "a.txt", mimeType: "text/plain", buffer: Buffer.from("a") });
+      await page.getByText("Could not upload").waitFor();
+      await page.getByRole("button", { name: "Send" }).click();
+      await page.getByText("A file didn't upload: remove it, then send.").waitFor();
+      const x = await x_over_yes(page);
+      if (pressed === "twice on the X of a message") {
+        await press(x);
+        await Bun.sleep(250);
+      } else {
+        await page.waitForFunction(() => document.querySelector("[data-slot=toast]") === null);
+        await Bun.sleep(200);
+      }
+      await press(x);
+      await Bun.sleep(200);
+      expect(answers.sent).toBe(0);
+      await last.click();
+      await until("a yes that counts", () => answers.sent === 1);
+      await k.kill();
+    });
+  }
+
+  test.concurrent("a press on the X of a message that a shorter one has just taken the place of gives no yes to the question under it, at " + width + " px", async () => {
+    const { k, page, press, answers, last, no } = await four_asked(width, width < 1000 ? 844 : 700);
+    answers.why = "A long message, so that its X stands to the far right of where the X of the shorter one that takes its place will be.";
+    await no.click();
+    await page.getByText(answers.why).waitFor();
+    await no.click({ trial: true });
+    const x = await x_over_yes(page);
+    answers.why = "Short.";
+    await no.evaluate((el: HTMLElement) => el.click());
+    await page.getByText("Short.").waitFor();
+    await press(x);
+    await Bun.sleep(200);
+    expect(answers.sent).toBe(2);
+    await last.click();
+    await until("a yes that counts", () => answers.sent === 3);
+    await k.kill();
+  });
+}
+
+test.concurrent("the tap that skips the first visit's intro gives no yes to the question under it", async () => {
+  const { k, page, press, answers, last } = await four_asked(390, 844, ["monland.welcomed"]);
+  await Bun.sleep(800);
+  expect(await page.locator(".intro:not(.out)").count()).toBe(1);
+  await press(await middle(last));
+  await page.locator(".intro").waitFor({ state: "detached" });
+  await last.click({ trial: true });
+  expect(answers.sent).toBe(0);
+  await last.click();
+  await until("a yes that counts", () => answers.sent === 1);
+  await k.kill();
+});
+
+test.concurrent("a second press on Save in the todo page's editor, or one as it goes once a slow save is done, gives no yes to the question under it", async () => {
+  const { k, page, press, answers, last } = await four_asked(390);
+  await k.api("POST", "/api/mons/" + k.mon + "/todo", { action: "add", items: [{ text: "Buy milk" }] });
+  await page.goto(k.url + "/m/" + k.mon + "/todo");
+  const save = page.getByRole("button", { name: "Save" });
+  const save_over_yes = async () => {
+    await page.getByText("Buy milk").click();
+    await save.click({ trial: true });
+    const at = await middle(save);
+    await page.locator("[aria-label='Post d?'] button", { hasText: "Yes" }).evaluate((el, y) => {
+      const { top, bottom } = el.getBoundingClientRect();
+      el.closest(".scroll")?.scrollBy(0, (top + bottom) / 2 - y);
+    }, at.y);
+    await Bun.sleep(700);
+    return at;
+  };
+  const twice = await save_over_yes();
+  await press(twice);
+  await Bun.sleep(300);
+  await press(twice);
+  await save.waitFor({ state: "detached" });
+  await last.click({ trial: true });
+  expect(answers.sent).toBe(0);
+
+  await page.route("**/api/mons/*/todo", async (route) => {
+    await Bun.sleep(1000);
+    await route.continue();
+  });
+  const slow = await save_over_yes();
+  await page.getByRole("textbox", { name: "Its topic" }).fill("Shop");
+  await press(slow);
+  await page.waitForFunction(() => document.querySelector("[data-slot=drawer-popup]:not([data-ending-style])") === null);
+  await Bun.sleep(150);
+  await press(slow);
+  await save.waitFor({ state: "detached" });
+  await last.click({ trial: true });
+  expect(answers.sent).toBe(0);
+  await last.click();
+  await until("a yes that counts", () => answers.sent === 1);
+  await k.kill();
+});
+
+test.concurrent("a second press beside the mon's menu on a phone gives no yes to the question under it", async () => {
+  const { k, page, press, answers, last } = await four_asked(390);
+  const menu = page.getByRole("menu");
+  await last.click({ trial: true });
+  const beside = await middle(last);
+  await page.getByRole("button", { name: /^Monland(,|$)/ }).click();
+  await menu.waitFor();
+  await until("the menu in its place", () => menu.evaluate((el) => el.getAnimations().length === 0));
+  await press(beside);
+  await Bun.sleep(250);
+  await press(beside);
+  await menu.waitFor({ state: "detached" });
+  await last.click({ trial: true });
+  expect(answers.sent).toBe(0);
+  await last.click();
+  await until("a yes that counts", () => answers.sent === 1);
+  await k.kill();
+});
+
 test.concurrent("a waiting card opened from what waits on the owner beside the chat is brought into view in the chat, and that list stays", async () => {
   const k = await Monland.up();
   await installed(k, "carder", { watcher: k.mon });
