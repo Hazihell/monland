@@ -20,7 +20,7 @@ const PHONE: BrowserContextOptions = { viewport: { width: 412, height: 900 }, de
 const DESK: BrowserContextOptions = { viewport: { width: 1280, height: 900 }, timezoneId: "UTC" };
 
 async function open(k: Monland, at: string, as: BrowserContextOptions = PHONE): Promise<Page> {
-  const ctx = await browser.newContext(as);
+  const ctx = await k.context(browser, as);
   await ctx.addCookies([{ name: "monland", value: k.cookie.slice("monland=".length), url: k.url }]);
   await ctx.addInitScript(() => ["monland.intro", "monland.welcomed"].forEach((x) => localStorage.setItem(x, "1")));
   const page = await ctx.newPage();

@@ -14,7 +14,7 @@ afterAll(async () => {
 
 test("a browser the owner used while the app was Monhive opens signed in, with its look and unsent draft, and keeps nothing under the old name", async () => {
   const k = await Monland.up();
-  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const ctx = await k.context(browser, { viewport: { width: 1280, height: 900 } });
   await ctx.addCookies([{ name: "monhive", value: k.cookie.slice("monland=".length), url: k.url }]);
   const page = await ctx.newPage();
   await page.goto(k.url + "/mark.svg");

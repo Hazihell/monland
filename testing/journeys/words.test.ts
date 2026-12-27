@@ -16,7 +16,7 @@ test.concurrent("every page of the app says mon, submon and Monland, in its text
   const k = await Monland.up();
   const [s] = await k.submons({ task: "count the herons", name: "hr" });
   await until("its run over", async () => (await s.page()).status === "done");
-  const ctx = await browser.newContext({ viewport: { width: 412, height: 900 }, isMobile: true, hasTouch: true });
+  const ctx = await k.context(browser, { viewport: { width: 412, height: 900 }, isMobile: true, hasTouch: true });
   await ctx.addCookies([{ name: "monland", value: k.cookie.slice("monland=".length), url: k.url }]);
   const page = await ctx.newPage();
   page.setDefaultTimeout(15000);

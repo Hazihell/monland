@@ -47,7 +47,7 @@ export const Page = ({ monland }: Of) => {
 `;
 
 async function open(k: Monland, at: string, as: BrowserContextOptions): Promise<Page> {
-  const ctx = await browser.newContext(as);
+  const ctx = await k.context(browser, as);
   await ctx.addCookies([{ name: "monland", value: k.cookie.slice("monland=".length), url: k.url }]);
   await ctx.addInitScript(() => ["monland.intro", "monland.welcomed"].forEach((x) => localStorage.setItem(x, "1")));
   const page = await ctx.newPage();
@@ -252,7 +252,7 @@ test.concurrent("a piece in development shows what is saved by itself, keeps the
   expect(await page.getByRole("link", { name: "Pond herons" }).isVisible()).toBe(true);
 
   for (const width of [390, 1440]) {
-    const seen = await (await browser.newContext({ viewport: { width, height: 900 } })).newPage();
+    const seen = await (await k.context(browser, { viewport: { width, height: 900 } })).newPage();
     await seen.goto(link);
     await seen.getByText("Pond herons").waitFor();
     await seen.getByRole("meter", { name: "Water" }).waitFor();
@@ -306,7 +306,7 @@ test.concurrent("the settings say of an addon that runs, before it is opened, th
   expect(await k.api("POST", "/api/addons", { url: needing("lake", needs) })).toMatchObject({ status: 200 });
   const page = await open(k, "/settings", PHONE);
   await page.getByRole("button", { name: /^Example\s*Running/ }).waitFor();
-  await k.kill();
+  await k.crash();
   fs.rmSync(needs);
   await k.start();
   await until("its process up", async () => ((await k.api("GET", "/api/addons")).json as { addons: AddonRow[] }).addons.find((x) => x.id === "lake")?.process?.state === "up");
@@ -326,10 +326,11 @@ test.concurrent("with the server away the app still opens an addon's page, as it
   await page.reload();
   await water.waitFor();
   await until("the copy kept", () => page.evaluate(() => Object.keys(localStorage).some((key) => localStorage.getItem(key)?.includes("/api/addons/lake/piece/") === true)));
-  await k.kill();
+  await k.crash();
   await page.goto(k.url + "/m/" + k.mon + "/addon/lake");
   await page.getByRole("heading", { name: "Example" }).waitFor();
   await water.waitFor();
+  await k.kill();
 });
 
 test.concurrent("with the server away an addon turned off while another mon was open has no row under the mon last seen with it", async () => {
@@ -346,10 +347,11 @@ test.concurrent("with the server away an addon turned off while another mon was 
   await lake.waitFor();
   await k.api("POST", "/api/addons/lake", { do: "off" });
   await lake.waitFor({ state: "detached" });
-  await k.kill();
+  await k.crash();
   await page.goto(k.url + "/m/" + k.mon);
   await pond.waitFor();
   expect(await lake.count()).toBe(0);
+  await k.kill();
 });
 
 test.concurrent("a piece can open no address but a mon's chat and a submon's page", async () => {

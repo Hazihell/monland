@@ -23,7 +23,7 @@ const PHONE: BrowserContextOptions = { viewport: { width: 412, height: 900 }, de
 const DESK: BrowserContextOptions = { viewport: { width: 1280, height: 900 } };
 
 async function open(k: Monland, at: string, as = PHONE): Promise<Page> {
-  const ctx = await browser.newContext(as);
+  const ctx = await k.context(browser, as);
   await ctx.addCookies([{ name: "monland", value: k.cookie.slice("monland=".length), url: k.url }]);
   await ctx.addInitScript(() => ["monland.intro", "monland.welcomed"].forEach((x) => localStorage.setItem(x, "1")));
   const page = await ctx.newPage();
@@ -160,7 +160,7 @@ async function four_asked(width: number, height = 844, seen = ["monland.intro", 
     await says(k, "twin", { $: "ask", id, mon: k.mon as MonId, for: "send", text: "Post " + id + "?", scope: id }, false);
   }
   const phone = width < 1000;
-  const ctx = await browser.newContext(phone ? { ...PHONE, viewport: { width, height } } : { viewport: { width, height } });
+  const ctx = await k.context(browser, phone ? { ...PHONE, viewport: { width, height } } : { viewport: { width, height } });
   await ctx.addCookies([{ name: "monland", value: k.cookie.slice("monland=".length), url: k.url }]);
   await ctx.addInitScript((keys) => keys.forEach((x) => localStorage.setItem(x, "1")), seen);
   if (!seen.includes("monland.intro")) {
@@ -1510,7 +1510,7 @@ test.concurrent("a card opened again while the app couldn't reach the server sho
   const { k, page, show, field, typed } = await fielded(DESK);
   await show("Name", ["Name"]);
   await page.context().setOffline(true);
-  await k.kill();
+  await k.crash();
   await k.start();
   const { promise: link, resolve: back } = Promise.withResolvers<undefined>();
   await page.route("**/picture*", async (route) => {
@@ -1556,7 +1556,7 @@ async function opened_again({ k, page }: { k: Monland; page: Page }, fields: Arr
     const [opening, of] = (response.headers()["x-frame"] ?? "").split(".");
     await route.fulfill({ response, headers: { ...response.headers(), "x-frame": [opening, of, 1000 + ++n].join(".") } });
   });
-  await k.kill();
+  await k.crash();
   await k.start();
   const spots: Spots = fields.map(([key, label], at) => ({ key, kind: label === "Email" ? "text" : "password", label, x: 0.05 + at * 0.23, y: 0.1, w: 0.2, h: 0.2, focused: false }));
   await shows(k, "viewer", { title: "Page", blocks: [{ $: "text", text: "opened again" }, { $: "live", width: 400, height: 300, takes: ["tap", "text", "key"], spots }] });
@@ -1608,7 +1608,7 @@ test.concurrent("a card that is gone for a moment as Monland restarts says once 
   await field("Name").click();
   const live = page.getByRole("group", { name: "Page, live" });
   const restart = async (key: string) => {
-    await k.kill();
+    await k.crash();
     await k.start();
     await live.waitFor({ state: "detached" });
     const spots: Spots = [{ key: "Name", kind: "text", label: "Name", x: 0.1, y: 0.1, w: 0.5, h: 0.2, focused: true }];
@@ -1636,7 +1636,7 @@ test.concurrent("a card opened again whose picture doesn't come says that, and o
   let fails = true;
   await page.route("**/picture*", (route) => (fails ? route.abort() : route.continue()));
   await page.context().setOffline(true);
-  await k.kill();
+  await k.crash();
   await k.start();
   const spots: Spots = [{ key: "Name", kind: "text", label: "Name", x: 0.1, y: 0.1, w: 0.5, h: 0.2, focused: true }];
   await shows(k, "viewer", { title: "Page", blocks: [{ $: "text", text: "opened again" }, { $: "live", width: 400, height: 300, takes: ["tap", "text"], spots }] });
@@ -1891,7 +1891,7 @@ test.concurrent("a vault whose key was lost can be reset, and only then: the add
   const row = page.getByRole("button", { name: /^Example/ });
   await row.getByText("Running").waitFor();
   expect(await page.getByRole("button", { name: "Reset the vault" }).count()).toBe(0);
-  await k.kill();
+  await k.crash();
   fs.writeFileSync(path.join(k.dir, "vault.json"), JSON.stringify({ key: Buffer.alloc(32, 7).toString("base64") }));
   await k.start();
 
@@ -1921,7 +1921,7 @@ test.concurrent("the page a check links to shows an addon's cards and settings t
   const link = await until("the link", async () => /http:\S+\/preview\/[\w-]+/.exec((await fake.last("in dev from " + dir)).at(-1)?.text ?? "")?.[0]);
 
   for (const width of [390, 1440]) {
-    const page = await (await browser.newContext({ viewport: { width, height: 900 } })).newPage();
+    const page = await (await k.context(browser, { viewport: { width, height: 900 } })).newPage();
     await page.goto(link);
     const card = page.getByRole("group", { name: "Office VPN" });
     await card.getByLabel("VPN password", { exact: true }).waitFor();
@@ -1937,13 +1937,14 @@ test.concurrent("the page a check links to shows an addon's cards and settings t
   await own.getByRole("button", { name: "Save" }).click();
   await own.getByRole("group", { name: "Office VPN" }).getByText("HTTP 401").waitFor();
   fs.appendFileSync(path.join(dir, "main.ts"), "const x = ;");
-  const late = await (await browser.newContext()).newPage();
+  const late = await (await k.context(browser)).newPage();
   await until("the page to say that what is saved doesn't run", async () => {
     await late.goto(link);
     return await late.getByText("What is saved in its folder now doesn't run. The version before it still does.").waitFor({ timeout: 1000 }).then(() => true, () => false);
   });
   expect((await fetch(k.url + "/api/previews/" + crypto.randomUUID())).status).toBe(404);
   expect((await fetch(k.url + "/api/addons")).status).toBe(401);
+  await k.kill();
 });
 
 const ROOM = { width: 390, height: 844 };
@@ -2863,7 +2864,7 @@ test.concurrent("a screen open as the server starts again is open once its card 
   const { k, page, screen, show } = await handed();
   await show();
   await screen.locator("img").waitFor();
-  await k.kill();
+  await k.crash();
   await k.start();
   await until("its process up again", () => pids(k.dir, "viewer").length === 2);
   await screen.waitFor({ state: "detached" });
@@ -2927,7 +2928,7 @@ test.concurrent("a screen whose card isn't there again after the server starts s
   const { k, page, screen, show } = await handed();
   await show();
   await screen.locator("img").waitFor();
-  await k.kill();
+  await k.crash();
   await k.start();
   await page.reload();
   await page.getByText("This page is gone from the chat.").waitFor({ timeout: 20000 });
@@ -2940,12 +2941,12 @@ test.concurrent("a page that doesn't come back is said to be gone within 15 seco
   const { k, page, screen, show } = await handed();
   await show();
   await screen.locator("img").waitFor();
-  await k.kill();
+  await k.crash();
   await k.start();
   await screen.waitFor({ state: "detached" });
   const from = Date.now();
   await Bun.sleep(6000);
-  await k.kill();
+  await k.crash();
   await k.start();
   await page.getByText("This page is gone from the chat.").waitFor({ timeout: 30000 });
   expect(Date.now() - from).toBeLessThan(15000);
@@ -2956,7 +2957,7 @@ test.concurrent("a server away for longer than a page has to come back, and an a
   const { k, page, screen, show } = await handed();
   await show();
   await screen.locator("img").waitFor();
-  await k.kill();
+  await k.crash();
   await page.reload();
   await Bun.sleep(15000);
   const asks_why = page.waitForRequest("**/cards/c", { timeout: 20000 });

@@ -24,7 +24,7 @@ const NORMAL: Reading = { on: 129700, threads: 12, cores: 6, temp: 63, cpu: 0.76
 type Looks = { asked: number; for_mons: number; answers: () => Promise<Reading | null> };
 
 async function open(k: Monland, as: BrowserContextOptions, answers: Looks["answers"], at = "/m/" + k.mon): Promise<{ page: Page; looks: Looks }> {
-  const ctx = await browser.newContext(as);
+  const ctx = await k.context(browser, as);
   await ctx.addCookies([{ name: "monland", value: k.cookie.slice("monland=".length), url: k.url }]);
   await ctx.addInitScript(() => ["monland.intro", "monland.welcomed"].forEach((x) => localStorage.setItem(x, "1")));
   const page = await ctx.newPage();
