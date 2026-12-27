@@ -3178,6 +3178,72 @@ for (const [what, page, high, from, to] of [
   });
 }
 
+const ASKS = "<h1>Approve the sign-in</h1><p>Open the app on your phone and tap Yes. Then come back here.</p>";
+const CONTINUE = "<button data-need type=button>Continue</button>";
+const MENU = "<a href='#'>Help</a> <a href='#'>Privacy</a> <a href='#'>Terms</a>";
+
+// where each of these is on the page at a phone's size, as the page itself tells
+async function part_of(body: string): Promise<{ part: { from: number; to: number }; need: { from: number; to: number }; end: number }> {
+  let told: number[] = [];
+  const css = "<!doctype html><meta name=viewport content='width=device-width'><style>body{margin:0;font:16px/1.4 sans-serif}main{padding:24px}h1{font-size:24px;margin:16px 0}p{margin:8px 0}button{height:44px}.top,.foot{padding:16px 24px}.foot{margin-top:120px}</style>";
+  const script = "<script>const at=(css)=>document.querySelector(css).getBoundingClientRect();addEventListener('resize',()=>{const need=at(document.querySelector('[data-need]')?'[data-need]':'h1');fetch('/at?'+[innerWidth,need.top,need.bottom,at('.foot').top])})</script>";
+  const served = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: (req) => {
+    const { pathname, search } = new URL(req.url);
+    told = pathname === "/at" ? search.slice(1).split(",").map(Number) : told;
+    return new Response(css + body + script, { headers: { "content-type": "text/html" } });
+  } });
+  await using b = await Browser.up();
+  await b.call("open", { url: served.url.href });
+  await b.call("hand_over", { why: "Do it." });
+  await b.sees();
+  b.send({ $: "size", card: b.card().key, size: { width: 390, height: 700 } });
+  await until("the page at a phone's size, and its part", () => told[0] === 390 && b.live().screen?.part !== undefined);
+  // less of the page is shown only 3 s after it changed
+  await Bun.sleep(3500);
+  const { y = 0, h = 0 } = b.live().screen?.part ?? {};
+  await served.stop(true);
+  const [, from, to, end] = told;
+  return { part: { from: y * 700, to: (y + h) * 700 }, need: { from, to }, end };
+}
+
+for (const [what, main, foot = "<div class=foot>Help · Privacy · Terms</div>"] of [
+  ["a number right under the words", "<h1>Approve sign in request</h1><p>Open your Authenticator app, and enter the number shown to sign in.</p><div data-need style='font-size:48px;text-align:center'>42</div><p><a href='#'>I can't use my app right now</a></p>"],
+  ["a number far below, drawn", "<h1>Check your phone</h1><p>Open the app on your phone and tap the number below.</p><svg width=200 height=80 style='margin-top:90px;display:block'><text data-need x=60 y=60 font-size=48>42</text></svg>"],
+  ["a number of four digits far below", "<h1>Confirm on your phone</h1><p>Open the app on your phone and check that the number is the same.</p><div data-need style='font-size:40px;margin-top:70px'>73 91</div>"],
+  ["a button under a drawing", "<h1>Use your passkey</h1><p>Your device will ask for your fingerprint, face or screen lock.</p><div style='height:140px;margin-top:16px'></div>" + CONTINUE],
+  ["a button 24 px under", ASKS + "<div style='height:24px'></div>" + CONTINUE],
+  ["a button 56 px under", ASKS + "<div style='height:56px'></div>" + CONTINUE],
+  ["a button that sends the request, 56 px under", "<h1>Two-step sign-in</h1><p>We ask you to approve this sign-in on your phone.</p><button data-need type=button style='margin-top:56px'>Send the request</button>"],
+  ["one of two links that look like buttons", ASKS + "<div style='margin-top:70px'><a href='#' style='background:#ddd;padding:12px'>No</a> <a data-need href='#' style='border:1px solid;padding:12px'>Yes, it was me</a></div>"],
+  ["a plain link", ASKS + "<p style='margin-top:70px'><a data-need href='#'>I have approved it</a></p>"],
+  ["words that take a press", ASKS + "<div data-need style='margin-top:70px;cursor:pointer'>Send it again</div>"],
+  ["a picture to scan", ASKS + "<canvas data-need width=120 height=120 style='display:block;margin-top:70px'></canvas>"],
+  ["a code with letters and its label", ASKS + "<div data-need style='margin-top:70px'>Your code: K7-42</div>"],
+  ["a web component's button", ASKS + "<x-go style='display:block;margin-top:70px' data-need></x-go><script>document.querySelector('x-go').attachShadow({mode:'open'}).innerHTML='<button>Continue</button>'</script>"],
+  ["a button in the bar at the page's end", ASKS, "<footer class=foot>" + CONTINUE + "</footer>"],
+] as const) {
+  test.concurrent("a phone's part of a page to approve elsewhere has all of " + what, async () => {
+    const { part, need } = await part_of("<div class=top>Example ID</div><main>" + main + "</main>" + foot);
+    expect(need.to).toBeGreaterThan(need.from);
+    expect(part.from).toBeLessThanOrEqual(need.from);
+    expect(part.to).toBeGreaterThanOrEqual(need.to);
+  });
+}
+
+for (const [what, top, foot] of [
+  ["its menu and its basket's number", "<header class=top><button>Menu</button> <span>3</span></header>", "<div class=foot>Contact</div>"],
+  ["links in a row", "<nav class=top>" + MENU + "</nav>", "<div class=foot><ul><li><a href='#'>Help</a></li><li><a href='#'>Privacy</a></li><li><a href='#'>Terms</a></li></ul></div>"],
+  ["the year and a phone number", "<div class=top>Bank</div>", "<div class=foot><div>© 2026 Bank</div><div>0800 123 4567</div></div>"],
+  ["the year alone and a badge", "<div class=top>Bank</div>", "<footer class=foot>© <span>2026</span> <img width=60 height=60 src=\"data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg'/>\"> <a href='#'>Help</a></footer>"],
+] as const) {
+  test.concurrent("a phone's part of a page to approve elsewhere leaves out what is the site's own: " + what, async () => {
+    const { part, need, end } = await part_of(top + "<main style='padding-top:80px'>" + ASKS + "</main>" + foot);
+    expect(part.from).toBeGreaterThan(40);
+    expect(part.from).toBeLessThanOrEqual(need.from);
+    expect(part.to).toBeLessThan(end);
+  });
+}
+
 test.concurrent("the part a phone shows stands still by an icon that turns and a line that comes and goes, and is less once the line stays away", async () => {
   const stirs = "<i style='position:absolute;left:0;top:200px;width:48px;height:48px;animation:turn 1.2s linear infinite'>↻</i><div id=line style='position:absolute;top:250px'></div><style>@keyframes turn{to{rotate:360deg}}</style><button type=button style='top:170px;height:20px' onclick='ends()'>End</button>";
   const page = STEPS_ON_A_PHONE.replace("</form>", stirs + "</form>") + "<script>const blinks=setInterval(()=>{line.innerHTML=line.innerHTML?'':'Checking<br>the<br>code'},700);const ends=()=>{clearInterval(blinks);line.innerHTML=''}</script>";

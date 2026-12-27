@@ -78,7 +78,11 @@ function injected(): World {
   const NO_CODE = /zip|postal|post-?code|promo|coupon|discount|voucher|gift|country|area|card|cvv|cvc|invite|referral/i;
   const OTHER_CODE = /\b(postal|post|country|area|card|gift|promo|discount|qr|project|cost|item|product|job|(?<!one[- ]?)time|pay|task|charge|department|activity)[-_ ]?(codes?|numbers?)\b(?![^/]{0,20}\b(app|phone|authenticator|text|message|sms|e-?mail)\b)/gi;
   const APPROVE = /passkey|security key|two[- ]?(factor|step)|(approve|confirm|tap|check|open)\b.{0,60}\b(phone|device|authenticator|app)\b/i;
-  const TO_MATCH = /^\s*\d{1,3}\s*$/;
+  // up to eight digits: "42", "73 91", "Code: K7-42", but no phone number
+  const TO_MATCH = /^\s*([^\d:]{1,20}:\s*)?(?=(\D*\d){1,8}\D*$)[A-Z\d]{1,4}([\s-]?[A-Z\d]{1,4}){0,3}\s*$/;
+  const PICTURE = "img,svg,canvas,iframe,video";
+  const LOGO = 40;
+  const SITES_FRAME = "nav,[role=navigation],[role=banner],[role=contentinfo],:is(header,footer):not(:is(main,article,section,form,dialog,[role=dialog]) *)";
   const ONE_MESSAGE = 40;
   const SOLVED = "[name$='captcha-response'],[name='cf-turnstile-response']";
   const NO_LABEL = "Field";
@@ -399,13 +403,40 @@ function injected(): World {
     const parts = all_drawn(outer);
     return parts.length === 0 ? rect(outer.getBoundingClientRect()) : joined(parts);
   };
+  const in_menu = (link: Element): boolean => {
+    const letters = (el: Element) => el.textContent.replace(/[^\p{L}\d]/gu, "");
+    let at = link;
+    while (at.parentElement !== null && letters(at.parentElement) === letters(link)) {
+      at = at.parentElement;
+    }
+    const links = [...at.parentElement?.querySelectorAll("a") ?? []];
+    return links.length >= 3 && links.map(letters).join("") === letters(at.parentElement ?? at);
+  };
+  const looks_pressed = (el: Element): boolean => {
+    const { backgroundColor, backgroundImage, borderTopWidth } = getComputedStyle(el);
+    return !/^rgba\(.*, 0\)$/.test(backgroundColor) || backgroundImage !== "none" || borderTopWidth !== "0px";
+  };
+  // what the user may have to press, read or scan: whatever isn't surely the site's own
+  const may_be_needed = (el: Element, asks: Element[]): boolean => {
+    const [frame, link] = [el.closest(SITES_FRAME), el.closest("a")];
+    const in_frame = frame !== null && !asks.some((x) => frame.contains(x));
+    if (in_frame && frame.getBoundingClientRect().bottom <= joined(asks).y) {
+      return false;
+    }
+    if (el.closest(PRESS) !== null || (link !== null && [link, el].some(looks_pressed))) {
+      return true;
+    }
+    const { width, height } = el.getBoundingClientRect();
+    return !in_frame && (link !== null ? !in_menu(link) : getComputedStyle(el).cursor === "pointer" || el.matches("[onclick]") || TO_MATCH.test(el.textContent) || (el.matches(PICTURE) && Math.min(width, height) >= LOGO));
+  };
   const approval_in = (page: Element): Rect => {
-    const asks = [...page.querySelectorAll("*")].filter((el) => APPROVE.test(el.textContent) && seen(el));
+    const matching = [...page.querySelectorAll("*")].filter((el) => APPROVE.test(el.textContent) && seen(el));
+    const asks = matching.filter((el) => !matching.some((x) => x !== el && el.contains(x)));
     if (asks.length === 0) {
       return all_drawn_in(page);
     }
-    const parts = all_drawn(page);
-    const message = new Set([...asks.filter((el) => !asks.some((x) => x !== el && el.contains(x))), ...parts.filter((el) => TO_MATCH.test(el.textContent))]);
+    const parts = [...new Set([...all_drawn(page), ...all(PRESS + "," + PICTURE).filter(seen)])];
+    const message = new Set([...asks, ...parts.filter((el) => may_be_needed(el, asks))]);
     for (let size = 0; size !== message.size;) {
       size = message.size;
       const { x, y, w, h } = joined([...message]);
