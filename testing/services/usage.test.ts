@@ -23,8 +23,9 @@ const [KI, OLA] = [mon_id("ki"), mon_id("ola")];
 const [LEAD, HAND] = [submon_id("0000aaaa"), submon_id("0000bbbb")];
 const MB = 2 ** 20;
 
-// cpu and reaped in ticks of 1/100 s; env null: it can't be read
-type P = { pid: number; parent?: number; start?: number; cpu?: number; reaped?: number; mb?: number; env?: string[] | null };
+// cpu and reaped in ticks of 1/100 s; env null: it can't be read; ids: its
+// id in each namespace below the computer's
+type P = { pid: number; parent?: number; start?: number; cpu?: number; reaped?: number; mb?: number; env?: string[] | null; state?: string; ids?: number[] };
 
 function write(file: string, text: string): void {
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -35,9 +36,9 @@ function write(file: string, text: string): void {
 function computer(proc: string, ticks: number, all: P[]): void {
   fs.rmSync(proc, { recursive: true, force: true });
   write(path.join(proc, "stat"), "cpu  " + ticks / 2 + " 0 0 " + ticks / 2 + " 0 0 0 0 0 0\ncpu0 1 1 1 1\n");
-  for (const { pid, parent = 1, start = pid, cpu = 0, reaped = 0, mb = 0, env = [] } of all) {
-    write(path.join(proc, String(pid), "stat"), [pid, "(a b) c)", "S", parent, pid, pid, 0, -1, 0, 0, 0, 0, 0, cpu, 0, reaped, 0, 20, 0, 1, 0, start, 0].join(" "));
-    write(path.join(proc, String(pid), "status"), "Name:\tx\nRssAnon:\t" + mb * 1024 + " kB\nRssFile:\t999999 kB\nRssShmem:\t0 kB\n");
+  for (const { pid, parent = 1, start = pid, cpu = 0, reaped = 0, mb = 0, env = [], state = "S", ids = [] } of all) {
+    write(path.join(proc, String(pid), "stat"), [pid, "(a b) c)", state, parent, pid, pid, 0, -1, 0, 0, 0, 0, 0, cpu, 0, reaped, 0, 20, 0, 1, 0, start, 0].join(" "));
+    write(path.join(proc, String(pid), "status"), "Name:\tx\nRssAnon:\t" + mb * 1024 + " kB\nNSpid:\t" + [pid, ...ids].join("\t") + "\nRssFile:\t999999 kB\nRssShmem:\t0 kB\n");
     env !== null && write(path.join(proc, String(pid), "environ"), ["HOME=/home/x", ...env, ""].join("\0"));
   }
 }
@@ -110,6 +111,30 @@ test("a build's many short processes count once each, seen running or not, and w
   // all ended, and its id taken by another
   expect(await used([{ ...make, cpu: 900 }], [{ ...make, start: 99, cpu: 20 }])).toBe(2);
   expect(await used([{ ...make, cpu: 900 }], [])).toBeUndefined();
+});
+
+test("what outlives its parent in a namespace of its own counts once, and hides no other work, as the first process there waits for it", async () => {
+  const proc = folder();
+  const KIS = { env: ["MONLAND_MON=ki"] };
+  const used = async (first: P[], then: P[]) => brief(await between([mon(KI, "Ki")], () => computer(proc, 10000, first), () => computer(proc, 11000, then), proc))?.[0]?.[2];
+  const suite = { pid: 70, ids: [1], ...KIS };
+  const runner = { pid: 71, parent: 70, ids: [2], ...KIS };
+  const browser = { pid: 72, parent: 71, cpu: 10, ids: [3], ...KIS };
+  const page = { pid: 73, parent: 72, cpu: 300, ids: [4], ...KIS };
+
+  // the page seen at 300 ticks and ended at 320
+  expect(await used([suite, runner, browser, page], [{ ...suite, reaped: 320 }, { ...runner, reaped: 10 }])).toBe(2);
+  // the browser ended, not yet waited for
+  expect(await used([suite, runner, browser, page], [{ ...suite, reaped: 320 }, runner, { ...browser, state: "Z" }])).toBe(2);
+  // the runner waits for none of its children: what the suite waited for is other work
+  expect(await used([suite, runner, { ...page, parent: 71 }], [{ ...suite, reaped: 40 }, runner])).toBe(4);
+
+  // the same in a sandbox inside the suite
+  const sandbox = { pid: 74, parent: 70, ids: [5, 1], ...KIS };
+  const inner = [{ ...runner, parent: 74, ids: [6, 2] }, { ...browser, ids: [7, 3] }, { ...page, ids: [8, 4] }];
+  expect(await used([suite, sandbox, ...inner], [{ ...suite, reaped: 40 }, { ...sandbox, reaped: 320 }, { ...inner[0], reaped: 10 }])).toBe(6);
+  // its first process hasn't waited for them all
+  expect(await used([suite, sandbox, { ...browser, parent: 74, ids: [7, 3] }, inner[2]], [{ ...suite, reaped: 40 }, sandbox])).toBe(4);
 });
 
 test("a look goes from the one before: what ran for long before it was first seen doesn't count at once, and a name is the one it has now", async () => {

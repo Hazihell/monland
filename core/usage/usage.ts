@@ -15,7 +15,9 @@ export type Worker = Omit<Use, "cpu" | "memory"> & { units: Unit[] };
 
 type Id = Worker["mon"] | NonNullable<Worker["submon"]>;
 
-type Proc = Stat & { whose: Id | null; memory: number };
+// adopts: the first process of a namespace of its own (a sandbox's, a test
+// suite's), which waits for those in it whose parent ended before them
+type Proc = Stat & { whose: Id | null; memory: number; adopts: boolean };
 
 // ticks: the computer's whole CPU time, at rest too
 type Look = { at: number; ticks: number; units: Map<string, Reading>; procs: Map<number, Proc> };
@@ -95,7 +97,7 @@ function look(proc: string, workers: Worker[]): Look {
   const procs = new Map<number, Proc>();
   for (const pid of pids.filter((x) => !in_units.has(x))) {
     const stat = text(proc, pid, "stat");
-    stat !== null && procs.set(pid, { ...stat_read(stat), whose: null, memory: 0 });
+    stat !== null && procs.set(pid, { ...stat_read(stat), whose: null, memory: 0, adopts: false });
   }
   const marked = whose_by_mark(workers);
   const known = new Map<number, Id | null>();
@@ -111,7 +113,10 @@ function look(proc: string, workers: Worker[]): Look {
   };
   procs.forEach((its, pid) => {
     its.whose = whose(pid);
-    its.memory = its.whose === null ? 0 : status_memory(text(proc, pid, "status") ?? "");
+    const status = its.whose === null ? "" : text(proc, pid, "status") ?? "";
+    its.memory = status_memory(status);
+    // its id in each namespace it is in, its own last
+    its.adopts = /^NSpid:.*\t1$/m.test(status);
   });
   return { at: performance.now(), ticks: ticks(proc), units: readings(counted), procs };
 }
@@ -153,22 +158,39 @@ function used(then: Look, now: Look, workers: Worker[], commands: (id: Id) => nu
 
 // what each one's processes spent between two looks. One that ended meanwhile
 // left its time, some of it told by the look before, to the parent that waited
-// for it: only the rest is new
+// for it: only the rest is new. When its parent had ended too, that may be the
+// first process of their namespace
 function procs_spent(then: Map<number, Proc>, now: Map<number, Proc>): { by: Map<Id, number>; gone: Map<number, number> } {
   const same = (pid: number) => {
     const [a, b] = [then.get(pid), now.get(pid)];
     return a !== undefined && a.start === b?.start ? a : undefined;
   };
+  const grew = (pid: number) => Math.max(0, (now.get(pid)?.reaped ?? 0) - (same(pid)?.reaped ?? 0));
   const told = new Map<number, number>();
+  const orphans = new Map<number, number>();
   const gone = new Map<number, number>();
+  const add = (to: Map<number, number>, pid: number, cpu: number) => to.set(pid, (to.get(pid) ?? 0) + cpu);
   for (const [pid, p] of then) {
     if (same(pid) === undefined) {
       let [first, heir] = [pid, p.parent];
       while (then.has(heir) && same(heir) === undefined) {
         [first, heir] = [heir, then.get(heir)?.parent ?? 0];
       }
-      told.set(heir, (told.get(heir) ?? 0) + p.cpu + p.reaped);
-      gone.set(first, (gone.get(first) ?? 0) + p.cpu + p.reaped);
+      add(told, heir, p.cpu + p.reaped);
+      add(gone, first, p.cpu + p.reaped);
+      if (same(p.parent) === undefined || now.get(p.parent)?.state === "Z") {
+        add(orphans, heir, p.cpu + p.reaped);
+      }
+    }
+  }
+  for (const [heir, its] of orphans) {
+    const elsewhere = Math.min(its, (told.get(heir) ?? 0) - grew(heir));
+    let first = heir;
+    while (now.get(first)?.adopts === false) {
+      first = now.get(first)?.parent ?? 0;
+    }
+    if (elsewhere > 0 && first !== heir) {
+      add(told, first, elsewhere);
     }
   }
   const by = new Map<Id, number>();
@@ -176,7 +198,7 @@ function procs_spent(then: Map<number, Proc>, now: Map<number, Proc>): { by: Map
     if (p.whose !== null) {
       const was = same(pid);
       const own = Math.max(0, p.cpu - (was?.cpu ?? 0));
-      const ended = Math.max(0, p.reaped - (was?.reaped ?? 0) - (told.get(pid) ?? 0));
+      const ended = Math.max(0, grew(pid) - (told.get(pid) ?? 0));
       by.set(p.whose, (by.get(p.whose) ?? 0) + own + ended);
     }
   }
