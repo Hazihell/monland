@@ -83,6 +83,13 @@ const HEAVY = "<style>body{height:20000px}button{position:fixed;left:24px;top:24
   + "addEventListener('keydown',ev=>did.push(ev.key));"
   + "document.querySelector('button').onclick=()=>fetch('/did?tap='+encodeURIComponent(scrollY+' '+did.splice(0).join()))</script>";
 
+const CANVAS = (works: string) => "<style>body{height:3000px;margin:0}canvas{display:block}</style><canvas width=200 height=700></canvas><script>"
+  + "const busy=(ms)=>{const till=performance.now()+ms;while(performance.now()<till);};" + works
+  + "document.querySelector('canvas').onclick=ev=>fetch('/did?tap='+ev.offsetY)</script>";
+const PIECES = CANVAS("const {port1,port2}=new MessageChannel();let left=0;port1.onmessage=()=>{busy(4);--left>0&&port2.postMessage(0)};"
+  + "const frame=()=>{left<=0&&port2.postMessage(0);left=10;requestAnimationFrame(frame)};frame();");
+const DRAWS_ON = CANVAS("const frame=()=>{busy(60);requestAnimationFrame(frame)};frame();");
+
 const AS_REACT = "const own=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value');"
   + "const as_react=(el,as)=>{let [text,last]=['',''];el._valueTracker={setValue:(x)=>last=x};Object.defineProperty(el,'value',{get(){return own.get.call(el)},set(x){last=''+x;own.set.call(el,x)}});"
   + "el.oninput=()=>{if(el.value!==last){last=el.value;text=as(el.value,text)}el.value=text}};";
@@ -377,6 +384,8 @@ export function pages() {
         case "/told": return PAGE("Told", "<h1>You wrote " + Bun.escapeHTML(decodeURIComponent(url.search.slice(1))) + "</h1>");
         case "/demo": return PAGE("Demo", "<form><label>Password<input type=password value=demo></label><button>Go on</button></form>");
         case "/heavy": return PAGE("Heavy", HEAVY);
+        case "/pieces": return PAGE("Pieces", PIECES);
+        case "/draws-on": return PAGE("Draws on", DRAWS_ON);
         case "/rows": return PAGE("Rows", ROWS("button", ""));
         case "/stuck": return PAGE("Stuck", ROWS("div", "<div style='position:sticky;top:0;height:128px;background:rgb(252,0,252)' onmousedown=\"row='4,0,4'\"></div>"));
         case "/pulsing": return PAGE("Pulsing", LOGIN("/login?then=/done") + "<style>@keyframes pulse{50%{transform:scale(1.2)}}</style><button style='position:fixed;left:900px;top:300px;width:100px;animation:pulse 2s infinite'>Chat</button><div style='height:3000px'></div>");
