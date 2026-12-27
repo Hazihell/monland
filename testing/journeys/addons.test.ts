@@ -2098,17 +2098,19 @@ test.concurrent("the phone's keyboard takes from what is seen of the picture, no
   await k.kill();
 });
 
-// closes the sheet, and taps an Open at that spot once the sheet, still on its
+// closes the sheet, and taps an Open at each spot once the sheet, still on its
 // way out, is off it
-async function open_as_it_leaves(page: Page, screen: Locator, { x, y }: Spot): Promise<void> {
+async function open_as_it_leaves(page: Page, screen: Locator, ...spots: Spot[]): Promise<void> {
   const going = await screen.elementHandle();
   const cdp = await page.context().newCDPSession(page);
   await cdp.send("Animation.enable");
   await cdp.send("Animation.setPlaybackRate", { playbackRate: 0.1 });
   await screen.getByRole("button", { name: "Close", exact: true }).tap();
-  await until("Open uncovered", () => page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.textContent === "Open", { x, y }));
+  await until("Open uncovered", () => page.evaluate((at) => at.every(({ x, y }) => document.elementFromPoint(x, y)?.textContent === "Open"), spots));
   expect(await going?.evaluate((el) => el.isConnected)).toBe(true);
-  await page.touchscreen.tap(x, y);
+  for (const { x, y } of spots) {
+    await page.touchscreen.tap(x, y);
+  }
   await cdp.send("Animation.setPlaybackRate", { playbackRate: 1 });
   await until("the sheet gone", async () => await going?.evaluate((el) => !el.isConnected));
 }
@@ -2139,6 +2141,39 @@ test.concurrent("back from a screen opened while another one's sheet was on its 
   await page.goBack();
   await opened.waitFor({ state: "detached" });
   expect([new URL(page.url()).search, await page.getByRole("dialog").count()]).toEqual(["", 0]);
+  await k.kill();
+});
+
+test.concurrent("back from a card that opened by itself as another one's sheet was left is the chat, not the page before it", async () => {
+  const { k, page, screen, sheet } = await handed();
+  await sheet();
+  await stands(screen);
+  await screen.getByRole("button", { name: "Save password" }).tap();
+  await until("the press", () => presses(k).length === 1);
+  const brought = HANDED.map((b) => (b.$ === "live" ? { ...b, screen: { place: "other.example", done: "back", press: presses(k)[0] } } : b));
+  await says(k, "viewer", { $: "card", id: "s", mon: k.mon as MonId, card: { key: "d", title: "Sign in to other.example", waits: true, folded: false, blocks: brought } }, false);
+  await page.getByRole("group", { name: / needs you on other.example/, includeHidden: true }).waitFor({ state: "attached" });
+  await page.goBack();
+  const opened = page.getByRole("dialog", { name: "other.example" });
+  await opened.waitFor();
+  await page.goBack();
+  await opened.waitFor({ state: "detached" });
+  expect(new URL(page.url()).pathname + new URL(page.url()).search).toBe("/m/" + k.mon);
+  await k.kill();
+});
+
+test.concurrent("of two cards' Open pressed while a sheet is on its way out, the last one opens", async () => {
+  const { k, page, screen, card } = await handed();
+  const other = HANDED.map((b) => (b.$ === "live" ? { ...b, screen: { place: "other.example", done: "back" } } : b));
+  await says(k, "viewer", { $: "card", id: "s", mon: k.mon as MonId, card: { key: "d", title: "Sign in to other.example", waits: true, folded: false, blocks: other } }, false);
+  await card.nth(1).waitFor();
+  const second = await awake(card.nth(1).getByRole("button", { name: "Open", exact: true }));
+  const first = await middle(card.first().getByRole("button", { name: "Open", exact: true }));
+  await card.first().getByRole("button", { name: "Open", exact: true }).dispatchEvent("click");
+  await stands(screen);
+  await open_as_it_leaves(page, screen, first, second);
+  await Bun.sleep(500);
+  expect(await page.getByRole("dialog", { name: "other.example" }).count()).toBe(1);
   await k.kill();
 });
 

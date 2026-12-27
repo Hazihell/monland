@@ -96,7 +96,7 @@ export function useCardStep(mon: string): CardStep {
   const leaving = useRef(false);
   const next = useRef<string>(undefined);
   // in the place of one still open, so back leads to the chat
-  const go = useCallback((card: string) => void navigate({ to: "/m/$mon", params: { mon }, search: (s) => ({ ...needs_of(s), card }), replace: to_leave.current !== undefined }), [navigate, mon]);
+  const go = useCallback((card: string) => void navigate({ to: "/m/$mon", params: { mon }, search: (s) => ({ ...needs_of(s), card }), replace: open !== undefined }), [navigate, mon, open]);
   useEffect(() => {
     to_leave.current = open;
     leaving.current = false;
@@ -112,6 +112,7 @@ export function useCardStep(mon: string): CardStep {
       if (leaving.current || to_leave.current === card) {
         next.current = card;
       } else {
+        next.current = undefined;
         go(card);
       }
     }, [go]),
