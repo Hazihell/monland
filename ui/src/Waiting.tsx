@@ -1,4 +1,4 @@
-import { CaretDownIcon, CaretRightIcon, ChatCircleTextIcon, CheckIcon, HandPalmIcon } from "@phosphor-icons/react";
+import { CaretDownIcon, ChatCircleTextIcon, CheckIcon } from "@phosphor-icons/react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { cn } from "cn";
 import { useId, useState, type ReactNode } from "react";
@@ -12,6 +12,7 @@ import { Hint } from "./Hint.tsx";
 import {
   Alert, AlertDescription, Button, buttonVariants, Card, CardContent, Collapsible, CollapsibleContent, CollapsibleTrigger, Empty, EmptyDescription, EmptyHeader, EmptyTitle, Spinner,
 } from "./kit/kit.ts";
+import { SpecLine } from "./SpecLine.tsx";
 import { Blocks, PROSE, short_links, Spans } from "./Markdown.tsx";
 import { note, useMonland } from "./monland.ts";
 import { ref_add } from "./refs.ts";
@@ -66,12 +67,12 @@ function Waited({ h, handled, tick }: { h: WaitingItem; handled: boolean; tick: 
       <Collapsible open={open} onOpenChange={flip}>
         <CardContent onClick={(ev) => h.w.noted && !(ev.target instanceof Element && ev.target.closest("a, button") !== null) && flip()}>
           <p id={id} className={cn("text-pretty wrap-break-word", handled && "text-muted-foreground line-through decoration-muted-foreground/70")}><Words text={h.w.text} /></p>
-          {h.w.yes === true && !handled ? <p className="mt-1 flex items-center gap-1.5 text-sm font-semibold text-act-ink"><HandPalmIcon weight="fill" className="size-4" />Waiting for your yes</p> : null}
+          {h.w.spec === undefined ? null : <div className="mt-1.5"><SpecLine mon={h.mon} id={h.w.id} {...h.w.spec} {...(handled ? { asks: null } : {})} /></div>}
           <div className="mt-1 flex items-center gap-2 text-sm text-muted-foreground">
             <Age since={h.w.since} />
             {h.w.noted ? <CollapsibleTrigger render={<Button variant="ghost" size="sm" className="text-act-ink" />}>Note<CaretDownIcon weight="bold" className="size-3.5 transition-transform group-aria-expanded/button:rotate-180" /></CollapsibleTrigger> : null}
             <ToChat mon={h.mon} w={h.w} variant="outline" className="ms-auto" off={handled} />
-            {h.w.yes === true ? <Link to="/m/$mon/todo/$item" params={{ mon: h.mon, item: String(h.w.id) }} className={buttonVariants({ variant: "outline", size: "lg" })}>Open<CaretRightIcon /></Link> : <Hint text="Done"><Button variant="outline" size="icon-lg" className={handled ? "border-ok bg-ok text-background dark:bg-ok" : "text-muted-foreground"} aria-label="Done" aria-pressed={handled} disabled={handled} onClick={tick}><CheckIcon className="size-5" /></Button></Hint>}
+            {h.w.spec?.asks != null ? null : <Hint text="Done"><Button variant="outline" size="icon-lg" className={handled ? "border-ok bg-ok text-background dark:bg-ok" : "text-muted-foreground"} aria-label="Done" aria-pressed={handled} disabled={handled} onClick={tick}><CheckIcon className="size-5" /></Button></Hint>}
           </div>
         </CardContent>
         <CollapsibleContent className={cn(PROSE, "px-(--card-spacing) pt-2 text-sm wrap-break-word text-muted-foreground")}>

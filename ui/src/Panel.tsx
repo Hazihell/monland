@@ -1,7 +1,7 @@
 import { AlarmIcon, ClockClockwiseIcon, GearSixIcon, ListChecksIcon, PaintBrushIcon, PlayIcon, TerminalWindowIcon, TreeStructureIcon, BrainIcon, XIcon } from "@phosphor-icons/react";
-import { Link, type LinkProps, useNavigate, useSearch } from "@tanstack/react-router";
+import { Link, type LinkProps, Navigate, useNavigate, useRouter, useSearch } from "@tanstack/react-router";
 import { cn } from "cn";
-import type { ReactNode } from "react";
+import { type Dispatch, type SetStateAction, useEffect, useState, type ReactNode } from "react";
 import { Asked, useWaiting } from "./Asked.tsx";
 import type { Needs } from "./Back.tsx";
 import { Blank } from "./Blank.tsx";
@@ -19,7 +19,7 @@ import type { BgJob, Waiting } from "../../protocol/app.ts";
 import { act, useMonland } from "./monland.ts";
 import { MenuPieces, PanelPieces } from "./Pieces.tsx";
 import { useSettled } from "./settled.ts";
-import { todo_left, TodoList, useTodo } from "./Todo.tsx";
+import { paged, todo_left, TodoList, useTodo } from "./Todo.tsx";
 import { useSubmons, submon_live, SubmonRows } from "./Submons.tsx";
 
 // everything about one mon past its chat: what goes on for it, its memory,
@@ -112,11 +112,48 @@ export function Todos({ mon, beside = false }: { mon: string; beside?: boolean }
   );
 }
 
+// back: the page went back to it within the list, which then stays
+type Named = { id: string; arrivals: number; met: boolean; back: boolean };
+
+// the place in the history the browser last went back or forward to: a list
+// opened at it again is no new arrival
+let returned: string | undefined;
+window.addEventListener("popstate", (ev: PopStateEvent) => {
+  returned = (ev.state as { __TSR_key?: string } | null)?.__TSR_key;
+}, true);
+
+// a link to where the page is already leaves the address as it was, but loads
+// it again
+function useNamed(): [Named, Dispatch<SetStateAction<Named>>] {
+  const router = useRouter();
+  const [named, setNamed] = useState<Named>(() => {
+    const { hash, state } = router.state.location;
+    const id = state.__TSR_key === returned ? "" : hash;
+    return { id, arrivals: id === "" ? 0 : 1, met: false, back: false };
+  });
+  useEffect(() => router.subscribe("onLoad", ({ toLocation: { hash, state }, pathChanged, hrefChanged }) => pathChanged || setNamed((was) => (hash === "" ? { ...was, id: "" } : { id: hash, arrivals: was.arrivals + 1, met: false, back: hrefChanged && state.__TSR_key === returned }))), [router]);
+  return [named, setNamed];
+}
+
 function HeldTodos({ mon, needs, waiting }: { mon: string; needs: boolean; waiting: Waiting[] }): ReactNode {
   const [items, send] = useTodo(useMonland((s) => s.todo), "/api/mons/:id/todo", mon);
+  const [{ id, arrivals, met, back }, setNamed] = useNamed();
   // an item answered leaves at once, and the next moves under the finger
   const settled = useSettled([...waiting.map((w) => w.since), ...items.filter((i) => i.state === "waiting").map((i) => i.id)].join(" "));
-  return <div className={needs && !settled ? "pointer-events-none" : undefined}><TodoList items={items} send={send} mon={mon} needs={needs} /></div>;
+  const landed = useSettled(arrivals + " " + met);
+  const current = useMonland((s) => s.greeted || s.offline);
+  const named = items.find((i) => String(i.id) === id);
+  if (named !== undefined && paged(named) && !back) {
+    return <Navigate to="/m/$mon/todo/$item" params={{ mon, item: id }} replace />;
+  }
+  // till the server's list has come this can be an older one, without the
+  // spec the item got since
+  if (met && current && id !== "") {
+    setNamed({ id: "", arrivals, met, back });
+  }
+  // the owner is at something in the list: the page stays
+  const stay = () => setNamed((was) => (was.id === "" ? was : { ...was, id: "" }));
+  return <div onClickCapture={stay} onFocusCapture={stay} className={(needs && !settled) || (arrivals > 0 && !landed) ? "pointer-events-none" : undefined}><TodoList items={items} send={send} mon={mon} needs={needs} named={met ? undefined : named?.id} met={() => setNamed((was) => ({ ...was, met: true }))} /></div>;
 }
 
 export function Heading({ className, children }: { className?: string; children: string }): ReactNode {
