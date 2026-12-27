@@ -68,6 +68,9 @@ export function Timeline({ head }: { head: HTMLElement | null }): ReactNode {
   const open = useWork((s) => s[mon]) ?? NONE;
   const list = useRef<LegendListRef>(null);
   const [away, setAway] = useState(false);
+  // the end is off for a moment as a new row is measured: no way down to it is
+  // shown then, which would lie over the card that stands there
+  const [follows, setFollows] = useState(false);
   const [above, setAbove] = useState(false);
   const [view, setView] = useState<HTMLDivElement | null>(null);
   // the first rows start under the face and its name, the room they take
@@ -229,6 +232,7 @@ export function Timeline({ head }: { head: HTMLElement | null }): ReactNode {
     }
     stood.current = view?.scrollTop ?? 0;
     setAway(state?.isAtEnd === false);
+    setFollows(state?.isFollowingEnd === true);
     setAbove(higher() >= 0);
   };
   // a row far away is measured only as it comes, and each measure moves a
@@ -337,7 +341,7 @@ export function Timeline({ head }: { head: HTMLElement | null }): ReactNode {
             </Hint>,
             head,
           )}
-          <MessageScrollerButton size="icon-lg" aria-label="Latest messages" onClick={(ev) => { ev.preventDefault(); down(); }}><ArrowDownIcon /></MessageScrollerButton>
+          <MessageScrollerButton size="icon-lg" aria-label="Latest messages" {...(follows && !left && { inert: true, "data-active": "false" })} onClick={(ev) => { ev.preventDefault(); down(); }}><ArrowDownIcon /></MessageScrollerButton>
         </MessageScroller>
       </MessageScrollerProvider>
       {count === 0 && bare && about !== "" ? <Empty data-about className="pointer-events-none absolute inset-x-0 top-[calc(var(--head-top)+6.75rem)] px-(--side) py-0"><EmptyDescription className="max-w-[36ch] wrap-anywhere">{about}</EmptyDescription></Empty> : null}

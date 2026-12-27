@@ -1738,7 +1738,9 @@ test.concurrent("a reader back at the chat's end, by a notch, by their own messa
     const t = tag();
     await fake.next(t, { what: "reply", text: ["", "A paragraph about herons.\n\n".repeat(40) + t + " told"] });
     await k.tell(t);
-    await page.getByRole("button", { name: "Stop", exact: true }).waitFor();
+    await page.getByText(t).waitFor();
+    // as its message is taken the chat gets shorter, and its end would come to a reader a little above it
+    await page.getByText("Queued").waitFor({ state: "detached" });
     await until("the end", async () => await off() === 0);
     return async () => {
       await stood();
@@ -1784,6 +1786,50 @@ test.concurrent("a reader back at the chat's end, by a notch, by their own messa
   expect(await off()).toBeGreaterThan(500);
   await k.kill();
 }, 60000);
+
+test.concurrent("the way down to the latest messages never comes up as replies land for a reader at the end, however slowly the page draws, and does for one who left it", async () => {
+  const k = await Monland.up();
+  const page = await phone(k, true);
+  await page.addInitScript(() => {
+    const frame = window.requestAnimationFrame.bind(window);
+    window.requestAnimationFrame = (then) => window.setTimeout(() => frame(then), 150);
+    window.cancelAnimationFrame = (id) => window.clearTimeout(id);
+  });
+  await page.goto(k.url + "/m/" + k.mon);
+  const tells = async () => {
+    const t = tag();
+    await fake.next(t, { what: "reply", text: "A line about herons.\n\n".repeat(12) + t + " told" });
+    await k.tell(t);
+    await page.getByText(t + " told").waitFor();
+    await page.getByRole("button", { name: "Stop", exact: true }).waitFor({ state: "detached" });
+  };
+  await tells();
+  const down = page.locator("[aria-label='Latest messages']");
+  await until("no way down", async () => await down.getAttribute("inert") !== null);
+  await Bun.sleep(1000);
+  const came = await down.evaluateHandle((el) => {
+    const seen = { times: 0 };
+    new MutationObserver(() => (seen.times += el.hasAttribute("inert") ? 0 : 1)).observe(el, { attributeFilter: ["inert"] });
+    return seen;
+  });
+  await tells();
+  await tells();
+  await Bun.sleep(1000);
+  expect(await came.evaluate(({ times }) => times)).toBe(0);
+  await page.mouse.move(200, 400);
+  const view = page.locator(".talk [data-slot=message-scroller-viewport]");
+  for (const leaves of [
+    async () => await page.mouse.wheel(0, -300),
+    async () => await view.press("PageUp"),
+    // as by its scrollbar
+    async () => await view.evaluate((el) => { el.scrollTop -= 300; }),
+  ]) {
+    await leaves();
+    await page.getByRole("button", { name: "Latest messages" }).tap();
+    await until("the end again, and no way down", () => view.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop < 1 && document.querySelector("[aria-label='Latest messages'][inert]") !== null));
+  }
+  await k.kill();
+});
 
 test.concurrent("a reader who scrolls down to the end of a streaming reply is followed again on a page that draws slowly", async () => {
   const k = await Monland.up();
