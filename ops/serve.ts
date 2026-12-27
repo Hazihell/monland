@@ -55,13 +55,15 @@ export async function serve(port: number): Promise<void> {
       Chat.change(chat);
     }
   });
-  await Addons.boot(tools, port, Usage.meter("/proc", workers));
+  const meter = Usage.meter("/proc", workers);
+  await Addons.boot(tools, port, meter.uses);
   Chat.boot(tools, hello, {
     parts  : [(c) => Pins.block(c.id, true), (c) => Tools.devices(c.tools, c.id, c.mem.dir, null), (c) => Tools.skills(c.tools, new Set()), (c) => Tools.at_work(c.tools, c.id, Capacity.said(Capacity.now(c.id))), (c) => Todo.block(c.id)],
     todo   : Todo.items,
     submons: (mon) => Submon.list(mon).map(Submons.row),
     owed   : Timers.owed,
     ran    : Timers.ran,
+    spent  : meter.spent,
     drops  : [Pins.drop, Todo.drop],
   });
   Submons.boot(tools, async (w) => {

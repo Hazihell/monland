@@ -3,6 +3,7 @@ import { beforeAll, expect, spyOn, test } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { PIDS } from "../../core/service/service.ts";
 import { Usage, type Worker } from "../../core/usage/usage.ts";
 import type { Use } from "../../protocol/addon.ts";
 import { mon_id, submon_id } from "../ids.ts";
@@ -58,7 +59,7 @@ function folder(): string {
 // what is used between two looks at a computer
 async function between(workers: Worker[], first: () => void, then: () => void, proc: string): Promise<Use[] | null> {
   first();
-  const got = Usage.meter(proc, () => workers)();
+  const got = Usage.meter(proc, () => workers).uses();
   then();
   return await got;
 }
@@ -114,7 +115,7 @@ test("a build's many short processes count once each, seen running or not, and w
 test("a look goes from the one before: what ran for long before it was first seen doesn't count at once, and a name is the one it has now", async () => {
   const proc = folder();
   const workers = [mon(KI, "Ki")];
-  const now = Usage.meter(proc, () => workers);
+  const now = Usage.meter(proc, () => workers).uses;
   computer(proc, 10000, [{ pid: 80, cpu: 5000, env: ["MONLAND_MON=ki"] }]);
   const first = now();
   computer(proc, 11000, [{ pid: 80, cpu: 5100, env: ["MONLAND_MON=ki"] }]);
@@ -134,6 +135,47 @@ test("a look goes from the one before: what ran for long before it was first see
   expect([brief(second), brief(third)]).toEqual([[["Kai", "Kai", 0, 0]], [["Kai", "Kai", 20, 0]]]);
 });
 
+test("a command that ended between two looks counts whole, or for what no look had told of it, when its end is told a look late too; not one that ended before the first, nor another computer's, nor an archived submon's", async () => {
+  const proc = folder();
+  const device = { pid: 60 };
+  const KIS = { env: ["MONLAND_MON=ki"] };
+  const meter = Usage.meter(proc, () => [mon(KI, "Ki"), submon(LEAD, "lead")]);
+  const start = performance.now();
+  const clock = spyOn(performance, "now").mockReturnValue(start);
+  const ended = (pid: number, cpu: number, ms: number, more: object = {}) => {
+    meter.spent({ pids: PIDS, pid, mon: KI, cpu: cpu * 1e4, ms, ...more });
+  };
+  let n = 1;
+  const look = async (...procs: P[]) => {
+    clock.mockReturnValue(start + ++n * 2000);
+    computer(proc, 10000 + n * 1000, [device, ...procs]);
+    return (await meter.uses())?.map((x) => [x.name, Math.round(x.cpu * 1e4) / 100]);
+  };
+
+  ended(69, 5000, 60000);
+  computer(proc, 10000, [device, { pid: 70, parent: 60, cpu: 6000, ...KIS }]);
+  const first = meter.uses();
+  // ended before the first look, and told after it
+  ended(69, 5000, 60000);
+  computer(proc, 11000, [device, { pid: 70, parent: 60, cpu: 6010, ...KIS }]);
+  expect((await first)?.map((x) => [x.name, x.cpu])).toEqual([["Ki", 0.01]]);
+
+  clock.mockReturnValue(start + 1500);
+  ended(71, 40, 900);
+  ended(72, 30, 900, { submon: LEAD });
+  ended(73, 90, 900, { submon: HAND });
+  ended(74, 90, 900, { pids: "another" });
+  expect(await look({ pid: 70, parent: 60, cpu: 6010, reaped: 20, ...KIS }, { pid: 75, parent: 70, cpu: 100, ...KIS })).toEqual([["Ki", 16], ["lead", 3]]);
+  // seen at 6130 ticks in all, with its child
+  ended(70, 6180, 60000);
+  expect(await look({ pid: 76, parent: 60, cpu: 200, ...KIS })).toEqual([["Ki", 25]]);
+  expect(await look()).toEqual([]);
+  ended(76, 210, 2500);
+  expect(await look()).toEqual([["Ki", 1]]);
+  expect(await look()).toEqual([]);
+  clock.mockRestore();
+});
+
 test("without systemd, a unit's processes are those with its mark", async () => {
   const proc = folder();
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "unit-"));
@@ -147,8 +189,8 @@ test("all who ask at once get one measure, and a computer with no /proc says tha
   const proc = folder();
   computer(proc, 10000, []);
   let asked = 0;
-  const now = Usage.meter(proc, () => (asked++, []));
+  const now = Usage.meter(proc, () => (asked++, [])).uses;
   expect(await Promise.all([now(), now(), now()])).toEqual([[], [], []]);
   expect(asked).toBe(2);
-  expect(await Usage.meter(path.join(proc, "none"), () => [mon(KI, "Ki")])()).toBeNull();
+  expect(await Usage.meter(path.join(proc, "none"), () => [mon(KI, "Ki")]).uses()).toBeNull();
 });

@@ -808,6 +808,10 @@ const PF_EXITING = 0x4;
 
 const BOOT = read("/proc/sys/kernel/random/boot_id")?.trim() ?? "";
 
+// tells the processes seen from here from another computer's or container's,
+// whose ids may be the same
+export const PIDS = BOOT + " " + (fs.existsSync("/proc/self/ns/pid") ? fs.readlinkSync("/proc/self/ns/pid") : "");
+
 // when a process that runs started, in ticks since which boot: with its id that
 // names it alone, and from its first moment, unlike its mark (mark_of); null:
 // none runs (a zombie doesn't, nor one that is exiting)

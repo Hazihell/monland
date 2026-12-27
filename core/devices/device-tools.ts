@@ -7,7 +7,7 @@ import { CAP, clip, clip_end } from "../../lib/clip.ts";
 import { err_code, err_why, misread } from "../../lib/err.ts";
 import { get, parse } from "../../lib/json.ts";
 import { input_parse } from "../../lib/input.ts";
-import { type Bg, MOVED } from "../../protocol/app.ts";
+import { type Bg, MOVED, type Spent } from "../../protocol/app.ts";
 import { FIT, HEAD, IMAGE, image_kind, media_kind, PIXELS } from "../../lib/media.ts";
 import * as Client from "./client.ts";
 import type { MonId, SubmonId } from "../../lib/ids.ts";
@@ -47,8 +47,8 @@ const SHELLS = new Map<Bun.Subprocess, string>();
 
 // the shells that outlasted their call, and what the device does when one
 // starts or ends (core/devices/devices.ts; text: its report, null for one ended with its
-// mon; ok: it exited 0)
-export const JOBS = { running: new Map<Bun.Subprocess, Bg>(), n: 0, changed: () => {}, ended: (_job: Bg, _text: string | null, _ok: boolean) => {} };
+// mon; ok: it exited 0), or when any command does (spent)
+export const JOBS = { running: new Map<Bun.Subprocess, Bg>(), n: 0, changed: () => {}, ended: (_job: Bg, _text: string | null, _ok: boolean) => {}, spent: (_its: Omit<Spent, "pids">) => {} };
 
 // jobs ended with their mon: nothing is left to tell
 const KILLED = new Set<Bun.Subprocess>();
@@ -105,6 +105,8 @@ type Here = { cwd: string; job: Job; signal: AbortSignal; server: { url: string;
 
 type DeviceTool<S extends z.ZodObject = z.ZodObject> = { name: string; input: S; run(args: z.infer<S>, here: Here): Out | Promise<Out> };
 
+type Exec = (argv: string[], stdin?: Buffer) => Promise<{ out: Buffer; err: string; code: number }>;
+
 type Offered = DeviceTool & { info: string };
 
 function offered<S extends z.ZodObject>(tool: DeviceTool<S> & { info: string }): DeviceTool<S> & { info: string } {
@@ -152,7 +154,7 @@ export namespace DeviceTools {
       name: "view_video",
       info: "See part of a video (any file ffmpeg opens: mp4, mkv, webm, mov, avi, gif...) as ONE image: a grid of its frames, row by row, each stamped with its frame number (top) and time (bottom), fitting " + FIT + " px, or max_side px. It also answers a line on the whole video (duration, fps, frames, size). start and end: the range, ends included, in frames from 0 (or seconds, with unit \"second\"); by default the whole video. step: take every step-th frame; by default the one that gives at most 16. Each frame gets smaller as more share the sheet: past about 25 they get hard to read, and " + SHEET + " is the most. For a long stretch, raise step, narrow the range, or call again on the next range. Needs ffmpeg and ffprobe on the device.",
       input: z.object({ path: z.string(), start: z.number().optional(), end: z.number().optional(), unit: z.enum(["frame", "second"]).optional(), step: z.int().optional(), max_side: z.int().optional() }),
-      run: (args, here) => video(at(here.cwd, args.path), args, here.signal),
+      run: (args, here) => video(at(here.cwd, args.path), args, runner(here)),
     }),
     offered({
       name: "host",
@@ -239,6 +241,7 @@ export namespace DeviceTools {
     const cwd = mon_dir(mon);
     const start = performance.now();
     const proc = spawn_in_group_marked(cwd, command, mon, by?.submon ?? null, its.env ?? {});
+    tell_spent(proc, mon, by?.submon ?? null);
     const out = clip();
     SHELLS.set(proc, mon);
     const readers = decoded_output(proc);
@@ -330,7 +333,7 @@ export namespace DeviceTools {
     const argv = WIN ? [SHELL, "-NoProfile", "-NonInteractive", "-Command", PWSH + command] : [SHELL, "-c", "exec 2>&1\n" + command];
     return Bun.spawn(argv, {
       cwd,
-      env         : { ...environment(), ...env, MONLAND_MARK: MARK, [MON_MARK]: mon, [SUBMON_MARK]: submon ?? undefined },
+      env         : { ...environment(), ...env, MONLAND_MARK: MARK, ...whose(mon, submon) },
       stdin       : "ignore",
       stdout      : "pipe",
       stderr      : WIN ? "pipe" : "ignore",
@@ -517,19 +520,19 @@ export namespace DeviceTools {
     return { text: "[image " + w + "x" + h + how + "]", fail: false, imgs: [{ type: "image/" + as, data: Buffer.from(out).toString("base64") }] };
   }
 
-  async function video(file: string, input: { path: string; start?: number; end?: number; unit?: "frame" | "second"; step?: number; max_side?: number }, signal: AbortSignal): Promise<Out> {
+  async function video(file: string, input: { path: string; start?: number; end?: number; unit?: "frame" | "second"; step?: number; max_side?: number }, exec: Exec): Promise<Out> {
     const [ffmpeg, ffprobe] = ["ffmpeg", "ffprobe"].map((bin) => Bun.which(bin, { PATH: variable("PATH") ?? "" }));
     if (ffmpeg === null || ffprobe === null) {
       return { text: "view_video needs ffmpeg and ffprobe, which aren't installed on this device. Install ffmpeg (e.g. apt install ffmpeg / brew install ffmpeg / winget install ffmpeg) and try again.", fail: true };
     }
-    const probed = await video_probe(ffprobe, file, input.path, signal);
+    const probed = await video_probe(ffprobe, file, input.path, exec);
     if ("text" in probed) {
       return probed;
     }
     const { json, stream } = probed;
     const sec    = input.unit === "second";
     const [s0, s1] = [input.start ?? 0, input.end ?? Infinity];
-    const { times, whole } = await frame_times(ffprobe, file, stream.index, Number(json.format?.start_time) || 0, sec, s1, signal);
+    const { times, whole } = await frame_times(ffprobe, file, stream.index, Number(json.format?.start_time) || 0, sec, s1, exec);
     const fps    = rate(stream.avg_frame_rate) || rate(stream.r_frame_rate);
     const secs   = Number(stream.duration ?? json.format?.duration);
     const nb     = Number(stream.nb_frames) > 0 ? Number(stream.nb_frames) : times !== null && whole ? times.length : 0;
@@ -575,18 +578,18 @@ export namespace DeviceTools {
       if (apart) {
         const shots: Buffer[] = [];
         for (const f of takes) {
-          const one = await exec([ffmpeg, "-v", "error", ...from(f), "-i", file, "-map", "0:" + stream.index, "-vf", fit + marks(String(f), hms(known[f]).replaceAll(":", "\\:")), ...out], signal);
+          const one = await exec([ffmpeg, "-v", "error", ...from(f), "-i", file, "-map", "0:" + stream.index, "-vf", fit + marks(String(f), hms(known[f]).replaceAll(":", "\\:")), ...out]);
           if (one.code !== 0 || one.out.length === 0) {
             return one;
           }
           shots.push(one.out);
         }
-        return exec([ffmpeg, "-v", "error", "-f", "image2pipe", "-c:v", "mjpeg", "-i", "pipe:0", "-vf", grid, ...out], signal, Buffer.concat(shots));
+        return exec([ffmpeg, "-v", "error", "-f", "image2pipe", "-c:v", "mjpeg", "-i", "pipe:0", "-vf", grid, ...out], Buffer.concat(shots));
       }
       const first = seeks ? 0 : start;
       const which = "select='between(n," + first + "," + (end - start + first) + ")*not(mod(n-" + first + "," + step + "))',";
       const marked = marks("%{eif\\:n*" + step + "+" + start + "\\:d}", "%{pts\\:hms\\:" + at(start) + "}");
-      return exec([ffmpeg, "-v", "error", ...from(start), "-i", file, "-map", "0:" + stream.index, "-vf", which + fit + marked + "," + grid, ...out], signal);
+      return exec([ffmpeg, "-v", "error", ...from(start), "-i", file, "-map", "0:" + stream.index, "-vf", which + fit + marked + "," + grid, ...out]);
     };
     let made    = await sheet(true);
     let note    = "";
@@ -602,9 +605,9 @@ export namespace DeviceTools {
     return { text, fail: false, imgs: [{ type: "image/jpeg", data: made.out.toString("base64") }] };
   }
 
-  async function video_probe(ffprobe: string, file: string, shown: string, signal: AbortSignal): Promise<{ json: Probe; stream: Stream } | Out> {
+  async function video_probe(ffprobe: string, file: string, shown: string, exec: Exec): Promise<{ json: Probe; stream: Stream } | Out> {
     const entries = "stream=index,codec_name,width,height,sample_aspect_ratio,avg_frame_rate,r_frame_rate,nb_frames,duration:stream_side_data=rotation:format=duration,format_name,start_time";
-    const probe = await exec([ffprobe, "-v", "error", "-select_streams", "V:0", "-show_entries", entries, "-of", "json", file], signal);
+    const probe = await exec([ffprobe, "-v", "error", "-select_streams", "V:0", "-show_entries", entries, "-of", "json", file]);
     if (probe.code !== 0) {
       return { text: "ffprobe: " + probe.err.trim(), fail: true };
     }
@@ -620,9 +623,9 @@ export namespace DeviceTools {
     return { json, stream };
   }
 
-  async function frame_times(ffprobe: string, file: string, index: number | undefined, zero: number, sec: boolean, s1: number, signal: AbortSignal): Promise<{ times: number[] | null; whole: boolean }> {
+  async function frame_times(ffprobe: string, file: string, index: number | undefined, zero: number, sec: boolean, s1: number, exec: Exec): Promise<{ times: number[] | null; whole: boolean }> {
     const upto   = s1 === Infinity ? [] : ["-read_intervals", sec ? "%+" + (s1 + 1) : "%+#" + (Math.round(s1) + 1 + REORDER)];
-    const packs  = await exec([ffprobe, "-v", "error", "-select_streams", String(index), ...upto, "-show_entries", "packet=pts_time", "-of", "csv=p=0", file], signal);
+    const packs  = await exec([ffprobe, "-v", "error", "-select_streams", String(index), ...upto, "-show_entries", "packet=pts_time", "-of", "csv=p=0", file]);
     const lines  = packs.out.toString().split("\n").filter((l) => l.trim() !== "");
     const read   = packs.code === 0 && lines.length > 0 && lines.every((l) => Number.isFinite(parseFloat(l)));
     const sorted = read ? lines.map((l) => parseFloat(l) - zero).sort((a, b) => a - b) : null;
@@ -661,10 +664,24 @@ export namespace DeviceTools {
     return a > 0 && b > 0 ? a / b : 0;
   }
 
-  async function exec(argv: string[], signal: AbortSignal, stdin?: Buffer): Promise<{ out: Buffer; err: string; code: number }> {
-    const proc = Bun.spawn(argv, { stdin: stdin ?? "ignore", stdout: "pipe", stderr: "pipe", signal });
-    const [out, err] = await Promise.all([new Response(proc.stdout).arrayBuffer(), new Response(proc.stderr).text()]);
-    return { out: Buffer.from(out), err, code: await proc.exited };
+  function runner({ job: { at, by }, signal }: Here): Exec {
+    const [mon, submon] = [at.$ === "main" ? null : at.mon, by?.submon ?? null];
+    const env = { ...environment(), ...whose(mon, submon) };
+    return async (argv, stdin) => {
+      const proc = Bun.spawn(argv, { env, stdin: stdin ?? "ignore", stdout: "pipe", stderr: "pipe", signal });
+      tell_spent(proc, mon, submon);
+      const [out, err] = await Promise.all([new Response(proc.stdout).arrayBuffer(), new Response(proc.stderr).text()]);
+      return { out: Buffer.from(out), err, code: await proc.exited };
+    };
+  }
+
+  function tell_spent(proc: Bun.Subprocess, mon: MonId | null, submon: SubmonId | null): void {
+    const start = performance.now();
+    mon !== null && void proc.exited.then(() => JOBS.spent({ pid: proc.pid, mon, submon: submon ?? undefined, cpu: Number(proc.resourceUsage()?.cpuTime.total ?? 0), ms: performance.now() - start }));
+  }
+
+  function whose(mon: MonId | null, submon: SubmonId | null): Record<string, string | undefined> {
+    return { [MON_MARK]: mon ?? undefined, [SUBMON_MARK]: submon ?? undefined };
   }
 
   async function host(paths: string[], here: Here): Promise<Out> {

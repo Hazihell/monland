@@ -93,6 +93,11 @@ export function usePieces(place: Place): Piece[] {
 
 const IDS = { mon: new RegExp("^" + MON_ID + "$"), submon: new RegExp("^" + SUBMON_ID + "$") };
 
+// what isn't text would be tested as one text and opened as another
+function is_id(kind: keyof typeof IDS, x: unknown): boolean {
+  return typeof x === "string" && IDS[kind].test(x);
+}
+
 const EXPORT = { menu: "Menu", page: "Page" } as const;
 
 export function Drawn({ piece, place, mon, wait = null, fallback = null, frame = (drawn) => drawn }: { piece: Piece; place: Place; mon: string; wait?: ReactNode; fallback?: ReactNode; frame?: (drawn: ReactNode) => ReactNode }): ReactNode {
@@ -101,11 +106,11 @@ export function Drawn({ piece, place, mon, wait = null, fallback = null, frame =
   const at = piece.src.replace(/\/piece\/.*/, "");
   // none in a preview
   const router = useRouter({ warn: false }) as ReturnType<typeof useRouter> | undefined;
-  const monland = useMemo((): Api => ({ open: (to) => {
-    if (!IDS.mon.test(to.mon) || (to.submon !== undefined && !IDS.submon.test(to.submon))) {
+  const monland = useMemo((): Api => ({ open: ({ mon: of, submon }) => {
+    if (!is_id("mon", of) || (submon !== undefined && !is_id("submon", submon))) {
       throw new Error("open takes the ids of a mon and of a submon of its.");
     }
-    void (to.submon === undefined ? router?.navigate({ to: "/m/$mon", params: { mon: to.mon } }) : router?.navigate({ to: "/m/$mon/s/$submon", params: { mon: to.mon, submon: to.submon } }));
+    void (submon === undefined ? router?.navigate({ to: "/m/$mon", params: { mon: of } }) : router?.navigate({ to: "/m/$mon/s/$submon", params: { mon: of, submon } }));
   }, call: async (name, input = {}) => {
     const [, , kind, id] = at.split("/");
     const got = await api(kind === "previews" ? "/api/previews/:id/call" : "/api/addons/:id/call", { id, init: posting({ mon, name, input }) });

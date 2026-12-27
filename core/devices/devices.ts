@@ -137,6 +137,7 @@ export async function run(given: string | undefined): Promise<void> {
     send(act);
   };
   JOBS.changed = () => send({ $: "running", id: crypto.randomUUID(), jobs: [...JOBS.running.values()] });
+  JOBS.spent = (its) => send({ $: "spent", id: crypto.randomUUID(), pids: Service.PIDS, ...its });
   // its report before the jobs left, so the server never sees it gone with
   // no word of its end
   JOBS.ended = (job, text, ok) => {

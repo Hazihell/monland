@@ -166,7 +166,13 @@ export type FromDevice =
   | { $: "servers"; mcp: unknown }
   | { $: "running"; jobs: Bg[] }
   | { $: "done"; mon: MonId; text: string; tag?: string; ok?: boolean; submon?: SubmonId }
-  | { $: "out"; request: string; out: Out };
+  | { $: "out"; request: string; out: Out }
+  | { $: "spent" } & Spent;
+
+// a command of a mon's or a submon's that ended on a device; pid: its id among
+// pids (Service.PIDS); cpu: the time it and the children it waited for took,
+// in µs; ms: how long it ran
+export type Spent = { pids: string; pid: number; mon: MonId; submon?: SubmonId; cpu: number; ms: number };
 
 export const WIRE = 11;
 

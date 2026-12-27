@@ -1,13 +1,15 @@
 // What each mon and submon uses of the computer now: its units' processes,
 // and the commands it had the device run, which carry whose they are in
 // their environment (MON_MARK, SUBMON_MARK), as all they start does.
-// Measured only when asked, between this look and the one before.
+// Measured only when asked, between this look and the one before; a command
+// that ended between two is known by what its device says it took.
 
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { MON_MARK, SUBMON_MARK } from "../../lib/env.ts";
 import type { Use } from "../../protocol/addon.ts";
-import { HZ, in_cgroup, readings, running_pids, spent, stat_read, status_memory, unit_pids, UNIT_MARK, type Reading, type Stat, type Unit } from "../service/service.ts";
+import type { Spent } from "../../protocol/app.ts";
+import { HZ, in_cgroup, PIDS, readings, running_pids, spent, stat_read, status_memory, unit_pids, UNIT_MARK, type Reading, type Stat, type Unit } from "../service/service.ts";
 
 export type Worker = Omit<Use, "cpu" | "memory"> & { units: Unit[] };
 
@@ -22,11 +24,25 @@ const SHARED_MS = 1000;
 const RECENT_MS = 10e3;
 const APART_MS = 250;
 
+// told: what the looks had told of a process that is gone, and of its
+// descendants gone with it
+type Gone = Map<number, { at: number; told: number }>;
+
+type Ended = Spent & { start: number };
+
+type Meter = {
+  // null: this computer has no /proc to tell it
+  uses: () => Promise<Use[] | null>;
+  spent: (its: Spent) => void;
+};
+
 export namespace Usage {
 
-  // null: this computer has no /proc to tell it
-  export function meter(proc: string, workers: () => Worker[]): () => Promise<Use[] | null> {
+  export function meter(proc: string, workers: () => Worker[]): Meter {
     let was: Look | null = null;
+    let since = 0;
+    let ended: Ended[] = [];
+    let gone: Gone = new Map();
     let last: { at: number; uses: Promise<Use[] | null> } | null = null;
     const measured = async () => {
       if (!fs.existsSync(path.join(proc, "stat"))) {
@@ -34,17 +50,33 @@ export namespace Usage {
       }
       if (was === null || performance.now() - was.at > RECENT_MS) {
         was = look(proc, workers());
+        since = was.at;
+        ended = [];
+        gone = new Map();
         await Bun.sleep(APART_MS);
       }
       const [then, all] = [was, workers()];
-      was = look(proc, all);
-      return used(then, was, all);
+      const now = was = look(proc, all);
+      const spends = procs_spent(then.procs, now.procs);
+      // a command's end may be told only after the look that missed it
+      gone = new Map([...[...gone].filter(([, x]) => now.at - x.at < RECENT_MS), ...[...spends.gone].map(([pid, told]) => [pid, { at: now.at, told }] as const)]);
+      const ends = ended_spent(ended, gone, since, all);
+      ended = [];
+      return used(then, now, all, (id) => (spends.by.get(id) ?? 0) + (ends.get(id) ?? 0));
     };
-    return () => {
-      if (last === null || performance.now() - last.at >= SHARED_MS) {
-        last = { at: performance.now(), uses: measured() };
-      }
-      return last.uses;
+    return {
+      uses: () => {
+        if (last === null || performance.now() - last.at >= SHARED_MS) {
+          last = { at: performance.now(), uses: measured() };
+        }
+        return last.uses;
+      },
+      spent: (its) => {
+        const at = performance.now();
+        if (its.pids === PIDS && was !== null && at - was.at <= RECENT_MS) {
+          ended.push({ ...its, start: at - its.ms });
+        }
+      },
     };
   }
 
@@ -103,18 +135,18 @@ function value_of(environ: string, name: string): string | null {
   return at < 0 ? null : all.slice(at + name.length + 2).split("\0", 1)[0];
 }
 
-function used(then: Look, now: Look, workers: Worker[]): Use[] {
+function used(then: Look, now: Look, workers: Worker[], commands: (id: Id) => number): Use[] {
   const whole = ((now.ticks - then.ticks) * 1e6) / HZ;
-  const spends = procs_spent(then.procs, now.procs);
   return workers.flatMap(({ units, ...who }): Use[] => {
     const id = id_of({ units, ...who });
     const procs = [...now.procs.values()].filter((p) => p.whose === id);
     const its = units.map((u) => [then.units.get(u.name), now.units.get(u.name)] as const);
-    if (procs.length === 0 && its.every(([, b]) => b === undefined)) {
+    const took = commands(id);
+    if (took === 0 && procs.length === 0 && its.every(([, b]) => b === undefined)) {
       return [];
     }
     // a unit not read before may have run for long: it counts from now on
-    const cpu = (spends.get(id) ?? 0) + sum(its.map(([a, b]) => (a === undefined || b === undefined ? 0 : spent(a.cpu, b.cpu))));
+    const cpu = took + sum(its.map(([a, b]) => (a === undefined || b === undefined ? 0 : spent(a.cpu, b.cpu))));
     return [{ ...who, cpu: whole > 0 ? Math.min(1, cpu / whole) : 0, memory: sum(procs.map((p) => p.memory)) + sum(its.map(([, b]) => b?.memory ?? 0)) }];
   });
 }
@@ -122,28 +154,45 @@ function used(then: Look, now: Look, workers: Worker[]): Use[] {
 // what each one's processes spent between two looks. One that ended meanwhile
 // left its time, some of it told by the look before, to the parent that waited
 // for it: only the rest is new
-function procs_spent(then: Map<number, Proc>, now: Map<number, Proc>): Map<Id, number> {
+function procs_spent(then: Map<number, Proc>, now: Map<number, Proc>): { by: Map<Id, number>; gone: Map<number, number> } {
   const same = (pid: number) => {
     const [a, b] = [then.get(pid), now.get(pid)];
     return a !== undefined && a.start === b?.start ? a : undefined;
   };
   const told = new Map<number, number>();
+  const gone = new Map<number, number>();
   for (const [pid, p] of then) {
     if (same(pid) === undefined) {
-      let heir = p.parent;
+      let [first, heir] = [pid, p.parent];
       while (then.has(heir) && same(heir) === undefined) {
-        heir = then.get(heir)?.parent ?? 0;
+        [first, heir] = [heir, then.get(heir)?.parent ?? 0];
       }
       told.set(heir, (told.get(heir) ?? 0) + p.cpu + p.reaped);
+      gone.set(first, (gone.get(first) ?? 0) + p.cpu + p.reaped);
     }
   }
-  const out = new Map<Id, number>();
+  const by = new Map<Id, number>();
   for (const [pid, p] of now) {
     if (p.whose !== null) {
       const was = same(pid);
       const own = Math.max(0, p.cpu - (was?.cpu ?? 0));
       const ended = Math.max(0, p.reaped - (was?.reaped ?? 0) - (told.get(pid) ?? 0));
-      out.set(p.whose, (out.get(p.whose) ?? 0) + own + ended);
+      by.set(p.whose, (by.get(p.whose) ?? 0) + own + ended);
+    }
+  }
+  return { by, gone };
+}
+
+// what each one's ended commands took that no look had told. One no look saw
+// that began before the first had ended before it too
+function ended_spent(ended: Ended[], gone: Gone, since: number, workers: Worker[]): Map<Id, number> {
+  const ids = new Set(workers.map(id_of));
+  const out = new Map<Id, number>();
+  for (const { pid, mon, submon, cpu, start } of ended) {
+    const told = gone.get(pid)?.told;
+    const id = submon ?? mon;
+    if (ids.has(id) && (told !== undefined || start >= since)) {
+      out.set(id, (out.get(id) ?? 0) + Math.max(0, cpu - (told ?? 0)));
     }
   }
   return out;
