@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties, type FocusEvent, type KeyboardEvent, type PointerEvent, type ReactNode, type RefObject, type SetStateAction } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FocusEvent, type KeyboardEvent, type PointerEvent, type ReactNode, type RefObject, type SetStateAction } from "react";
 import { cn } from "cn";
 import { text_of } from "../../lib/json.ts";
 import { post } from "../../lib/post.ts";
@@ -8,13 +8,15 @@ import { from_edge } from "./Back.tsx";
 import { Input, Spinner } from "./kit/kit.ts";
 import { note, useMonland, wake } from "./monland.ts";
 import { shift_for } from "./room.ts";
-import { useSettled } from "./settled.ts";
+import { counts, useSettled } from "./settled.ts";
 import { uuid } from "./view.ts";
 
 type Block = Extract<Card["blocks"][number], { $: "live" }>;
 type Spot = Block["spots"][number];
 type Frame = { n: string; url: string; shape: number };
-type Finger = { x: number; y: number; on: string; at: { x: number; y: number }; does: "tap" | "drag" | "scroll" | "none"; last: number; up: number };
+type Finger = { x: number; y: number; on: string; at: { x: number; y: number }; does: "tap" | "drag" | "scroll" | "none"; last: number; up: number; was: Moved["by"] | undefined };
+type Moved = { up: number; by: "finger" | "tap" | "drag" | "swipe" };
+type Part = NonNullable<NonNullable<Block["screen"]>["part"]>;
 
 const SLOP = 8;
 const WHEEL_LINE = 16;
@@ -39,6 +41,8 @@ const PACE_MS = 50;
 const SIZED_MS = 300;
 const CLOSED_MS = 1000;
 const FITS_MS = 2000;
+
+const WHOLE = { x: 0, y: 0, w: 1, h: 1 };
 
 const KEYS = new Set(["Enter", "Backspace", "Delete", "Escape", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown"]);
 
@@ -373,7 +377,8 @@ function useSize(el: HTMLElement | null): Size {
   return size;
 }
 
-export type Fill = { whole: HTMLElement | null; keyboard: boolean };
+// shows: told what of the page the sheet shows, before it is on the screen
+export type Fill = { whole: HTMLElement | null; keyboard: boolean; sheet: boolean; shows: (part: string) => void };
 
 function useFill(at: string, fill: Fill | undefined): Size {
   const el = fill?.whole ?? null;
@@ -411,6 +416,18 @@ function useFill(at: string, fill: Fill | undefined): Size {
     };
   }, [at, fills]);
   return asked;
+}
+
+function useShownPart(now: Part | undefined, moved: Moved | null, let_go: () => void): Part | undefined {
+  const [shown, setShown] = useState(now);
+  const other = now?.n !== shown?.n;
+  const resized = now?.w !== shown?.w || now?.h !== shown?.h;
+  const goes = { finger: false, swipe: other, drag: other || resized, tap: other || resized || now?.x !== shown?.x || now?.y !== shown?.y };
+  if (goes[moved?.by ?? "tap"]) {
+    setShown(now);
+    let_go();
+  }
+  return shown;
 }
 
 // null: no room for it over a picture this short, so it goes under it
@@ -458,9 +475,20 @@ export function Live({ at, opening, title, block, sent, pressing, fill, under, t
   }, []);
   const frame = safe_to_tap ? newest : null;
   const settled = useSettled(frame !== null) || !fills;
-  const [moved_up, setMovedUp] = useState<number | null>(null);
+  const [moved, setMoved] = useState<Moved | null>(null);
+  const part = useShownPart(block.screen?.part, moved, () => setMoved(null));
+  const [in_sheet, setInSheet] = useState(fill?.sheet);
+  if (in_sheet !== fill?.sheet) {
+    setInSheet(fill?.sheet);
+    setMoved(null);
+  }
+  const still = useSettled(part) || fill?.sheet !== true;
+  const shows = fill?.shows;
+  const shown = fill?.sheet !== true || part === undefined ? "" : [part.n, part.w, part.h].join();
+  useLayoutEffect(() => shows?.(shown), [shows, shown]);
   const [tall] = useState(() => innerHeight * TALL);
   const finger = useRef<Finger | null>(null);
+  const refused = useRef(false);
   // a password manager may fill in the sign-in to Monland itself at this focus
   const first_focus = useRef(Infinity);
   const n = frame?.n;
@@ -469,7 +497,7 @@ export function Live({ at, opening, title, block, sent, pressing, fill, under, t
   const tabs_in_a_row = useRef(0);
   const run = useRef<To | null>(null);
   const did = (all: Did[], on = n) => {
-    finger.current === null && all.some((x) => x.$ === "text") && setMovedUp(null);
+    finger.current === null && all.some((x) => x.$ === "text") && setMoved(null);
     quiet_since.current = Date.now();
     tabs_in_a_row.current = all.some((x) => x.$ === "key" && x.key.endsWith("Tab")) ? tabs_in_a_row.current + 1 : 0;
     on !== undefined && all.length > 0 && send(on, all, () => (run.current = to_no_field()));
@@ -500,14 +528,18 @@ export function Live({ at, opening, title, block, sent, pressing, fill, under, t
   const nowhere = takes("text") && (typed_in?.opening === opening ? !typed_in.in_field || frame === null : came_after && cut_off);
   const no_picture = lost ? "The picture doesn't come. Trying again…" : undefined;
   const says = (frame === null ? no_picture : undefined) ?? (nowhere ? "What you type now goes nowhere. Choose a field to go on." : late ? "Waiting… What you typed is kept." : no_picture ?? block.note);
-  const drawn = ((space?.width ?? 0) * block.height) / block.width;
+  const { x: from_left, y: from_top, w: part_wide, h: part_high } = fill?.sheet === true && part !== undefined ? part : WHOLE;
+  const wide = (space?.width ?? 0) / part_wide;
+  const drawn = (wide * block.height) / block.width;
   const seen = space?.height ?? 0;
   const hidden = Math.max(0, drawn - seen);
-  const field = ringed === undefined ? null : { top: ringed.y * drawn - NOTE_ROOM, bottom: (ringed.y + ringed.h) * drawn + NOTE_ROOM };
-  const up_by = fills ? Math.min(hidden, moved_up ?? shift_for(field, drawn, seen)) : 0;
+  const must_show = ringed !== undefined ? { top: ringed.y * drawn - NOTE_ROOM, bottom: (ringed.y + ringed.h) * drawn + NOTE_ROOM }
+    : part !== undefined && fill?.sheet !== true ? { top: part.y * drawn, bottom: (part.y + part.h) * drawn } : null;
+  const up_by = fills ? Math.min(hidden, moved?.up ?? shift_for(must_show, drawn, seen, from_top * drawn)) : 0;
+  const left_by = shift_for(ringed === undefined ? null : { top: ringed.x * wide, bottom: (ringed.x + ringed.w) * wide }, wide, space?.width ?? 0, from_left * wide);
   const height = fills ? drawn : box?.clientHeight ?? block.height;
   const place_of_note = beside(ringed, height, up_by, fills ? up_by + Math.min(seen, drawn) : height);
-  const told = says === undefined ? null : <p role="status" className={cn("pointer-events-none mx-auto w-fit rounded-md bg-background/90 px-2 py-1 text-center text-sm shadow-sm", place_of_note !== null ? "absolute inset-x-2" : fills && "my-1 shrink-0")} style={place_of_note ?? undefined}>{says}</p>;
+  const told = says === undefined ? null : <p role="status" className={cn("pointer-events-none mx-auto w-fit rounded-md bg-background/90 px-2 py-1 text-center text-sm shadow-sm", place_of_note !== null ? "absolute" : fills && "my-1 shrink-0")} style={place_of_note === null ? undefined : { ...place_of_note, left: "calc(" + left_by + "px + 0.5rem)", right: "calc(" + (fills ? wide - left_by - (space?.width ?? 0) : 0) + "px + 0.5rem)" }}>{says}</p>;
 
   const went = (ev: FocusEvent) => {
     first_focus.current = Math.min(first_focus.current, Date.now());
@@ -518,7 +550,7 @@ export function Live({ at, opening, title, block, sent, pressing, fill, under, t
     }
     if (!follows.current && (spot === null || spot.key !== tapped.current)) {
       goes_to(spot?.key ?? null);
-      spot !== null && finger.current === null && setMovedUp(null);
+      spot !== null && finger.current === null && setMoved(null);
     }
     tapped.current = null;
     setKeyboardAt(spot);
@@ -564,10 +596,16 @@ export function Live({ at, opening, title, block, sent, pressing, fill, under, t
   });
 
   const down = (ev: PointerEvent) => {
+    refused.current = !counts(ev);
+    if (refused.current) {
+      box?.contains(document.activeElement) === true && (document.activeElement as HTMLElement).blur();
+      takes("text") && set_typed_in({ opening, in_field: false });
+      return;
+    }
     if (n !== undefined && ev.isPrimary && ev.button === 0) {
-      finger.current = { x: ev.clientX, y: ev.clientY, on: n, at: place(ev), does: "tap", last: ev.clientY, up: up_by };
+      finger.current = { x: ev.clientX, y: ev.clientY, on: n, at: place(ev), does: "tap", last: ev.clientY, up: up_by, was: moved?.by };
       // a tap's focus comes last, and goes to what is under the finger then
-      setMovedUp(up_by);
+      setMoved({ up: up_by, by: "finger" });
     }
   };
   const move = (ev: PointerEvent) => {
@@ -592,7 +630,7 @@ export function Live({ at, opening, title, block, sent, pressing, fill, under, t
       const by = f.last - ev.clientY;
       const to = Math.min(hidden, Math.max(0, f.up + by));
       const rest = { dx: f.at.x - now.x, dy: (by - to + f.up) / (box?.clientHeight ?? 1) };
-      to !== f.up && setMovedUp(to);
+      to !== f.up && setMoved({ up: to, by: "finger" });
       f.up = to;
       (rest.dx !== 0 || rest.dy !== 0) && did([{ $: "scroll", ...now, ...rest }]);
     }
@@ -607,6 +645,7 @@ export function Live({ at, opening, title, block, sent, pressing, fill, under, t
       return;
     }
     finger.current = null;
+    setMoved({ up: f.up, by: f.does === "scroll" ? "swipe" : f.does === "drag" && f.was !== "swipe" ? "drag" : f.was ?? "tap" });
     if (f.does === "drag") {
       did([{ $: "drag", at: "up", ...f.at }]);
     } else if (f.does === "tap" && ev.type === "pointerup" && takes("tap")) {
@@ -645,6 +684,9 @@ export function Live({ at, opening, title, block, sent, pressing, fill, under, t
   };
   const keeps = (ev: Event) => ev.stopPropagation();
   const wheel = (ev: WheelEvent) => {
+    if (!counts(ev)) {
+      return;
+    }
     ev.preventDefault();
     keeps(ev);
     const by = ev.deltaMode === WheelEvent.DOM_DELTA_LINE ? WHEEL_LINE : 1;
@@ -669,10 +711,12 @@ export function Live({ at, opening, title, block, sent, pressing, fill, under, t
       role="group"
       aria-label={title + ", live"}
       aria-busy={frame === null}
+      data-press={"picture " + opening}
       tabIndex={frame !== null && (takes("text") || takes("key")) ? 0 : undefined}
-      className={cn("relative w-full overflow-hidden bg-muted outline-none select-none", !settled && "pointer-events-none", fills ? "my-auto shrink-0" : "mx-auto rounded-xl ring-1 ring-border focus-visible:ring-3 focus-visible:ring-ring/30", takes("scroll") ? "touch-none" : takes("drag") ? "touch-pan-y" : "touch-manipulation")}
-      style={{ aspectRatio: block.width + " / " + block.height, ...(fills ? { translate: "0 " + -up_by + "px" } : { maxWidth: Math.min(block.width, (tall * block.width) / block.height) }) }}
+      className={cn("relative overflow-hidden bg-muted outline-none select-none", !settled && "pointer-events-none", fills ? "my-auto shrink-0" : "mx-auto w-full rounded-xl ring-1 ring-border focus-visible:ring-3 focus-visible:ring-ring/30", takes("scroll") ? "touch-none" : takes("drag") ? "touch-pan-y" : "touch-manipulation")}
+      style={{ aspectRatio: block.width + " / " + block.height, ...(fills ? { width: 100 / part_wide + "%", translate: -left_by + "px " + -up_by + "px" } : { maxWidth: Math.min(block.width, (tall * block.width) / block.height) }) }}
       onPointerDown={down}
+      onMouseDown={(ev) => refused.current && ev.preventDefault()}
       onPointerMove={move}
       onPointerUp={up}
       onPointerCancel={up}
@@ -690,7 +734,7 @@ export function Live({ at, opening, title, block, sent, pressing, fill, under, t
           did={did}
           to={to}
           unasked={() => Date.now() < first_focus.current + UNASKED_MS}
-          onClick={() => setMovedUp(null)}
+          onClick={() => setMoved(null)}
           data-spot={s.key}
           aria-label={s.label}
           className={cn("absolute h-auto min-w-0 rounded-md border-0 bg-transparent p-0 text-transparent caret-transparent shadow-none selection:bg-transparent selection:text-transparent focus-visible:ring-0 dark:bg-transparent", s === ringed && ["ring-2 focus-visible:ring-2", block.note === undefined ? "ring-act focus-visible:ring-act" : "ring-destructive focus-visible:ring-destructive"], !block.spots.includes(s) && "pointer-events-none")}
@@ -713,7 +757,7 @@ export function Live({ at, opening, title, block, sent, pressing, fill, under, t
       onFocus={() => set_typed_in({ opening, in_field: true })}
       onBlur={(ev) => frame !== null && ev.target !== document.activeElement && set_typed_in((was) => (was?.opening === opening ? null : was))}
     >
-      {fills ? <div ref={setRoom} className="flex min-h-0 flex-1 flex-col overflow-clip">{picture}</div> : picture}
+      {fills ? <div ref={setRoom} className={cn("flex min-h-0 flex-col overflow-clip", fill.sheet ? "mx-3 rounded-xl ring-1 ring-border" : "flex-1", !still && "pointer-events-none")} style={fill.sheet ? { height: part_high * drawn } : undefined}>{picture}</div> : picture}
       {place_of_note === null ? told : null}
       {typing}
     </div>

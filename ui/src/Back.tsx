@@ -18,7 +18,7 @@ window.addEventListener("popstate", (ev) => {
   moved ||= ev.hasUAVisualTransition;
 });
 
-const STILL = matchMedia("(prefers-reduced-motion: reduce)");
+export const STILL = matchMedia("(prefers-reduced-motion: reduce)");
 
 // a browser that can't type a view transition gets none: it would run one
 // at every load, the first paint and a gesture's own among them
@@ -56,12 +56,12 @@ export function needs_of(s: Record<string, unknown>): Needs {
 
 // what opens over a chat as a step in its history, so the phone's back
 // closes it
-type Steps = { about?: 1; knobs?: 1; card?: string };
+type Steps = { about?: 1; knobs?: 1; card?: string; full?: 1 };
 
 const CARD = /^[a-z][a-z0-9-]*\/[\w-]+$/;
 
 export function steps_of(s: Record<string, unknown>): Needs & Steps {
-  return { ...needs_of(s), ...(on(s, "about") ? { about: 1 } : {}), ...(on(s, "knobs") ? { knobs: 1 } : {}), ...(typeof s.card === "string" && CARD.test(s.card) ? { card: s.card } : {}) };
+  return { ...needs_of(s), ...(on(s, "about") ? { about: 1 } : {}), ...(on(s, "knobs") ? { knobs: 1 } : {}), ...(typeof s.card === "string" && CARD.test(s.card) ? { card: s.card, ...(on(s, "full") ? { full: 1 } : {}) } : {}) };
 }
 
 function useHide(mon: string): () => void {
@@ -83,23 +83,44 @@ export function useStep(mon: string, step: "about" | "knobs"): [boolean, () => v
   return [open, show_it, useHide(mon)];
 }
 
-export type CardStep = { open: string | undefined; show: (card: string) => void; hide: (card: string) => void };
+export type CardStep = { open: string | undefined; full: boolean; show: (card: string) => void; fill: (card: string, full: boolean) => void; hide: (card: string) => void };
 
 export function useCardStep(mon: string): CardStep {
   const open = useSearch({ strict: false, select: (s: Steps) => s.card });
+  const full = useSearch({ strict: false, select: (s: Steps) => s.full === 1 });
   const navigate = useNavigate();
   const hide = useHide(mon);
-  // going back takes a moment, and twice would leave the chat
+  // a card on its way out takes a moment, and so does going back after it: twice
+  // would leave the chat, and a card opened meanwhile opens once back
   const to_leave = useRef(open);
+  const leaving = useRef(false);
+  const next = useRef<string>(undefined);
+  // in the place of one still open, so back leads to the chat
+  const go = useCallback((card: string) => void navigate({ to: "/m/$mon", params: { mon }, search: (s) => ({ ...needs_of(s), card }), replace: open !== undefined }), [navigate, mon, open]);
   useEffect(() => {
     to_leave.current = open;
-  }, [open]);
+    leaving.current = false;
+    if (next.current !== undefined) {
+      go(next.current);
+      next.current = undefined;
+    }
+  }, [open, go]);
   return {
     open,
-    show: useCallback((card) => void navigate({ to: "/m/$mon", params: { mon }, search: (s) => ({ ...needs_of(s), card }) }), [navigate, mon]),
+    full,
+    show: useCallback((card) => {
+      if (leaving.current || to_leave.current === card) {
+        next.current = card;
+      } else {
+        next.current = undefined;
+        go(card);
+      }
+    }, [go]),
+    fill: useCallback((card, full) => void navigate({ to: "/m/$mon", params: { mon }, search: (s) => ({ ...needs_of(s), card, ...(full ? { full: 1 } : {}) }), replace: true }), [navigate, mon]),
     hide: useCallback((card) => {
       if (to_leave.current === card) {
         to_leave.current = undefined;
+        leaving.current = true;
         hide();
       }
     }, [hide]),

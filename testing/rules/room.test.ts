@@ -33,3 +33,11 @@ test("a picture moves up as little as shows its field, and never past its own en
   expect(shift_for({ top: 100, bottom: 700 }, 795, 400)).toBe(100);
   expect(shift_for({ top: 100, bottom: 700 }, 300, 400)).toBe(0);
 });
+
+test("a picture shown from further down stays there while its field is in view, and else moves only as far as shows the field", () => {
+  expect(shift_for(null, 795, 400, 200)).toBe(200);
+  expect(shift_for({ top: 250, bottom: 300 }, 795, 400, 200)).toBe(200);
+  expect(shift_for({ top: 700, bottom: 750 }, 795, 400, 200)).toBe(350);
+  expect(shift_for({ top: 150, bottom: 180 }, 795, 400, 200)).toBe(150);
+  expect(shift_for(null, 795, 400, 600)).toBe(395);
+});

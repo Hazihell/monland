@@ -1,4 +1,4 @@
-import type { Locator } from "playwright-core";
+import type { Locator, Page } from "playwright-core";
 
 // how far what stands last in the chat is from the view's end, as a frame paints it.
 // scrollHeight counts what the list adds under it for a frame too, which no one sees
@@ -30,4 +30,17 @@ export async function path_of(view: Locator): Promise<() => Promise<string>> {
     return all;
   });
   return async () => "the chat's path: " + (await seen.jsonValue()).join("; ");
+}
+
+export async function hold_frames(page: Page): Promise<() => Promise<void>> {
+  const held = await page.evaluateHandle(() => {
+    const frame = window.requestAnimationFrame.bind(window);
+    const kept: FrameRequestCallback[] = [];
+    window.requestAnimationFrame = (then) => -kept.push(then);
+    return { go: () => {
+      window.requestAnimationFrame = frame;
+      kept.forEach((then) => frame(then));
+    } };
+  });
+  return () => held.evaluate(({ go }) => go());
 }

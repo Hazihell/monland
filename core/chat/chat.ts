@@ -13,7 +13,7 @@ import { Owner, Token } from "../auth/auth.ts";
 import { Pick, VENDORS, type Offer, type Run, type Vendor } from "../../lib/pick.ts";
 import { ACTIVE_MS, Push } from "../push/push.ts";
 import { Team, Prompts } from "../team/team.ts";
-import { spec_waits } from "../../lib/spec.ts";
+import { spec_stand } from "../../lib/spec.ts";
 import { install_cmd } from "../../lib/version.ts";
 import { move_over, read_json } from "../write/write.ts";
 import { Setup } from "../workspace/workspace.ts";
@@ -569,6 +569,11 @@ async function ended(chat: Chat, end: End): Promise<boolean> {
       park(chat, end.failure);
     } else {
       failed(chat, Models.why(end.text, AskAI.falls(run_now(chat)), account(chat.id).account), end.failure.$ === "signed_out" ? end.failure.whose : undefined);
+    }
+    // the turn runs again, its messages with it, once signed in (signed_in);
+    // a model that doesn't need that sign-in takes them now
+    if (end.failure.$ === "signed_out" && Models.all_on(end.failure.whose, AskAI.falls(run_now(chat)), account(chat.id).account)) {
+      TurnCalls.drop(main);
     }
   }
   if (!end.ok && end.long && chat.mem.conversation !== null) {
@@ -1801,7 +1806,7 @@ let teamed: ReturnType<typeof setTimeout> | undefined;
 function mon_rows(): MonRow[] {
   return Team.all().map((a) => {
     const chat = chats.get(a.id);
-    return { id: a.id, name: a.name, about: a.about, picture: a.picture, unread: a.unread, last: chat === undefined ? "" : last(chat), busy: chat?.turn.busy === true, edited: EDITED.get(a.id) ?? 0, archived: a.archived ?? 0, submons: hooks.submons(a.id), waiting: [...Addons.waiting(a.id), ...hooks.todo(a.id).flatMap((i): Waiting[] => (i.state === "waiting" ? [{ $: "todo", id: i.id, text: i.text, since: i.since, noted: i.note !== undefined, ...(i.options === undefined ? {} : { options: i.options }), ...(i.spec !== undefined && spec_waits(i.spec) !== null ? { yes: true as const } : {}) }] : []))] };
+    return { id: a.id, name: a.name, about: a.about, picture: a.picture, unread: a.unread, last: chat === undefined ? "" : last(chat), busy: chat?.turn.busy === true, edited: EDITED.get(a.id) ?? 0, archived: a.archived ?? 0, submons: hooks.submons(a.id), waiting: [...Addons.waiting(a.id), ...hooks.todo(a.id).flatMap((i): Waiting[] => (i.state === "waiting" ? [{ $: "todo", id: i.id, text: i.text, since: i.since, noted: i.note !== undefined, ...(i.options === undefined ? {} : { options: i.options }), spec: i.spec && spec_stand(i.spec, false) }] : []))] };
   });
 }
 

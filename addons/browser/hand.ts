@@ -24,6 +24,10 @@ type Picture = { session: string; region: Rect; sure: boolean; scroll: Point; at
 
 type Drawn = { picture: Picture; data: string; ack: () => void };
 
+type Part = Rect & { n: number };
+
+type Steady = { rect: Rect; of: string; at: number };
+
 type Drag = Extract<Input, { $: "drag" }>;
 
 type Step = { input: Input; last: Input; goes_on: boolean; began: boolean; if_grabbed: Array<{ n: number; input: Drag }> };
@@ -50,6 +54,8 @@ const SCROLL_MS = 300;
 const CODE = /^([a-z]{1,3}[- ]?)?\d([- ]?\d){4,9}$/i;
 
 const PAD = 20;
+const STIRS = PAD / 2;
+const SMALLER_MS = 3000;
 const LEAST = { w: 280, h: 120 };
 const PHONE_VIEW = { w: 480, h: 640 };
 const SCREEN_LEAST = { w: 240, h: 200 };
@@ -85,6 +91,23 @@ function region_for({ x, y, w, h }: Rect, view: { w: number; h: number }): Rect 
 
 function moved(r: Rect, by: Point): Rect {
   return { ...r, x: r.x + by.x, y: r.y + by.y };
+}
+
+// a line that comes and goes, or an icon that turns, must not move the sheet each time
+function steadied(was: Steady | null, now: Steady): Steady {
+  if (was === null || was.of !== now.of) {
+    return now;
+  }
+  const [r, to] = [now.rect, was.rect];
+  const less = [r.x - to.x, r.y - to.y, to.x + to.w - r.x - r.w, to.y + to.h - r.y - r.h];
+  if (less.some((by) => by < -STIRS) || (less.some((by) => by > STIRS) && now.at - was.at > SMALLER_MS)) {
+    return now;
+  }
+  return less.some((by) => by > STIRS) ? was : { ...was, at: now.at };
+}
+
+function share(at: number, size: number): number {
+  return Math.round(Math.min(1, Math.max(0, at / size)) * 1000) / 1000;
 }
 
 function near(a: Point, b: Point): boolean {
@@ -141,6 +164,10 @@ export class Hand {
   private screen: Look["view"] | null = null;
   private wide = false;
   private cropped = 0;
+  private steps = 0;
+  private kind: Kind | undefined;
+  private part: Part | undefined;
+  private steady: Steady | null = null;
   private put = { card: "", at: 0 };
   private question: { no: number; message: string; alert: boolean; answer: (yes: boolean) => void } | null = null;
   private questions = 0;
@@ -244,6 +271,10 @@ export class Hand {
       this.calm = Date.now();
     }
     const [ask] = this.screen === null ? [] : this.asked_anew(seen);
+    // an approval's words may go for a moment, as while a page says it is checking
+    const kind = seen.need?.kind ?? (this.until === "need" && this.kind === "approval" && !this.elsewhere(seen) ? "approval" : undefined);
+    this.steps += ask !== undefined || this.elsewhere(seen) || this.kind !== kind ? 1 : 0;
+    this.kind = kind;
     if (ask !== undefined) {
       [this.url, this.seen, this.run_seen] = [seen.url, seen, run_seen];
       await this.center(tab, seen, ask);
@@ -290,10 +321,14 @@ export class Hand {
     }
   }
 
-  private asked_anew({ url, came_at, reloaded, asks }: Look): string[] {
+  private elsewhere({ url }: Look): boolean {
+    return place_of(url) !== place_of(this.url) && Date.now() - this.panned_at > ANSWERS_MS;
+  }
+
+  private asked_anew(seen: Look): string[] {
+    const { came_at, reloaded, asks } = seen;
     const other_page = !reloaded && came_at !== this.seen?.came_at;
-    const other_place = place_of(url) !== place_of(this.url) && Date.now() - this.panned_at > ANSWERS_MS;
-    if (this.url === "" || other_page || other_place) {
+    if (this.url === "" || other_page || this.elsewhere(seen)) {
       return asks;
     }
     const [old, anew] = [asks.filter((ask) => this.seen?.asks.includes(ask) === true), asks.filter((ask) => this.seen?.asks.includes(ask) !== true)];
@@ -505,18 +540,31 @@ export class Hand {
     ack();
   }
 
+  private part_of(region: Rect, seen: Look): Part | undefined {
+    if (this.until === "control" || !this.sees_all(region)) {
+      return undefined;
+    }
+    const rect = this.until === "marked" ? seen.marked : seen.all_needed;
+    if (rect === null) {
+      return seen.ready && (seen.need !== null || this.kind === undefined) ? undefined : this.part;
+    }
+    this.steady = steadied(this.steady, { rect: moved(rect, seen.scroll), of: [this.steps, this.view.w, this.view.h].join(), at: Date.now() });
+    const { x, y, w, h } = region_for(moved(this.steady.rect, { x: -seen.scroll.x, y: -seen.scroll.y }), this.view);
+    return { n: this.steps, x: share(x, region.w), y: share(y, region.h), w: share(w, region.w), h: share(h, region.h) };
+  }
+
   private async show(seen: Look): Promise<string | null> {
     const region = this.region;
     if (region === null) {
       return null;
     }
+    this.part = this.part_of(region, seen);
     const kind = this.until === "need" ? seen.need?.kind : undefined;
     const site = URL.parse(seen.url)?.host ?? "";
     const place = masked(site) || "a page with no address";
-    const part = (at: number, size: number) => Math.round(Math.min(1, Math.max(0, at / size)) * 1000) / 1000;
     const spots = seen.fields.filter(({ rect: r }) => has(region, { x: r.x + r.w / 2, y: r.y + r.h / 2 })).slice(0, 50).map((f) => {
-      const [x, y] = [part(f.rect.x - region.x, region.w), part(f.rect.y - region.y, region.h)];
-      return { key: f.key, kind: f.kind, label: f.label, x, y, w: part(f.rect.w, region.w), h: part(f.rect.h, region.h), focused: f.focused, ...(f.fill === null ? {} : { fill: f.fill }) };
+      const [x, y] = [share(f.rect.x - region.x, region.w), share(f.rect.y - region.y, region.h)];
+      return { key: f.key, kind: f.kind, label: f.label, x, y, w: share(f.rect.w, region.w), h: share(f.rect.h, region.h), focused: f.focused, ...(f.fill === null ? {} : { fill: f.fill }) };
     });
     const can_save = seen.fields.some((f) => f.kind === "password" && Passwords.safe(f.origin));
     const notes = [
@@ -532,7 +580,7 @@ export class Hand {
           { $: "text" as const, text: "The page " + (this.question.alert ? "says: " : "asks: ") + this.question.message },
           { $: "buttons" as const, buttons: this.question.alert ? [{ action: "yes-" + this.question.no, label: "OK", look: "plain" as const }] : [{ action: "yes-" + this.question.no, label: "Yes", look: "plain" as const }, { action: "no-" + this.question.no, label: "No", look: "plain" as const }] },
         ]),
-        { $: "live", width: region.w, height: region.h, takes: ["tap", "drag", "scroll", ...(kind === "captcha" && spots.length === 0 && !this.full ? [] : ["text" as const, "key" as const])], spots, ...(this.run_seen === undefined ? {} : { run: this.run_seen }), ...(notes.length === 0 ? {} : { note: notes.join(" ") }), screen: { place: place.length > PLACE_MOST ? "…" + place.slice(1 - PLACE_MOST) : place, done: "back", ...(this.by_press === undefined ? {} : { press: this.by_press }) } },
+        { $: "live", width: region.w, height: region.h, takes: ["tap", "drag", "scroll", ...(kind === "captcha" && spots.length === 0 && !this.full ? [] : ["text" as const, "key" as const])], spots, ...(this.run_seen === undefined ? {} : { run: this.run_seen }), ...(notes.length === 0 ? {} : { note: notes.join(" ") }), screen: { place: place.length > PLACE_MOST ? "…" + place.slice(1 - PLACE_MOST) : place, done: "back", ...(this.by_press === undefined ? {} : { press: this.by_press }), ...(this.part === undefined ? {} : { part: this.part }) } },
         { $: "buttons", buttons: [
           ...(can_save || (this.save && this.screen === null) ? [{ action: "save", label: this.save ? "Password will be saved" : "Save password", look: "plain" as const }] : []),
           ...(this.whole() || this.screen !== null ? [] : [{ action: "full", label: this.full ? "Show only this part" : "Open full page", look: "plain" as const }]),
