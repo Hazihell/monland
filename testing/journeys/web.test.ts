@@ -545,7 +545,9 @@ async function sleeps(button: Locator, move: () => Promise<unknown>): Promise<bo
   });
   await move();
   return await button.evaluate(async (el) => {
-    for (const end = Date.now() + 1000; Date.now() < end && !("slept" in el.dataset);) {
+    // the app sees a move as a frame is drawn, which a busy computer may take more than a second for
+    const end = Date.now() + 1000;
+    for (let frames = 0; (frames < 5 || Date.now() < end) && !("slept" in el.dataset); frames++) {
       await new Promise(requestAnimationFrame);
     }
     return "slept" in el.dataset;
@@ -1849,6 +1851,8 @@ test.concurrent("a reader the chat's end comes to isn't taken to it if it was on
   await page.setViewportSize({ width: 412, height: 900 });
   await until("met", async () => await off() === 0);
   await page.mouse.wheel(0, -40);
+  // the page takes a wheel only with its next frame
+  await until("a little up again", async () => await off() === 40);
   await Bun.sleep(500);
   expect(await off(), await went()).toBe(40);
 
@@ -2078,6 +2082,8 @@ test.concurrent("a thought and a call join the line of the calls and thoughts be
   page.on("websocket", (ws) => ws.on("framereceived", ({ payload }) => (link.up ||= String(payload).includes('"$":"live"'))));
   await page.goto(k.url + "/m/" + k.mon);
   await until("the page's link up", () => link.up);
+  // and seen by the chat, in the frame drawn next: what came by then stays still
+  await page.evaluate(() => new Promise(requestAnimationFrame));
   const talk = page.locator(".talk");
   await talk.waitFor();
   const slid = await page.evaluateHandle(() => {
@@ -2546,6 +2552,7 @@ test.concurrent("a long model name shortens in the pill beside its effort, and a
   await short.waitFor();
   expect(await cut(short)).toEqual([false, false]);
 
+  await page.getByRole("menu").waitFor({ state: "detached" });
   await short.tap();
   await page.getByRole("textbox", { name: "Other effort" }).fill(effort);
   await page.keyboard.press("Enter");
