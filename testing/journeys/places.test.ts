@@ -155,7 +155,11 @@ test.concurrent.each(SCREENS)("on %s what an addon puts for the user stands in W
   await Bun.sleep(300);
   expect(await heron.isVisible()).toBe(true);
   await until("Done awake again", () => done.isEnabled());
-  await done.dblclick();
+  const { x, y } = await done.boundingBox() ?? { x: 0, y: 0 };
+  for (let n = 0; n < 4; n++) {
+    await page.mouse.click(x + 5, y + 5);
+    await Bun.sleep(40);
+  }
   await heron.waitFor({ state: "detached" });
   const kept = async () => (await chat(k)).filter((m) => m.kind === "user" && m.text === "I kept the heron.").length;
   await until("the user's words", async () => await kept() > 0);
