@@ -362,7 +362,6 @@ for (const [where, path] of [["in the page itself", "/wide"], ["in another site'
     await show();
     const live = page.getByRole("group", { name: "live" });
     await live.locator("img").waitFor();
-    const { x: left, y: top } = await live.boundingBox() ?? { x: 0, y: 0 };
     const knob_at = async (x: number) => {
       let at: { x: number; y: number } | null = null;
       await until("the knob at " + x, async () => (at = await knob_in(live).catch(() => null)) !== null && Math.abs(at.x - x) < 12);
@@ -370,6 +369,7 @@ for (const [where, path] of [["in the page itself", "/wide"], ["in another site'
     };
     const cdp = await page.context().newCDPSession(page);
     const swipe = async ({ x, y }: { x: number; y: number }, by: number) => {
+      const { x: left, y: top } = await box_of(live);
       const touch = async (type: "touchStart" | "touchMove" | "touchEnd", to?: number) => await cdp.send("Input.dispatchTouchEvent", { type, touchPoints: to === undefined ? [] : [{ x: left + to, y: top + y }] });
       await touch("touchStart", x);
       for (let n = 1; n <= 10; n++) {
