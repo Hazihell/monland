@@ -239,6 +239,32 @@ test.concurrent("a turn the user stops stops its command, also one started befor
   expect([(await notes(k)).filter((x) => x.startsWith("Your command")), await ends(k)]).toEqual([[], []]);
 });
 
+for (const before of [false, true]) {
+  test.concurrent("a turn the user stops while its device is away stops its command once the device is back, also when the server restarted " + (before ? "before and after the stop" : "in between"), async () => {
+    const { k, box, t } = await in_call();
+    await box.kill();
+    if (before) {
+      await k.kill();
+      await k.start();
+      await k.login();
+      // its turn's process asks for the call again
+      await Bun.sleep(1000);
+    }
+    expect((await k.api("POST", "/api/act?$=stop&id=" + crypto.randomUUID() + "&mon=" + k.mon)).status).toBe(200);
+    await until("the turn over", async () => !(await k.state()).busy);
+    await k.kill();
+    await k.start();
+    await k.login();
+    expect(waiting(t)).toBe(true);
+
+    box.start();
+    await until("the command stopped", () => !waiting(t));
+    await until("the word of its end", async () => (await ends(k)).length > 0);
+    await quiet(k);
+    expect([(await ends(k)).map((x) => x.replace(/^\[Job j\d+\] (.*) in \d+ s, .*$/s, "$1")), fs.existsSync(path.join(k.dir, "stops.json"))]).toEqual([["box: stopped by the user"], false]);
+  });
+}
+
 test.concurrent("a run timer's run the user stops is told to its mon at once, however many failures it takes to hear of one", async () => {
   const k = await Monland.up();
   await k.device("box");

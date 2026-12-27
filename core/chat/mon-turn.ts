@@ -369,11 +369,11 @@ export namespace MonTurn {
     }
     save(t);
     for (const c of t.calls.values()) {
-      if (c.stop !== null) {
-        c.stop.abort();
-      } else if (c.out === null) {
+      // now, as a call that waits for its device only stops in a moment
+      if (c.out === null) {
         Tools.stop_kept(t.port.tools, t.port.id, c.asked);
       }
+      c.stop?.abort();
     }
     Holders.send(t.rec.holder.id, { $: "stop" });
     const halted = () => {

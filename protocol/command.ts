@@ -6,7 +6,7 @@
 import { z } from "zod";
 import { parse } from "../lib/json.ts";
 
-const BY = z.enum(["owner", "mon"]);
+export const BY = z.enum(["owner", "mon"]);
 export type By = z.infer<typeof BY>;
 
 // cut: its keeper ended before it did

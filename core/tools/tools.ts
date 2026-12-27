@@ -1,4 +1,5 @@
 import * as fs from "node:fs";
+import * as path from "node:path";
 import { z } from "zod";
 import type { Block, Out, Spec } from "../../protocol/model.ts";
 import * as config from "../config/config.ts";
@@ -13,7 +14,10 @@ import { parse, text_of } from "../../lib/json.ts";
 import { until } from "../../lib/wait.ts";
 import { delivery_relayed, delivery_text } from "../../lib/delivery.ts";
 import { MCP_PREFIX } from "../../protocol/hold.ts";
-import type { By as StoppedBy } from "../../protocol/command.ts";
+import { BY, type By as StoppedBy } from "../../protocol/command.ts";
+import { Disk } from "../disk/disk.ts";
+import { read_json, write_whole } from "../write/write.ts";
+import { DATA_DIR } from "../../lib/env.ts";
 
 type Device = {
   login  : LoginHash;
@@ -110,6 +114,10 @@ export type Tools = {
 
 export const SEARCHES = 10;
 
+// the stops a device hasn't heard yet, kept for a server started before it
+const STOPS_FILE = path.join(DATA_DIR, "stops.json");
+const STOPS = z.array(z.tuple([z.string(), z.object({ device: z.string().brand<"DeviceName">(), by: BY })]));
+
 const GRACE = 3 * PING;
 
 const LOOK = 3000;
@@ -192,7 +200,7 @@ export namespace Tools {
   export function serve(hub: Hub, defs: ToolDef[]): Tools {
     const run = (device: DeviceName, request: DeviceRequest, signal: AbortSignal) => on_device(tools, device, request, signal, crypto.randomUUID());
     const mcp = Mcp.servers((text) => hub.note(text), run, (device) => live(tools.devices.get(device)), () => hub.off());
-    const tools: Tools = { devices: new Map(), mons: new Map(), mcp, leases: new Map(), left: false, hub, short: new Map(), kept: new Map(), stops: new Map(), since: Date.now(), defs: new Map() };
+    const tools: Tools = { devices: new Map(), mons: new Map(), mcp, leases: new Map(), left: false, hub, short: new Map(), kept: new Map(), stops: new Map(Disk.readable([STOPS_FILE], (file) => read_json(file, STOPS) ?? []).flat()), since: Date.now(), defs: new Map() };
     defs.forEach((def) => register(tools, def));
     return tools;
   }
@@ -564,7 +572,9 @@ export namespace Tools {
   export function running(tools: Tools, device: DeviceName, link_id: string, jobs: Bg[]): void {
     const d = tools.devices.get(device);
     if (d !== undefined) {
-      tools.stops.forEach((stop, id) => stop.device === device && tools.stops.delete(id));
+      if ([...tools.stops].filter(([id, stop]) => stop.device === device && tools.stops.delete(id)).length > 0) {
+        save_stops(tools);
+      }
       d.bg = { link_id, jobs: jobs.map(({ task_index, ...j }) => (j.submon === undefined ? j : { ...j, task_index: task_index ?? 0 })) };
       tools.hub.change();
     }
@@ -744,8 +754,20 @@ export namespace Tools {
   }
 
   function stop_command(tools: Tools, device: DeviceName, id: string, by: StoppedBy): void {
+    if (tools.stops.has(id)) {
+      return;
+    }
     tools.stops.set(id, { device, by });
+    save_stops(tools);
     tools.devices.get(device)?.links.forEach((link) => link.send({ $: "stop", id, by }));
+  }
+
+  function save_stops(tools: Tools): void {
+    try {
+      write_whole(STOPS_FILE, tools.stops.size === 0 ? null : JSON.stringify([...tools.stops] satisfies z.input<typeof STOPS>));
+    } catch (err) {
+      console.error("monland: " + STOPS_FILE + ": " + err_why(err));
+    }
   }
 
   export function stop_kept(tools: Tools, who: MonId, asked: Asked): void {
