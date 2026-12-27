@@ -84,10 +84,14 @@ const DOUBLE_PLACE = 100;
 
 type Pressing = Pick<MouseEvent, "type" | "target" | "timeStamp" | "detail" | "clientX" | "clientY">;
 
+// how many presses are remembered while what they went to is there: any of it
+// can go long after, as a slow answer comes
+const KEPT = 16;
+
 // on: the data-press it went to, null for anything else on the page. at: when,
 // or when that went away, as only then something else can stand there. place:
 // null for a key's
-type Press = { on: string | null; at: number; place: { x: number; y: number } | null; el: Element; pointer: number };
+type Press = { on: string | null; at: number; gone: boolean; place: { x: number; y: number } | null; el: Element; pointer: number };
 let presses: Press[] = [];
 
 function pressed_on(el: EventTarget | null): string | null {
@@ -99,17 +103,16 @@ function place_of({ type, detail, clientX, clientY }: Pressing): Press["place"] 
 }
 
 const goes = new MutationObserver(() => {
-  const last = presses.at(-1);
-  if (last !== undefined && (!last.el.isConnected || pressed_on(last.el) !== last.on)) {
-    last.at = performance.now();
-    goes.disconnect();
+  for (const p of presses.filter(({ el, on, gone }) => !gone && (!el.isConnected || pressed_on(el) !== on))) {
+    [p.gone, p.at] = [true, performance.now()];
   }
+  presses.every((p) => p.gone) && goes.disconnect();
 });
 
 for (const kind of ["pointerdown", "click"] as const) {
   window.addEventListener(kind, (ev) => {
     if (ev.target instanceof Element) {
-      presses = [...presses.filter((p) => ev.timeStamp - p.at < DOUBLE_CLICK), { on: pressed_on(ev.target), at: ev.timeStamp, place: place_of(ev), el: ev.target.closest("button") ?? ev.target, pointer: ev.pointerId }];
+      presses = [...presses.filter((p) => !p.gone || ev.timeStamp - p.at < DOUBLE_CLICK).slice(1 - KEPT), { on: pressed_on(ev.target), at: ev.timeStamp, gone: false, place: place_of(ev), el: ev.target.closest("button") ?? ev.target, pointer: ev.pointerId }];
       goes.observe(document, { subtree: true, childList: true, attributeFilter: ["data-press"] });
     }
   }, true);

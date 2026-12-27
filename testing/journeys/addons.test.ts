@@ -357,7 +357,7 @@ async function card_shown(width: number, blocks: Card["blocks"], question = fals
   const press = (at: Spot) => (phone ? page.touchscreen.tap(at.x, at.y) : page.mouse.click(at.x, at.y));
   const under = (at: Spot, selector: string) => until("it under the press", () => page.evaluate(([{ x, y }, selector]) => document.elementFromPoint(x, y)?.closest(selector) instanceof Element, [at, selector] as const));
   // the first press, on No, whose answer takes longer than a double press may
-  const pressed_no = async () => {
+  const pressed_no = async (meanwhile = async (_: Spot) => {}) => {
     const asked = page.getByRole("group", { name: "Post it?" });
     const at = await awake(asked.getByRole("button", { name: "No" }));
     const { promise: slow, resolve: answer } = Promise.withResolvers<undefined>();
@@ -367,6 +367,7 @@ async function card_shown(width: number, blocks: Card["blocks"], question = fals
     });
     await press(at);
     await Bun.sleep(700);
+    await meanwhile(at);
     const over = await double_press_lasts(page);
     answer(undefined);
     await asked.waitFor({ state: "detached" });
@@ -534,6 +535,25 @@ setInterval(() => send({ $: "card", id: "r", mon: ${JSON.stringify(k.mon)} as Mo
     await press(at);
     await page.keyboard.type("ann");
     await until("what was typed", () => (did(k, "twin") as Array<{ text?: string }>).map((x) => x.text ?? "").join("") === "ann", 5000);
+    await k.kill();
+  });
+}
+
+for (const [what, meanwhile] of [
+  ["another one far from it", async (page: Page, { x, y }: Spot) => {
+    await page.touchscreen.tap(x, y - 150);
+    await Bun.sleep(APART_MS);
+  }],
+  ["a scroll", async (page: Page, { x, y }: Spot) => await finger(page, [x, y - 150], [x, y - 90], [x, y - 250])],
+] as const) {
+  test.concurrent("a press where a question's No was presses nothing under it as a slow answer takes it away, also after " + what, async () => {
+    const { k, page, press, under, pressed_no, acts } = await card_shown(390, [{ $: "text", text: "line\n\n".repeat(30) }, { $: "buttons", buttons: [{ action: "cancel", label: "Cancel", look: "plain" }, { action: "pay", label: "Pay 42 euro", look: "main" }] }], true);
+    const { at, over } = await pressed_no((at) => meanwhile(page, at));
+    await under(at, "[aria-label=Pay] button");
+    await press(at);
+    await over();
+    await Bun.sleep(200);
+    expect(acts()).toEqual([]);
     await k.kill();
   });
 }
