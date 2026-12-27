@@ -5,7 +5,7 @@ import { chromium, type Browser, type BrowserContextOptions, type Locator, type 
 import type { MonId } from "../../lib/ids.ts";
 import type { Card, FromAddon } from "../../protocol/addon.ts";
 import { commit, example, kept, pids } from "../addons.ts";
-import { click_after, double_press_lasts, intro_stays, message_stays, type Spot } from "../press.ts";
+import { APART_MS, click_after, double_press_lasts, intro_stays, message_stays, type Spot } from "../press.ts";
 import { chat, fake, Monland, ROOT, said, tag, until } from "../rig.ts";
 import { off_end, path_of } from "../scroll.ts";
 
@@ -64,9 +64,6 @@ async function works_and_stands_still(button: Locator): Promise<void> {
     return await button.isEnabled() && Bun.deepEquals(await button.boundingBox(), was);
   }, 5000);
 }
-
-// one spot pressed for two things: a second press any sooner is a double one's
-const APART_MS = 650;
 
 async function press(button: Locator): Promise<void> {
   await works_and_stands_still(button);
@@ -1894,10 +1891,14 @@ async function handed(as: BrowserContextOptions = { ...PHONE, viewport: ROOM }, 
   return {
     k, page, card, screen,
     show: async () => {
+      await Bun.sleep(APART_MS);
       await press(card.getByRole("button", { name: "Open", exact: true }));
       await screen.getByRole("button", { name: "Full screen" }).tap();
     },
-    sheet: async () => await press(card.getByRole("button", { name: "Open", exact: true })),
+    sheet: async () => {
+      await Bun.sleep(APART_MS);
+      await press(card.getByRole("button", { name: "Open", exact: true }));
+    },
     sizes: () => lines("sizes"),
     acts: () => lines("acts"),
   };
@@ -2021,13 +2022,26 @@ test.concurrent("the phone's keyboard takes from what is seen of the picture, no
 });
 
 test.concurrent("a screen closed and opened again at once keeps its room, and gives it back only once it stays closed", async () => {
-  const { k, screen, show, sizes } = await handed();
-  for (let n = 0; n < 2; n++) {
-    await show();
-    await screen.locator("img").waitFor();
-    await screen.getByRole("button", { name: "Close", exact: true }).tap();
-    await screen.waitFor({ state: "detached" });
-  }
+  const { k, page, screen, show, sizes } = await handed();
+  await show();
+  await screen.locator("img").waitFor();
+  // the page times it: a second later the room is given back
+  const opened = await page.evaluateHandle((ms) => ({ again: new Promise<void>((done) => {
+    const watch = new MutationObserver(() => {
+      if (document.querySelector("[role=dialog]") === null) {
+        watch.disconnect();
+        setTimeout(() => {
+          [...document.querySelectorAll("button")].find((el) => el.textContent === "Open")?.click();
+          done();
+        }, ms);
+      }
+    });
+    watch.observe(document, { subtree: true, childList: true });
+  }) }), APART_MS);
+  await screen.getByRole("button", { name: "Close", exact: true }).tap();
+  await opened.evaluate(({ again }) => again);
+  await screen.locator("img").waitFor();
+  await screen.getByRole("button", { name: "Close", exact: true }).tap();
   await until("the room given back", () => sizes().includes("none"));
   expect([sizes().indexOf("none"), new Set(sizes()).size]).toEqual([sizes().length - 1, 2]);
   await k.kill();
@@ -2414,7 +2428,7 @@ for (const [opens, under] of [["the sheet", "question"], ["the whole screen", "q
     await press(last);
     await until("a yes that counts", () => answers.sent === 1);
     await k.kill();
-  });
+  }, 60000);
 }
 
 test.concurrent("the sheet follows a lower keyboard only once that has stayed, and one that is higher or gone at once", async () => {

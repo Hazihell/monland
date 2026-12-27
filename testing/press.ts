@@ -2,6 +2,10 @@ import type { BrowserContext, Page } from "playwright-core";
 
 export type Spot = { x: number; y: number };
 
+// sooner than this after another one, a press can be the second half of a
+// double one, or be meant for what has just gone
+export const APART_MS = 650;
+
 // clicks what is at this spot, ms after the page's next click, or after its
 // message goes or reads this. The page times it: a busy computer can't make it
 // later than a pause of the app's
@@ -43,7 +47,7 @@ export async function message_stays(page: Page): Promise<() => Promise<void>> {
 // every press from now on comes at one moment, as those of a double press do,
 // however slow the computer, until the function it gives has come back
 export async function double_press_lasts(page: Page): Promise<() => Promise<void>> {
-  const held = await page.evaluateHandle(() => {
+  const held = await page.evaluateHandle((apart) => {
     const [at, now] = [performance.now(), performance.now.bind(performance)];
     const stamp = Object.getOwnPropertyDescriptor(Event.prototype, "timeStamp") ?? {};
     Object.defineProperty(Event.prototype, "timeStamp", { configurable: true, get: () => at });
@@ -51,9 +55,9 @@ export async function double_press_lasts(page: Page): Promise<() => Promise<void
     return { over: async () => {
       Object.defineProperty(Event.prototype, "timeStamp", stamp);
       performance.now = now;
-      await new Promise((ok) => setTimeout(ok, at + 650 - now()));
+      await new Promise((ok) => setTimeout(ok, at + apart - now()));
     } };
-  });
+  }, APART_MS);
   return () => held.evaluate(({ over }) => over());
 }
 

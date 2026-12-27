@@ -4,6 +4,7 @@ import * as path from "node:path";
 import { chromium, type Browser, type BrowserContextOptions, type Locator, type Page } from "playwright-core";
 import { BOXES, chrome, COOKIE, files_with, pages, running } from "../browsing.ts";
 import { built } from "../addons.ts";
+import { APART_MS } from "../press.ts";
 import { chat, fake, Monland, ROOT, tag, until } from "../rig.ts";
 
 let browser: Browser;
@@ -46,7 +47,11 @@ async function texts(k: Monland, mon = k.mon): Promise<string[]> {
 function on_phone(page: Page, title = / needs you on /) {
   const small = page.getByRole("group", { name: title });
   const screen = page.getByRole("dialog");
-  const sheet = async () => await small.getByRole("button", { name: "Open", exact: true }).tap();
+  const sheet = async () => {
+    await small.waitFor();
+    await Bun.sleep(APART_MS);
+    await small.getByRole("button", { name: "Open", exact: true }).tap();
+  };
   const show = async () => {
     await sheet();
     await screen.getByRole("button", { name: "Full screen" }).tap();
@@ -112,8 +117,7 @@ test.concurrent("a user on a phone opens the line of what the mon browses, takes
   const watched = page.getByRole("group", { name: "Browsing " + host, exact: true });
   await watched.locator("img").waitFor();
   expect(await watched.getByRole("textbox").count()).toBe(0);
-  // sooner, at the spot of the line, it is the second half of a double tap
-  await Bun.sleep(650);
+  await Bun.sleep(APART_MS);
   await watched.getByRole("button", { name: "Take control" }).tap();
   const { small, screen: card, sheet } = on_phone(page, new RegExp("^You have " + host + "$"));
   await card.locator("img").waitFor();
@@ -762,6 +766,7 @@ test.concurrent("a user who takes control while the mon waits for a slow page ha
   await does(t + ": two", ["open", { url: site.at + "/slow" }]);
   await k.tell(t + ": two");
   await until("the slow page asked for", () => site.asked.includes("/slow"));
+  await Bun.sleep(APART_MS);
   await control.tap();
   const { screen } = on_phone(page);
   await screen.locator("img").waitFor({ timeout: 30000 });
