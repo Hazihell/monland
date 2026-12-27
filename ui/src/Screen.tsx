@@ -9,8 +9,7 @@ import { Covers, useSettled } from "./settled.ts";
 
 // over: which blocks and buttons stand between the bar and the page, which moves
 // as they come and go, not what they say: a countdown there changes all the time;
-// whether they are being answered: the page may ask the same again; and in the
-// sheet what of the page it shows, as its bar moves with that
+// and whether they are being answered: the page may ask the same again
 export function Screen({ place, what, over, busy, full, fill, done, hide, children }: { place: string; what: ReactNode; over: string; busy: boolean; full: boolean; fill: ((full: boolean) => void) | null; done: () => void; hide: () => void; children: (fill: Fill) => ReactNode }): ReactNode {
   const [popup, setPopup] = useState<HTMLDivElement | null>(null);
   const [whole, setWhole] = useState<HTMLDivElement | null>(null);
@@ -18,8 +17,9 @@ export function Screen({ place, what, over, busy, full, fill, done, hide, childr
   const close = useRef<HTMLButtonElement>(null);
   const { top, height, keyboard } = useRoom();
   const settled = useSettled(full);
-  const stands = useSettled(over);
-  const bar_stands = useSettled(JSON.stringify([over, height])) || full;
+  const [part, setPart] = useState("");
+  const stands = useSettled(JSON.stringify([over, part]));
+  const bar_stands = useSettled(JSON.stringify([over, part, height])) || full;
   useEdgeBack(popup, hide);
   return (
     <Drawer open={open} onOpenChange={(_, { reason }) => reason !== "outside-press" && (full ? hide() : setOpen(false))} onOpenChangeComplete={(on) => on || hide()}>
@@ -47,7 +47,7 @@ export function Screen({ place, what, over, busy, full, fill, done, hide, childr
             <DrawerClose ref={close} render={<Button variant="ghost" size="icon-lg" aria-label="Close" />}><XIcon className="size-5" weight="bold" /></DrawerClose>
           </header>
           {full ? null : <div className="line-clamp-3 shrink-0 px-4 pt-1 pb-3 text-muted-foreground">{what}</div>}
-          <div data-base-ui-swipe-ignore="" className={cn("flex min-h-0 flex-col", full ? "flex-1" : "pb-3", !stands && "pointer-events-none")}>{children({ whole, keyboard, sheet: !full })}</div>
+          <div data-base-ui-swipe-ignore="" className={cn("flex min-h-0 flex-col", full ? "flex-1" : "pb-3", !stands && "pointer-events-none")}>{children({ whole, keyboard, sheet: !full, shows: setPart })}</div>
         </div>
         <Covers />
         <div ref={setWhole} className="pointer-events-none invisible absolute h-[calc(100dvh-var(--bar)-env(safe-area-inset-bottom))] w-screen" />

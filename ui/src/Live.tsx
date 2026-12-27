@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties, type FocusEvent, type KeyboardEvent, type PointerEvent, type ReactNode, type RefObject, type SetStateAction } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FocusEvent, type KeyboardEvent, type PointerEvent, type ReactNode, type RefObject, type SetStateAction } from "react";
 import { cn } from "cn";
 import { text_of } from "../../lib/json.ts";
 import { post } from "../../lib/post.ts";
@@ -377,7 +377,8 @@ function useSize(el: HTMLElement | null): Size {
   return size;
 }
 
-export type Fill = { whole: HTMLElement | null; keyboard: boolean; sheet: boolean };
+// shows: told what of the page the sheet shows, before it is on the screen
+export type Fill = { whole: HTMLElement | null; keyboard: boolean; sheet: boolean; shows: (part: string) => void };
 
 function useFill(at: string, fill: Fill | undefined): Size {
   const el = fill?.whole ?? null;
@@ -482,6 +483,9 @@ export function Live({ at, opening, title, block, sent, pressing, fill, under, t
     setMoved(null);
   }
   const still = useSettled(part) || fill?.sheet !== true;
+  const shows = fill?.shows;
+  const shown = fill?.sheet !== true || part === undefined ? "" : [part.n, part.w, part.h].join();
+  useLayoutEffect(() => shows?.(shown), [shows, shown]);
   const [tall] = useState(() => innerHeight * TALL);
   const finger = useRef<Finger | null>(null);
   // a password manager may fill in the sign-in to Monland itself at this focus

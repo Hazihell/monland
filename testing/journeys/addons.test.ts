@@ -2042,6 +2042,28 @@ test.concurrent("Done takes no press as it comes to where the page was, with a l
   await k.kill();
 });
 
+test.concurrent("Done takes no press as it comes down only once a finger held on the page lifts, long after the page's lower step came", async () => {
+  const { k, page, screen, sheet, acts } = await handed(undefined, parted({ ...PART, y: 0.1, h: 0.8 }));
+  await sheet();
+  const { y, height } = await stands(screen);
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: 60, y: y + height / 2 }] });
+  const [, ...low] = parted({ ...PART, n: 2, h: 0.2 });
+  await shows(k, "viewer", { title: "Sign in to shop.example", waits: true, blocks: [{ $: "text", text: "Now the code." }, ...low] });
+  await screen.getByText("Now the code.").waitFor();
+  await Bun.sleep(800);
+  expect((await box_of(screen)).y).toBe(y);
+  const pressed = await press_once_moved(page, "Done", 300);
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  expect(await pressed()).toBe("lower");
+  await Bun.sleep(200);
+  expect(acts()).toEqual([]);
+  await screen.getByRole("button", { name: "Done", exact: true }).tap();
+  await screen.waitFor({ state: "detached" });
+  expect(acts()).toEqual(["back"]);
+  await k.kill();
+});
+
 // presses a question's Yes 80 ms after what lay over it has gone, and says whether one was there to press
 async function yes_once_gone(page: Page): Promise<() => Promise<boolean>> {
   const pressed = await page.evaluateHandle(() => ({ at: new Promise<boolean>((done) => {
