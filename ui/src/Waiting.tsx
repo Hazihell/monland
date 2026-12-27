@@ -51,7 +51,6 @@ export function ToChat({ mon, w, variant, className, off = false }: { mon: strin
   return <Hint text="Add to chat"><Button variant={variant} size="icon-lg" className={cn("text-muted-foreground", className)} aria-label="Add to chat" disabled={off} onClick={() => add(w)}><ChatCircleTextIcon className="size-5" /></Button></Hint>;
 }
 
-// asks: what of the spec the owner is asked for a yes to now, if anything
 export function SpecLine({ mon, id, says, asks }: { mon: string; id: number; says: string; asks: App.SpecWaits | null }): ReactNode {
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm">

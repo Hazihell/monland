@@ -112,25 +112,24 @@ export function Todos({ mon, beside = false }: { mon: string; beside?: boolean }
   );
 }
 
-// the item the address names (/m/<mon>/todo#<id>), until it is met. A link to
-// where the page is already leaves the address as it was, but loads it again
-function useNamed(): { id: string; presses: number; met: () => void } {
+// a link to where the page is already leaves the address as it was, but loads
+// it again
+function useNamed(): { id: string; arrivals: number; met: () => void } {
   const router = useRouter();
-  const [named, setNamed] = useState(() => ({ id: router.state.location.hash, presses: router.state.location.hash === "" ? 0 : 1 }));
-  useEffect(() => router.subscribe("onLoad", ({ toLocation: { hash }, pathChanged }) => pathChanged || hash === "" || setNamed((was) => ({ id: hash, presses: was.presses + 1 }))), [router]);
+  const [named, setNamed] = useState(() => ({ id: router.state.location.hash, arrivals: router.state.location.hash === "" ? 0 : 1 }));
+  useEffect(() => router.subscribe("onLoad", ({ toLocation: { hash }, pathChanged }) => pathChanged || hash === "" || setNamed((was) => ({ id: hash, arrivals: was.arrivals + 1 }))), [router]);
   return { ...named, met: () => setNamed((was) => ({ ...was, id: "" })) };
 }
 
 function HeldTodos({ mon, needs, waiting }: { mon: string; needs: boolean; waiting: Waiting[] }): ReactNode {
   const [items, send] = useTodo(useMonland((s) => s.todo), "/api/mons/:id/todo", mon);
-  const { id, presses, met } = useNamed();
-  // an item answered leaves at once, and the next moves under the finger, as
-  // the list does at a link to an item
-  const settled = useSettled([presses, ...waiting.map((w) => w.since), ...items.filter((i) => i.state === "waiting").map((i) => i.id)].join(" "));
+  const { id, arrivals, met } = useNamed();
+  // an item answered leaves at once, and the next moves under the finger
+  const settled = useSettled([arrivals, ...waiting.map((w) => w.since), ...items.filter((i) => i.state === "waiting").map((i) => i.id)].join(" "));
   const named = items.find((i) => String(i.id) === id);
   return named !== undefined && paged(named)
     ? <Navigate to="/m/$mon/todo/$item" params={{ mon, item: id }} replace />
-    : <div className={(needs || presses > 0) && !settled ? "pointer-events-none" : undefined}><TodoList items={items} send={send} mon={mon} needs={needs} named={named?.id} met={met} /></div>;
+    : <div className={(needs || arrivals > 0) && !settled ? "pointer-events-none" : undefined}><TodoList items={items} send={send} mon={mon} needs={needs} named={named?.id} met={met} /></div>;
 }
 
 export function Heading({ className, children }: { className?: string; children: string }): ReactNode {

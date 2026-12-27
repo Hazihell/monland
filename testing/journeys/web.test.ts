@@ -428,7 +428,6 @@ test.concurrent("with only what waits on the owner shown, a double click ticks o
   await k.kill();
 });
 
-// a chat with links to items of its mon's list, longer than the screen, and to another mon's
 async function linked(width: number) {
   const k = await Monland.up();
   const t = tag();
@@ -447,7 +446,6 @@ async function linked(width: number) {
   const at = () => page.evaluate(() => location.pathname + location.hash);
   const row = (text: string) => page.locator("[data-slot=item]").filter({ has: page.getByText(text, { exact: true }) });
   const lit = (text: string) => row(text).evaluate((el) => getComputedStyle(el).backgroundColor !== "rgba(0, 0, 0, 0)");
-  // the item shows whole, lit while the others are not, then plain like them
   const meant = async (text: string, other: string) => {
     await until(text + " lit", () => lit(text));
     expect(await lit(other)).toBe(false);

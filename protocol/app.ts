@@ -237,8 +237,6 @@ export type LineChange = { at: number; n: number; was: string | null; now: strin
 export type Spec = { lines: SpecLine[]; not?: string }
   & ({ $: "asked"; id: string; since: number } | { $: "approved"; at: number; asks: LineAsk[]; past: LineChange[] });
 
-// what of a spec waits for a yes: its lines, before the first one, or changes
-// to them
 export type SpecWaits = { since: number; n: number; of: "line" | "change" };
 
 export type Pin = {
