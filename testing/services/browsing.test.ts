@@ -600,11 +600,12 @@ for (const [what, having] of [["a page that comes back at the same address", "ag
     await until("the field in view", () => is_seen(need()));
     await Bun.sleep(1000);
     const { y } = need();
+    const at_rest = b.n();
     b.input({ $: "scroll", x: 0.5, y: 0.5, dx: 0, dy: 40 / 700 });
     await until("the page moved", () => need().y === y - 40);
     await Bun.sleep(300);
     site.did.length = 0;
-    b.input({ ...GO, y: 353 / 700 });
+    b.input_on(at_rest, GO);
     await until("the field in view again", () => is_seen(need()));
     await Bun.sleep(1000);
     expect(need()).toSatisfy(is_seen);
