@@ -1,4 +1,4 @@
-`start` takes a function for each tool and command in `addon.json`, by its name. It returns the answer's text; what it throws fails the call, with the error's message.
+`start` takes a function for each tool, command and app call in `addon.json`, by its name. It returns the answer's text; what it throws fails the call, with the error's message.
 
 ```ts
 import { settings, start, type Call } from "./monland.ts";

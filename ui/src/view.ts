@@ -3,6 +3,7 @@ import * as Call from "../../lib/call.ts";
 import * as Md from "../../lib/md.ts";
 import { type Move, Pick } from "../../lib/pick.ts";
 import { type Answer, type BgJob, type Client as OnLink, type Entry, type Live, type MonRow, MOVED, type Node, type Pack, type Part, PING, type Posted, type Progress, RETRY, type Server, type Slash, SLOW, type State, SUMMARIES, type Sums, type Conversation, type Meter, TICK, WIRE } from "../../protocol/app.ts";
+import type { Piece } from "../../protocol/addon.ts";
 import type { Got } from "./api.ts";
 import { again_said, limit_note } from "../../lib/time.ts";
 import { live_push, live_set } from "../../lib/live.ts";
@@ -36,7 +37,8 @@ type Chat = { [K in (typeof CHAT)[number]]: View[K] };
 // chat the view holds, "" for none yet, kept over a reconnect; kept:
 // the one it held before the last switch, shown again on a switch back;
 // asides: what came after a message and is in no memory, thinking and notices
-type View = State & {
+type View = Omit<State, "pieces"> & {
+  pieces: Piece[] | null; // null until told
   mon : string;
   on    : string;
   greeted : boolean;
@@ -172,6 +174,7 @@ export function view_new(mon: string): View {
     conversation      : null,
     bg        : [],
     cards     : [],
+    pieces    : null,
     shown      : "",
     kept      : null,
     parts     : [],
@@ -351,8 +354,8 @@ export function view_copy(v: View, from: number): Server[] {
       nodes[id + "+" + n] = node;
     }
   }
-  const { busy, wait, sums, again, importing, limit, queue, sent, pick, vendors, hidden, profiles, listed, timers, todo, mcp, skills, conversation, bg, thinking } = v;
-  const state = { busy, wait, sums, again, importing, limit, queue, sent, pick, vendors, hidden, profiles, listed, timers, todo, mcp, skills, conversation, bg, cards: [], thinking };
+  const { busy, wait, sums, again, importing, limit, queue, sent, pick, vendors, hidden, profiles, listed, timers, todo, mcp, skills, conversation, bg, pieces, thinking } = v;
+  const state = { busy, wait, sums, again, importing, limit, queue, sent, pick, vendors, hidden, profiles, listed, timers, todo, mcp, skills, conversation, bg, cards: [], pieces: pieces ?? [], thinking };
   return [{ $: "state", mon: v.mon, ...state }, { $: "know", nodes, whole }, { $: "view", parts, turn: v.turn }, { $: "live", live: v.live }];
 }
 
@@ -369,6 +372,8 @@ export function view_adopt(v: View, copy: Server[]): void {
   for (const k of [...CHAT, "vendors", "hidden", "profiles", "listed", "thinking"] as const) {
     Object.assign(v, { [k]: made[k] });
   }
+  // the same for every mon: what this page has is never older than a copy
+  v.pieces ??= made.pieces;
   v.shown = v.mon;
 }
 

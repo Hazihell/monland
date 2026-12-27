@@ -1,7 +1,7 @@
 import { afterAll, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { built, commit, example, kept, pids } from "../addons.ts";
+import { built, commit, example, kept, needing, pids, placed } from "../addons.ts";
 import type { AddonRow } from "../../protocol/addon.ts";
 import { down, fake, git, kill, Monland, procs, said, tag, until } from "../rig.ts";
 
@@ -132,6 +132,65 @@ test.concurrent("an addon that comes with the built program and was turned off b
   await fake.next(t + ": on", { what: "tool", calls: [["quiet__echo", { text: t }]] });
   await k.tell(t + ": on");
   await until("the tool's answer", async () => (await fake.seen("echo | " + t)).length === 1);
+}, 60000);
+
+test.concurrent("the built program builds and serves the part in the app of an addon that comes with it, there from the first answer after a start", async () => {
+  const [k, t] = [await Monland.up(), tag()];
+  await k.kill();
+  k.built = built(placed("drawn", "export const Menu = () => <b className=\"text-destructive\">" + t + "</b>;\n", ["menu"]));
+  await k.start();
+  const src = (await k.state()).pieces[0]?.src;
+  const res = await fetch(k.url + src, { headers: { cookie: k.cookie } });
+  expect(res.status).toBe(200);
+  const code = await res.text();
+  expect([t, "globalThis.$monland([\"react/jsx-runtime\"], \"drawn\")", " .text-destructive {"].filter((part) => !code.includes(part))).toEqual([]);
+}, 60000);
+
+test.concurrent("a server starts with the pieces it can build within a second, and without waiting for one that takes longer", async () => {
+  const k = await Monland.up();
+  const ms = path.join(k.home, "ms");
+  fs.writeFileSync(ms, "0");
+  const slow = placed("slow", "import { slow } from './slow.ts' with { type: 'macro' };\nconst n = slow();\nexport const Menu = () => <p>{n}</p>;\n", ["menu"]);
+  fs.writeFileSync(path.join(slow, "slow.ts"), "export async function slow() { await Bun.sleep(Number(await Bun.file(" + JSON.stringify(ms) + ").text())); return 1; }\n");
+  commit(slow, () => {});
+  for (const url of [placed("quick", "export const Menu = () => <p>Quick</p>;\n", ["menu"]), slow]) {
+    expect(await k.api("POST", "/api/addons", { url })).toMatchObject({ status: 200 });
+  }
+  const pieces = async () => (await k.state()).pieces.map((piece): string => piece.addon).filter((id) => id === "quick" || id === "slow");
+  for (const [takes, there] of [["400", ["quick", "slow"]], ["3000", ["quick"]]] as const) {
+    fs.writeFileSync(ms, takes);
+    await k.kill();
+    await k.start();
+    expect(await pieces()).toEqual([...there]);
+  }
+  await until("the slow one", async () => (await pieces()).includes("slow"));
+}, 60000);
+
+test.concurrent("a piece that can't be built is tried once as the server starts, not again as its addon's process keeps ending, and once more when the addon is turned off and on", async () => {
+  const k = await Monland.up();
+  const needs = path.join(k.home, "needs");
+  fs.writeFileSync(needs, "herons");
+  expect(await k.api("POST", "/api/addons", { url: needing("lake", needs) })).toMatchObject({ status: 200 });
+  await k.kill();
+  fs.rmSync(needs);
+  fs.rmSync(needs + ".builds");
+  await k.start();
+  const failed = async () => (await rows(k)).find((x) => x.id === "lake")?.app?.failed;
+  const builds = () => fs.readFileSync(needs + ".builds", "utf8").split("\n").length - 1;
+  await until("the build failed", async () => typeof await failed() === "string");
+  for (let ends = 0; ends < 3; ends++) {
+    const all = await until("its process", () => { const now = pids(k.dir, "lake"); return !gone(now.at(-1) ?? 0) && now; });
+    kill(all.at(-1) ?? 0);
+    await until("its process again", () => pids(k.dir, "lake").length > all.length);
+  }
+  expect(builds()).toBe(1);
+
+  fs.writeFileSync(needs, "herons");
+  for (const to of ["off", "on"]) {
+    await k.api("POST", "/api/addons/lake", { do: to });
+  }
+  await until("its piece", async () => (await k.state()).pieces.some((piece) => piece.addon === "lake"));
+  expect([await failed(), builds()]).toEqual([null, 2]);
 }, 60000);
 
 test.concurrent("the user's own addon runs in place of one with its id that comes with the built program", async () => {

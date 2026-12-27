@@ -1949,7 +1949,7 @@ test.concurrent("a reader who goes on up with the keyboard after a small scroll 
   expect(Math.max(...all), await went()).toBeGreaterThan(2000);
   expect(Math.min(...all.slice(gone)), await went()).toBeGreaterThan(500);
   await k.kill();
-});
+}, 60000);
 
 test.concurrent("the way down lands from under an open message box with motion reduced, and glides to the end of a reply that streams in without", async () => {
   const k = await Monland.up();

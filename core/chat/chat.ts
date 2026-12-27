@@ -1353,7 +1353,7 @@ function state(chat: Chat): Out {
   const queue: Queued[] = run.queue.map(({ q }) => ({ kind: q.kind, text: shown(q.text) }));
   const sent = run.sent.flatMap(({ m }) => Array.from({ length: m.end - m.id }, (_, k) => m.id + k));
   const bg = Tools.bg(chat.tools, (j) => j.mon === chat.id);
-  return { $: "state", mon: chat.id, busy: run.busy, wait: waits(chat), pick: Pick.sent(chat.pick), ...offered(chat), importing, limit: run.limit, queue, sent, sums: sums(chat), again: chat.mem.again, timers, todo: hooks.todo(chat.id), mcp, skills: Tools.slashes(chat.tools), conversation, bg, cards: Addons.cards(chat.id), build: Http.BUILD, thinking: config.section("chat").thinking };
+  return { $: "state", mon: chat.id, busy: run.busy, wait: waits(chat), pick: Pick.sent(chat.pick), ...offered(chat), importing, limit: run.limit, queue, sent, sums: sums(chat), again: chat.mem.again, timers, todo: hooks.todo(chat.id), mcp, skills: Tools.slashes(chat.tools), conversation, bg, cards: Addons.cards(chat.id), pieces: Addons.pieces(), build: Http.BUILD, thinking: config.section("chat").thinking };
 }
 
 function sums(chat: Chat): Sums | null {

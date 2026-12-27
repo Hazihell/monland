@@ -12,7 +12,7 @@
 - **Device**: a computer running `monland device`, where a mon's tools run.
 - **Login**: a browser or device signed in to the server.
 - **Token**: the credential a script signs in with, acting as one mon.
-- **Addon**: a git repo that adds to Monland what it lacks: its background part is a process the server runs, with tools for the mons, cards in their chats and settings.
+- **Addon**: a git repo that adds to Monland what it lacks: its background part is a process the server runs, with tools for the mons, cards in their chats and settings; its part in the app draws a row, under "Its look" in each mon's menu and side panel, and a page of its own.
 - **Command**: what an addon lets scripts call with a token; it is no tool of a mon.
 - **Card**: what an addon shows in a chat, made of fixed blocks, for as long as its process runs.
 - **Vault**: where an addon's secrets are kept encrypted, its key in the system's keyring or a private file.

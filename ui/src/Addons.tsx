@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { text_of } from "../../lib/json.ts";
 import { post } from "../../lib/post.ts";
 import { day_said } from "../../lib/time.ts";
-import type { Allow, AddonRow, SettingShown, Value } from "../../protocol/addon.ts";
+import type { Allow, AddonRow, Place, SettingShown, Value } from "../../protocol/addon.ts";
 import { api } from "./api.ts";
 import { Ask } from "./Ask.tsx";
 import { Group, OnOff, Row } from "./Form.tsx";
@@ -17,6 +17,8 @@ import { draft_of, value_of, ValueField, type Draft } from "./ValueField.tsx";
 const EVERY = 2000;
 
 const ASKS: Record<NonNullable<AddonRow["tools"][number]["asks"]>, string> = { password: "Asks before a password", money: "Asks before spending", send: "Asks before sending" };
+
+const PLACES: Record<Place, string> = { menu: "A row in each mon's menu", page: "A page" };
 
 const HOLDS: Record<Allow["for"], string> = { password: "Use a password", send: "Send", secret: "Read a saved secret" };
 
@@ -32,6 +34,9 @@ function state(x: AddonRow): { text: string; bad: boolean } {
   }
   if (x.process?.state === "down") {
     return { text: "Down: it " + x.process.why.replace(/\.$/, "") + ". Monland keeps trying to start it.", bad: true };
+  }
+  if (x.app !== null && x.app.failed !== null) {
+    return { text: "On, but its part of the app can't be shown.", bad: true };
   }
   if (x.process?.state === "up") {
     return { text: x.process.notice === null ? "Running" : "Running. " + x.process.notice, bad: false };
@@ -83,6 +88,18 @@ function Tools({ x }: { x: AddonRow }): ReactNode {
           </Item>
         ))}
       </ul>
+    </div>
+  );
+}
+
+function InApp({ app }: { app: NonNullable<AddonRow["app"]> }): ReactNode {
+  return (
+    <div className="grid gap-1 text-sm wrap-anywhere text-muted-foreground">
+      <FieldTitle className="text-foreground">In this app</FieldTitle>
+      <p>{app.places.map((place) => PLACES[place]).join(" and ").replace(" and A", " and a")}. Its code runs in the app's page, where it can do what you can.</p>
+      {app.calls.length === 0 ? null : <p>It asks its own program for:</p>}
+      <ul className="list-disc ps-5">{app.calls.map((c) => <li key={c.name}><code>{c.name}</code>: {c.info}</li>)}</ul>
+      {app.failed === null ? null : <p className="whitespace-pre-wrap text-destructive">It isn't shown now: {app.failed}</p>}
     </div>
   );
 }
@@ -165,6 +182,7 @@ export function Addon({ x, load, open = false }: { x: AddonRow; load: () => Prom
           </div>
           <OnOff name="On" about="Off, it stops and its tools go. What it keeps stays, unless it says otherwise above." on={x.on} disabled={busy} turn={(on) => void change(on ? "on" : "off")} />
           {x.settings.map((s) => <Setting key={s.field.key} s={s} save={(key, value) => send(at + "/settings", { set: { [key]: value } })} />)}
+          {x.app === null ? null : <InApp app={x.app} />}
           {x.tools.length === 0 ? null : <Tools x={x} />}
           {x.saved.length === 0 ? null : <Saved x={x} forget={(name) => void send(at + "/forget", { name }).then(setWhy)} />}
           {x.allows.length === 0 ? null : <Allowed x={x} revoke={(a) => void send(at + "/revoke", { for: a.for, scope: a.scope }).then(setWhy)} />}
@@ -208,7 +226,7 @@ function Install({ load }: { load: () => Promise<void> }): ReactNode {
         <div>
           <Ask
             title="Install this addon?"
-            about={"Its code comes from " + from + ". It runs on the server's computer with your access: it can read and change your files, use what you are signed in to there, and reach the network. Install it only if you trust who wrote it."}
+            about={"Its code comes from " + from + ". It runs on the server's computer with your access: it can read and change your files, use what you are signed in to there, and reach the network. A part of it may run in this app too, where it can do what you can. Install it only if you trust who wrote it."}
             verb="Install"
             bad={false}
             yes={() => void install()}
@@ -253,7 +271,7 @@ export function Addons(): ReactNode {
   }
   const stuck = (rows ?? []).filter((x) => x.locked !== null);
   return (
-    <Group title="Addons" about="Programs that add tools for your mons, cards in the chat and work in the background.">
+    <Group title="Addons" about="Programs that add tools for your mons, cards in the chat, places in this app and work in the background.">
       {rows === null ? <FieldError>Could not read them. Trying again…</FieldError> : null}
       {stuck.length === 0 ? null : <Locked stuck={stuck} load={load} />}
       {rows === null || rows.length === 0 ? null : <div>{rows.map((x) => <Addon key={x.id} x={x} load={load} />)}</div>}

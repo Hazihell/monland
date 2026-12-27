@@ -13,6 +13,9 @@ const proxy: Record<string, ProxyOptions> = to === undefined ? {} : { ...Object.
 
 const DIST = "ui/dist";
 
+// the server builds the classes of an addon's piece from these (core/addons/pieces.ts)
+const TOKENS = ["node_modules/tw-animate-css/dist/tw-animate.css", "node_modules/shadcn/dist/tailwind.css", "ui/src/kit/theme.css", "ui/src/tokens.css"];
+
 // the build's files as core/http/files.ts imports them, each a file Bun compiles
 // into the program: dist/files.ts, a map from the path a browser asks to
 // the file. Each script and style also comes brotli'd at its best (NAME.br),
@@ -26,7 +29,8 @@ function files(): Plugin {
         const file = DIST + "/assets/" + name;
         fs.writeFileSync(file + ".br", zlib.brotliCompressSync(fs.readFileSync(file), { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 11 } }));
       }
-      const names = fs.readdirSync(DIST, { recursive: true, encoding: "utf8" }).filter((name) => name !== "files.ts" && fs.statSync(DIST + "/" + name).isFile()).map((name) => name.replaceAll("\\", "/")).sort();
+      const names = fs.readdirSync(DIST, { recursive: true, encoding: "utf8" }).filter((name) => !["files.ts", "tokens.css"].includes(name) && fs.statSync(DIST + "/" + name).isFile()).map((name) => name.replaceAll("\\", "/")).sort();
+      fs.writeFileSync(DIST + "/tokens.css", TOKENS.map((file) => fs.readFileSync(file, "utf8").replace(/^@import .*\n/gm, "")).join("\n"));
       const imports = names.map((name, k) => `import f${k} from "./${name}" with { type: "file" };`);
       const map = names.map((name, k) => `  ${JSON.stringify("/" + name)}: f${k},`);
       fs.writeFileSync(DIST + "/files.ts", ["// @ts-nocheck", ...imports, "", "export default {", ...map, "};", ""].join("\n"));

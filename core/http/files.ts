@@ -32,8 +32,8 @@ for (const place of ["/settings", "/new", "/waiting"]) {
 }
 
 // a mon's pages: /m/<id>, its /edit, /look, /running, /todo, /todo/<item>,
-// /memory, /tree and /s/<submon id>
-const MON_PAGE = new RegExp("^/m/(" + MON_ID + ")(/edit|/look|/running|/todo(?:/\\d+)?|/memory|/tree|/s/" + SUBMON_ID + ")?$");
+// /memory, /tree, /addon/<addon id> and /s/<submon id>
+const MON_PAGE = new RegExp("^/m/(" + MON_ID + ")(/edit|/look|/running|/todo(?:/\\d+)?|/memory|/tree|/addon/[a-z][a-z0-9-]*|/s/" + SUBMON_ID + ")?$");
 
 // an addon's looks, for a browser that isn't signed in
 const PREVIEW = /^\/preview\/[\w-]+$/;

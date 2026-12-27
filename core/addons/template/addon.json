@@ -12,5 +12,11 @@
       "rerun": true
     }
   ],
-  "settings": [{ "$": "text", "key": "greeting", "label": "Greeting", "def": "Hello" }]
+  "settings": [{ "$": "text", "key": "greeting", "label": "Greeting", "def": "Hello" }],
+  "app": {
+    "experimental": true,
+    "file": "app.tsx",
+    "places": ["menu", "page"],
+    "calls": [{ "name": "greeting", "info": "The greeting set in Settings.", "input": { "type": "object" }, "rerun": true }]
+  }
 }

@@ -17,6 +17,7 @@ import * as View from "./view.ts";
 import { clock } from "../../lib/time.ts";
 import type { BgJob, Waiting } from "../../protocol/app.ts";
 import { act, useMonland } from "./monland.ts";
+import { MenuPieces, PanelPieces } from "./Pieces.tsx";
 import { useSettled } from "./settled.ts";
 import { todo_left, TodoList, useTodo } from "./Todo.tsx";
 import { useSubmons, submon_live, SubmonRows } from "./Submons.tsx";
@@ -174,6 +175,7 @@ function Places({ mon }: { mon: string }): ReactNode {
       <Separator className="mx-4 my-1 data-horizontal:w-auto" />
       <Place to="/m/$mon/edit" params={{ mon }} hint="Prompt, account, MCP servers, history" icon={<GearSixIcon size={20} />}>Mon settings</Place>
       <Place to="/m/$mon/look" params={{ mon }} hint="Draw its look" icon={<PaintBrushIcon size={20} />}>Its look</Place>
+      <PanelPieces mon={mon} />
     </nav>
   );
 }
@@ -205,6 +207,7 @@ export function Menu({ mon }: { mon: string }): ReactNode {
       <DropdownMenuSeparator />
       <MenuPlace to="/m/$mon/edit" params={{ mon }} icon={<GearSixIcon className="size-5" />}>Mon settings</MenuPlace>
       <MenuPlace to="/m/$mon/look" params={{ mon }} icon={<PaintBrushIcon className="size-5" />}>Its look</MenuPlace>
+      <MenuPieces mon={mon} />
     </DropdownMenuContent>
   );
 }
