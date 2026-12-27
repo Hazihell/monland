@@ -35,6 +35,7 @@ export type World = {
   lets_by: (el: Element, on: boolean) => void;
   press_missed: () => boolean;
   heard_key: () => boolean;
+  draws: () => Promise<void>;
   scrolled: () => Promise<void>;
   take_hover: () => boolean;
   watch: (ms: number) => void;
@@ -668,9 +669,17 @@ function injected(): World {
       };
     },
 
-    // Chrome says a wheel is done before the page's own places have moved
-    scrolled: () => new Promise((done) => {
+    draws: () => new Promise((done) => {
       requestAnimationFrame(() => done());
+      setTimeout(done, UNDRAWN_MS);
+    }),
+    // Chrome says a wheel is done before the page's own places have moved, and a frame it began before then has the old ones
+    scrolled: () => new Promise((done) => {
+      const asked = performance.now();
+      const drawn = (frame_began: number): void => {
+        frame_began > asked ? done() : requestAnimationFrame(drawn);
+      };
+      requestAnimationFrame(drawn);
       setTimeout(done, UNDRAWN_MS);
     }),
     where_now: (seen_at, x, y, scroll) => {
