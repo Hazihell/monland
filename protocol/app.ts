@@ -2,7 +2,7 @@ import type { Done } from "../lib/import.ts";
 import type { Listed, Offer, SentPick, Vendor } from "../lib/pick.ts";
 import type { DeviceName, MonId, SubmonId, TokenId } from "../lib/ids.ts";
 import type { StoredTimer } from "../lib/timer.ts";
-import type { Ask, AddonId, AddonsPage, Piece, PreviewPage, ShownCard } from "./addon.ts";
+import type { Ask, AddonId, AddonsPage, Piece, PreviewPage, Put, ShownCard, Wait as Waits } from "./addon.ts";
 import type { Told } from "./hold.ts";
 import type { Again, Kind, Out, Parked, SignInState, Whose } from "./model.ts";
 
@@ -26,6 +26,7 @@ export type Waiting = { since: number } & (
   | { $: "todo"; id: number; text: string; noted: boolean; options?: string[]; yes?: true }
   | { $: "ask"; ask: Ask }
   | { $: "card"; addon: AddonId; key: string; title: string }
+  | ({ $: "put"; addon: AddonId; noted: boolean; to?: string } & Pick<Waits, "key" | "text" | "needs" | "options" | "done">)
 );
 
 // what a submon waits on: a usage limit's reset
@@ -57,6 +58,7 @@ export type SubmonDetail = SubmonRow & {
   messages: Array<{ id: string; text: string; mode: SubmonMode | "answer"; heard: -1 | 0 | 1; at: number }>;
   timers: StoredTimer[];
   todo: TodoItem[];
+  puts: Put[];
   media: string[];
   log: Told[];
 };
@@ -140,6 +142,7 @@ export type Server =
   | { $: "delta"; kind: Kind; text: string; fresh?: boolean }
   | { $: "live"; live: Live[] }
   | ({ $: "state"; replaced?: string } & State)
+  | { $: "puts"; puts: Put[] }
   | { $: "note"; text: string }
   | { $: "team"; mons: MonRow[] }
   | { $: "error"; text: string; build?: string; wire?: number }
@@ -309,6 +312,7 @@ export type Api = {
   "/api/imported"        : Done;
   "/api/addons"          : AddonsPage;
   "/api/addons/:id/call" : { text: string };
+  "/api/addons/:id/note" : { note: string };
   "/api/previews/:id"    : PreviewPage;
   "/api/previews/:id/call": { text: string };
   "/api/pins"            : Pin[];

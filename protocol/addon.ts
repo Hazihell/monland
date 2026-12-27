@@ -3,7 +3,8 @@
 // server answers no to one. A change that breaks this raises PROTOCOL.
 
 import { z } from "zod";
-import type { MonId, SubmonId } from "../lib/ids.ts";
+import { SUBMON_ID, type MonId, type SubmonId } from "../lib/ids.ts";
+import { MON_PLACES, PATH } from "../lib/places.ts";
 import type { Out } from "./model.ts";
 
 export const PROTOCOL = 1;
@@ -37,8 +38,13 @@ const CALLED = {
   input : z.record(z.string(), z.unknown()),
 };
 
+const CALLER = z.enum(["mon", "submon"]);
+
+// always: for a submon started without MCP tools too
 const TOOL = z.strictObject({
   ...CALLED,
+  who     : z.array(CALLER).min(1).refine(unique, "a caller is there twice").default(["mon", "submon"]),
+  always  : z.boolean().default(false),
   rerun   : z.boolean().default(false),
   asks    : RISK.optional(),
   timeout : z.number().positive().max(86400).default(600),
@@ -50,8 +56,10 @@ export const LATE_EXIT = 3;
 
 const FILE = /^(?!\.\.?\/)[\w.-]+(\/(?!\.\.?\/)[\w.-]+)*$/;
 
-const PLACE_IN_APP = z.enum(["menu", "page"]);
+const PLACE_IN_APP = z.enum(["menu", "page", "head", "panel", "submon", "card", "settings"]);
 export type Place = z.infer<typeof PLACE_IN_APP>;
+
+const ADDRESS = z.string().regex(/^[a-z][a-z0-9-]{0,29}$/, "an address is 1 to 30 lowercase letters, digits and dashes, a letter first").refine((word) => !MON_PLACES.includes(word), { error: (issue) => "Monland has a page at " + String(issue.input) + " itself" });
 
 export const SHARED = [
   "react", "react/jsx-runtime", "react-dom", "class-variance-authority", "cn",
@@ -65,12 +73,16 @@ export const SHARED = [
   "@base-ui/react/toggle-group", "@base-ui/react/toolbar", "@base-ui/react/tooltip", "@base-ui/react/use-render",
 ] as const;
 
+// press: only the user's own press runs it
+const APP_CALL = z.strictObject({ ...CALLED, rerun: z.boolean().default(false), press: z.boolean().default(false) }).refine((c) => !c.press || !c.rerun, "a call for the user's press can't rerun: a press is for one run");
+
 const APP = z.strictObject({
   experimental : z.literal(true, "the places in the app may still change: say so with \"experimental\": true"),
   file         : z.string().regex(FILE, "file is a file's path inside the addon"),
   places       : z.array(PLACE_IN_APP).min(1).refine(unique, "a place is there twice"),
-  calls        : z.array(z.strictObject({ ...CALLED, rerun: z.boolean().default(false) })).max(50).default([]),
-});
+  address      : ADDRESS.optional(),
+  calls        : z.array(APP_CALL).max(50).default([]),
+}).refine((app) => app.places.includes("page") || (app.address === undefined && !app.places.includes("head") && !app.places.includes("card")), "an address, a head and a card are of its page: name page in its places too");
 
 const MANIFEST = z.strictObject({
   protocol : z.literal(PROTOCOL),
@@ -81,12 +93,13 @@ const MANIFEST = z.strictObject({
   tools    : z.array(TOOL).max(50).refine((all) => unique(all.map((t) => t.name)), "two tools have one name").default([]),
   commands : z.array(z.strictObject(CALLED)).max(50).default([]),
   settings : z.array(FIELD).max(50).refine((all) => unique(all.map((f) => f.key)), "two settings have one key").default([]),
+  replaces : z.array(z.string().regex(/^[A-Za-z]\w{0,99}$/, "the name of a tool of a model's own")).max(20).default([]),
   app      : APP.optional(),
 }).refine((m) => m.main !== undefined || called(m).length === 0, "its tools, commands and app calls need a main, the file whose process answers them")
   .refine((m) => unique(called(m).map((x) => x.name)), "two of its tools, commands and app calls have one name");
 export type Manifest = z.infer<typeof MANIFEST>;
 
-export type Piece = { addon: AddonId; name: string; places: Place[]; src: string };
+export type Piece = { addon: AddonId; name: string; places: Place[]; address: string | null; src: string };
 
 const FRACTION = z.number().min(0).max(1);
 const PLACE = { x: FRACTION, y: FRACTION };
@@ -127,9 +140,10 @@ export type Size = z.infer<typeof SIZE>;
 // of the one before, while the screen doesn't know yet that it got here
 export const INPUTS = z.object({ frame: z.string(), inputs: z.array(INPUT).min(1).max(500), once: z.object({ screen: z.uuid(), no: z.number().int().positive(), after: z.number().int().positive().optional() }).optional() });
 
-// exit: what `monland addon` exits with, for a command that failed
-export type CalledOut = Out & { exit?: number };
-const OUT: z.ZodType<CalledOut> = z.object({ text: z.string(), fail: z.boolean().default(false), imgs: z.array(z.object({ type: z.enum(["image/png", "image/jpeg", "image/gif", "image/webp"]), data: z.base64() })).max(20).optional(), exit: z.union([z.literal(LATE_EXIT), z.int().min(10).max(99)]).optional() });
+// exit: what `monland addon` exits with, for a command that failed; say: what
+// the user's press says to the mon, as their own message
+export type CalledOut = Out & { exit?: number; say?: string };
+const OUT: z.ZodType<CalledOut> = z.object({ text: z.string(), fail: z.boolean().default(false), say: z.string().min(1).max(20000).optional(), imgs: z.array(z.object({ type: z.enum(["image/png", "image/jpeg", "image/gif", "image/webp"]), data: z.base64() })).max(20).optional(), exit: z.union([z.literal(LATE_EXIT), z.int().min(10).max(99)]).optional() });
 
 const REQUEST = { id: z.string().min(1).max(100) };
 const NAME = z.string().min(1).max(200);
@@ -137,6 +151,27 @@ const MON = z.string().brand<"MonId">();
 
 // call: the one it is for, which it ends with and whose clock it stops
 const ASKED = { ...REQUEST, mon: MON, call: z.string().optional() };
+
+const WAIT = z.object({
+  key     : KEY,
+  text    : z.string().min(1).max(500),
+  since   : z.number().optional(),
+  note    : TEXT.optional(),
+  needs   : LINE.optional(),
+  options : z.array(LINE).min(1).max(4).optional(),
+  path    : z.string().max(300).regex(PATH, "a path is what follows its page's address, such as /3 or ?all=1").optional(),
+  done    : z.string().optional(),
+}).refine((w) => w.options === undefined || w.path !== undefined, "a wait's options go to the chat with a link: give it a path");
+export type Wait = z.infer<typeof WAIT>;
+
+export const STATE_MOST = 256 * 2 ** 10;
+const PUT = {
+  state : z.json().optional(),
+  waits : z.array(WAIT).max(100).refine((all) => unique(all.map((w) => w.key)), "two waits have one key").optional(),
+  text  : z.string().max(50 * 2 ** 10).optional(),
+};
+
+const SUBMON = z.string().regex(new RegExp("^" + SUBMON_ID + "$"), "no submon's id").brand<"SubmonId">();
 
 // n: the n-th frame of its card; scope: what an always holds for; guarded:
 // the user is asked before it is read back
@@ -149,6 +184,7 @@ const FROM_ADDON = z.discriminatedUnion("$", [
   z.object({ $: z.literal("card"), ...REQUEST, mon: MON, card: CARD }),
   z.object({ $: z.literal("uncard"), ...REQUEST, card: KEY, why: LINE.optional() }),
   z.object({ $: z.literal("tell"), ...REQUEST, mon: MON, submon: z.string().brand<"SubmonId">().optional(), text: z.string().min(1).max(20000) }),
+  z.object({ $: z.literal("put"), ...REQUEST, mon: MON, submon: SUBMON.optional(), ...PUT }),
   z.object({ $: z.literal("ask"), ...ASKED, for: RISK, text: z.string().min(1).max(2000), scope: NAME }),
   z.object({ $: z.literal("save"), ...REQUEST, name: NAME, value: z.string().max(100000), guarded: z.boolean() }),
   z.object({ $: z.literal("read"), ...ASKED, name: NAME, why: z.string().max(2000) }),
@@ -163,6 +199,10 @@ export type FromAddon = z.infer<typeof FROM_ADDON>;
 export type Use = { mon: MonId; submon?: SubmonId; name: string; mon_name: string; cpu: number; memory: number };
 
 export type Locale = { languages: string[]; zone: string };
+
+// a mon as an addon is told of it, and its submons, those archived left out;
+// runs: whether it works now
+export type Known = { id: MonId; name: string; archived: boolean; submons: Array<{ id: SubmonId; name: string; runs: boolean }> };
 
 // data: the addon's own folder; folders: where the calling mon's files
 // are on this computer, its scratch folder and what the chat was sent; next: send one frame newer than the last;
@@ -180,10 +220,14 @@ export type ToAddon =
   | { $: "input"; card: string; n: number; inputs: Input[] }
   | { $: "size"; card: string; size: Size }
   | { $: "answer"; id: string; ok: boolean; value?: string; uses?: Use[] | null; why?: string }
+  | { $: "mons"; mons: Known[] }
   | { $: "ping" }
   | { $: "stop"; why: "off" | "update" | "remove" };
 
 export type EndedCard = { why: string | null };
+
+// what an addon put for a mon or a submon, for its pieces to draw
+export type Put = { addon: AddonId; state: unknown };
 
 export type ShownCard = { addon: AddonId; opening: number; card: Card };
 
@@ -202,12 +246,12 @@ export type Allow = { for: "password" | "send" | "secret"; scope: string; at: nu
 export type AddonRow = {
   id: AddonId; name: string; about: string; url: string; commit: string; shipped: boolean; dev: { from: string; failed: string | null } | null;
   on: boolean; broken: string | null; locked: string | null; process: { state: "starting" } | { state: "up"; notice: string | null } | { state: "down"; why: string } | null;
-  tools: Array<Pick<AddonTool, "name" | "info" | "asks">>; commands: Array<{ name: string; info: string }>; app: { places: Place[]; calls: Array<{ name: string; info: string }>; failed: string | null } | null; settings: SettingShown[]; saved: string[]; allows: Allow[];
+  tools: Array<Pick<AddonTool, "name" | "info" | "asks">>; commands: Array<{ name: string; info: string }>; replaces: string[]; app: { places: Place[]; address: string | null; calls: Array<{ name: string; info: string }>; failed: string | null } | null; settings: SettingShown[]; saved: string[]; allows: Allow[];
 };
 
 export type AddonsPage = { addons: AddonRow[] };
 
-export type PreviewPage = { addon: AddonRow; cards: ShownCard[]; piece: Piece | null };
+export type PreviewPage = { addon: AddonRow; cards: ShownCard[]; piece: Piece | null; puts: Put[] };
 
 export function field_wrong(field: Field, value: Value): string | null {
   const most = field.$ === "secret" ? 20000 : TEXT_MOST;

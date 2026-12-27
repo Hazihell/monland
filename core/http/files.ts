@@ -4,7 +4,7 @@ import * as config from "../config/config.ts";
 import type { Room } from "../memory/memory.ts";
 import { Owner } from "../auth/auth.ts";
 import { Team } from "../team/team.ts";
-import { MON_ID, SUBMON_ID } from "../../lib/ids.ts";
+import { MON_ID } from "../../lib/ids.ts";
 import { MEDIA } from "../../lib/media.ts";
 import files from "../../ui/dist/files.ts";
 import { DATA_DIR } from "../../lib/env.ts";
@@ -31,9 +31,9 @@ for (const place of ["/settings", "/new", "/waiting"]) {
   WEB[place] = PAGE;
 }
 
-// a mon's pages: /m/<id>, its /edit, /look, /running, /todo, /todo/<item>,
-// /memory, /tree, /addon/<addon id> and /s/<submon id>
-const MON_PAGE = new RegExp("^/m/(" + MON_ID + ")(/edit|/look|/running|/todo(?:/\\d+)?|/memory|/tree|/addon/[a-z][a-z0-9-]*|/s/" + SUBMON_ID + ")?$");
+// a mon's pages, an addon's among them: the app says which there are
+const MON_PAGE = new RegExp("^/m/(" + MON_ID + ")(?:/.*)?$");
+const ADDON_SETTINGS = /^\/settings\/addon\/.+$/;
 
 // an addon's looks, for a browser that isn't signed in
 const PREVIEW = /^\/preview\/[\w-]+$/;
@@ -91,7 +91,7 @@ function file_path(x: unknown): string {
 }
 
 export function file(pathname: string, req: Request, opening: (mon: string | null) => string): Response {
-  const file = WEB[MON_PAGE.test(pathname) || PREVIEW.test(pathname) ? "/" : pathname];
+  const file = WEB[MON_PAGE.test(pathname) || ADDON_SETTINGS.test(pathname) || PREVIEW.test(pathname) ? "/" : pathname];
   if (file === undefined) {
     return new Response("not found", { status: 404 });
   }

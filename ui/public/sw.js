@@ -16,7 +16,7 @@ self.addEventListener("activate", (ev) => {
 self.addEventListener("fetch", (ev) => {
   const req = ev.request;
   const url = new URL(req.url);
-  const page = req.mode === "navigate" && (PAGES.includes(url.pathname) || /^\/m\/[a-z0-9]+(\/edit|\/look|\/running|\/todo(\/\d+)?|\/memory|\/tree|\/addon\/[a-z][a-z0-9-]*|\/s\/[0-9a-f]{8})?$/.test(url.pathname));
+  const page = req.mode === "navigate" && (PAGES.includes(url.pathname) || /^\/(m\/[a-z0-9]+(\/.*)?|settings\/addon\/.+)$/.test(url.pathname));
   if (req.method !== "GET" || url.origin !== location.origin || !(page || SHELL.includes(url.pathname))) {
     return;
   }

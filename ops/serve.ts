@@ -25,6 +25,7 @@ import * as config from "../core/config/config.ts";
 import { err_stack } from "../lib/err.ts";
 import * as Chat from "../core/chat/chat.ts";
 import { DATA_DIR } from "../lib/env.ts";
+import type { SubmonId } from "../lib/ids.ts";
 
 const PID = DATA_DIR + "/server.pid";
 
@@ -56,20 +57,35 @@ export async function serve(port: number): Promise<void> {
     }
   });
   const meter = Usage.meter("/proc", workers);
-  await Addons.boot(tools, port, meter.uses);
+  await Addons.boot(tools, port, {
+    uses  : meter.uses,
+    says  : async (mon, text) => {
+      const chat = Chat.get(mon);
+      return chat === undefined || Chat.archived(chat) ? "it is archived." : await Chat.tell(chat, text);
+    },
+    leads : (mon, submon) => {
+      const s = Submon.get(submon);
+      return s !== null && s.mon === mon && !s.archived;
+    },
+    put   : (whose) => {
+      const chat = Chat.get(whose);
+      chat === undefined ? Submons.put(whose as SubmonId) : Chat.tell_puts(chat);
+    },
+  });
   Chat.boot(tools, hello, {
-    parts  : [(c) => Pins.block(c.id, true), (c) => Tools.devices(c.tools, c.id, c.mem.dir, null), (c) => Tools.skills(c.tools, new Set()), (c) => Tools.at_work(c.tools, c.id, Capacity.said(Capacity.now(c.id))), (c) => Todo.block(c.id)],
+    parts  : [(c) => Pins.block(c.id, true), (c) => Tools.devices(c.tools, c.id, c.mem.dir, null), (c) => Tools.skills(c.tools, new Set()), (c) => Tools.at_work(c.tools, c.id, Capacity.said(Capacity.now(c.id))), (c) => Todo.block(c.id), (c) => Addons.block(c.id)],
     todo   : Todo.items,
     submons: (mon) => Submon.list(mon).map(Submons.row),
     owed   : Timers.owed,
     ran    : Timers.ran,
     spent  : meter.spent,
-    drops  : [Pins.drop, Todo.drop],
+    drops  : [Pins.drop, Todo.drop, Addons.drop],
   });
   Submons.boot(tools, async (w) => {
     const chat = Chat.get(w.mon);
     return chat !== undefined && (await Chat.wake(chat, w)).error === undefined;
   }, () => Chat.team_soon());
+  Chat.team_soon();
   Cleanup.start();
   SubmonTool.boot(tools, async (mon) => {
     const chat = Chat.get(mon);

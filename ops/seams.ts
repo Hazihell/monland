@@ -13,7 +13,7 @@ const files = program.getSourceFiles().filter((file) => !file.isDeclarationFile 
 
 const GENERATED = ROOT + "/ui/src/kit/ui/";
 // what an addon draws in the app, whose exports the app takes by name
-const PIECE = /\/addons\/[^/]+\/app\.tsx$/;
+const PIECE = /\/(?:addons|testing)\/[^/]+\/app\.tsx$/;
 
 type Export = { name: string; rel: string; line: number; file: ts.SourceFile; used: boolean };
 

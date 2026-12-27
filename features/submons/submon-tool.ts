@@ -357,7 +357,7 @@ export namespace SubmonTool {
     const own = "Your folder on this server's computer, where your own tools work: " + folder + (t.place.repo === null ? "" : ", a worktree of " + t.place.repo + (t.place.branch === null ? " at " + t.place.base + " on no branch; your edit tools are denied" : " on your branch " + t.place.branch + " from " + t.place.base)) + "." + instructions(t, folder) + (media === "" ? "" : "\n" + media);
     const { system, first } = Brief.submon(a, lead === null ? null : Submon.get(lead)?.name ?? null, view, t.place.repo !== null, own, HOOKS.tools, t.parts, Model.skills(t.account));
     const { model, speed, effort } = Models.run(t.pick, t.account.id);
-    const launch: Omit<Launch, "dir" | "tools"> = { account: t.account, model, effort: effort ?? "", speed, system, own: "", context: { resume: "", first, run: [], task: t.task }, cwd: folder, write: t.write, web: SEARCHES };
+    const launch: Omit<Launch, "dir" | "tools"> = { account: t.account, model, effort: effort ?? "", speed, system, own: "", context: { resume: "", first, run: [], task: t.task }, cwd: folder, write: t.write, web: SEARCHES, without: [] };
     const kit = { mcp: t.parts.has("mcp"), devices: t.parts.has("devices"), skills: t.parts.has("skills"), lead: t.lead };
     return Submons.add({ id, name: t.name, mon, ...t.place, worktree: folder, provider: t.account.provider, account: t.account.id, model, effort: effort ?? "", memory: t.parts.has("view"), write: t.write, dir, script, lead, report: t.report, ephemeral: t.ephemeral }, { launch, ...kit }, t.task);
   }

@@ -112,7 +112,7 @@ export namespace Code {
       tools                      : { type: "preset", preset: "claude_code" },
       settingSources             : ["user", "project", "local"],
       permissionMode             : "default",
-      disallowedTools            : [...DISALLOWED, ...(job.write ? [] : EDITS)],
+      disallowedTools            : [...DISALLOWED, ...job.without, ...(job.write ? [] : EDITS)],
       settings                   : SETTINGS,
       settingsDelivery           : "initialize",
       mcpServers                 : { [MCP]: monland(io, job.tools) },
