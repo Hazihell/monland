@@ -14,7 +14,6 @@ const TOP = path.join(DIR, "commands");
 const CLI = path.join(ROOT, "ops/cli.ts");
 const NEVER = new AbortController().signal;
 
-// (what the keepers are started with, as monland itself)
 process.argv[1] = CLI;
 
 afterAll(() => folders().forEach((id) => sweep(unit(id), "SIGKILL")));
@@ -47,7 +46,6 @@ function runs(words: string): boolean {
   return procs().some((p) => p.cmd.includes(words) && !p.cmd.includes("/bin/sh -c"));
 }
 
-// a command's folder as an earlier Monland left it
 function left(id: string, files: Record<string, string> = {}): string {
   const dir = path.join(TOP, id);
   fs.mkdirSync(dir, { recursive: true });
@@ -90,7 +88,7 @@ test("at the start, a command with no end and no keeper, as a computer's restart
   left("lost");
   left("over", { "end.json": JSON.stringify({ since: 1000, at: 3000, how: { $: "exit", code: 0 } }) });
   left("known", { "end.json": JSON.stringify({ since: 1000, at: 3000, how: { $: "exit", code: 0 } }), told: "" });
-  Commands.boot({ changed: () => {}, spent: () => {} });
+  Commands.boot({ changed: () => {}, ended: () => {} });
 
   expect(await ended("lost")).toMatchObject({ $: "ended", since: 1000, how: { $: "cut" } });
   expect(await ended("over")).toEqual({ $: "ended", since: 1000, at: 3000, how: { $: "exit", code: 0 } });
@@ -134,7 +132,6 @@ test("past 50 MB, an output keeps its first 10 and its last 20, and says how muc
   expect(text.length - (mark?.length ?? 0) + Number(gone)).toBe(60000000 + "first\nlast\n".length);
 }, 30000);
 
-// a keeper on a folder made by hand, as the first version lays it out
 function keeper(id: string, argv: string[]): { dir: string; proc: Bun.Subprocess; exited: Promise<number> } {
   const dir = left(id);
   fs.writeFileSync(path.join(dir, "start.json"), JSON.stringify({ argv, cwd: DIR, env: { PATH: process.env.PATH }, unit: "monland-cmd-" + id, sock: path.join(dir, "sock") }));
@@ -170,7 +167,6 @@ test("a keeper answers a reader of the first version, and passes over a message 
   expect(JSON.parse(file("reader", "end.json"))).toEqual(get(end, "end"));
 });
 
-// a keeper by its words alone: the first version's, and one with more to say
 const KEEPER = `
 const [sock, before, end] = process.argv.slice(1);
 require("node:net").createServer((s) => {
@@ -203,7 +199,7 @@ for (const { version, id, before, end, how } of KEEPERS) {
     await until("its socket", () => fs.existsSync(path.join(dir, "sock")));
     const stat = fs.readFileSync("/proc/" + proc.pid + "/stat", "utf8");
     fs.writeFileSync(path.join(dir, "monland-cmd-" + id + ".pid"), proc.pid + " " + stat.slice(stat.lastIndexOf(")") + 2).split(" ")[19] + " " + fs.readFileSync("/proc/sys/kernel/random/boot_id", "utf8").trim());
-    Commands.boot({ changed: () => {}, spent: () => {} });
+    Commands.boot({ changed: () => {}, ended: () => {} });
 
     expect((await Commands.wait(id, 0, NEVER))?.state.$).toBe("running");
     expect(Commands.pid(id)).toBe(77);

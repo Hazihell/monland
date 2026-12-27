@@ -720,15 +720,15 @@ export function transients(): boolean {
 // runs, and stop it with everything it started, asked first and killed
 // after UNIT_STOP (or, its starter gone before that, once it's found gone)
 type Kind = {
-  start  : (u: Unit, about: string, cmd: string[], env: Record<string, string>, props: string[]) => string | null;
+  start  : (u: Unit, about: string, cmd: string[], env: Record<string, string>, systemd_props: string[]) => string | null;
   active : (u: Unit) => boolean;
   halt   : (u: Unit) => void;
   kill   : (u: Unit) => void;
 };
 
 const SYSTEMD_UNIT: Kind = {
-  start: (u, about, cmd, env, props) => {
-    const r = run(["systemd-run", "--user", "--collect", "--quiet", "--unit=" + u.name, "--description=" + about, "-p", "TimeoutStopSec=" + UNIT_STOP / 1000, ...props.flatMap((p) => ["-p", p]), ...Object.entries(env).map(([k, v]) => "--setenv=" + k + "=" + v), "--", ...cmd]);
+  start: (u, about, cmd, env, systemd_props) => {
+    const r = run(["systemd-run", "--user", "--collect", "--quiet", "--unit=" + u.name, "--description=" + about, "-p", "TimeoutStopSec=" + UNIT_STOP / 1000, ...systemd_props.flatMap((p) => ["-p", p]), ...Object.entries(env).map(([k, v]) => "--setenv=" + k + "=" + v), "--", ...cmd]);
     return r.code === 0 ? null : "systemd-run failed: " + output(r);
   },
   active : (u) => systemd() && ["active", "activating", "deactivating"].includes(output(run(["systemctl", "--user", "is-active", u.name]))),
@@ -785,9 +785,8 @@ function kind(u: Unit): Kind {
   return fs.existsSync(pid_file(u)) ? DETACHED : SYSTEMD_UNIT;
 }
 
-// props: what systemd is told of it, which a detached one goes without
-export function transient(u: Unit, about: string, cmd: string[], env: Record<string, string>, props: string[] = []): string | null {
-  return (systemd() ? SYSTEMD_UNIT : DETACHED).start(u, about, cmd, env, props);
+export function transient(u: Unit, about: string, cmd: string[], env: Record<string, string>, systemd_props: string[] = []): string | null {
+  return (systemd() ? SYSTEMD_UNIT : DETACHED).start(u, about, cmd, env, systemd_props);
 }
 
 export function active(u: Unit): boolean {
@@ -798,7 +797,6 @@ export function halt(u: Unit): void {
   kind(u).halt(u);
 }
 
-// all of it ended at once, unasked
 export function kill(u: Unit): void {
   kind(u).kill(u);
 }

@@ -65,8 +65,6 @@ for (const signal of ["SIGTERM", "SIGKILL"] as const) {
   }
 }
 
-// a job of the mon's that runs on box, and starts a child that leaves its
-// session
 async function job(k: Monland, t: string): Promise<{ id: string; child: string }> {
   const child = "sleep 7" + String(Bun.hash.crc32(t) % 1e6);
   await fake.next(t + ": go", { what: "tool", calls: [["shell", { device: "box", command: "setsid " + child + " > /dev/null 2>&1 & " + gate(t), timeout: 1 }]] });

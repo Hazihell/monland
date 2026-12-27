@@ -375,14 +375,12 @@ class Device {
     return this.proc;
   }
 
-  // its process killed
   async kill(): Promise<void> {
     this.proc?.kill("SIGKILL");
     await this.proc?.exited;
     this.proc = null;
   }
 
-  // and all its commands, as its computer gone off would leave it
   end(): void {
     this.proc?.kill("SIGKILL");
     const top = path.join(this.home, ".monland", "commands");
@@ -639,7 +637,6 @@ function saved(k: Monland): { file: string; view: z.infer<typeof SAVED> } {
   return { file, view: SAVED.parse(JSON.parse(fs.readFileSync(file, "utf8"))) };
 }
 
-// the mon's run timers as its chat keeps them
 export function timers(k: Monland): z.infer<typeof SAVED>["timers"] {
   return saved(k).view.timers;
 }

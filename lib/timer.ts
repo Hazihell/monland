@@ -322,7 +322,6 @@ export function timer_failed(t: { id: string; cron: string | null; run: Pick<Run
   return delivery_text("timer", t.id, runs + " The last run: " + last);
 }
 
-// what its mon is told of a run stopped or cut off, which counts as no failure
 export function timer_cut(id: string, last: string): string {
   return delivery_text("timer", id, "A run of its command didn't finish. The run: " + last);
 }

@@ -90,10 +90,8 @@ const JOB: z.ZodType<Job> = z.object({
     by : submon === undefined || task_index === undefined ? null : { submon, ask: task_index },
   }));
 
-// server: how the server is reached, and what it's told of
 export type Server = { url: string; token: string; device: DeviceName; spent: (its: Omit<Spent, "pids">) => void };
 
-// id: the request's; signal: the server waits for it no more
 type Here = { id: string; cwd: string; job: Job; signal: AbortSignal; server: Server };
 
 type DeviceTool<S extends z.ZodObject = z.ZodObject> = { name: string; input: S; run(args: z.infer<S>, here: Here): Out | Promise<Out> };
@@ -239,7 +237,6 @@ export namespace DeviceTools {
     if (c === null) {
       return { text: "Left running.", fail: true };
     }
-    // a run timer's end is told apart, however soon it comes
     if (its.tag !== undefined) {
       return { text: "Started.", fail: false };
     }
@@ -251,14 +248,12 @@ export namespace DeviceTools {
     return { text: text + "(" + ended(state) + (state.how.$ === "cut" ? "" : " in " + ((state.at - state.since) / 1000).toFixed(1) + " s") + (state.unsaved === true ? ", " + UNSAVED : "") + ")", fail: !succeeded(state) };
   }
 
-  // the report of a job that ended, to its mon
   export function report(c: Command, end: End): { text: string; ok: boolean } {
     const { text, file } = output(c);
     const took = end.how.$ === "cut" ? "" : " in " + Math.round((end.at - end.since) / 1000) + " s";
     return { text: delivery_text("job", job_id(c), c.device + ": " + ended(end) + took + ", output in " + file + (end.unsaved === true ? " (" + UNSAVED + ")" : "") + fenced(text)), ok: succeeded(end) };
   }
 
-  // the short name a command goes by once it's a job
   export function job_id(c: Command): string {
     return "j" + (Bun.hash.crc32(c.id) % 1e6);
   }

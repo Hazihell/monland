@@ -69,7 +69,6 @@ export function tool_def<S extends z.ZodObject, W extends By["as"]>(def: ToolDef
 // was stopped or cut off, or no more is heard of it
 export type Ran = "ok" | "failed" | "cut" | "gone";
 
-// why a call no longer waits for a command that is to go on
 export const LEFT = "left";
 
 // a mon's place at the tools: its memory, and its chat's hooks; ran: a
@@ -103,7 +102,6 @@ export type Tools = {
   // the tools last left out of a mon's list for their names' length
   short   : Map<MonId, string>;
   kept    : Map<string, Kept>;
-  // the commands stopped, by request, till their device has heard it
   stops   : Map<string, { device: DeviceName; by: StoppedBy }>;
   // when the server started
   since   : number;
@@ -176,7 +174,6 @@ function without_zod_extras(schema: Record<string, unknown>): void {
   if (JSON.stringify(schema.additionalProperties) === "{}") delete schema.additionalProperties;
 }
 
-// what goes on on its device without a link to it
 function is_command(request: DeviceRequest): boolean {
   return request.name === "shell" || request.name === "run";
 }
@@ -488,7 +485,6 @@ export namespace Tools {
     mine.filter(([id]) => fresh(id)).forEach(([id, j]) => send({ $: "request", id, request: j.request }));
   }
 
-  // the limits of the commands a device keeps, told as it links and as they change
   function keep_told(d: Device): void {
     const { command_days: days, command_gb: gb } = config.section("cleanup");
     d.links.forEach((link) => link.send({ $: "keep", days, gb }));
@@ -498,8 +494,7 @@ export namespace Tools {
     tools.devices.forEach(keep_told);
   }
 
-  // a device that stopped may be back in a moment, its commands still
-  // running: they wait for it as they do for one that went away
+  // a device that stopped may be back in a moment, its commands still running
   export function detach(tools: Tools, link_id: string, device: DeviceName, how = "stopped"): void {
     const d = tools.devices.get(device);
     if (d === undefined || !d.links.delete(link_id)) {
@@ -724,8 +719,6 @@ export namespace Tools {
     tools.devices.get(device)?.links.forEach((link) => link.send({ $: "stop", id, by }));
   }
 
-  // the command of a call a server before this one started, stopped with
-  // its turn
   export function stop_kept(tools: Tools, who: MonId, { id, name, args }: Asked): void {
     const at = at_device(tools, who, tools.defs.get("mon")?.get(name), args, MON);
     if (at !== null && is_command(at.request)) {

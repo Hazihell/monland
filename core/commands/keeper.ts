@@ -1,6 +1,4 @@
-// `monland keep DIR`: runs one command, saves its output and its end in DIR,
-// and outlives the server and the device that asked for it. It starts with
-// every command, so it loads nothing it can do without: no zod, no env.ts.
+// It starts with every command, so it loads no zod and no env.ts.
 
 import * as fs from "node:fs";
 import * as net from "node:net";
@@ -13,17 +11,14 @@ import type { By, End, FromKeeper, Start } from "../../protocol/command.ts";
 
 type Keeping = { conn: net.Socket | null; proc: Bun.Subprocess | null; end: End | null; stopped: By | null };
 
-// out.log past MOST keeps its first HEAD bytes and its last TAIL
 const MOST = 50e6;
 const HEAD = 10e6;
 const TAIL = 20e6;
 
-// how long its reader has to take the end in: it's saved anyway
 const LINGER = 5000;
 
 const STOP = 10e3;
 
-// how often what the command left running is looked at
 const LEFT = 5000;
 
 const WIN = process.platform === "win32";
@@ -128,8 +123,6 @@ async function read(stream: ReadableStream<Uint8Array> | undefined, add: (chunk:
   }
 }
 
-// once a write fails (a full disk) the command goes on, and the rest of its
-// output is dropped
 function output(file: string): { add: (chunk: Uint8Array) => void; whole: () => boolean } {
   let fd: number | null = null;
   let size = 0;
@@ -171,8 +164,7 @@ function output(file: string): { add: (chunk: Uint8Array) => void; whole: () => 
   return { add, whole: () => fd !== null };
 }
 
-// tried again while it can't be written (a full disk): with no end.json the
-// command would be told as cut
+// tried again on a full disk: with no end.json the command counts as cut
 async function save(file: string, end: End): Promise<void> {
   for (;;) {
     try {

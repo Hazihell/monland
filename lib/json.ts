@@ -28,7 +28,6 @@ export function parse(text: string | null): unknown {
   }
 }
 
-// takes text as it comes, and gives each line once it's whole
 export function by_line(on: (line: string) => void): (chunk: string) => void {
   let rest = "";
   return (chunk) => {

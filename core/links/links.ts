@@ -1,8 +1,3 @@
-// The links of a program to the processes it started that outlive it
-// (holders, a command's keeper): each over the process' own socket, made
-// again while the process runs, by whichever program started it or came
-// after. What they say is the side's own business.
-
 import * as net from "node:net";
 import { err_why } from "../../lib/err.ts";
 import { by_line } from "../../lib/json.ts";
@@ -45,8 +40,6 @@ export function links<In, Out extends object>(side: Side<In, Out>): Links<Out> {
     return l;
   }
 
-  // one found at the program's start, or whose link fell: linked to again if
-  // it runs, else taken as gone
   function adopt(id: string): void {
     try {
       if (side.sock(id) !== null && side.alive(id)) {
@@ -134,8 +127,6 @@ export function links<In, Out extends object>(side: Side<In, Out>): Links<Out> {
     }, wait);
   }
 
-  // dropped while it isn't linked: what it still needs goes with the next
-  // link's first messages
   function send(id: string, msg: Out): void {
     const sock = all.get(id)?.sock;
     if (sock !== null && sock !== undefined && !sock.destroyed) {

@@ -1,13 +1,3 @@
-// Commands
-// ========
-// The commands mons and run timers have a computer run. Each has a keeper of
-// its own (keeper.ts), in a transient unit (Service), so a restart of the
-// server or the device leaves it running, and a folder named by the request
-// that asked for it, made once, so a request sent again starts nothing.
-// command.json is written before the start, out.log is its output, end.json
-// its end; told marks that its mon has it. A folder with no end.json and no
-// keeper is a command cut off.
-
 import * as fs from "node:fs";
 import * as path from "node:path";
 import type { z } from "zod";
@@ -22,26 +12,20 @@ import { type By, type Command, END, type End, from_keeper, type FromKeeper, REC
 
 type Asked = Omit<Command, "state" | "since" | "unit">;
 
-// one whose end its mon hasn't been told. pid: its shell's, once its keeper
-// said it; silent: since when its keeper hasn't answered (null: it does);
-// stop: who had it stopped; looks: what waits on it, told of each change
-type Kept = { record: z.infer<typeof RECORD>; dir: string; end: End | null; pid: number | null; fresh: boolean; silent: number | null; stop: By | null; looks: Set<() => void> };
+type Kept = { record: z.infer<typeof RECORD>; dir: string; end: End | null; pid: number | null; fresh: boolean; silent_since: number | null; stopped_by: By | null; waiters: Set<() => void> };
 
-// changed: one started, ended or got linked to; spent: one that ended just now
-type Hooks = { changed: () => void; spent: (c: Command, end: End) => void };
+type Hooks = { changed: () => void; ended: (c: Command, end: End) => void };
 
 const TOP = path.join(DATA_DIR, "commands");
 const WIN = process.platform === "win32";
 
-// a keeper just started is tried this often, and not looked for in the
-// system till FRESH ms passed, as both cost a short command its time (one
-// may have ended before it was linked to)
+// till FRESH a new keeper is only tried, not looked for in systemd, whose
+// answer costs a short command more than the try
 const SOON = 10;
 const FRESH = 300;
 
 const RETRY = 5000;
 
-// a keeper that runs but answers no one this long is ended
 const SILENT = 30e3;
 
 const STOPPING = 15e3;
@@ -52,7 +36,7 @@ const TIDY = 60e3;
 
 const ALL = new Map<string, Kept>();
 
-let hooks: Hooks = { changed: () => {}, spent: () => {} };
+let hooks: Hooks = { changed: () => {}, ended: () => {} };
 let limits: { days: number; gb: number } | null = null;
 let tidying: Timer | null = null;
 
@@ -72,8 +56,6 @@ export namespace Commands {
     wait  : (n) => (n * SOON <= FRESH ? SOON : Math.min(RETRY, 10 * n)),
   });
 
-  // at the program's start: what an earlier one left running is linked to
-  // again, and what ended meanwhile is listed till told
   export function boot(on: Hooks): void {
     hooks = on;
     for (const name of folders()) {
@@ -126,7 +108,7 @@ export namespace Commands {
           return;
         }
         clearTimeout(timer);
-        c.looks.delete(look);
+        c.waiters.delete(look);
         left.removeEventListener("abort", look);
         ok(c.end === null && left.aborted ? null : shown(c));
       };
@@ -134,24 +116,22 @@ export namespace Commands {
         late = true;
         look();
       }, Math.max(0, c.record.since + ms - Date.now()));
-      c.looks.add(look);
+      c.waiters.add(look);
       left.addEventListener("abort", look);
       look();
     });
   }
 
-  // ends it and all it started
   export function stop(id: string, by: By): void {
     const c = ALL.get(id);
     if (c === undefined || c.end !== null) {
       return;
     }
-    c.stop ??= by;
-    LINKS.send(id, { $: "stop", by: c.stop });
+    c.stopped_by ??= by;
+    LINKS.send(id, { $: "stop", by: c.stopped_by });
     setTimeout(() => c.end === null && kill(unit_of(c)), STOPPING).unref();
   }
 
-  // those that run, and those whose end isn't told yet
   export function list(): Command[] {
     return [...ALL.values()].map(shown);
   }
@@ -160,8 +140,6 @@ export namespace Commands {
     return ALL.get(id)?.pid ?? null;
   }
 
-  // its output so far, its middle cut out when long, and the file with all
-  // of it
   export function output(id: string): { text: string; file: string } {
     const file = path.join(dir_of(id), "out.log");
     const out = clip();
@@ -171,7 +149,6 @@ export namespace Commands {
     return { text: out.text(), file };
   }
 
-  // its mon has its end
   export function told(id: string): void {
     LINKS.forget(id);
     ALL.delete(id);
@@ -179,7 +156,6 @@ export namespace Commands {
     tidying ??= setTimeout(tidy, TIDY).unref();
   }
 
-  // a mon gone: all its commands left running ended, with no word of it
   export async function drop(mon: string): Promise<void> {
     const units = folders().flatMap((name) => {
       const dir = path.join(TOP, name);
@@ -187,15 +163,14 @@ export namespace Commands {
       return record === null || record.mon !== mon ? [] : [{ id: record.id, name: record.unit, dir, since: record.since }];
     });
     for (const u of units) {
-      ALL.get(u.id)?.looks.forEach((look) => look());
+      ALL.get(u.id)?.waiters.forEach((look) => look());
       told(u.id);
       kill(u);
-      over(u.dir, { since: u.since, at: Date.now(), how: { $: "stopped", by: "owner" } });
+      settle(u.dir, { since: u.since, at: Date.now(), how: { $: "stopped", by: "owner" } });
     }
     await until(() => !units.some(active), 100, GONE);
   }
 
-  // how long ended ones are kept, and how much of them (0: no limit)
   export function limit(to: { days: number; gb: number }): void {
     limits = to;
     tidy();
@@ -222,7 +197,6 @@ export namespace Commands {
     }
   }
 
-  // null for one that can't be read too, as after the computer lost power
   function read<T>(file: string, schema: z.ZodType<T>): T | null {
     try {
       return read_json(file, schema);
@@ -233,7 +207,7 @@ export namespace Commands {
   }
 
   function keep(dir: string, record: Kept["record"], end: End | null, fresh: boolean): Kept {
-    const c: Kept = { record, dir, end, pid: null, fresh, silent: null, stop: null, looks: new Set() };
+    const c: Kept = { record, dir, end, pid: null, fresh, silent_since: null, stopped_by: null, waiters: new Set() };
     ALL.set(record.id, c);
     return c;
   }
@@ -254,9 +228,9 @@ export namespace Commands {
     }
     if (msg.$ === "welcome") {
       c.pid = msg.pid;
-      c.silent = null;
-      if (c.stop !== null) {
-        LINKS.send(id, { $: "stop", by: c.stop });
+      c.silent_since = null;
+      if (c.stopped_by !== null) {
+        LINKS.send(id, { $: "stop", by: c.stopped_by });
       }
       changed(c);
     } else {
@@ -270,8 +244,8 @@ export namespace Commands {
     if (c === undefined) {
       return false;
     }
-    c.silent ??= Date.now();
-    const quiet = Date.now() - c.silent;
+    c.silent_since ??= Date.now();
+    const quiet = Date.now() - c.silent_since;
     if (c.fresh && c.pid === null && quiet < FRESH) {
       return !fs.existsSync(path.join(c.dir, "end.json"));
     }
@@ -282,18 +256,16 @@ export namespace Commands {
     return active(unit_of(c));
   }
 
-  // its keeper is gone: its saved end, or it was cut off
   function gone(id: string): void {
     const c = ALL.get(id);
     if (c === undefined || c.end !== null) {
       return;
     }
-    const cut: End = { since: c.record.since, at: Date.now(), how: c.stop === null ? { $: "cut" } : { $: "stopped", by: c.stop } };
-    ended(c, over(c.dir, cut));
+    const cut: End = { since: c.record.since, at: Date.now(), how: c.stopped_by === null ? { $: "cut" } : { $: "stopped", by: c.stopped_by } };
+    ended(c, settle(c.dir, cut));
   }
 
-  // the end a command whose keeper is gone had: the one saved, else end
-  function over(dir: string, end: End): End {
+  function settle(dir: string, end: End): End {
     ["start.json", "sock"].forEach((name) => fs.rmSync(path.join(dir, name), { force: true }));
     const file = path.join(dir, "end.json");
     const saved = read(file, END);
@@ -305,17 +277,15 @@ export namespace Commands {
 
   function ended(c: Kept, end: End): void {
     c.end = end;
-    hooks.spent(shown(c), end);
+    hooks.ended(shown(c), end);
     changed(c);
   }
 
   function changed(c: Kept): void {
-    [...c.looks].forEach((look) => look());
+    [...c.waiters].forEach((look) => look());
     hooks.changed();
   }
 
-  // the ended ones past the limits removed, oldest first; one not told yet
-  // stays, and so does one that left something running
   function tidy(): void {
     clearTimeout(tidying ?? undefined);
     tidying = null;

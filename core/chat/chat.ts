@@ -1979,7 +1979,6 @@ function device_act(link: Http.Device, device: DeviceName, id: string, act: From
         }
         return Disk.synced().then(() => ({}));
       }
-      // its call is gone, not its mon
       const chat = job === undefined ? undefined : chats.get(job.mon) ?? first();
       return chat === undefined || job === undefined ? {} : once(chat, id, () => job_done(chat, id, job));
     }

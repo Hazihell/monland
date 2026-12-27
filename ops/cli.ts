@@ -6,7 +6,6 @@ import { err_why } from "../lib/err.ts";
 import type { Part } from "../core/service/service.ts";
 import { VERSION } from "../lib/version.ts";
 
-// before anything else is loaded: each command a mon runs waits for it
 if (process.argv[2] === "keep" && process.argv[3] !== undefined) {
   await (await import("../core/commands/keeper.ts")).keep(process.argv[3]);
 }

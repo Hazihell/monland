@@ -22,7 +22,6 @@ function module_of(file: string): string | null {
   return /^(core|features)\/[^/]+(?=\/)/.exec(file)?.[0] ?? null;
 }
 
-// `monland keep` loads it alone, as commands.ts would load the rest of the app
 const KEEPER = "core/commands/keeper.ts";
 
 const KIT = "ui/src/kit/";

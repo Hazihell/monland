@@ -62,11 +62,8 @@ export async function run(given: string | undefined): Promise<void> {
   const query = "?tab=" + crypto.randomUUID() + "&wire=" + WIRE + "&device=" + encodeURIComponent(name) + "&work=" + encodeURIComponent(work) + "&scratch=" + encodeURIComponent(SCRATCH) + (WIN ? "&shell=PowerShell" : "");
   const asked = new Map<string, AbortController>();
   const outs = new Map<string, Extract<FromDevice, { $: "out" | "done" }> & { id: string }>();
-  // the requests the server waits for that it's about to send again; null:
-  // it hasn't said since the link was made
   let coming: Set<string> | null = null;
-  // stopped while their call waited, whose mon knows
-  const quiet = new Set<string>();
+  const stopped_in_call = new Set<string>();
   let ws: WebSocket | null = null;
   let quitting = false;
   let refused: boolean | null = null;
@@ -80,11 +77,9 @@ export async function run(given: string | undefined): Promise<void> {
     }
   };
   setInterval(tell, LOOK);
-  // a command no call waits for is a job
   const is_job = (c: Command) => !asked.has(c.id) && coming?.has(c.id) === false;
   let jobs_told = "";
-  // each job's end before the jobs left, so the server never sees one gone
-  // with no word of its end
+  // the ends first, so the server never sees a job gone with no word of it
   const tell_jobs = () => {
     if (coming === null) {
       return;
@@ -94,7 +89,7 @@ export async function run(given: string | undefined): Promise<void> {
       if (c.state.$ === "running" || outs.has(end_id(c.id))) {
         continue;
       }
-      if (quiet.delete(c.id)) {
+      if (stopped_in_call.delete(c.id)) {
         Commands.told(c.id);
       } else {
         put({ $: "done", id: end_id(c.id), ...end_of(c, c.state) });
@@ -139,7 +134,7 @@ export async function run(given: string | undefined): Promise<void> {
         tell_jobs();
       } else if (msg?.$ === "stop") {
         if (asked.has(msg.id)) {
-          quiet.add(msg.id);
+          stopped_in_call.add(msg.id);
         }
         Commands.stop(msg.id, msg.by);
       } else if (msg?.$ === "keep") {
@@ -185,7 +180,7 @@ export async function run(given: string | undefined): Promise<void> {
     const out = await run_request(id, request, server, abort.signal);
     asked.delete(id);
     const c = Commands.list().find((x) => x.id === id);
-    if (c?.state.$ === "ended" && c.tag === undefined && !quiet.has(id)) {
+    if (c?.state.$ === "ended" && c.tag === undefined && !stopped_in_call.has(id)) {
       put({ $: "out", id: end_id(id), request: id, out: sendable_or_its_size(out), job: end_of(c, c.state) });
     } else if (!abort.signal.aborted) {
       put({ $: "out", id: crypto.randomUUID(), request: id, out: sendable_or_its_size(out) });
@@ -196,7 +191,7 @@ export async function run(given: string | undefined): Promise<void> {
   const server: Server = { url, token, device: name as DeviceName, spent };
   Commands.boot({
     changed : tell_jobs,
-    spent   : (c, { pid, cpu, since, at }) => {
+    ended   : (c, { pid, cpu, since, at }) => {
       if (pid !== undefined && cpu !== undefined) {
         spent({ pid, cpu, mon: c.mon, submon: c.submon, ms: at - since });
       }
@@ -216,8 +211,6 @@ export async function run(given: string | undefined): Promise<void> {
   open();
 }
 
-// what a command's end goes to the server by, however often it's sent: the
-// server takes it once
 const ENDED = "end ";
 
 function end_id(request: string): string {

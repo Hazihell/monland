@@ -47,8 +47,7 @@ export function stat_read(stat: string): Stat {
 
 // when a process that runs started, on Linux in ticks since which boot: with its
 // id that names it alone, and from its first moment, unlike its mark (mark_of);
-// null: none runs (a zombie doesn't, nor one that is exiting). Windows tells
-// no start, so there a process that took the id is taken for it
+// null: none runs (a zombie doesn't, nor one that is exiting)
 export function birth_of(pid: number): string | null {
   if (process.platform === "darwin") {
     return ps("-o", "lstart=", "-p", String(pid))[0] ?? null;
@@ -101,12 +100,10 @@ export function sweep(name: string, signal: "SIGTERM" | "SIGKILL"): void {
   signal_all(marked(name).filter((pid) => pid !== process.pid), signal);
 }
 
-// where cgroup is, a path as the kernel and systemd tell it; null: nowhere
 export function cgroup_dir(cgroup: string): string | null {
   return CGROUP_ROOTS.map((root) => path.join(root, cgroup)).find((dir) => fs.existsSync(dir)) ?? null;
 }
 
-// the processes in a cgroup and under it
 export function cgroup_pids(dir: string): number[] {
   const own = (read(path.join(dir, "cgroup.procs")) ?? "").split("\n").filter((l) => l !== "").map(Number);
   let under: string[] = [];
@@ -116,15 +113,12 @@ export function cgroup_pids(dir: string): number[] {
   return [...own, ...under.flatMap(cgroup_pids)];
 }
 
-// for the main process of unit name: the others in it, by its cgroup under
-// systemd, else by its mark
 export function unit_others(name: string): () => number[] {
   const own = (read("/proc/self/cgroup") ?? "").split("\n").map((line) => line.split(":").slice(2).join(":")).find((cgroup) => path.basename(cgroup) === name + ".service");
   const dir = own === undefined ? null : cgroup_dir(own);
   return () => (dir === null ? marked(name) : cgroup_pids(dir)).filter((pid) => pid !== process.pid);
 }
 
-// kills them, and those they start meanwhile, till none is left or ms passed
 export async function end_all(others: () => number[], ms: number): Promise<void> {
   for (const end = Date.now() + ms; Date.now() < end; ) {
     const left = others();

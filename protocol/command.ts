@@ -9,7 +9,7 @@ import { parse } from "../lib/json.ts";
 const BY = z.enum(["owner", "mon"]);
 export type By = z.infer<typeof BY>;
 
-// since: when it started; cut: its keeper ended before it did
+// cut: its keeper ended before it did
 const HOW = z.discriminatedUnion("$", [
   z.object({ $: z.literal("exit"), code: z.number(), signal: z.string().optional() }),
   z.object({ $: z.literal("stopped"), by: BY }),
