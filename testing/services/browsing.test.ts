@@ -2138,9 +2138,9 @@ test.concurrent("a password shown by another input in the place of its own stays
   await using b = await Browser.up();
   const site = await joining(b, "/eye");
   await b.whole();
+  const [was, before] = [b.spot("Password").key, b.n()];
   b.input({ $: "tap", x: 100 / b.live().width, y: 430 / 640 });
-  const was = b.spot("Password").key;
-  await until("the other input", () => b.spot("Password").key !== was && b.spot("Password").focused);
+  await until("a picture of the other input", () => b.spot("Password").key !== was && b.spot("Password").focused && b.n() > before);
   await b.sees();
   b.input(...letters("1", b.spot("Password").key, "Hunter2"));
   await until("the letters typed", () => site.did.length === 7);
