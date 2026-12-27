@@ -165,6 +165,7 @@ export class Hand {
   private wide = false;
   private cropped = 0;
   private steps = 0;
+  private kind: Kind | undefined;
   private part: Part | undefined;
   private steady: Steady | null = null;
   private put = { card: "", at: 0 };
@@ -270,7 +271,10 @@ export class Hand {
       this.calm = Date.now();
     }
     const [ask] = this.screen === null ? [] : this.asked_anew(seen);
-    this.steps += ask !== undefined || this.elsewhere(seen) || this.seen?.need?.kind !== seen.need?.kind ? 1 : 0;
+    // an approval's words may go for a moment, as while a page says it is checking
+    const kind = seen.need?.kind ?? (this.until === "need" && this.kind === "approval" && !this.elsewhere(seen) ? "approval" : undefined);
+    this.steps += ask !== undefined || this.elsewhere(seen) || this.kind !== kind ? 1 : 0;
+    this.kind = kind;
     if (ask !== undefined) {
       [this.url, this.seen, this.run_seen] = [seen.url, seen, run_seen];
       await this.center(tab, seen, ask);
@@ -542,7 +546,7 @@ export class Hand {
     }
     const rect = this.until === "marked" ? seen.marked : seen.all_needed;
     if (rect === null) {
-      return seen.ready ? undefined : this.part;
+      return seen.ready && (seen.need !== null || this.kind === undefined) ? undefined : this.part;
     }
     this.steady = steadied(this.steady, { rect: moved(rect, seen.scroll), of: [this.steps, this.view.w, this.view.h].join(), at: Date.now() });
     const { x, y, w, h } = region_for(moved(this.steady.rect, { x: -seen.scroll.x, y: -seen.scroll.y }), this.view);

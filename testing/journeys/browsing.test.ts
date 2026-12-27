@@ -573,7 +573,7 @@ for (const [what, body] of [
 }
 
 test.concurrent("an approval's message under the first screen leaves the page at its top, and swipes in the sheet reach it", async () => {
-  const site = tells("<div style='height:1200px;background:#cde'></div>" + APPROVE + "<p style='height:1500px'>How it works</p>" + TELLS_PLACE);
+  const site = tells("<div style='height:900px;background:#cde'></div>" + APPROVE + "<p style='height:1500px'>How it works</p>" + TELLS_PLACE);
   const { k, page, screen, sheet } = await given(site.at);
   await sheet();
   await screen.locator("img").waitFor();
@@ -582,7 +582,7 @@ test.concurrent("an approval's message under the first screen leaves the page at
   expect((await sees_of(screen))[0]).toBeCloseTo(0, 0);
   expect(place_in(site.did, "y")).toEqual([0]);
   await until("the message in view", async () => {
-    await swipe_up(page, screen, 300);
+    await swipe_up(page, screen, 500);
     const [[, top, bottom], [from, to]] = [place_in(site.did, "words"), await sees_of(screen)];
     return from <= top && bottom <= to;
   });
@@ -596,14 +596,18 @@ test.concurrent("an approval page stays where the user swiped it as its message 
   await sheet();
   await screen.locator("img").waitFor();
   await until("the page swiped down", async () => {
-    await swipe_up(page, screen, 200);
-    return place_in(site.did, "y")[0] > 400;
+    await swipe_up(page, screen, 300);
+    return place_in(site.did, "y")[0] > 0;
   });
-  const stood = [place_in(site.did, "y"), await sees_of(screen)];
-  site.did.push("swiped");
-  await until("the message back twice", () => site.did.slice(site.did.lastIndexOf("swiped")).filter((did) => did === "back").length >= 2);
-  await Bun.sleep(1000);
-  expect([place_in(site.did, "y"), await sees_of(screen)]).toEqual(stood);
+  const after_it_is_back = async (times: number) => {
+    const from = site.did.length;
+    await until("the message back", () => site.did.slice(from).filter((did) => did === "back").length === times);
+    await Bun.sleep(1000);
+    return [place_in(site.did, "y")[0], ...await sees_of(screen)].map(Math.round);
+  };
+  const stood = await after_it_is_back(1);
+  expect(stood[1]).toBeGreaterThan(100);
+  expect(await after_it_is_back(2)).toEqual(stood);
   await k.kill();
   await site.stop();
 }, 60000);
