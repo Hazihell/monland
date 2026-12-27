@@ -252,6 +252,7 @@ export class Hand {
       this.calm = Date.now();
     }
     const [ask] = this.screen === null ? [] : this.asked_anew(seen);
+    this.steps += ask !== undefined || this.elsewhere(seen) || this.seen?.need?.kind !== seen.need?.kind ? 1 : 0;
     if (ask !== undefined) {
       [this.url, this.seen, this.run_seen] = [seen.url, seen, run_seen];
       await this.center(tab, seen, ask);
@@ -259,7 +260,6 @@ export class Hand {
     }
     if (this.screen === null && (this.url !== seen.url || (left && this.seen?.need?.kind !== seen.need?.kind))) {
       [this.url, this.seen, this.run_seen] = [seen.url, seen, run_seen];
-      this.steps++;
       for (const frame of frames_of(tab)) {
         await inside(frame, "show").catch(() => {});
       }
@@ -299,10 +299,14 @@ export class Hand {
     }
   }
 
-  private asked_anew({ url, came_at, reloaded, asks }: Look): string[] {
+  private elsewhere({ url }: Look): boolean {
+    return place_of(url) !== place_of(this.url) && Date.now() - this.panned_at > ANSWERS_MS;
+  }
+
+  private asked_anew(seen: Look): string[] {
+    const { came_at, reloaded, asks } = seen;
     const other_page = !reloaded && came_at !== this.seen?.came_at;
-    const other_place = place_of(url) !== place_of(this.url) && Date.now() - this.panned_at > ANSWERS_MS;
-    if (this.url === "" || other_page || other_place) {
+    if (this.url === "" || other_page || this.elsewhere(seen)) {
       return asks;
     }
     const [old, anew] = [asks.filter((ask) => this.seen?.asks.includes(ask) === true), asks.filter((ask) => this.seen?.asks.includes(ask) !== true)];
