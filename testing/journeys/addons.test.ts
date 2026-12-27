@@ -2098,6 +2098,50 @@ test.concurrent("the phone's keyboard takes from what is seen of the picture, no
   await k.kill();
 });
 
+// closes the sheet, and taps an Open at that spot once the sheet, still on its
+// way out, is off it
+async function open_as_it_leaves(page: Page, screen: Locator, { x, y }: Spot): Promise<void> {
+  const going = await screen.elementHandle();
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Animation.enable");
+  await cdp.send("Animation.setPlaybackRate", { playbackRate: 0.1 });
+  await screen.getByRole("button", { name: "Close", exact: true }).tap();
+  await until("Open uncovered", () => page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.textContent === "Open", { x, y }));
+  expect(await going?.evaluate((el) => el.isConnected)).toBe(true);
+  await page.touchscreen.tap(x, y);
+  await cdp.send("Animation.setPlaybackRate", { playbackRate: 1 });
+  await until("the sheet gone", async () => await going?.evaluate((el) => !el.isConnected));
+}
+
+test.concurrent("Open takes a press as soon as the sheet on its way out is off it, before that has gone", async () => {
+  const { k, page, screen, card, sheet } = await handed(undefined, parted(PART));
+  await sheet();
+  await stands(screen);
+  await open_as_it_leaves(page, screen, await middle(page.getByText("Open", { exact: true })));
+  await screen.locator("img").waitFor();
+  await page.goBack();
+  await screen.waitFor({ state: "detached" });
+  await card.waitFor();
+  await k.kill();
+});
+
+test.concurrent("back from a screen opened while another one's sheet was on its way out is the chat, not that sheet", async () => {
+  const { k, page, screen, card } = await handed(undefined, parted(PART));
+  const other = HANDED.map((b) => (b.$ === "live" ? { ...b, screen: { place: "other.example", done: "back" } } : b));
+  await says(k, "viewer", { $: "card", id: "s", mon: k.mon as MonId, card: { key: "d", title: "Sign in to other.example", waits: true, folded: false, blocks: other } });
+  await card.nth(1).waitFor();
+  const at = await awake(card.nth(1).getByRole("button", { name: "Open", exact: true }));
+  await card.first().getByRole("button", { name: "Open", exact: true }).dispatchEvent("click");
+  await stands(screen);
+  await open_as_it_leaves(page, screen, at);
+  const opened = page.getByRole("dialog", { name: "other.example" });
+  await opened.waitFor();
+  await page.goBack();
+  await opened.waitFor({ state: "detached" });
+  expect([new URL(page.url()).search, await page.getByRole("dialog").count()]).toEqual(["", 0]);
+  await k.kill();
+});
+
 test.concurrent("a screen opened again while the browser is still on its way back from it opens", async () => {
   const { k, page, screen, card, sheet } = await handed();
   await sheet();
