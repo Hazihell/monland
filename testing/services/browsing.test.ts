@@ -3158,7 +3158,7 @@ function placed(...all: Array<[tag: string, top: number, height: number, words: 
 
 for (const [what, page, high, from, to] of [
   ["a page to approve on another device is cut to its message on a desktop, and on a phone to all of that, with the number to match and not the page's top and end",
-    PLACES + placed(["div", 0, 40, "Bank"], ["h1", 200, 80, "Approve the sign-in on your phone"], ["p", 290, 40, "Tap this number there."], ["div", 420, 40, "42"], ["div", 640, 20, "Contact"]), 170, 200, 460],
+    PLACES + placed(["header", 0, 40, "Bank"], ["h1", 200, 80, "Approve the sign-in on your phone"], ["p", 290, 40, "Tap this number there."], ["div", 420, 40, "42"], ["footer", 640, 20, "Contact"]), 170, 200, 460],
   ["a sign-in with small print is cut to its fields on a desktop, and on a phone to all of that",
     PLACES + placed(["div", 0, 40, "Shop"]) + "<form>" + placed(["input type=password", 200, 40, ""], ["button", 260, 40, "Sign in"], ["div", 320, 60, "By signing in you accept what the shop asks of you."]) + "</form>", 140, 200, 380],
 ] as const) {
@@ -3180,12 +3180,13 @@ for (const [what, page, high, from, to] of [
 
 const ASKS = "<h1>Approve the sign-in</h1><p>Open the app on your phone and tap Yes. Then come back here.</p>";
 const CONTINUE = "<button data-need type=button>Continue</button>";
-const MENU = "<a href='#'>Help</a> <a href='#'>Privacy</a> <a href='#'>Terms</a>";
+const LINKS = "<a href='#'>Help</a> <a href='#'>Privacy</a> <a href='#'>Terms</a>";
+const DOTS = "background:repeating-conic-gradient(#000 0 25%,#fff 0 50%) 0 0/20px 20px";
 
 // where each of these is on the page at a phone's size, as the page itself tells
 async function part_of(body: string): Promise<{ part: { from: number; to: number }; need: { from: number; to: number }; end: number }> {
   let told: number[] = [];
-  const css = "<!doctype html><meta name=viewport content='width=device-width'><style>body{margin:0;font:16px/1.4 sans-serif}main{padding:24px}h1{font-size:24px;margin:16px 0}p{margin:8px 0}button{height:44px}.top,.foot{padding:16px 24px}.foot{margin-top:120px}</style>";
+  const css = "<!doctype html><meta name=viewport content='width=device-width'><style>body{margin:0;font:16px/1.4 sans-serif}main{padding:24px}h1{font-size:24px;margin:16px 0}p{margin:8px 0}button{height:44px}.top,.foot{padding:16px 24px}.foot{margin-top:120px}.far{display:block;margin-top:70px}</style>";
   const script = "<script>const at=(css)=>document.querySelector(css).getBoundingClientRect();addEventListener('resize',()=>{const need=at(document.querySelector('[data-need]')?'[data-need]':'h1');fetch('/at?'+[innerWidth,need.top,need.bottom,at('.foot').top])})</script>";
   const served = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: (req) => {
     const { pathname, search } = new URL(req.url);
@@ -3206,7 +3207,7 @@ async function part_of(body: string): Promise<{ part: { from: number; to: number
   return { part: { from: y * 700, to: (y + h) * 700 }, need: { from, to }, end };
 }
 
-for (const [what, main, foot = "<div class=foot>Help · Privacy · Terms</div>"] of [
+for (const [what, main, foot = "<footer class=foot>" + LINKS + "</footer>"] of [
   ["a number right under the words", "<h1>Approve sign in request</h1><p>Open your Authenticator app, and enter the number shown to sign in.</p><div data-need style='font-size:48px;text-align:center'>42</div><p><a href='#'>I can't use my app right now</a></p>"],
   ["a number far below, drawn", "<h1>Check your phone</h1><p>Open the app on your phone and tap the number below.</p><svg width=200 height=80 style='margin-top:90px;display:block'><text data-need x=60 y=60 font-size=48>42</text></svg>"],
   ["a number of four digits far below", "<h1>Confirm on your phone</h1><p>Open the app on your phone and check that the number is the same.</p><div data-need style='font-size:40px;margin-top:70px'>73 91</div>"],
@@ -3214,16 +3215,33 @@ for (const [what, main, foot = "<div class=foot>Help · Privacy · Terms</div>"]
   ["a button 24 px under", ASKS + "<div style='height:24px'></div>" + CONTINUE],
   ["a button 56 px under", ASKS + "<div style='height:56px'></div>" + CONTINUE],
   ["a button that sends the request, 56 px under", "<h1>Two-step sign-in</h1><p>We ask you to approve this sign-in on your phone.</p><button data-need type=button style='margin-top:56px'>Send the request</button>"],
-  ["one of two links that look like buttons", ASKS + "<div style='margin-top:70px'><a href='#' style='background:#ddd;padding:12px'>No</a> <a data-need href='#' style='border:1px solid;padding:12px'>Yes, it was me</a></div>"],
-  ["a plain link", ASKS + "<p style='margin-top:70px'><a data-need href='#'>I have approved it</a></p>"],
-  ["words that take a press", ASKS + "<div data-need style='margin-top:70px;cursor:pointer'>Send it again</div>"],
-  ["a picture to scan", ASKS + "<canvas data-need width=120 height=120 style='display:block;margin-top:70px'></canvas>"],
-  ["a code with letters and its label", ASKS + "<div data-need style='margin-top:70px'>Your code: K7-42</div>"],
-  ["a web component's button", ASKS + "<x-go style='display:block;margin-top:70px' data-need></x-go><script>document.querySelector('x-go').attachShadow({mode:'open'}).innerHTML='<button>Continue</button>'</script>"],
+  ["a code of letters", ASKS + "<div data-need class=far>WDJB-MJHT</div>"],
+  ["a code of letters with its label", ASKS + "<div data-need class=far>Your code: WDJB-MJHT</div>"],
+  ["a code of three groups of letters", ASKS + "<div data-need class=far>WDJ BMJ HTK</div>"],
+  ["a number within a line", ASKS + "<div data-need class=far>Tap 42</div>"],
+  ["a number under its label in one element", ASKS + "<div data-need class=far>Your number<br>42</div>"],
+  ["a word to match", ASKS + "<div data-need class=far>Falcon</div>"],
+  ["a number in a web component", ASKS + "<x-number data-need class=far></x-number><script>document.querySelector('x-number').attachShadow({mode:'open'}).innerHTML='<b>42</b>'</script>"],
+  ["three links as the ways to confirm", ASKS + "<ul data-need class=far><li><a href='#'>Text message</a></li><li><a href='#'>Phone call</a></li><li><a href='#'>Backup code</a></li></ul>"],
+  ["three numbers as links", ASKS + "<div data-need class=far><a href='#'>17</a> <a href='#'>42</a> <a href='#'>88</a></div>"],
+  ["words with an onclick", ASKS + "<div data-need class=far onclick=1>Send it again</div>"],
+  ["words in what has an onclick", ASKS + "<div class=far onclick=1><span data-need>Send it again</span></div>"],
+  ["words with a listener", ASKS + "<div data-need class=far>Send it again</div><script>document.querySelector('[data-need]').addEventListener('click',()=>{})</script>"],
+  ["words that say they are a link", ASKS + "<div data-need class=far role=link tabindex=0>Send it again</div>"],
+  ["a choice and its label", ASKS + "<div data-need class=far><input type=radio id=sms><label for=sms>Text me instead</label></div>"],
+  ["a form's button", ASKS + "<form class=far><input data-need type=submit value=Continue></form>"],
+  ["three links in a sentence", ASKS + "<p data-need class=far>You can <a href='#'>send it again</a>, <a href='#'>get a call</a> or <a href='#'>use a code</a>.</p>"],
+  ["a picture to scan", ASKS + "<img data-need class=far width=120 height=120 src=\"data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg'/>\">"],
+  ["a frame with a picture to scan", ASKS + "<iframe data-need class=far width=120 height=120 srcdoc='<canvas></canvas>'></iframe>"],
+  ["a background to scan", ASKS + "<div data-need class=far style='width:120px;height:120px;" + DOTS + "'></div>"],
+  ["a background to scan with a logo on it", ASKS + "<div data-need class=far style='width:120px;height:120px;" + DOTS + "'><i style='display:block;width:20px;height:20px;translate:50px 50px;background:#fff'></i></div>"],
+  ["a table to scan", ASKS + "<table data-need class=far cellspacing=0>" + ("<tr>" + "<td style='width:12px;height:12px;padding:0;background:#000'></td>".repeat(8) + "</tr>").repeat(8) + "</table>"],
+  ["words beside the message in no element of their own", "<div data-need>" + ASKS + "<br><br><br><br>WDJB-MJHT</div>"],
+  ["a number above the message", "<div data-need style='font-size:48px;margin-bottom:60px'>42</div>" + ASKS],
   ["a button in the bar at the page's end", ASKS, "<footer class=foot>" + CONTINUE + "</footer>"],
 ] as const) {
   test.concurrent("a phone's part of a page to approve elsewhere has all of " + what, async () => {
-    const { part, need } = await part_of("<div class=top>Example ID</div><main>" + main + "</main>" + foot);
+    const { part, need } = await part_of("<header class=top>Example ID</header><main>" + main + "</main>" + foot);
     expect(need.to).toBeGreaterThan(need.from);
     expect(part.from).toBeLessThanOrEqual(need.from);
     expect(part.to).toBeGreaterThanOrEqual(need.to);
@@ -3231,10 +3249,9 @@ for (const [what, main, foot = "<div class=foot>Help · Privacy · Terms</div>"]
 }
 
 for (const [what, top, foot] of [
-  ["its menu and its basket's number", "<header class=top><button>Menu</button> <span>3</span></header>", "<div class=foot>Contact</div>"],
-  ["links in a row", "<nav class=top>" + MENU + "</nav>", "<div class=foot><ul><li><a href='#'>Help</a></li><li><a href='#'>Privacy</a></li><li><a href='#'>Terms</a></li></ul></div>"],
-  ["the year and a phone number", "<div class=top>Bank</div>", "<div class=foot><div>© 2026 Bank</div><div>0800 123 4567</div></div>"],
-  ["the year alone and a badge", "<div class=top>Bank</div>", "<footer class=foot>© <span>2026</span> <img width=60 height=60 src=\"data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg'/>\"> <a href='#'>Help</a></footer>"],
+  ["its menu and its basket's number", "<header class=top><button>Menu</button> <span>3</span></header>", "<footer class=foot>Contact</footer>"],
+  ["links in a row", "<nav class=top>" + LINKS + "</nav>", "<nav class=foot><ul><li>" + LINKS + "</li></ul></nav>"],
+  ["the year, a phone number and a badge", "<div class=top role=banner>Bank</div>", "<div class=foot role=contentinfo><div>© 2026 Bank</div><div>0800 123 4567</div><img width=60 height=60 src=\"data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg'/>\"></div>"],
 ] as const) {
   test.concurrent("a phone's part of a page to approve elsewhere leaves out what is the site's own: " + what, async () => {
     const { part, need, end } = await part_of(top + "<main style='padding-top:80px'>" + ASKS + "</main>" + foot);
@@ -3243,6 +3260,19 @@ for (const [what, top, foot] of [
     expect(part.to).toBeLessThan(end);
   });
 }
+
+test.concurrent("a page with a field has no part to approve elsewhere, whatever its words", async () => {
+  const served = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response("<!doctype html><meta name=viewport content='width=device-width'>" + ASKS + "<input aria-label=Search>", { headers: { "content-type": "text/html" } }) });
+  await using b = await Browser.up();
+  await b.call("open", { url: served.url.href });
+  await b.call("hand_over", { why: "Do it." });
+  await b.sees();
+  b.send({ $: "size", card: b.card().key, size: { width: 390, height: 700 } });
+  await until("the page at a phone's size", () => b.live().height === 700);
+  await Bun.sleep(1000);
+  expect(b.live().screen?.part).toBeUndefined();
+  await served.stop(true);
+});
 
 test.concurrent("the part a phone shows stands still by an icon that turns and a line that comes and goes, and is less once the line stays away", async () => {
   const stirs = "<i style='position:absolute;left:0;top:200px;width:48px;height:48px;animation:turn 1.2s linear infinite'>↻</i><div id=line style='position:absolute;top:250px'></div><style>@keyframes turn{to{rotate:360deg}}</style><button type=button style='top:170px;height:20px' onclick='ends()'>End</button>";

@@ -522,6 +522,37 @@ async function box_of(what: Locator): Promise<{ x: number; y: number; width: num
   return await what.boundingBox({ timeout: 1000 }).catch(() => null) ?? { x: 0, y: 0, width: 0, height: 0 };
 }
 
+const APPROVE = "<main style='padding:24px'><h1 id=words>Open the app\n on your phone</h1><p>Then enter this code there.</p><div style='margin-top:70px;font-size:32px'>WDJB-MJHT</div></main>";
+
+for (const [what, body] of [
+  ["a short page", APPROVE],
+  ["a tall page", APPROVE + "<p style='height:1500px'>How it works</p>"],
+  ["a tall page with a drawing over its message", "<div style='height:640px;background:#cde'></div>" + APPROVE + "<p style='height:1500px'>How it works</p>"],
+  ["a page with its message at its end", "<div style='height:640px;background:#cde'></div><main style='padding:24px'><h1 id=words>Open the app on your phone</h1><p>Then come back here.</p></main>"],
+  ["a page with its message under the first screen", "<div style='height:1200px;background:#cde'></div>" + APPROVE + "<p style='height:1500px'>How it works</p>"],
+  ["a page with a chat bubble", APPROVE + "<div style='position:fixed;right:16px;bottom:16px;width:56px;height:56px;background:#26c'></div>"],
+  ["a page with a cookie bar", APPROVE + "<div style='position:fixed;left:0;right:0;bottom:0;padding:16px;background:#eee'>We use cookies.<button>Fine</button></div>"],
+] as const) {
+  test.concurrent("the sheet opens with an approval's message in view: " + what, async () => {
+    const site = tells(body + "<script>const told=()=>{const r=words.getBoundingClientRect();tell('words '+[innerWidth,r.top,r.bottom])};addEventListener('resize',told);addEventListener('scroll',told)</script>");
+    const { k, screen, sheet } = await given(site.at);
+    await sheet();
+    const img = screen.locator("img");
+    await img.waitFor();
+    await until("the page at a phone's size", () => site.did.some((did) => did.startsWith("words 390,")));
+    await Bun.sleep(4000);
+    const [, top, bottom] = site.did.findLast((did) => did.startsWith("words "))?.slice(6).split(",").map(Number) ?? [];
+    const [from, to] = await img.evaluate((el) => {
+      const [all, seen] = [el, el.parentElement?.parentElement ?? el].map((x) => x.getBoundingClientRect());
+      return [seen.top - all.top, seen.bottom - all.top].map((y) => (y * 390) / all.width);
+    });
+    expect(from).toBeLessThanOrEqual(top);
+    expect(to).toBeGreaterThanOrEqual(bottom);
+    await k.kill();
+    await site.stop();
+  }, 60000);
+}
+
 const PUZZLE = "<div style='width:900px;height:1px'></div><div class=captcha style='position:absolute;left:45px;top:500px;width:300px;height:180px;background:#eee'><h2 style='margin:0;padding:10px;height:60px'>Slide to complete the puzzle</h2><div id=knob style='position:absolute;left:4px;bottom:8px;width:48px;height:40px;background:#26c;touch-action:none'></div></div><script>"
   + "addEventListener('scrollend',()=>tell('at '+Math.round(scrollX/20)*20));let from=null;knob.onmousedown=e=>{from=e.clientX};onmousemove=e=>{if(from!==null)knob.style.left=4+Math.max(0,Math.min(240,e.clientX-from))+'px'};onmouseup=()=>{tell('knob '+Math.round(parseFloat(knob.style.left)/20));from=null}</script>";
 

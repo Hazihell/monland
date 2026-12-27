@@ -78,12 +78,8 @@ function injected(): World {
   const NO_CODE = /zip|postal|post-?code|promo|coupon|discount|voucher|gift|country|area|card|cvv|cvc|invite|referral/i;
   const OTHER_CODE = /\b(postal|post|country|area|card|gift|promo|discount|qr|project|cost|item|product|job|(?<!one[- ]?)time|pay|task|charge|department|activity)[-_ ]?(codes?|numbers?)\b(?![^/]{0,20}\b(app|phone|authenticator|text|message|sms|e-?mail)\b)/gi;
   const APPROVE = /passkey|security key|two[- ]?(factor|step)|(approve|confirm|tap|check|open)\b.{0,60}\b(phone|device|authenticator|app)\b/i;
-  // up to eight digits: "42", "73 91", "Code: K7-42", but no phone number
-  const TO_MATCH = /^\s*([^\d:]{1,20}:\s*)?(?=(\D*\d){1,8}\D*$)[A-Z\d]{1,4}([\s-]?[A-Z\d]{1,4}){0,3}\s*$/;
-  const PICTURE = "img,svg,canvas,iframe,video";
-  const LOGO = 40;
   const SITES_FRAME = "nav,[role=navigation],[role=banner],[role=contentinfo],:is(header,footer):not(:is(main,article,section,form,dialog,[role=dialog]) *)";
-  const ONE_MESSAGE = 40;
+  const LEAD = 1 / 3;
   const SOLVED = "[name$='captcha-response'],[name='cf-turnstile-response']";
   const NO_LABEL = "Field";
   const NOT_TYPED = ["button", "submit", "image", "reset", "checkbox", "radio", "range", "color", "file", "hidden"];
@@ -133,6 +129,7 @@ function injected(): World {
   let [looked_at, looked_before, look_took] = [0, 0, 0];
   let group: Element | null = null;
   let captchas: Element[] = [];
+  let approvals: Element[] = [];
   const named = new WeakMap<Element, string>();
   let marked_at: Element | null = null;
   let rows = new Set<Element>();
@@ -346,6 +343,7 @@ function injected(): World {
     return [
       ...(field === undefined ? [] : [{ ask: named.get(field) ?? "", el: field }]),
       ...captchas.slice(0, 1).map((el) => ({ ask: "captcha", el })),
+      ...approvals.slice(0, 1).map((el) => ({ ask: "approval", el })),
     ];
   };
 
@@ -395,57 +393,24 @@ function injected(): World {
     const parts = [...outer.querySelectorAll(DRAWN)].filter(seen);
     return parts.length === 0 ? rect(outer.getBoundingClientRect()) : joined(parts);
   };
-  const all_drawn = (outer: Element): Element[] => {
-    const says = (el: Element) => [...el.childNodes].some((x) => x instanceof Text && x.data.trim() !== "");
-    return [...outer.querySelectorAll("*")].filter((el) => (el.matches(DRAWN) || says(el)) && seen(el));
-  };
+  const says = (el: Element): boolean => [...el.childNodes].some((x) => x instanceof Text && x.data.trim() !== "");
   const all_drawn_in = (outer: Element): Rect => {
-    const parts = all_drawn(outer);
+    const parts = [...outer.querySelectorAll("*")].filter((el) => (el.matches(DRAWN) || says(el)) && seen(el));
     return parts.length === 0 ? rect(outer.getBoundingClientRect()) : joined(parts);
   };
-  const in_menu = (link: Element): boolean => {
-    const letters = (el: Element) => el.textContent.replace(/[^\p{L}\d]/gu, "");
-    let at = link;
-    while (at.parentElement !== null && letters(at.parentElement) === letters(link)) {
-      at = at.parentElement;
-    }
-    const links = [...at.parentElement?.querySelectorAll("a") ?? []];
-    return links.length >= 3 && links.map(letters).join("") === letters(at.parentElement ?? at);
+  const approvals_in = (page: Element): Element[] => {
+    const matching = [...page.querySelectorAll("*")].filter((el) => APPROVE.test(el.textContent.replace(/\s+/g, " ")) && seen(el));
+    return matching.filter((el) => !matching.some((x) => x !== el && el.contains(x)));
   };
-  const looks_pressed = (el: Element): boolean => {
-    const { backgroundColor, backgroundImage, borderTopWidth } = getComputedStyle(el);
-    return !/^rgba\(.*, 0\)$/.test(backgroundColor) || backgroundImage !== "none" || borderTopWidth !== "0px";
-  };
-  // what the user may have to press, read or scan: whatever isn't surely the site's own
-  const may_be_needed = (el: Element, asks: Element[]): boolean => {
-    const [frame, link] = [el.closest(SITES_FRAME), el.closest("a")];
-    const in_frame = frame !== null && !asks.some((x) => frame.contains(x));
-    if (in_frame && frame.getBoundingClientRect().bottom <= joined(asks).y) {
-      return false;
-    }
-    if (el.closest(PRESS) !== null || (link !== null && [link, el].some(looks_pressed))) {
-      return true;
-    }
-    const { width, height } = el.getBoundingClientRect();
-    return !in_frame && (link !== null ? !in_menu(link) : getComputedStyle(el).cursor === "pointer" || el.matches("[onclick]") || TO_MATCH.test(el.textContent) || (el.matches(PICTURE) && Math.min(width, height) >= LOGO));
-  };
-  const approval_in = (page: Element): Rect => {
-    const matching = [...page.querySelectorAll("*")].filter((el) => APPROVE.test(el.textContent) && seen(el));
-    const asks = matching.filter((el) => !matching.some((x) => x !== el && el.contains(x)));
-    if (asks.length === 0) {
-      return all_drawn_in(page);
-    }
-    const parts = [...new Set([...all_drawn(page), ...all(PRESS + "," + PICTURE).filter(seen)])];
-    const message = new Set([...asks, ...parts.filter((el) => may_be_needed(el, asks))]);
-    for (let size = 0; size !== message.size;) {
-      size = message.size;
-      const { x, y, w, h } = joined([...message]);
-      parts.filter((el) => {
-        const r = el.getBoundingClientRect();
-        return r.left <= x + w + ONE_MESSAGE && r.right >= x - ONE_MESSAGE && r.top <= y + h + ONE_MESSAGE && r.bottom >= y - ONE_MESSAGE;
-      }).forEach((el) => message.add(el));
-    }
-    return joined([...message]);
+  // whatever isn't surely the site's own may be what the user needs
+  const approval_in = (page: Element, asks: Element[]): Rect => {
+    const { top } = (asks.at(0) ?? page).getBoundingClientRect();
+    const sites = all(SITES_FRAME).filter((el) => !asks.some((x) => el.contains(x)) && (el.querySelector(PRESS) === null || el.getBoundingClientRect().bottom <= top));
+    const only_holds = (el: Element) => !says(el) && [...asks, ...sites].some((x) => x !== el && holds(el, x));
+    const { x, y, w, h } = joined([asks.at(0) ?? page, ...all("*").filter((el) => seen(el) && !only_holds(el) && !sites.some((x) => holds(x, el)))]);
+    // the message is in view as the sheet opens, whatever stands above it
+    const from = Math.max(y, top - innerHeight * LEAD);
+    return { x, y: from, w, h: y + h - from };
   };
 
   const record = (frame_began = performance.now()): void => {
@@ -692,8 +657,10 @@ function injected(): World {
       captchas.map((el) => rect(el.getBoundingClientRect())).forEach((r) => needs.push({ kind: "captcha", rect: r, all: r }));
       group ??= captchas.at(0) ?? null;
       const text = window === top && needs.length === 0 && inputs.length === 0 ? document.body?.innerText ?? "" : "";
-      if (text.length < 1500 && APPROVE.test(text)) {
-        needs.push({ kind: "approval", rect: drawn_in(document.body), all: approval_in(document.body) });
+      const approves = text.length < 1500 && APPROVE.test(text);
+      approvals = approves ? approvals_in(document.body) : [];
+      if (approves) {
+        needs.push({ kind: "approval", rect: drawn_in(document.body), all: approval_in(document.body, approvals) });
       }
       const signs_in = needs.length > 0 ? undefined : inputs.find((el) => (kind_of(el) === "email" || (el.getAttribute("autocomplete") ?? "").includes("username")) && SIGN_IN.test([location.pathname, document.title, words_in(form_around([el]))].join(" / ")));
       const before = new Set(touch);
