@@ -24,7 +24,7 @@ Monland sends (ignore what you don't know):
 - `settings { settings, saved, user }`: the user changed them, removed a saved secret, or has another language or time zone.
 - `call { id, tool, input, mon, submon?, folders, until? }`, answered with `result`; tool: a command's or an app call's name too; until: only for those two, the time to answer it by, in ms since 1970; folders: the mon's own on this computer, its scratch folder, which its submons share, and the files of its chat; `cancel { id }`: that call is off.
 - `act { card, action, values, press? }`: a button on a card was pressed; press is an id of this one press, for `screen`. `next { card }`: someone waits for its live picture, newer than the last you sent: send one `frame` as soon as there is one. `input { card, n, inputs }`: what the user did on frame n, in order; drop it if the page has moved since. `size { card, size: { width, height } }`: a phone fills its screen with the live picture and has this much room for it, so draw it in that shape; size null: no longer.
-- `answer { id, ok, value?, why? }`: to a request of yours.
+- `answer { id, ok, value?, uses?, why? }`: to a request of yours.
 - `ping`, `stop { why }`: you have 5 seconds.
 
 You send:
@@ -37,6 +37,7 @@ You send:
   - `card { id, mon, card }`: show a card in the mon's chat, or change the one with its key. `uncard { id, card, why? }`: take it away; why: a line for the user who has it open on a phone's whole screen, none when they ended it. Your cards go when your process ends: show them again after `hello` if they still matter, with the keys they had: a phone that had one open opens it again.
   - `ask { id, mon, call?, for, text, scope }`: ask the user before you do anything with a password, money, or that sends something, if the tool didn't ask already. ok is the user's yes. scope: what an "always" would hold for, such as a site. call: the call it is for, if any: the question ends with it, and its timeout stands still meanwhile.
   - `save { id, name, value, guarded }`: keep a secret, encrypted. `read { id, name, mon, call?, why }`: get it back as `value`; a guarded one asks the user first: keep passwords guarded. `forget { id, name }`.
+  - `usage { id }`: what each mon and submon uses now, as `uses` (topic background has its fields); null where the computer can't tell.
 - `frame { card, n, type, data }`: a card's live picture (image/jpeg, image/png or image/webp, in base64), n one more each time. One for each `next`, the first at once.
 
 A card: `{ key, title, waits?, folded?, blocks }`; waits: true when it needs the user, who is notified; folded: true for one the user may want but needn't see, which is a line with its title until they open it, and asks for its live picture only then. At most 10 cards of 64 KB in a chat. Its blocks:

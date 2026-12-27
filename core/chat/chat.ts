@@ -34,6 +34,7 @@ import { err_stack, err_why } from "../../lib/err.ts";
 import { delivery_read, delivery_relayed, delivery_text, type Delivery } from "../../lib/delivery.ts";
 import { Wire } from "../../protocol/hold.ts";
 import { DATA_DIR } from "../../lib/env.ts";
+export { MonTurn } from "./mon-turn.ts";
 export { TurnCalls } from "./turn-calls.ts";
 
 const TURN = "the main turn";

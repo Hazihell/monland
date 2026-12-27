@@ -1,4 +1,4 @@
-import { Link } from "@tanstack/react-router";
+import { Link, useRouter } from "@tanstack/react-router";
 import * as Cva from "class-variance-authority";
 import * as Cn from "cn";
 import * as React from "react";
@@ -7,6 +7,7 @@ import * as JsxRuntime from "react/jsx-runtime";
 import * as ReactDom from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { create } from "zustand";
+import { MON_ID, SUBMON_ID } from "../../lib/ids.ts";
 import type { AddonId, AddonRow, Piece, Place, SHARED } from "../../protocol/addon.ts";
 import { api, failure, posting } from "./api.ts";
 import { Back } from "./Back.tsx";
@@ -15,7 +16,7 @@ import { DropdownMenuItem, DropdownMenuSeparator, Item, Separator, Spinner } fro
 import { useMonland } from "./monland.ts";
 import { useHold } from "./Pages.tsx";
 
-type Api = { call: (name: string, input?: Record<string, unknown>) => Promise<string> };
+type Api = { call: (name: string, input?: Record<string, unknown>) => Promise<string>; open: (to: { mon: string; submon?: string }) => void };
 type Module = { css: string; Menu?: ComponentType<{ monland: Api }>; Page?: ComponentType<{ monland: Api }> };
 
 type Name = (typeof SHARED)[number];
@@ -90,20 +91,29 @@ export function usePieces(place: Place): Piece[] {
   return pieces;
 }
 
+const IDS = { mon: new RegExp("^" + MON_ID + "$"), submon: new RegExp("^" + SUBMON_ID + "$") };
+
 const EXPORT = { menu: "Menu", page: "Page" } as const;
 
 export function Drawn({ piece, place, mon, wait = null, fallback = null, frame = (drawn) => drawn }: { piece: Piece; place: Place; mon: string; wait?: ReactNode; fallback?: ReactNode; frame?: (drawn: ReactNode) => ReactNode }): ReactNode {
   const loaded = useLoaded((s) => s[piece.addon]);
   const [crashed, setCrashed] = useState<typeof loaded>(undefined);
   const at = piece.src.replace(/\/piece\/.*/, "");
-  const monland = useMemo((): Api => ({ call: async (name, input = {}) => {
+  // none in a preview
+  const router = useRouter({ warn: false }) as ReturnType<typeof useRouter> | undefined;
+  const monland = useMemo((): Api => ({ open: (to) => {
+    if (!IDS.mon.test(to.mon) || (to.submon !== undefined && !IDS.submon.test(to.submon))) {
+      throw new Error("open takes the ids of a mon and of a submon of its.");
+    }
+    void (to.submon === undefined ? router?.navigate({ to: "/m/$mon", params: { mon: to.mon } }) : router?.navigate({ to: "/m/$mon/s/$submon", params: { mon: to.mon, submon: to.submon } }));
+  }, call: async (name, input = {}) => {
     const [, , kind, id] = at.split("/");
     const got = await api(kind === "previews" ? "/api/previews/:id/call" : "/api/addons/:id/call", { id, init: posting({ mon, name, input }) });
     if (!got.ok) {
       throw new Error(failure(got));
     }
     return got.data.text;
-  } }), [at, mon]);
+  } }), [at, mon, router]);
   if (loaded === undefined) {
     return wait;
   }

@@ -690,7 +690,7 @@ function read(file: string): string | null {
 // it, as in a container) as a detached process kept track of by a file of
 // its pid and birth in dir, its output in a log beside it. Which one a unit
 // is, is told by that file, so units started either way are both found again.
-type Unit = { name: string; dir: string };
+export type Unit = { name: string; dir: string };
 
 // a detached unit's own variable: its name (an addon's: its folder),
 // which it and all it starts carry, as a systemd unit's processes are in its
@@ -813,10 +813,8 @@ const BOOT = read("/proc/sys/kernel/random/boot_id")?.trim() ?? "";
 // none runs (a zombie doesn't, nor one that is exiting)
 function birth_of(pid: number): string | null {
   const stat = read("/proc/" + pid + "/stat");
-  // the fields after the name: state is the 3rd of stat's, the kernel's flags
-  // the 9th, the start the 22nd
-  const f = stat?.slice(stat.lastIndexOf(")") + 2).split(" ") ?? ["Z"];
-  return f[0] === "Z" || (Number(f[6]) & PF_EXITING) !== 0 ? null : f[19] + " " + BOOT;
+  const s = stat === null ? null : stat_read(stat);
+  return s === null || s.state === "Z" || (s.flags & PF_EXITING) !== 0 ? null : s.start + " " + BOOT;
 }
 
 // the detached unit a process that runs is of (so not one that took the id
@@ -837,8 +835,8 @@ function marked(pid: number, name: string): boolean {
   return mark_of(pid) === name;
 }
 
-function running_pids(): number[] {
-  return fs.readdirSync("/proc").filter((d) => /^\d+$/.test(d)).map(Number);
+export function running_pids(proc = "/proc"): number[] {
+  return fs.readdirSync(proc).filter((d) => /^\d+$/.test(d)).map(Number);
 }
 
 // every process of the unit's but this one, signalled
@@ -857,10 +855,10 @@ export function sweep(name: string, signal: "SIGTERM" | "SIGKILL"): void {
 // drop); CPU time in µs, by counter: a systemd unit's cgroup counts all
 // its processes ever had in one, a detached unit's each process that runs
 // (by its pid and start) its own, as one that ends takes its time with it
-type Reading = { memory: number; cpu: Map<string, number> };
+export type Reading = { memory: number; cpu: Map<string, number> };
 
 // the clock ticks per second /proc counts in (USER_HZ): 100 on x86 and ARM
-const HZ = 100;
+export const HZ = 100;
 
 // where cgroups are: cgroup v2's hierarchy, or on a host that still mounts
 // v1, its unified one or systemd's own
@@ -877,13 +875,11 @@ const AGAIN = 30e3;
 // found in one pass over /proc
 export function readings(units: Unit[]): Map<string, Reading> {
   const out = new Map<string, Reading>();
-  const names = new Set(units.map((u) => u.name));
-  for (const known of [CGROUPS, MISSED]) {
-    [...known.keys()].filter((n) => !names.has(n)).forEach((n) => known.delete(n));
-  }
+  CGROUPS.forEach((dir, name) => fs.existsSync(dir) || CGROUPS.delete(name));
+  MISSED.forEach((at, name) => Date.now() - at < AGAIN || MISSED.delete(name));
   const detached = new Set<string>();
   for (const u of units) {
-    if (kind(u) === DETACHED) {
+    if (!in_cgroup(u)) {
       detached.add(u.name);
       continue;
     }
@@ -904,6 +900,16 @@ export function readings(units: Unit[]): Map<string, Reading> {
     theirs.forEach((list, name) => out.set(name, procs_reading(list)));
   }
   return out;
+}
+
+export function in_cgroup(u: Unit): boolean {
+  return kind(u) === SYSTEMD_UNIT;
+}
+
+// the processes a systemd unit's reading counts
+export function unit_pids(u: Unit): number[] {
+  const dir = cgroup(u.name);
+  return dir === null ? [] : cgroup_pids(dir);
 }
 
 // the CPU time spent between two readings' counters: what each grew, one
@@ -971,12 +977,26 @@ function procs_reading(list: number[]): Reading {
     if (stat === null || status === null) {
       continue;
     }
-    // the fields after the name: state is the 3rd of stat's, utime the 14th
-    const f = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
-    out.cpu.set(pid + "@" + f[19], ((Number(f[11]) + Number(f[12])) * 1e6) / HZ);
-    out.memory += ["RssAnon", "RssShmem"].reduce((n, k) => n + Number(new RegExp("^" + k + ":\\s+(\\d+) kB", "m").exec(status)?.[1] ?? 0) * 1024, 0);
+    const { start, cpu } = stat_read(stat);
+    out.cpu.set(pid + "@" + start, cpu);
+    out.memory += status_memory(status);
   }
   return out;
+}
+
+export type Stat = { state: string; parent: number; flags: number; start: string; cpu: number; reaped: number };
+
+// a process' stat; cpu: its own CPU time in µs, reaped: that of its ended
+// children, once it waited for them
+export function stat_read(stat: string): Stat {
+  // the fields after the name, which start with the 3rd
+  const f = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
+  const time = (at: number) => ((Number(f[at]) + Number(f[at + 1])) * 1e6) / HZ;
+  return { state: f[0], parent: Number(f[1]), flags: Number(f[6]), start: f[19], cpu: time(11), reaped: time(13) };
+}
+
+export function status_memory(status: string): number {
+  return ["RssAnon", "RssShmem"].reduce((n, k) => n + Number(new RegExp("^" + k + ":\\s+(\\d+) kB", "m").exec(status)?.[1] ?? 0) * 1024, 0);
 }
 
 export function run(cmd: string[], env: Record<string, string> = {}): { code: number; out: string; err: string } {

@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { cores_of, figures, on_for, size } from "../../addons/this-pc/words.ts";
+import { cores_of, figures, on_for, size, top, uses } from "../../addons/this-pc/words.ts";
+import { mon_id } from "../ids.ts";
 
 const READING = { on: 0, threads: 12, cores: 6, temp: 63.4, cpu: 0.756, memory: { total: 1000, free: 540 }, disk: { total: 1100, used: 360, free: 640 } };
 
@@ -27,4 +28,15 @@ test("the time on is told by its two largest parts", () => {
 
 test("the processor is told by its cores and threads, by its cores alone when each runs one thread, and by its threads when its cores aren't known or can't be so many", () => {
   expect([[6, 12], [4, 4], [null, 12], [1, 2], [1, 1], [null, 1], [6, 2]].map(([cores, threads]) => cores_of({ cores, threads: threads ?? 0 }))).toEqual(["6 cores, 12 threads", "4 cores", "12 threads", "1 core, 2 threads", "1 core", "1 thread", "2 threads"]);
+});
+
+test("the three that use the CPU most come first to last, those at rest left out", () => {
+  const using = (all: Array<[string, number]>) => top(all.map(([name, cpu]) => ({ mon: mon_id("m"), name, mon_name: "M", cpu, memory: 1 }))).map((x) => x.name);
+  expect(using([["a", 0.03], ["b", 0.41], ["c", 0], ["d", 0.12], ["e", 0.02]])).toEqual(["b", "d", "a"]);
+  expect(using([["a", 0], ["b", 0.0004]])).toEqual(["b"]);
+  expect(using([["a", 0]])).toEqual([]);
+});
+
+test("what one uses is a whole percent and its memory, and never 0% or 0.0 GB while it uses some", () => {
+  expect([[0.41, 2.1], [0.004, 0.62], [1, 12], [0.03, 0.01]].map(([cpu, gb]) => uses({ cpu, memory: gb * 2 ** 30 }))).toEqual(["41% CPU · 2.1 GB", "<1% CPU · 0.6 GB", "100% CPU · 12.0 GB", "3% CPU · <0.1 GB"]);
 });

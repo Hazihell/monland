@@ -46,7 +46,13 @@ export type Out = string | { text: string; fail?: boolean; imgs?: Array<Image | 
 export type To = { mon: string; submon?: string; id?: string };
 export type Call = To & { id: string; folders: string[]; stop: AbortSignal };
 
-export type Piece = { monland: { call: (name: string, input?: Record<string, unknown>) => Promise<string> } };
+// open: a mon's chat, or one of its submons
+export type Piece = { monland: { call: (name: string, input?: Record<string, unknown>) => Promise<string>; open: (to: To) => void } };
+
+// what a mon, its submons left out, or a submon uses of the server's computer;
+// name: its own, mon_name: its mon's; cpu: a fraction of the whole computer's;
+// memory: in bytes
+export type Use = { mon: string; submon?: string; name: string; mon_name: string; cpu: number; memory: number };
 
 // a tool's, a command's or an app call's; never: each names the type of its own input, as addon.json has it
 type Tool = (input: never, call: Call) => Out | Promise<Out>;
@@ -67,7 +73,7 @@ export type CardDoes = {
 };
 
 type Known = { settings: Record<string, Value>; saved: string[]; user: { languages: string[]; zone: string } };
-type Answer = { id: string; ok: boolean; value?: string; why?: string };
+type Answer = { id: string; ok: boolean; value?: string; uses?: Use[] | null; why?: string };
 type Heard =
   | Known & { $: "hello" | "settings" }
   | { $: "call"; id: string; tool: string; input: Record<string, unknown>; mon: string; submon?: string; folders: string[] }
@@ -135,12 +141,18 @@ export async function save(name: string, value: string, guarded = true): Promise
 }
 
 export async function read(to: To, name: string, why: string): Promise<string> {
-  return await request({ $: "read", mon: to.mon, call: to.id, name, why });
+  return (await request({ $: "read", mon: to.mon, call: to.id, name, why })).value ?? "";
 }
 
 export async function forget(name: string): Promise<void> {
   await request({ $: "forget", name });
   saved = saved.filter((x) => x !== name);
+}
+
+// each mon and submon that has something running, in no order; null: this
+// computer doesn't tell
+export async function usage(): Promise<Use[] | null> {
+  return (await request({ $: "usage" })).uses ?? null;
 }
 
 export function notice(text: string | null): void {
@@ -152,10 +164,10 @@ function send(msg: object): void {
   process.stdout.write("\n" + JSON.stringify(msg) + "\n");
 }
 
-function request(msg: object): Promise<string> {
+function request(msg: object): Promise<Answer> {
   const id = crypto.randomUUID();
-  const { promise, resolve, reject } = Promise.withResolvers<string>();
-  ASKED.set(id, ({ ok, value, why }) => (ok ? resolve(value ?? "") : reject(new Error(why))));
+  const { promise, resolve, reject } = Promise.withResolvers<Answer>();
+  ASKED.set(id, (answer) => (answer.ok ? resolve(answer) : reject(new Error(answer.why))));
   send({ ...msg, id });
   return promise;
 }

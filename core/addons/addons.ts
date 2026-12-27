@@ -16,7 +16,7 @@ import { err_why } from "../../lib/err.ts";
 import type { MonId } from "../../lib/ids.ts";
 import type { Api, Waiting } from "../../protocol/app.ts";
 import type { Out } from "../../protocol/model.ts";
-import { COMMAND_S, field_wrong, INPUTS, LATE_EXIT, PRESS, SIZE, type AddonId, type AddonRow, type EndedCard, type Field, type Piece, type SettingShown, type ToAddon, type Value } from "../../protocol/addon.ts";
+import { COMMAND_S, field_wrong, INPUTS, LATE_EXIT, PRESS, SIZE, type AddonId, type AddonRow, type EndedCard, type Field, type Piece, type SettingShown, type ToAddon, type Use, type Value } from "../../protocol/addon.ts";
 import { Asks } from "./asks.ts";
 import { Cards } from "./cards.ts";
 import { Folder, type Copied } from "./folder.ts";
@@ -53,6 +53,7 @@ const KEEPING = new WeakMap<Program, Group>();
 
 let VAULT = Vault.on();
 let PORT = 0;
+let USES: () => Promise<Use[] | null> = () => Promise.resolve(null);
 let ADDED: ToolDef[] = [];
 
 const in_turn = turns();
@@ -160,8 +161,9 @@ async function piece_ran(tools: Tools, p: Program, { mon, name, input }: { mon: 
 
 export namespace Addons {
 
-  export async function boot(tools: Tools, port: number): Promise<void> {
+  export async function boot(tools: Tools, port: number, uses: () => Promise<Use[] | null>): Promise<void> {
     PORT = port;
+    USES = uses;
     VAULT = Vault.on();
     Locale.on_change(() => ALL.forEach((p) => void tell_settings(p)));
     for (const addon of await Store.all()) {
@@ -612,6 +614,9 @@ async function hear(tools: Tools, p: Program, msg: Said, over: AbortSignal, send
     }
     case "forget":
       send(answer(msg.id, await forget(p, msg.name)));
+      return;
+    case "usage":
+      send({ $: "answer", id: msg.id, ok: true, uses: await USES() });
       return;
   }
 }

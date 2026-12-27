@@ -1,9 +1,10 @@
 import { cn } from "cn";
 import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import type { Reading } from "./measure.ts";
-import { cores_of, figures, on_for, size, type Figure, type Figures } from "./words.ts";
+import type { Use } from "../../protocol/addon.ts";
+import { cores_of, figures, on_for, size, top, uses, type Figure, type Figures } from "./words.ts";
 
-type Piece = { monland: { call: (name: string) => Promise<string> } };
+type Piece = { monland: { call: (name: string, input?: Record<string, unknown>) => Promise<string>; open: (to: Use) => void } };
 
 const EVERY_MS = 2000;
 const BAR_FULL_AT = 95;
@@ -17,7 +18,8 @@ const COLUMNS: Array<{ key: keyof Figures; label: string; unit: string }> = [
 
 const LAST = "monland.this-pc.columns";
 
-function useNow(monland: Piece["monland"]): { box: RefObject<HTMLDivElement | null>; now: Reading | null; why: string | null } {
+// mons: with what each of them uses
+function useNow(monland: Piece["monland"], mons = false): { box: RefObject<HTMLDivElement | null>; now: Reading | null; why: string | null } {
   const box = useRef<HTMLDivElement>(null);
   const [got, set] = useState<{ now: Reading | null; why: string | null }>({ now: null, why: null });
   useEffect(() => {
@@ -30,7 +32,7 @@ function useNow(monland: Piece["monland"]): { box: RefObject<HTMLDivElement | nu
       }
       asking = true;
       try {
-        const now: unknown = JSON.parse(await monland.call("now"));
+        const now: unknown = JSON.parse(await monland.call("now", mons ? { mons } : {}));
         set({ now: now as Reading, why: null });
       } catch (err) {
         set({ now: null, why: err instanceof Error ? err.message : String(err) });
@@ -51,7 +53,7 @@ function useNow(monland: Piece["monland"]): { box: RefObject<HTMLDivElement | nu
       seen.disconnect();
       document.removeEventListener("visibilitychange", again);
     };
-  }, [monland]);
+  }, [monland, mons]);
   return { box, ...got };
 }
 
@@ -89,7 +91,7 @@ export function Menu({ monland }: Piece): ReactNode {
 }
 
 export function Page({ monland }: Piece): ReactNode {
-  const { box, now, why } = useNow(monland);
+  const { box, now, why } = useNow(monland, true);
   const all = now === null ? null : figures(now);
   return (
     <div ref={box}>
@@ -98,7 +100,31 @@ export function Page({ monland }: Piece): ReactNode {
       <Bar name="CPU" figure={all?.cpu} value={(n) => n + "%"} more={now === null ? "" : cores_of(now)} />
       <Bar name="Memory" figure={all?.memory} value={() => (now?.memory == null ? "" : size(now.memory.total - now.memory.free))} more={now?.memory == null ? "" : "of " + size(now.memory.total) + ", " + size(now.memory.free) + " can still be used"} />
       <Bar name="Disk" figure={all?.disk} value={() => (now?.disk == null ? "" : size(now.disk.used))} more={now?.disk == null ? "" : "of " + size(now.disk.total) + ", " + size(now.disk.free) + " free"} />
+      <Most using={now?.using} open={monland.open} />
     </div>
+  );
+}
+
+function Most({ using, open }: { using: Use[] | null | undefined; open: (to: Use) => void }): ReactNode {
+  const label = useId();
+  const most = using == null ? [] : top(using);
+  return (
+    <section aria-labelledby={label} className="py-4">
+      <h2 id={label} className="font-semibold">Using the most</h2>
+      {most.length === 0 ? <p className="mt-2 text-muted-foreground">{using === undefined ? "–" : using === null ? "This computer doesn't say." : "No mon is using the PC now"}</p> : (
+        <ul className="-mx-2 mt-1">
+          {most.map((x) => (
+            <li key={x.submon ?? x.mon}>
+              <button type="button" className="flex min-h-11 w-full items-center gap-3 rounded-lg px-2 py-2 text-start outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50" onClick={() => open(x)}>
+                <span className="min-w-0 flex-1 wrap-anywhere">{x.name}{x.submon === undefined ? null : <span className="text-muted-foreground"> ({x.mon_name})</span>}</span>
+                <span className="shrink-0 text-muted-foreground tabular-nums">{uses(x)}</span>
+                <svg className="size-4 shrink-0 text-muted-foreground" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7" /></svg>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
 

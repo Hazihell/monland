@@ -12,7 +12,7 @@ import { FIT, HEAD, IMAGE, image_kind, media_kind, PIXELS } from "../../lib/medi
 import * as Client from "./client.ts";
 import type { MonId, SubmonId } from "../../lib/ids.ts";
 import { until } from "../../lib/wait.ts";
-import { DATA_DIR, DATA_NAMED, ENV, environment, from_home, variable } from "../../lib/env.ts";
+import { DATA_DIR, DATA_NAMED, ENV, environment, from_home, MON_MARK, SUBMON_MARK, variable } from "../../lib/env.ts";
 
 const STREAM = z.object({
   index: z.number(), codec_name: z.string(), width: z.number(), height: z.number(), sample_aspect_ratio: z.string(), avg_frame_rate: z.string(), r_frame_rate: z.string(),
@@ -238,7 +238,7 @@ export namespace DeviceTools {
     SHELLS.forEach((_, p) => group_may_hold_job(p) || SHELLS.delete(p));
     const cwd = mon_dir(mon);
     const start = performance.now();
-    const proc = spawn_in_group_marked(cwd, command, mon, its.env ?? {});
+    const proc = spawn_in_group_marked(cwd, command, mon, by?.submon ?? null, its.env ?? {});
     const out = clip();
     SHELLS.set(proc, mon);
     const readers = decoded_output(proc);
@@ -326,11 +326,11 @@ export namespace DeviceTools {
     return proc.signalCode ? "killed by " + proc.signalCode : "exit " + String(proc.exitCode);
   }
 
-  function spawn_in_group_marked(cwd: string, command: string, mon: MonId, env: Record<string, string>): Bun.Subprocess<"ignore", "pipe", "pipe" | "ignore"> {
+  function spawn_in_group_marked(cwd: string, command: string, mon: MonId, submon: SubmonId | null, env: Record<string, string>): Bun.Subprocess<"ignore", "pipe", "pipe" | "ignore"> {
     const argv = WIN ? [SHELL, "-NoProfile", "-NonInteractive", "-Command", PWSH + command] : [SHELL, "-c", "exec 2>&1\n" + command];
     return Bun.spawn(argv, {
       cwd,
-      env         : { ...environment(), ...env, MONLAND_MARK: MARK, MONLAND_MON: mon },
+      env         : { ...environment(), ...env, MONLAND_MARK: MARK, [MON_MARK]: mon, [SUBMON_MARK]: submon ?? undefined },
       stdin       : "ignore",
       stdout      : "pipe",
       stderr      : WIN ? "pipe" : "ignore",
@@ -410,7 +410,7 @@ export namespace DeviceTools {
     if (WIN) {
       return null; // no ps: a process that left its shell's tree lives on
     }
-    const marks = ["MONLAND_MARK=" + MARK, ...(mon === null ? [] : ["MONLAND_MON=" + mon])];
+    const marks = ["MONLAND_MARK=" + MARK, ...(mon === null ? [] : [MON_MARK + "=" + mon])];
     const found = ps_lines().filter((words) => marks.every((m) => words.includes(m)));
     found.forEach((words) => kill(Number(words[0])));
     return found.length;

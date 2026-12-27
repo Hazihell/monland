@@ -48,6 +48,11 @@ function variables(): z.infer<typeof VARIABLES> {
   return got.data;
 }
 
+// whose a command a device runs is, in its environment and that of all it
+// starts: its mon, and the submon if one had it run
+export const MON_MARK = "MONLAND_MON";
+export const SUBMON_MARK = "MONLAND_SUBMON";
+
 export const DATA_NAMED = ENV.MONLAND_DIR ?? "~/.monland";
 
 export const DATA_DIR = from_home(DATA_NAMED);
