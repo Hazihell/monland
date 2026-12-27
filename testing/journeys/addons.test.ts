@@ -2361,9 +2361,25 @@ async function yes_once_gone(page: Page): Promise<() => Promise<boolean>> {
   return () => pressed.evaluate(({ at }) => at);
 }
 
-for (const opens of ["the sheet", "the whole screen"]) {
-  test.concurrent("a press just after " + opens + " of a page has gone gives no yes to the question under it, whichever way it went", async () => {
-    const { k, page, answers, last } = await four_asked(390, 1200);
+// a card with four buttons that say Yes; sent counts what they send, which goes nowhere
+async function four_cards() {
+  const k = await Monland.up();
+  await installed(k, "twin", { watcher: k.mon });
+  await shows(k, "twin", { title: "Pay", waits: false, blocks: ["a", "b", "c", "d"].flatMap((x): Card["blocks"] => [{ $: "text", text: "Pay " + x + "?\n\n".repeat(3) }, { $: "buttons", buttons: [{ action: "yes-" + x, label: "Yes", look: "plain" }] }]) });
+  const page = await open(k, "/m/" + k.mon, { ...PHONE, viewport: { width: 390, height: 1200 } });
+  const answers = { sent: 0 };
+  await page.route("**/api/addons/twin/cards/*", (route) => {
+    answers.sent += 1;
+    return route.fulfill({ status: 400, json: { error: "Refused." } });
+  });
+  const last = page.getByRole("group", { name: "Pay", exact: true }).getByRole("button", { name: "Yes" }).last();
+  await last.waitFor();
+  return { k, page, answers, last };
+}
+
+for (const [opens, under] of [["the sheet", "question"], ["the whole screen", "question"], ["the sheet", "addon's card"]] as const) {
+  test.concurrent("a press just after " + opens + " of a page has gone gives no yes to the " + under + " under it, whichever way it went", async () => {
+    const { k, page, answers, last } = await (under === "question" ? four_asked(390, 1200) : four_cards());
     await installed(k, "viewer", { watcher: k.mon });
     await shows(k, "viewer", { title: "Sign in to shop.example", waits: true, blocks: parted(PART) });
     const screen = page.getByRole("dialog", { name: "shop.example" });

@@ -18,11 +18,16 @@ export function useSettled(place: unknown): boolean {
   return seen.place === place && seen.settled;
 }
 
+let uncovered_at = -Infinity;
+
 // in the tree of what lies over the app for as long as that is there, its way out too
 export function Covers(): null {
   useLayoutEffect(() => {
     useMonland.setState((s) => ({ covers: s.covers + 1 }));
-    return () => useMonland.setState((s) => ({ covers: s.covers - 1 }));
+    return () => {
+      uncovered_at = performance.now();
+      useMonland.setState((s) => ({ covers: s.covers - 1 }));
+    };
   }, []);
   return null;
 }
@@ -115,8 +120,9 @@ window.addEventListener("pointercancel", (ev) => {
   presses = presses.filter((_, k) => k !== last);
 }, true);
 
-// false: the second half of a double press whose first went to something else
+// false: the second half of a double press whose first went to something else,
+// or a press meant for what has just gone from over the app
 export function counts(ev: Pressing): boolean {
   const [on, place] = [pressed_on(ev.target), place_of(ev)];
-  return presses.every((p) => p.on === on || ev.timeStamp - p.at >= DOUBLE_CLICK || (p.place !== null && place !== null && Math.hypot(p.place.x - place.x, p.place.y - place.y) > DOUBLE_PLACE));
+  return ev.timeStamp - uncovered_at >= DOUBLE_CLICK && presses.every((p) => p.on === on || ev.timeStamp - p.at >= DOUBLE_CLICK || (p.place !== null && place !== null && Math.hypot(p.place.x - place.x, p.place.y - place.y) > DOUBLE_PLACE));
 }
