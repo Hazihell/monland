@@ -1892,6 +1892,150 @@ test.concurrent("the sheet sits right above the phone's keyboard with the field 
   await k.kill();
 });
 
+// presses what is at the middle of this button, ms after the sheet's bar next moves
+async function press_once_moved(page: Page, name: string, ms: number): Promise<() => Promise<string>> {
+  const pressed = await page.evaluateHandle(({ name, ms }) => {
+    const button = [...document.querySelectorAll("[role=dialog] header button")].find((el) => el.textContent === name);
+    const top = () => Math.round(button?.getBoundingClientRect().top ?? 0);
+    const was = top();
+    return { at: new Promise<string>((done) => {
+      const look = () => {
+        if (top() === was) {
+          requestAnimationFrame(look);
+          return;
+        }
+        setTimeout(() => {
+          const { x, y, width, height } = button?.getBoundingClientRect() ?? new DOMRect();
+          document.elementFromPoint(x + width / 2, y + height / 2)?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+          done(top() > was ? "lower" : "higher");
+        }, ms);
+      };
+      look();
+    }) };
+  }, { name, ms });
+  return () => pressed.evaluate(({ at }) => at);
+}
+
+test.concurrent("Done takes no press as it comes to where the page was, with a lower step, a question answered, the keyboard gone or the sheet on its way out, and does once the sheet has stood", async () => {
+  const { k, page, screen, sheet, acts } = await handed(undefined, parted({ ...PART, y: 0.1, h: 0.8 }));
+  await sheet();
+  await stands(screen);
+  const done = screen.getByRole("button", { name: "Done", exact: true });
+  const goes = async (blocks: Card["blocks"]) => await shows(k, "viewer", { title: "Sign in to shop.example", waits: true, blocks });
+  const pressed_as = async (change: () => Promise<unknown>, ms = 300) => {
+    await done.click({ trial: true });
+    const pressed = await press_once_moved(page, "Done", ms);
+    await change();
+    const moved = await pressed();
+    await Bun.sleep(200);
+    return [moved, ...acts()];
+  };
+  const low = parted({ ...PART, n: 2, h: 0.2 });
+  expect(await pressed_as(() => goes(low))).toEqual(["lower"]);
+  const [why, ...rest] = low;
+  await goes([why, { $: "text", text: "The page asks: Stay signed in?" }, { $: "buttons", buttons: [{ action: "yes-1", label: "Yes", look: "plain" }] }, ...rest]);
+  await screen.getByRole("button", { name: "Yes" }).waitFor();
+  expect(await pressed_as(() => goes(low))).toEqual(["lower"]);
+  await screen.getByRole("textbox", { name: "Password" }).tap();
+  await keyboard(page, 460);
+  await until("the sheet over the keyboard", async () => (await box_of(screen)).y + (await box_of(screen)).height === 460);
+  expect(await pressed_as(() => keyboard(page, null))).toEqual(["lower"]);
+  expect(await pressed_as(() => screen.getByRole("button", { name: "Close", exact: true }).tap(), 0)).toEqual(["lower"]);
+  await screen.waitFor({ state: "detached" });
+  await sheet();
+  await done.tap();
+  await screen.waitFor({ state: "detached" });
+  expect(acts()).toEqual(["back"]);
+  await k.kill();
+});
+
+// presses a question's Yes 80 ms after the page's screen has gone, and says whether one was there to press
+async function yes_once_gone(page: Page): Promise<() => Promise<boolean>> {
+  const pressed = await page.evaluateHandle(() => ({ at: new Promise<boolean>((done) => {
+    const watch = new MutationObserver(() => {
+      if (document.querySelector("[role=dialog]") !== null) {
+        return;
+      }
+      watch.disconnect();
+      setTimeout(() => {
+        const at = [...document.querySelectorAll(".talk [role=group] button")].filter((el) => el.textContent === "Yes").map((el) => el.getBoundingClientRect()).find(({ top, bottom }) => top > 150 && bottom < innerHeight - 150);
+        at !== undefined && document.elementFromPoint(at.x + at.width / 2, at.y + at.height / 2)?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+        done(at !== undefined);
+      }, 80);
+    });
+    watch.observe(document, { subtree: true, childList: true });
+  }) }));
+  return () => pressed.evaluate(({ at }) => at);
+}
+
+for (const opens of ["the sheet", "the whole screen"]) {
+  test.concurrent("a press just after " + opens + " of a page has gone gives no yes to the question under it, whichever way it went", async () => {
+    const { k, page, answers } = await four_asked(390, 1200);
+    await installed(k, "viewer", { watcher: k.mon });
+    await shows(k, "viewer", { title: "Sign in to shop.example", waits: true, blocks: parted(PART) });
+    const screen = page.getByRole("dialog", { name: "shop.example" });
+    const done = screen.getByRole("button", { name: "Done", exact: true });
+    const ways: Record<string, () => Promise<unknown>> = {
+      ...(opens === "the sheet" ? { handle: async () => await finger(page, [195, (await box_of(screen)).y + 6], [195, 1180]) } : {}),
+      X: async () => await screen.getByRole("button", { name: "Close", exact: true }).tap(),
+      back: async () => await page.goBack(),
+      "a fast Done": async () => await done.tap(),
+      "a slow Done": async () => {
+        await page.route("**/api/addons/viewer/cards/*", async (route) => {
+          await Bun.sleep(800);
+          await route.continue();
+        });
+        await done.tap();
+      },
+      "its card gone": async () => await says(k, "viewer", { $: "uncard", id: "r", card: "c" }),
+    };
+    for (const [way, leave] of Object.entries(ways)) {
+      await page.getByRole("group", { name: / needs you on /, exact: true }).getByRole("button", { name: "Open", exact: true }).tap();
+      opens === "the sheet" || await screen.getByRole("button", { name: "Full screen" }).tap();
+      await done.tap({ trial: true });
+      const pressed = await yes_once_gone(page);
+      await leave();
+      expect([way, await pressed(), answers.sent]).toEqual([way, true, 0]);
+    }
+    await page.getByRole("group", { name: "Post d?" }).getByRole("button", { name: "Yes" }).click();
+    await until("a yes that counts", () => answers.sent === 1);
+    await k.kill();
+  });
+}
+
+test.concurrent("the sheet follows a lower keyboard only once that has stayed, and one that is higher or gone at once", async () => {
+  const { k, page, screen, sheet } = await handed(undefined, parted(PART));
+  await sheet();
+  await stands(screen);
+  await screen.getByRole("textbox", { name: "Password" }).tap();
+  await keyboard(page, 460);
+  await stands(screen);
+  const bottoms = await page.evaluateHandle(() => {
+    const seen: number[] = [];
+    const look = () => {
+      const bottom = Math.round(document.querySelector("[role=dialog]")?.getBoundingClientRect().bottom ?? 0);
+      seen.at(-1) === bottom || seen.push(bottom);
+      requestAnimationFrame(look);
+    };
+    look();
+    return seen;
+  });
+  await page.evaluate(async () => {
+    for (const height of [524, 460]) {
+      Object.defineProperty(visualViewport, "height", { configurable: true, value: height });
+      visualViewport?.dispatchEvent(new Event("resize"));
+      await new Promise((done) => setTimeout(done, 100));
+    }
+  });
+  await Bun.sleep(600);
+  expect(await bottoms.evaluate((all) => all)).toEqual([460]);
+  await keyboard(page, 524);
+  await until("the sheet on the lower keyboard", async () => (await bottoms.evaluate((all) => all)).at(-1) === 524);
+  await keyboard(page, 460);
+  await until("the sheet on the higher one", async () => (await bottoms.evaluate((all) => all)).at(-1) === 460);
+  await k.kill();
+});
+
 test.concurrent("a page the user took opens on the whole screen, with no sheet to go back to", async () => {
   const k = await Monland.up();
   await installed(k, "viewer", { watcher: k.mon });

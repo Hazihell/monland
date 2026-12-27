@@ -95,7 +95,7 @@ function Shown({ addon, opening, card, step, pressed, ...typing }: ShownCard & T
   const wrong = why === "" ? null : <CardContent><FieldError>{why}</FieldError></CardContent>;
   const picture = card.blocks.find((b) => b.$ === "live");
   if (phone && picture?.screen !== undefined) {
-    const { place, done } = picture.screen;
+    const { place, done, part } = picture.screen;
     const full = step.full || !card.waits;
     const title = card.waits ? mon + " needs you on " + place : card.title;
     const texts = card.blocks.filter((b) => b.$ === "text");
@@ -111,7 +111,7 @@ function Shown({ addon, opening, card, step, pressed, ...typing }: ShownCard & T
         {contents(texts.filter((b) => b.text !== ""))}
         <CardContent><Button size="lg" className="w-full" onClick={() => step.show(id)}>Open</Button></CardContent>
         {step.open !== id ? null : (
-          <Screen place={place} what={texts.slice(0, 1).map(block)} over={JSON.stringify([over.map((b) => (b.$ === "buttons" ? b.buttons.map((x) => x.action) : b.$)), why, busy && over.length > 0])} busy={busy} full={full} fill={card.waits ? (on) => step.fill(id, on) : null} done={() => void press(done, () => step.hide(id))} hide={() => step.hide(id)}>
+          <Screen place={place} what={texts.slice(0, 1).map(block)} over={JSON.stringify([over.map((b) => (b.$ === "buttons" ? b.buttons.map((x) => x.action) : b.$)), why, busy && over.length > 0, ...(full || part === undefined ? [] : [part.n, part.w, part.h])])} busy={busy} full={full} fill={card.waits ? (on) => step.fill(id, on) : null} done={() => void press(done, () => step.hide(id))} hide={() => step.hide(id)}>
             {(fill) => form(<>{row(over, wrong)}{live(picture, fill, fill.keyboard ? null : row(under))}</>)}
           </Screen>
         )}

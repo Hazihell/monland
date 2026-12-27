@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 
 const KEYBOARD = 100;
+const LOW_MS = 350;
 
 type View = { width: number; height: number; typing: boolean };
 
@@ -23,6 +24,19 @@ function view_now(): View & { top: number } {
   return { width: Math.round(width * scale), height: Math.round(height * scale), typing: document.activeElement instanceof HTMLInputElement, top: scale === 1 ? Math.round(offsetTop) : 0 };
 }
 
+// as the user goes from field to field a phone may show a lower keyboard only for a moment
+function useStays({ height, keyboard }: Room): number {
+  const [stays, setStays] = useState(height);
+  if (stays !== height && (!keyboard || height < stays)) {
+    setStays(height);
+  }
+  useEffect(() => {
+    const timer = setTimeout(() => setStays(height), LOW_MS);
+    return () => clearTimeout(timer);
+  }, [height]);
+  return stays;
+}
+
 export function useRoom(): { top: number; height: number; keyboard: boolean } {
   const [{ room, top }, setRoom] = useState(() => {
     const { top, ...view } = view_now();
@@ -37,7 +51,7 @@ export function useRoom(): { top: number; height: number; keyboard: boolean } {
     on.forEach(([at, what]) => at?.addEventListener(what, look));
     return () => on.forEach(([at, what]) => at?.removeEventListener(what, look));
   }, []);
-  return { top, height: room.height, keyboard: room.keyboard };
+  return { top, height: useStays(room), keyboard: room.keyboard };
 }
 
 export function shift_for(field: { top: number; bottom: number } | null, picture: number, room: number, from = 0): number {

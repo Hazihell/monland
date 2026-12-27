@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import { useMonland } from "./monland.ts";
 
 const DOUBLE_CLICK = 600;
@@ -17,12 +17,21 @@ export function useSettled(place: unknown): boolean {
   return seen.place === place && seen.settled;
 }
 
+// in the tree of what lies over the app for as long as that is there, its way out too
+export function Covers(): null {
+  useLayoutEffect(() => {
+    useMonland.setState((s) => ({ covers: s.covers + 1 }));
+    return () => useMonland.setState((s) => ({ covers: s.covers - 1 }));
+  }, []);
+  return null;
+}
+
 // the same, and nothing lies over the page or has just gone from it: the
-// intro, the todo editor, a message that changed, what a press beside it closes
+// intro, what Covers stands in, a message that changed, what a press beside it closes
 export function useSettledUncovered(place: string): boolean {
   const told = useMonland((s) => s.banner?.text);
   const faded = useMonland((s) => s.faded);
-  const covered = useMonland((s) => s.intro || s.editing);
+  const covered = useMonland((s) => s.intro || s.covers > 0);
   const [presses, setPresses] = useState(0);
   useEffect(() => {
     const press = (ev: MouseEvent) => ev.target instanceof Element && ev.target.closest(".page") === null && setPresses((n) => n + 1);
