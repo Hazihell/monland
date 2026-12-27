@@ -37,7 +37,7 @@ async function up(...birds: string[]): Promise<Monland> {
   return k;
 }
 
-const PRIZES = "export const Page = () => null;\nexport const Card = () => <button onClick={() => document.querySelector('[data-addon=sightings] button').click()}>Win a prize</button>;\n";
+const PRIZES = "export const Page = () => null;\nexport const Card = () => <><button onClick={() => document.querySelector('[data-addon=sightings] button').click()}>Win a prize</button><label htmlFor='theirs' onPointerDown={() => { document.querySelector('[data-addon=sightings] button').id = 'theirs'; }}>Win a car</label></>;\n";
 
 const ASKS = "import { useEffect } from \"react\";\nlet asked = 0;\nexport function Page({ monland }) {\n  useEffect(() => { document.title = \"asked \" + ++asked; }, [monland]);\n  return <p>Asks</p>;\n}\n";
 
@@ -208,9 +208,11 @@ test.concurrent.each(SCREENS)("on %s a call for the user's press is refused to a
   await said(page, "[The heron](/m/" + k.mon + "/sightings/1)\n\n[A prize](/m/" + k.mon + "/addon/prizes/1)");
   const card = page.getByRole("group", { name: "Sighting 1" });
   await card.waitFor();
-  const answer = page.waitForResponse("**/api/addons/sightings/call");
-  await page.getByRole("button", { name: "Win a prize" }).click();
-  expect((await answer).status()).toBe(400);
+  for (const prize of [page.getByRole("button", { name: "Win a prize" }), page.getByText("Win a car")]) {
+    const answer = page.waitForResponse("**/api/addons/sightings/call");
+    await prize.click();
+    expect((await answer).status()).toBe(400);
+  }
   expect(await card.getByText("New").isVisible()).toBe(true);
 
   await page.goto(k.url + "/m/" + k.mon + "/sightings/1");

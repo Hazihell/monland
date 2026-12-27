@@ -63,6 +63,7 @@ const BOXES = new Map<AddonId, HTMLElement>();
 
 const OWNS = new WeakMap<Element, AddonId>();
 let pressed_in: AddonId | null = null;
+let pressing: { on: AddonId | null } | null = null;
 
 // The browser marks the events of its user, and this hears each before any
 // piece's code, being here before it.
@@ -74,9 +75,12 @@ window.addEventListener("click", (ev) => {
   while (at !== null && !OWNS.has(at)) {
     at = at.parentElement;
   }
-  pressed_in = at === null ? null : OWNS.get(at) ?? null;
+  // a press on a label clicks what it is for too, maybe another addon's
+  const on = at === null ? null : OWNS.get(at) ?? null;
+  pressed_in = pressing === null || pressing.on === on ? on : null;
+  pressing ??= { on };
   setTimeout(() => {
-    pressed_in = null;
+    [pressed_in, pressing] = [null, null];
   });
 }, true);
 
