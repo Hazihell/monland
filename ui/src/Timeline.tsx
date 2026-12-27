@@ -31,6 +31,11 @@ function said_at(items: Item[], from: number): number[] {
 
 type End = { end: number; line: string; line_at: number };
 
+function after(items: Item[], key: string | undefined): Item[] {
+  const at = items.findLastIndex((item) => item.key === key);
+  return at < 0 ? [] : items.slice(at + 1);
+}
+
 function end_of(el: Element): number {
   return el.scrollHeight - el.clientHeight;
 }
@@ -126,13 +131,15 @@ export function Timeline({ head }: { head: HTMLElement | null }): ReactNode {
   const streams = live.filter((item) => tail.some((row) => row === item.row));
   const may = end !== undefined && said(end) ? [end, ...streams] : streams;
   const keys = may.map((item) => item.key).join("\n");
-  const [came, setCame] = useState({ keys, greeted, fresh: new Set<string>(), waited: live.some(said), back: false });
-  if (came.keys !== keys || came.greeted !== greeted) {
+  const last = chat.items.at(-1)?.key;
+  const [came, setCame] = useState({ keys, last, greeted, fresh: new Set<string>(), waited: live.some(said), back: false });
+  if (came.keys !== keys || came.last !== last || came.greeted !== greeted) {
     const was = new Set(came.keys.split("\n"));
     const fresh = came.greeted && greeted ? may.filter((item) => !was.has(item.key) && !(item === end && came.waited)) : [];
-    const back = left && fresh.some(said) && view !== null && end_of(view) - view.scrollTop <= CLOSE * view.clientHeight;
+    const theirs = fresh.some(said) || (came.greeted && greeted && !came.waited && after(chat.items, came.last).some(said));
+    const back = left && theirs && view !== null && end_of(view) - view.scrollTop <= CLOSE * view.clientHeight;
     back && setLeft(false);
-    setCame({ keys, greeted, fresh: new Set(fresh.length > FEW ? [] : fresh.map((item) => item.key)), waited: live.some(said), back });
+    setCame({ keys, last, greeted, fresh: new Set(fresh.length > FEW ? [] : fresh.map((item) => item.key)), waited: live.some(said), back });
   }
   useLayoutEffect(() => {
     came.back && void list.current?.scrollToEnd({ animated: false });
