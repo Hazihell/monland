@@ -3,7 +3,7 @@ import * as Call from "../../lib/call.ts";
 import * as Md from "../../lib/md.ts";
 import { type Move, Pick } from "../../lib/pick.ts";
 import { type Answer, type BgJob, type Client as OnLink, type Entry, type Live, type MonRow, MOVED, type Node, type Pack, type Part, PING, type Posted, type Progress, RETRY, type Server, type Slash, SLOW, type State, SUMMARIES, type Sums, type Conversation, type Meter, TICK, WIRE } from "../../protocol/app.ts";
-import type { Piece } from "../../protocol/addon.ts";
+import type { Piece, Put } from "../../protocol/addon.ts";
 import type { Got } from "./api.ts";
 import { again_said, limit_note } from "../../lib/time.ts";
 import { live_push, live_set } from "../../lib/live.ts";
@@ -26,7 +26,7 @@ export const OPENING = 1;
 const MOVED_AS = new RegExp("\\" + MOVED + "\\d+ s as job (\\w+), pid ", "g");
 
 // what the view holds of one mon's chat
-const CHAT = ["busy", "wait", "importing", "limit", "queue", "sent", "sums", "again", "timers", "todo", "conversation", "bg", "cards", "pick", "mcp", "skills", "parts", "turn", "nodes", "whole", "firsts", "open", "live", "thoughts", "asides"] as const;
+const CHAT = ["busy", "wait", "importing", "limit", "queue", "sent", "sums", "again", "timers", "todo", "conversation", "bg", "cards", "puts", "pick", "mcp", "skills", "parts", "turn", "nodes", "whole", "firsts", "open", "live", "thoughts", "asides"] as const;
 type Thought = { live: Live; began: number; ended: number | null };
 
 type Chat = { [K in (typeof CHAT)[number]]: View[K] };
@@ -39,6 +39,7 @@ type Chat = { [K in (typeof CHAT)[number]]: View[K] };
 // asides: what came after a message and is in no memory, thinking and notices
 type View = Omit<State, "pieces"> & {
   pieces: Piece[] | null; // null until told
+  puts  : Put[];
   mon : string;
   on    : string;
   greeted : boolean;
@@ -175,6 +176,7 @@ export function view_new(mon: string): View {
     bg        : [],
     cards     : [],
     pieces    : null,
+    puts      : [],
     shown      : "",
     kept      : null,
     parts     : [],
@@ -311,6 +313,10 @@ function view_heard(v: View, msg: Server): Client[] {
       v.thoughts = v.busy ? v.thoughts : [];
       return [];
     }
+    case "puts": {
+      v.puts = msg.puts;
+      return [];
+    }
     case "note":
     case "error": {
       v.notes.push(msg.text);
@@ -356,7 +362,7 @@ export function view_copy(v: View, from: number): Server[] {
   }
   const { busy, wait, sums, again, importing, limit, queue, sent, pick, vendors, hidden, profiles, listed, timers, todo, mcp, skills, conversation, bg, pieces, thinking } = v;
   const state = { busy, wait, sums, again, importing, limit, queue, sent, pick, vendors, hidden, profiles, listed, timers, todo, mcp, skills, conversation, bg, cards: [], pieces: pieces ?? [], thinking };
-  return [{ $: "state", mon: v.mon, ...state }, { $: "know", nodes, whole }, { $: "view", parts, turn: v.turn }, { $: "live", live: v.live }];
+  return [{ $: "state", mon: v.mon, ...state }, { $: "puts", puts: v.puts }, { $: "know", nodes, whole }, { $: "view", parts, turn: v.turn }, { $: "live", live: v.live }];
 }
 
 // a copy of the wanted chat, or a page's first messages, while the view

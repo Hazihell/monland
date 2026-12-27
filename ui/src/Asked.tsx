@@ -7,6 +7,7 @@ import type { Waiting } from "../../protocol/app.ts";
 import type { Ask } from "../../protocol/addon.ts";
 import { needs_of } from "./Back.tsx";
 import { Dots } from "./Dots.tsx";
+import { Entry } from "./Entry.tsx";
 import { Badge, Button, buttonVariants, Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "./kit/kit.ts";
 import { note, useMonland } from "./monland.ts";
 import { useStill } from "./settled.ts";
@@ -91,7 +92,7 @@ export function Asked({ mon, waiting }: { mon: string; waiting: Waiting[] }): Re
   return (
     <>
       <Questions waiting={waiting} />
-      {waiting.map((w) => (w.$ !== "card" ? null : (
+      {waiting.map((w) => (w.$ === "put" ? <Entry key={w.addon + "/" + w.key} mon={mon} w={w} /> : w.$ !== "card" ? null : (
         <Card key={w.addon + "/" + w.key} size="sm" role="group" aria-label={w.title}>
           <CardHeader>
             <CardTitle className="text-base text-pretty wrap-anywhere">{w.title}</CardTitle>

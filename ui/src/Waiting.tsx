@@ -14,7 +14,7 @@ import {
 } from "./kit/kit.ts";
 import { Blocks, PROSE, short_links, Spans } from "./Markdown.tsx";
 import { note, useMonland } from "./monland.ts";
-import { ref_add } from "./refs.ts";
+import { ref_add, type Said } from "./refs.ts";
 
 type TodoWaiting = Extract<App.Waiting, { $: "todo" }>;
 type Whose = { name: string; picture: string; waiting: App.Waiting[]; items: WaitingItem[] };
@@ -24,7 +24,7 @@ const key = (h: WaitingItem) => h.mon + "/" + h.w.id;
 
 const todo = (mon: string, change: object) => api("/api/mons/:id/todo", { id: mon, init: posting(change) });
 
-export function useAdd(mon: string): (w: { id: number; text: string }, answer?: string) => void {
+export function useAdd(mon: string): (w: Said, answer?: string) => void {
   const navigate = useNavigate();
   return (w, answer) => {
     ref_add(mon, w, answer);
@@ -36,7 +36,7 @@ export function Words({ text }: { text: string }): ReactNode {
   return <Spans x={short_links(Md.md_spans(text))} />;
 }
 
-export function Answers({ mon, w, off = false }: { mon: string; w: { id: number; text: string; options?: string[] }; off?: boolean }): ReactNode {
+export function Answers({ mon, w, off = false }: { mon: string; w: Said & { options?: string[] }; off?: boolean }): ReactNode {
   const add = useAdd(mon);
   return w.options === undefined ? null : (
     <div className="flex flex-wrap gap-2" role="group" aria-label="Answers">
@@ -45,7 +45,7 @@ export function Answers({ mon, w, off = false }: { mon: string; w: { id: number;
   );
 }
 
-export function ToChat({ mon, w, variant, className, off = false }: { mon: string; w: { id: number; text: string }; variant: "outline" | "ghost"; className?: string; off?: boolean }): ReactNode {
+export function ToChat({ mon, w, variant, className, off = false }: { mon: string; w: Said; variant: "outline" | "ghost"; className?: string; off?: boolean }): ReactNode {
   const add = useAdd(mon);
   return <Hint text="Add to chat"><Button variant={variant} size="icon-lg" className={cn("text-muted-foreground", className)} aria-label="Add to chat" disabled={off} onClick={() => add(w)}><ChatCircleTextIcon className="size-5" /></Button></Hint>;
 }

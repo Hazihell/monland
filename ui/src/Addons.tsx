@@ -1,4 +1,5 @@
-import { CaretDownIcon } from "@phosphor-icons/react";
+import { CaretDownIcon, CaretRightIcon } from "@phosphor-icons/react";
+import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { text_of } from "../../lib/json.ts";
@@ -9,7 +10,7 @@ import { api } from "./api.ts";
 import { Ask } from "./Ask.tsx";
 import { Group, OnOff, Row } from "./Form.tsx";
 import {
-  Alert, AlertDescription, AlertTitle, Badge, Button, Collapsible, CollapsibleContent, CollapsibleTrigger, FieldError, FieldGroup, FieldTitle, Input, Item, ItemActions, ItemContent, ItemDescription, ItemTitle, Spinner,
+  Alert, AlertDescription, AlertTitle, Badge, Button, buttonVariants, Collapsible, CollapsibleContent, CollapsibleTrigger, FieldError, FieldGroup, FieldTitle, Input, Item, ItemActions, ItemContent, ItemDescription, ItemTitle, Spinner,
 } from "./kit/kit.ts";
 import { holds, note } from "./monland.ts";
 import { draft_of, value_of, ValueField, type Draft } from "./ValueField.tsx";
@@ -18,7 +19,7 @@ const EVERY = 2000;
 
 const ASKS: Record<NonNullable<AddonRow["tools"][number]["asks"]>, string> = { password: "Asks before a password", money: "Asks before spending", send: "Asks before sending" };
 
-const PLACES: Record<Place, string> = { menu: "A row in each mon's menu", page: "A page" };
+const PLACES: Record<Place, string> = { menu: "A row in each mon's menu", page: "A page", head: "That page's head", panel: "A place beside the chat", submon: "A place on a submon's page", card: "A card for a link to its page", settings: "A settings screen" };
 
 const HOLDS: Record<Allow["for"], string> = { password: "Use a password", send: "Send", secret: "Read a saved secret" };
 
@@ -96,7 +97,7 @@ function InApp({ app }: { app: NonNullable<AddonRow["app"]> }): ReactNode {
   return (
     <div className="grid gap-1 text-sm wrap-anywhere text-muted-foreground">
       <FieldTitle className="text-foreground">In this app</FieldTitle>
-      <p>{app.places.map((place) => PLACES[place]).join(" and ").replace(" and A", " and a")}. Its code runs in the app's page, where it can do what you can.</p>
+      <p>{app.places.map((place) => PLACES[place]).join(", ").replaceAll(", A", ", a").replaceAll(", T", ", t").replace(/, ([^,]*)$/, " and $1")}. {app.address === null ? "" : "Its page is at /m/<mon>/" + app.address + ". "}Its code runs in the app's page, where it can do what you can.</p>
       {app.calls.length === 0 ? null : <p>It asks its own program for:</p>}
       <ul className="list-disc ps-5">{app.calls.map((c) => <li key={c.name}><code>{c.name}</code>: {c.info}</li>)}</ul>
       {app.failed === null ? null : <p className="whitespace-pre-wrap text-destructive">It isn't shown now: {app.failed}</p>}
@@ -182,7 +183,9 @@ export function Addon({ x, load, open = false }: { x: AddonRow; load: () => Prom
           </div>
           <OnOff name="On" about="Off, it stops and its tools go. What it keeps stays, unless it says otherwise above." on={x.on} disabled={busy} turn={(on) => void change(on ? "on" : "off")} />
           {x.settings.map((s) => <Setting key={s.field.key} s={s} save={(key, value) => send(at + "/settings", { set: { [key]: value } })} />)}
+          {x.on && x.app?.places.includes("settings") === true ? <div><Link to={"/settings/addon/" + x.id} className={buttonVariants({ variant: "secondary", size: "sm" })}>Open its settings<CaretRightIcon /></Link></div> : null}
           {x.app === null ? null : <InApp app={x.app} />}
+          {x.replaces.length === 0 ? null : <p className="text-sm text-muted-foreground">Your submons use it in place of tools of their own: {x.replaces.join(", ")}.</p>}
           {x.tools.length === 0 ? null : <Tools x={x} />}
           {x.saved.length === 0 ? null : <Saved x={x} forget={(name) => void send(at + "/forget", { name }).then(setWhy)} />}
           {x.allows.length === 0 ? null : <Allowed x={x} revoke={(a) => void send(at + "/revoke", { for: a.for, scope: a.scope }).then(setWhy)} />}

@@ -17,7 +17,7 @@ import * as View from "./view.ts";
 import { clock } from "../../lib/time.ts";
 import type { BgJob, Waiting } from "../../protocol/app.ts";
 import { act, useMonland } from "./monland.ts";
-import { MenuPieces, PanelPieces } from "./Pieces.tsx";
+import { MenuPieces, PanelParts, PanelPieces } from "./Pieces.tsx";
 import { useSettled } from "./settled.ts";
 import { todo_left, TodoList, useTodo } from "./Todo.tsx";
 import { useSubmons, submon_live, SubmonRows } from "./Submons.tsx";
@@ -119,7 +119,7 @@ function HeldTodos({ mon, needs, waiting }: { mon: string; needs: boolean; waiti
   return <div className={needs && !settled ? "pointer-events-none" : undefined}><TodoList items={items} send={send} mon={mon} needs={needs} /></div>;
 }
 
-export function Heading({ className, children }: { className?: string; children: string }): ReactNode {
+export function Heading({ className, children }: { className?: string; children: ReactNode }): ReactNode {
   return <h2 className={cn("px-5.5 pt-9 pb-2 text-xl leading-(--text-base--line-height) font-bold tracking-[-0.015em]", className)}>{children}</h2>;
 }
 
@@ -226,6 +226,7 @@ export function Panel({ mon }: { mon: string }): ReactNode {
       {held ? <RunList mon={mon} /> : <div className="h-12" />}
       <Heading>Todo</Heading>
       {held ? <Todos mon={mon} beside /> : null}
+      <PanelParts mon={mon} />
     </aside>
   );
 }
