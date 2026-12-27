@@ -2098,7 +2098,7 @@ test.concurrent("the phone's keyboard takes from what is seen of the picture, no
 
 test.concurrent("a screen closed and opened again at once keeps its room, and gives it back only once it stays closed", async () => {
   const { k, page, card, screen, sheet, sizes } = await handed();
-  const open_at = await middle(card.getByRole("button", { name: "Open", exact: true }));
+  const open_at = await awake(card.getByRole("button", { name: "Open", exact: true }));
   await sheet();
   await stands(screen);
   await page.touchscreen.tap(open_at.x, open_at.y);
