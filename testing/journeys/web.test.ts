@@ -542,11 +542,11 @@ test.concurrent("on a phone the owner opens a spec that waits on them, approves 
   const page = await phone(k, true);
   await page.goto(k.url + "/waiting");
   const card = page.getByRole("article", { name: "Sign in on the phone" });
-  await card.getByText("Waiting for your yes").waitFor();
+  await card.getByText("Spec, 3 lines").waitFor();
   expect(await card.getByRole("button", { name: "Done" }).count()).toBe(0);
-  await card.getByRole("link", { name: "Open" }).tap();
+  await card.getByRole("link", { name: "Read and approve" }).tap();
   expect(new URL(page.url()).pathname).toBe("/m/" + k.mon + "/todo/1");
-  await page.getByText("3 lines").waitFor();
+  await page.getByText("3 lines", { exact: true }).waitFor();
   await page.getByText("Not part of it: speed").waitFor();
   await page.getByRole("button", { name: "Approve" }).tap();
   await page.getByText("Not checked yet.").waitFor();
@@ -575,11 +575,48 @@ test.concurrent("on a phone the owner opens a spec that waits on them, approves 
   await older.getByRole("button", { name: "Close" }).tap();
 
   await page.goto(k.url + "/m/" + k.mon + "/todo");
-  await page.getByText("1 of 3").waitFor();
+  await page.getByText("Spec, 1 of 3 done").waitFor();
   await page.getByText("Write the notes", { exact: true }).tap();
   await page.getByRole("dialog", { name: "Edit the item" }).waitFor();
   await k.kill();
 });
+
+for (const width of [390, 1440]) {
+  test.concurrent("a mon's todo list and the waiting page say what of an item's spec waits for the owner's yes, with a button that opens that item, and of any other spec only how much is done, at " + width + " px", async () => {
+    const k = await Monland.up();
+    const url = "/api/mons/" + k.mon + "/todo";
+    const names = ["Herb bed", "Ferry trip", "Bird table", "Old shed"];
+    await k.api("POST", url, { action: "add", items: names.map((text) => ({ text, spec: { lines: ["It is small.", "It is cheap."] } })) });
+    const items = get((await k.api("POST", url, { action: "show" })).json, "todo") as Array<{ id: number; spec: { id: string } }>;
+    for (const { id, spec } of items.slice(1, 3)) {
+      await k.api("POST", url + "/answer", { item: id, id: spec.id, yes: true });
+    }
+    const results = [{ line: 1, result: "done", proof: "Measured." }];
+    await k.api("POST", url, { action: "update", items: [{ id: 2, results, asks: [{ line: 2, text: "It is free.", why: "A gift." }] }, { id: 3, results }, { id: 4, state: "done" }] });
+    const page = await phone(k, true);
+    await page.setViewportSize({ width, height: 844 });
+    const list = k.url + "/m/" + k.mon + (width < 1000 ? "/todo" : "");
+    const row = (text: string) => page.locator("[data-slot=item]").filter({ has: page.getByRole("checkbox", { name: text }) });
+    const card = (name: string) => page.getByRole("article", { name });
+    const opens = async (at: string, where: (name: string) => Locator, name: string, says: string, button: string) => {
+      await page.goto(at);
+      await where(name).getByText(says, { exact: true }).waitFor();
+      await where(name).getByRole("link", { name: button, exact: true }).click();
+      await page.getByRole("heading", { name, exact: true }).waitFor();
+      expect(new URL(page.url()).pathname).toBe("/m/" + k.mon + "/todo/" + (names.indexOf(name) + 1));
+    };
+    for (const [at, where] of [[list, row], [k.url + "/waiting", card]] as const) {
+      await opens(at, where, "Herb bed", "Spec, 2 lines", "Read and approve");
+      await opens(at, where, "Ferry trip", "Spec, 1 change asked", "Read and answer");
+    }
+    await page.goto(list);
+    await row("Bird table").getByText("Spec, 1 of 2 done", { exact: true }).waitFor();
+    await page.getByRole("button", { name: /^Done/ }).click();
+    await row("Old shed").getByText("Spec, 2 lines", { exact: true }).waitFor();
+    expect(await page.getByRole("link", { name: /^Read and / }).count()).toBe(2);
+    await k.kill();
+  });
+}
 
 test.concurrent("a spec written anew while the owner reads it, or taken off and put back, is approved only once they read it again, one of a done item not at all", async () => {
   const k = await Monland.up();
