@@ -69,7 +69,7 @@ export function tool_def<S extends z.ZodObject, W extends By["as"]>(def: ToolDef
 // was stopped or cut off, or no more is heard of it
 export type Ran = "ok" | "failed" | "cut" | "gone";
 
-export const LEFT = "left";
+export const TURN_OVER = "turn over";
 
 // a mon's place at the tools: its memory, and its chat's hooks; ran: a
 // job a run timer started (tag: what it started it with) ended
@@ -706,8 +706,8 @@ export namespace Tools {
       return Promise.resolve({ text: run, fail: true });
     }
     const stop = () => {
-      if (is_command(request) && signal.reason !== LEFT) {
-        stop_command(tools, device, id, request.submon === undefined ? "owner" : "mon");
+      if (is_command(request)) {
+        stop_command(tools, device, id, request.submon !== undefined || signal.reason === TURN_OVER ? "mon" : "owner");
       }
       run.end({ text: "Stopped.", fail: true });
     };

@@ -22,7 +22,7 @@ import { err_why } from "../../lib/err.ts";
 import { START, HOLDER, Holders, type Holder } from "../holders/holders.ts";
 import type { MonId } from "../../lib/ids.ts";
 import { parse, rec } from "../../lib/json.ts";
-import { LEFT, Tools } from "../tools/tools.ts";
+import { TURN_OVER, Tools } from "../tools/tools.ts";
 import { Disk } from "../disk/disk.ts";
 import { read_json } from "../write/write.ts";
 import { Wire, type Told, type ToHold } from "../../protocol/hold.ts";
@@ -297,7 +297,7 @@ export namespace MonTurn {
     }
     t.ended = true;
     clearTimeout(t.halt ?? undefined);
-    t.calls.forEach((c) => c.stop?.abort(LEFT));
+    t.calls.forEach((c) => c.stop?.abort(TURN_OVER));
     Holders.ack(t.rec.holder.id, t.last);
     fs.rmSync(path.join(t.port.dir, FILE), { force: true });
     t.port.end();
