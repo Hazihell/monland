@@ -558,6 +558,17 @@ for (const [what, meanwhile] of [
   });
 }
 
+test.concurrent("a press on a card's button right after one on a switch far from it counts", async () => {
+  const { k, page, card, press, acts } = await card_shown(390, [{ $: "inputs", fields: [{ $: "toggle", key: "keep", label: "Keep me in", def: true }] }, { $: "text", text: "line\n\n".repeat(4) }, { $: "buttons", buttons: [{ action: "go", label: "Go", look: "main" }] }]);
+  const [flip, go] = [await awake(card.getByRole("switch", { name: "Keep me in" })), await awake(card.getByRole("button", { name: "Go" }))];
+  const over = await double_press_lasts(page);
+  await press(flip);
+  await press(go);
+  await over();
+  await until("it", () => acts().length === 1);
+  await k.kill();
+});
+
 for (const [opens, waits] of [["the sheet", true], ["the whole screen", false]] as const) {
   test.concurrent("a second press on a question's No doesn't open " + opens + " of the card that slides down under it, which a later one does, on a phone", async () => {
     const { k, page, press, under, pressed_no } = await card_shown(390, [{ $: "text", text: "Sign in." }, { $: "live", width: 390, height: 640, takes: ["tap"], spots: [], screen: { place: "shop.example", done: "back" } }, { $: "buttons", buttons: [{ action: "back", label: "Hand back", look: "plain" }] }], true, waits);

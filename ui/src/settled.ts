@@ -111,7 +111,8 @@ const goes = new MutationObserver(() => {
 
 for (const kind of ["pointerdown", "click"] as const) {
   window.addEventListener(kind, (ev) => {
-    if (ev.target instanceof Element) {
+    // a switch clicks its own hidden input after a press on it, which is no press
+    if (ev.isTrusted && ev.target instanceof Element) {
       presses = [...presses.filter((p) => !p.gone || ev.timeStamp - p.at < DOUBLE_CLICK).slice(1 - KEPT), { on: pressed_on(ev.target), at: ev.timeStamp, gone: false, place: place_of(ev), el: ev.target.closest("button") ?? ev.target, pointer: ev.pointerId }];
       goes.observe(document, { subtree: true, childList: true, attributeFilter: ["data-press"] });
     }
