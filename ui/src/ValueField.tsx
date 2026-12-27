@@ -1,7 +1,8 @@
-import { useId, type ReactNode } from "react";
+import { EyeIcon, EyeSlashIcon } from "@phosphor-icons/react";
+import { useId, useState, type ComponentProps, type ReactNode } from "react";
 import type { Field, Value } from "../../protocol/addon.ts";
 import { OnOff, Row, told } from "./Form.tsx";
-import { Input, NativeSelect, NativeSelectOption } from "./kit/kit.ts";
+import { Input, InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput, NativeSelect, NativeSelectOption } from "./kit/kit.ts";
 
 export type Draft = string | boolean;
 
@@ -11,6 +12,38 @@ export function draft_of(field: Field, value: Value): Draft {
 
 export function value_of(field: Field, draft: Draft): Value {
   return draft === "" && field.$ !== "text" ? null : field.$ === "number" ? Number(draft) : draft;
+}
+
+function SecretInput({ value, set, left, ...props }: Omit<ComponentProps<"input">, "value"> & { value: string; set: (value: string) => void; left?: () => void }): ReactNode {
+  const [shown, setShown] = useState(false);
+  const [typed, setTyped] = useState(value);
+  // emptied by the app: it was sent
+  if (value !== typed) {
+    setTyped(value);
+    setShown(false);
+  }
+  return (
+    <InputGroup className="pointer-coarse:h-11" onBlur={(ev) => !ev.currentTarget.contains(ev.relatedTarget) && left?.()}>
+      <InputGroupInput
+        {...props}
+        type={shown ? "text" : "password"}
+        autoComplete={shown ? "off" : "new-password"}
+        autoCapitalize="off"
+        autoCorrect="off"
+        spellCheck={false}
+        value={value}
+        onChange={(ev) => {
+          setTyped(ev.target.value);
+          set(ev.target.value);
+        }}
+      />
+      <InputGroupAddon align="inline-end" className="pr-2 has-[>button]:mr-0">
+        <InputGroupButton size="icon-sm" aria-label="Show what you typed" aria-pressed={shown} aria-controls={props.id} onMouseDown={(ev) => ev.preventDefault()} onClick={() => setShown(!shown)}>
+          {shown ? <EyeSlashIcon /> : <EyeIcon />}
+        </InputGroupButton>
+      </InputGroupAddon>
+    </InputGroup>
+  );
 }
 
 export function ValueField({ field, draft, note, end, why, set, left }: { field: Field; draft: Draft; note?: string; end?: ReactNode; why?: string; set: (draft: Draft) => void; left?: () => void }): ReactNode {
@@ -26,10 +59,12 @@ export function ValueField({ field, draft, note, end, why, set, left }: { field:
           {draft === "" ? <NativeSelectOption value="">Pick one</NativeSelectOption> : null}
           {field.options.map((o) => <NativeSelectOption key={o} value={o}>{o}</NativeSelectOption>)}
         </NativeSelect>
+      ) : field.$ === "secret" ? (
+        <SecretInput {...props} placeholder={note} set={set} left={left} />
       ) : (
         <Input
           {...props}
-          {...(field.$ === "number" ? { type: "number", inputMode: "decimal", step: "any" } : field.$ === "secret" ? { type: "password", autoComplete: "new-password", autoCapitalize: "off", spellCheck: false } : { autoComplete: "off" })}
+          {...(field.$ === "number" ? { type: "number", inputMode: "decimal", step: "any" } : { autoComplete: "off" })}
           placeholder={note}
           onChange={(ev) => set(ev.target.value)}
           onBlur={left}

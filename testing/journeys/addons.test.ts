@@ -1239,11 +1239,21 @@ test.concurrent("an addon is installed only after saying where its code comes fr
   await press(page.getByRole("button", { name: /^Example\s*Running/ }));
   await page.getByText("Sends the text out.").waitFor();
   await page.getByRole("textbox", { name: "Greeting" }).fill("hey");
-  await page.getByLabel("Token", { exact: true }).fill("tok-1");
+  const token = page.getByLabel("Token", { exact: true });
+  const eye = page.getByRole("button", { name: "Show what you typed" });
+  await token.fill("tok-1");
+  await press(eye);
+  expect(await token.getAttribute("type")).toBe("text");
+  expect(await rows()).toMatchObject([{ settings: [{ value: "hey" }, { set: false }, {}] }]);
+  await token.press("Tab");
+  await eye.press("Enter");
+  expect(await token.getAttribute("type")).toBe("password");
+  await eye.press("Enter");
+  expect(await rows()).toMatchObject([{ settings: [{ value: "hey" }, { set: false }, {}] }]);
   await page.getByRole("button", { name: "Remove Token" }).waitFor({ state: "detached" });
-  await page.getByLabel("Token", { exact: true }).blur();
+  await eye.blur();
   await page.getByRole("button", { name: "Remove Token" }).waitFor();
-  expect(await page.getByLabel("Token", { exact: true }).inputValue()).toBe("");
+  expect([await token.inputValue(), await token.getAttribute("type")]).toEqual(["", "password"]);
   expect(await rows()).toMatchObject([{ settings: [{ value: "hey" }, { set: true }, {}] }]);
 
   await press(page.getByRole("switch", { name: "On", exact: true }));
