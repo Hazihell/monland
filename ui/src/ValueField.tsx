@@ -1,5 +1,6 @@
 import { EyeIcon, EyeSlashIcon } from "@phosphor-icons/react";
-import { useId, useState, type ComponentProps, type ReactNode } from "react";
+import { useId, useRef, useState, type ComponentProps, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 import type { Field, Value } from "../../protocol/addon.ts";
 import { OnOff, Row, told } from "./Form.tsx";
 import { Input, InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput, NativeSelect, NativeSelectOption } from "./kit/kit.ts";
@@ -14,31 +15,44 @@ export function value_of(field: Field, draft: Draft): Value {
   return draft === "" && field.$ !== "text" ? null : field.$ === "number" ? Number(draft) : draft;
 }
 
-function SecretInput({ value, set, left, ...props }: Omit<ComponentProps<"input">, "value"> & { value: string; set: (value: string) => void; left?: () => void }): ReactNode {
+function SecretInput({ name, value, set, left, ...props }: Omit<ComponentProps<"input">, "name" | "value"> & { name: string; value: string; set: (value: string) => void; left?: () => void }): ReactNode {
   const [shown, setShown] = useState(false);
-  const [typed, setTyped] = useState(value);
-  // emptied by the app: it was sent
-  if (value !== typed) {
-    setTyped(value);
+  const input = useRef<HTMLInputElement>(null);
+  if (shown && value === "") {
     setShown(false);
   }
+  const turn = () => {
+    const el = input.current;
+    if (el === null) {
+      return;
+    }
+    const { selectionStart, selectionEnd } = el;
+    flushSync(() => setShown(!shown));
+    if (el === document.activeElement) {
+      // Android moves the caret to the start in the layout after the type changes, so that comes first
+      el.getBoundingClientRect();
+      el.setSelectionRange(selectionStart, selectionEnd);
+    }
+  };
   return (
-    <InputGroup className="pointer-coarse:h-11" onBlur={(ev) => !ev.currentTarget.contains(ev.relatedTarget) && left?.()}>
+    <InputGroup
+      className="pointer-coarse:h-11"
+      onMouseDown={(ev) => ev.target !== input.current && ev.preventDefault()}
+      onBlur={(ev) => !ev.currentTarget.contains(ev.relatedTarget) && left?.()}
+    >
       <InputGroupInput
         {...props}
+        ref={input}
         type={shown ? "text" : "password"}
         autoComplete={shown ? "off" : "new-password"}
         autoCapitalize="off"
         autoCorrect="off"
         spellCheck={false}
         value={value}
-        onChange={(ev) => {
-          setTyped(ev.target.value);
-          set(ev.target.value);
-        }}
+        onChange={(ev) => set(ev.target.value)}
       />
       <InputGroupAddon align="inline-end" className="pr-2 has-[>button]:mr-0">
-        <InputGroupButton size="icon-sm" aria-label="Show what you typed" aria-pressed={shown} aria-controls={props.id} onMouseDown={(ev) => ev.preventDefault()} onClick={() => setShown(!shown)}>
+        <InputGroupButton size="icon-sm" aria-label={`Show what you typed in ${name}`} aria-pressed={shown} aria-controls={props.id} disabled={value === ""} onClick={turn}>
           {shown ? <EyeSlashIcon /> : <EyeIcon />}
         </InputGroupButton>
       </InputGroupAddon>
@@ -60,7 +74,7 @@ export function ValueField({ field, draft, note, end, why, set, left }: { field:
           {field.options.map((o) => <NativeSelectOption key={o} value={o}>{o}</NativeSelectOption>)}
         </NativeSelect>
       ) : field.$ === "secret" ? (
-        <SecretInput {...props} placeholder={note} set={set} left={left} />
+        <SecretInput {...props} name={field.label} placeholder={note} set={set} left={left} />
       ) : (
         <Input
           {...props}

@@ -33,19 +33,20 @@ for (const [name, as] of Object.entries(SCREENS)) {
     await fake.next(t + ": go", { what: "tool", calls: [["secrets__ask", { title: "Office VPN", why: "To connect this computer to the office network.", secrets }]] });
     await k.tell(t + ": go");
     const card = page.getByRole("group", { name: "Office VPN", exact: true });
-    const password = card.getByLabel("Password");
+    const password = card.getByLabel("Password", { exact: true });
+    const shared = card.getByLabel("Shared key", { exact: true });
     await password.fill(typed.VPN_PASSWORD);
-    const eye = card.getByRole("button", { name: "Show what you typed" }).last();
-    const types = () => Promise.all([card.getByLabel("Shared key"), password].map((field) => field.getAttribute("type")));
-    expect(await types()).toEqual(["password", "password"]);
+    const eye = card.getByRole("button", { name: "Show what you typed in Password" });
+    const types = () => Promise.all([shared, password].map((field) => field.evaluate((el: HTMLInputElement) => `${el.type} ${el.autocomplete}`)));
+    expect(await types()).toEqual(["password new-password", "password new-password"]);
     await (as.hasTouch === true ? eye.tap() : eye.click());
-    expect(await types()).toEqual(["password", "text"]);
+    expect(await types()).toEqual(["password new-password", "text off"]);
     expect([await password.inputValue(), await password.evaluate((el) => el === document.activeElement)]).toEqual([typed.VPN_PASSWORD, true]);
     await (as.hasTouch === true ? eye.tap() : eye.click());
-    expect(await types()).toEqual(["password", "password"]);
+    expect(await types()).toEqual(["password new-password", "password new-password"]);
     await card.getByRole("button", { name: "Save" }).click();
     await card.getByText("Not saved yet").waitFor();
-    await card.getByLabel("Shared key").fill(typed.VPN_PSK);
+    await shared.fill(typed.VPN_PSK);
     await card.getByRole("button", { name: "Save" }).click();
     await card.waitFor({ state: "detached" });
 
