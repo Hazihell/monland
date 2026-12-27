@@ -411,12 +411,12 @@ test.concurrent("a card shows its blocks in the chat, its button gives the addon
   await card.getByText("A line more").waitFor();
   expect(await card.getByRole("textbox", { name: "Code" }).evaluate((el) => el === document.activeElement)).toBe(true);
   await card.getByRole("textbox", { name: "Code" }).fill("123");
-  await card.getByLabel("Pin").fill("0007");
+  await card.getByLabel("Pin", { exact: true }).fill("0007");
   await card.getByRole("combobox", { name: "How" }).selectOption("Call");
   await press(card.getByRole("switch", { name: "Keep me in" }));
   await press(card.getByRole("button", { name: "Go on" }));
   await until("the addon told", async () => await said(k, '[Addon carder] go {"first":"","code":"123","pin":"0007","tries":2,"keep":false,"how":"Call"}') === 1);
-  await until("the secret gone from the field", async () => await card.getByLabel("Pin").inputValue() === "");
+  await until("the secret gone from the field", async () => await card.getByLabel("Pin", { exact: true }).inputValue() === "");
   expect(await card.getByRole("textbox", { name: "Code" }).inputValue()).toBe("123");
 
   await shows(k, "carder", { title: "One step left", waits: false, blocks: [{ $: "text", text: "All done" }] });
@@ -1418,11 +1418,36 @@ test.concurrent("an addon is installed only after saying where its code comes fr
   await press(page.getByRole("button", { name: /^Example\s*Running/ }));
   await page.getByText("Sends the text out.").waitFor();
   await page.getByRole("textbox", { name: "Greeting" }).fill("hey");
-  await page.getByLabel("Token", { exact: true }).fill("tok-1");
+  const token = page.getByLabel("Token", { exact: true });
+  const eye = page.getByRole("button", { name: "Show what you typed in Token" });
+  expect(await eye.isDisabled()).toBe(true);
+  await token.fill("tok-1");
+  await press(eye);
+  expect(await token.getAttribute("type")).toBe("text");
+  expect(await rows()).toMatchObject([{ settings: [{ value: "hey" }, { set: false }, {}] }]);
+
+  const desk = await open(k, "/settings", DESK);
+  await desk.getByRole("button", { name: /^Example\s*Running/ }).click();
+  const half = desk.getByLabel("Token", { exact: true });
+  await half.fill("half");
+  const field = desk.locator("[data-slot=input-group]", { has: half });
+  const { edge, y } = await field.evaluate((el) => ({ edge: el.clientWidth, y: el.clientHeight / 2 }));
+  await field.click({ position: { x: edge - 3, y } });
+  await field.click({ position: { x: edge, y } });
+  await desk.keyboard.type("way");
+  expect([await half.inputValue(), await half.getAttribute("type")]).toEqual(["halfway", "password"]);
+  expect(await rows()).toMatchObject([{ settings: [{ value: "hey" }, { set: false }, {}] }]);
+  await desk.context().close();
+
+  await token.press("Tab");
+  await eye.press("Enter");
+  expect(await token.getAttribute("type")).toBe("password");
+  await eye.press("Enter");
+  expect(await rows()).toMatchObject([{ settings: [{ value: "hey" }, { set: false }, {}] }]);
   await page.getByRole("button", { name: "Remove Token" }).waitFor({ state: "detached" });
-  await page.getByLabel("Token", { exact: true }).blur();
+  await eye.blur();
   await page.getByRole("button", { name: "Remove Token" }).waitFor();
-  expect(await page.getByLabel("Token", { exact: true }).inputValue()).toBe("");
+  expect([await token.inputValue(), await token.getAttribute("type")]).toEqual(["", "password"]);
   expect(await rows()).toMatchObject([{ settings: [{ value: "hey" }, { set: true }, {}] }]);
 
   await press(page.getByRole("switch", { name: "On", exact: true }));
@@ -1478,7 +1503,7 @@ test.concurrent("the page a check links to shows an addon's cards and settings t
     const page = await (await browser.newContext({ viewport: { width, height: 900 } })).newPage();
     await page.goto(link);
     const card = page.getByRole("group", { name: "Office VPN" });
-    await card.getByLabel("VPN password").waitFor();
+    await card.getByLabel("VPN password", { exact: true }).waitFor();
     expect(await page.getByLabel("Greeting").inputValue()).toBe("hey");
     expect(await page.content()).not.toContain("tok-1");
     expect(await cut_off(page.locator("main"))).toBe(false);
