@@ -212,6 +212,16 @@ for (const { version, id, before, end, how } of KEEPERS) {
   });
 }
 
+test("a command found at the start whose keeper answers runs on, even when what started it can't be asked", async () => {
+  const dir = left("unasked");
+  const proc = Bun.spawn(["bun", "-e", KEEPER, path.join(dir, "sock"), "", '{"since":1000,"at":3000,"how":{"$":"exit","code":0}}'], { stdio: ["ignore", "ignore", "ignore"] });
+  await until("its socket", () => fs.existsSync(path.join(dir, "sock")));
+  Commands.boot({ changed: () => {}, ended: () => {} });
+
+  expect(await ended("unasked")).toMatchObject({ $: "ended", how: { $: "exit", code: 0 } });
+  expect(await proc.exited).toBe(0);
+});
+
 test("an ended command its mon was told of is kept the days and up to the GB set, oldest gone first, 0 being no limit; one not told yet stays", () => {
   const aged = (id: string, days: number, told: boolean, size = 0) => {
     const dir = left(id, { "end.json": "{}", ...(told ? { told: "" } : {}) });

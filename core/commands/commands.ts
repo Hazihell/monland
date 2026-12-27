@@ -74,7 +74,7 @@ export namespace Commands {
       if (c === null) {
         close(dir, () => void settle(dir, { since: Date.now(), at: Date.now(), how: { $: "cut" } }));
       } else if (c.end === null) {
-        LINKS.adopt(c.record.id);
+        LINKS.link(c.record.id);
       }
     }
   }
