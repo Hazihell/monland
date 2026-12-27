@@ -213,7 +213,7 @@ export namespace Commands {
 
   function folders(): string[] {
     try {
-      return fs.readdirSync(TOP);
+      return fs.readdirSync(TOP, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name);
     } catch {
       return [];
     }

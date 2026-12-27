@@ -222,6 +222,19 @@ test("a command found at the start whose keeper answers runs on, even when what 
   expect(await proc.exited).toBe(0);
 });
 
+test("a file among the commands' folders, as a file manager leaves one, is passed over", () => {
+  const stray = ["notes.txt", ".DS_Store"].map((name) => path.join(TOP, name));
+  fs.mkdirSync(TOP, { recursive: true });
+  stray.forEach((file) => fs.writeFileSync(file, "x"));
+  left("d30", { "end.json": "{}", told: "" });
+  fs.utimesSync(path.join(TOP, "d30", "end.json"), 1, 1);
+  Commands.boot({ changed: () => {}, ended: () => {} });
+  Commands.limit({ days: 14, gb: 1 });
+
+  expect([...stray, path.join(TOP, "d30")].map((file) => fs.existsSync(file))).toEqual([true, true, false]);
+  stray.forEach((file) => fs.rmSync(file));
+});
+
 test("an ended command its mon was told of is kept the days and up to the GB set, oldest gone first, 0 being no limit; one not told yet stays", () => {
   const aged = (id: string, days: number, told: boolean, size = 0) => {
     const dir = left(id, { "end.json": "{}", ...(told ? { told: "" } : {}) });
