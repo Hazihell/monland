@@ -91,7 +91,7 @@ const KEPT = 16;
 // on: the data-press it went to, null for anything else on the page. at: when,
 // or when that went away, as only then something else can stand there. place:
 // null for a key's
-type Press = { on: string | null; at: number; gone: boolean; place: { x: number; y: number } | null; el: Element; pointer: number };
+type Press = { on: string | null; at: number; gone: boolean; place: { x: number; y: number } | null; el: Element; pointer: number; down: boolean };
 let presses: Press[] = [];
 
 function pressed_on(el: EventTarget | null): string | null {
@@ -113,7 +113,10 @@ for (const kind of ["pointerdown", "click"] as const) {
   window.addEventListener(kind, (ev) => {
     // a switch clicks its own hidden input after a press on it, which is no press
     if (ev.isTrusted && ev.target instanceof Element) {
-      presses = [...presses.filter((p) => !p.gone || ev.timeStamp - p.at < DOUBLE_CLICK).slice(1 - KEPT), { on: pressed_on(ev.target), at: ev.timeStamp, gone: false, place: place_of(ev), el: ev.target.closest("button") ?? ev.target, pointer: ev.pointerId }];
+      const el = ev.target.closest("button") ?? ev.target;
+      // since its own pointerdown the button can have got another name
+      const own = kind === "click" ? presses.findLast((p) => p.down && p.pointer === ev.pointerId && p.el === el) : undefined;
+      presses = [...presses.filter((p) => p !== own && (!p.gone || ev.timeStamp - p.at < DOUBLE_CLICK)).slice(1 - KEPT), { on: pressed_on(el), at: ev.timeStamp, gone: false, place: place_of(ev), el, pointer: ev.pointerId, down: kind === "pointerdown" }];
       goes.observe(document, { subtree: true, childList: true, attributeFilter: ["data-press"] });
     }
   }, true);
