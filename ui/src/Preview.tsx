@@ -14,7 +14,6 @@ import { Place } from "./Rows.tsx";
 const send = window.fetch.bind(window);
 window.fetch = Object.assign((at: RequestInfo | URL, init?: RequestInit) => send(at, { ...init, credentials: "omit" }), send);
 
-// a piece's links and go lead nowhere here
 const NOWHERE = createRouter({ routeTree: createRootRoute(), history: createMemoryHistory() });
 
 const TITLES = { head: "Its page's head", page: "Its page", panel: "Beside the chat", submon: "On a submon's page", card: "The card for a link to its page", settings: "Its settings screen" } satisfies Partial<Record<In, string>>;

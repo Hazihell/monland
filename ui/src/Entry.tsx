@@ -13,7 +13,6 @@ import { note, useMonland } from "./monland.ts";
 import { useStill } from "./settled.ts";
 import { Answers, ToChat, Words } from "./Waiting.tsx";
 
-// what an addon says waits on the user
 export function Entry({ mon, w }: { mon: string; w: Extract<Waiting, { $: "put" }> }): ReactNode {
   const id = useId();
   const buttons = useRef<HTMLDivElement>(null);

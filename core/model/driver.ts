@@ -28,8 +28,7 @@ const BLOCKS = z.array(z.object({ text: z.string(), mark: z.boolean() }));
 // and the task it's told again after each compaction, "" for none;
 // the folder the provider's own tools work in (null: none); write: false
 // denies its edit tools; Monland's tools, each run through io.call; the
-// web searches a request may make; without: tools of its own the provider
-// leaves out
+// web searches a request may make
 export const LAUNCH = z.object({
   account : ACCOUNT,
   model   : z.string(),
@@ -41,7 +40,7 @@ export const LAUNCH = z.object({
   cwd     : z.string().nullable(),
   write   : z.boolean(),
   web     : z.number(),
-  without : z.array(z.string()).default([]),
+  dropped : z.array(z.string()).default([]),
 });
 export type Launch = z.infer<typeof LAUNCH> & { dir: string; tools: Spec[] };
 

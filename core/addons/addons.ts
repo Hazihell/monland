@@ -49,8 +49,7 @@ const WATCHED = new Set<Program>();
 const PREVIEWS = new Map<string, Preview>();
 const TOLD = new Map<AddonId, number[]>();
 const LOCKED = new WeakMap<Addon, string>();
-// put for just now, and whether more was since
-const PUT = new Map<Whose, boolean>();
+const PUT_AGAIN = new Map<Whose, boolean>();
 
 type Keep = (saved: Map<string, Addon["state"]["saved"][string]>) => Promise<void> | void;
 type Group = { changes: Keep[]; written: Promise<string | null> };
@@ -62,8 +61,6 @@ let HOME: Home;
 let ADDED: ToolDef[] = [];
 let MONS: Known[] | null = null;
 
-// what of Monland the addons reach past this module; says: the user's words to
-// a mon, null once they are taken; put: what an addon put for it changed
 type Home = {
   uses  : () => Promise<Use[] | null>;
   says  : (mon: MonId, text: string) => Promise<string | null>;
@@ -217,7 +214,7 @@ export namespace Addons {
       Programs.end_left(addon);
       ALL.set(addon.id, made(tools, addon));
     }
-    part_clashes(tools);
+    turn_off_clashing(tools);
     list_tools(tools);
     // an app left open over a restart keeps its rows and pages; before run,
     // which tells of a piece built later to chats not there yet
@@ -249,7 +246,6 @@ export namespace Addons {
 
   export const drop = Puts.drop;
 
-  // the tools of a model's own that an addon stands in for
   export function replaced(): string[] {
     return [...new Set([...ALL.values()].flatMap(({ addon: { program, state } }) => (state.on && typeof program !== "string" ? program.manifest.replaces : [])))].sort();
   }
@@ -605,16 +601,13 @@ function address_of(p: Program): string | null {
   return typeof program === "string" ? null : program.manifest.app?.address ?? null;
 }
 
-// why its page can't be where it says: another addon that is on has that address
 function clash(program: Code | string, id: AddonId): string | null {
   const address = typeof program === "string" ? undefined : program.manifest.app?.address;
   const other = address === undefined ? undefined : [...ALL.values()].find((p) => p.addon.id !== id && live(p) && address_of(p) === address);
   return other === undefined ? null : id + " claims the address /m/<mon>/" + address + ", which is " + other.addon.id + "'s: turn " + other.addon.id + " off first, or give one of them another address.";
 }
 
-// an update of Monland can bring an addon whose address one here has already,
-// which keeps it
-function part_clashes(tools: Tools): void {
+function turn_off_clashing(tools: Tools): void {
   for (const p of [...ALL.values()].filter(live).sort((a, b) => Number(shipped(b)) - Number(shipped(a)))) {
     const why = clash(p.addon.program, p.addon.id);
     if (why !== null) {
@@ -767,17 +760,16 @@ function put(p: Program, msg: Extract<Said, { $: "put" }>): string | null {
   return null;
 }
 
-// at once, then at most every PUT_MS, as each sends all of it to the pages
 function put_soon(whose: Whose): void {
-  if (PUT.has(whose)) {
-    PUT.set(whose, true);
+  if (PUT_AGAIN.has(whose)) {
+    PUT_AGAIN.set(whose, true);
     return;
   }
-  PUT.set(whose, false);
+  PUT_AGAIN.set(whose, false);
   HOME.put(whose);
   setTimeout(() => {
-    const more = PUT.get(whose) === true;
-    PUT.delete(whose);
+    const more = PUT_AGAIN.get(whose) === true;
+    PUT_AGAIN.delete(whose);
     more && put_soon(whose);
   }, PUT_MS);
 }

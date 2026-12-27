@@ -190,7 +190,6 @@ const NUMBER = "before:absolute before:left-(--mark) before:text-dim before:tabu
 
 export const PROSE = "[&>*+*:not(h2,h3,h4)]:mt-2.5";
 
-// whether a link that stands alone may show its addon's card
 export const LinkCards = createContext(false);
 
 function alone(x: Md.Span[]): string | null {

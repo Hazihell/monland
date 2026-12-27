@@ -5,7 +5,6 @@ import type { AddonId, FromAddon, Wait } from "../../protocol/addon.ts";
 
 type Said = Extract<FromAddon, { $: "put" }>;
 
-// what an addon put for a mon or one of its submons, kept over its restarts and Monland's
 type Kept = { state: unknown; waits: Array<Wait & { since: number }>; text: string };
 
 export type Whose = MonId | SubmonId;
@@ -34,8 +33,7 @@ export namespace Puts {
       Disk.open().query("delete from puts where addon = ? and whose = ?").run(addon, whose);
       return;
     }
-    // in the addons' order, so what a mon is told keeps its place
-    all().set(whose, new Map([...all().get(whose) ?? [], [addon, now] as const].sort(([a], [b]) => (a < b ? -1 : 1))));
+    all().set(whose, by_addon([...all().get(whose) ?? [], [addon, now]]));
     Disk.open().query("insert or replace into puts (addon, whose, kept) values (?, ?, ?)").run(addon, whose, JSON.stringify(now));
   }
 
@@ -49,6 +47,10 @@ export namespace Puts {
     Disk.open().query("delete from puts where addon = ?").run(addon);
   }
 
+}
+
+function by_addon(kept: Array<[AddonId, Kept]>): Map<AddonId, Kept> {
+  return new Map(kept.sort(([a], [b]) => (a < b ? -1 : 1)));
 }
 
 function all(): Map<Whose, Map<AddonId, Kept>> {

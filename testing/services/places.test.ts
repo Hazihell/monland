@@ -57,8 +57,7 @@ async function ask(id: string, name: string, input: object, more: object = {}, h
   return [res.status, said.text ?? said.error];
 }
 
-// what an addon that speaks the protocol itself is answered to a line of its
-async function says(id: string, msg: object): Promise<unknown> {
+async function line_answered(id: string, msg: object): Promise<unknown> {
   return JSON.parse((await run(id + "__say", { line: JSON.stringify({ id: "r", ...msg }) })).text);
 }
 
@@ -138,7 +137,7 @@ test("what an addon put stays as it was while its process is down and over a res
 
 test("a put is refused, with why, when it can't be shown: for a submon that isn't the mon's, a wait of a submon's, one whose call or page isn't there, or too much", async () => {
   await addon("install", { url: example("raw") });
-  const put = (more: object) => says("raw", { $: "put", mon: "m", ...more });
+  const put = (more: object) => line_answered("raw", { $: "put", mon: "m", ...more });
   const wait = { key: "a", text: "Look" };
   expect(await put({ submon: "ffffffff", text: "x" })).toMatchObject({ ok: false, why: "The mon m has no submon ffffffff." });
   expect(await put({ submon: LED, waits: [wait] })).toMatchObject({ ok: false, why: "What waits on the user is a mon's, not a submon's." });

@@ -1,6 +1,5 @@
 import { md_flat } from "./md.ts";
 
-// what goes with a message as a link: a todo item, or an address in the app
 export type Ref = { id: number; label: string } | { to: string; label: string };
 
 const LABEL = 60;

@@ -69,7 +69,7 @@ export async function serve(port: number): Promise<void> {
     },
     put   : (whose) => {
       const chat = Chat.get(whose);
-      chat === undefined ? Submons.put(whose as SubmonId) : Chat.tell_puts(chat);
+      chat === undefined ? Submons.tell_context(whose as SubmonId) : Chat.tell_puts(chat);
     },
   });
   Chat.boot(tools, hello, {

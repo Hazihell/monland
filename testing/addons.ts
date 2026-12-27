@@ -20,7 +20,6 @@ export function needing(id: string, needs: string): string {
   return dir;
 }
 
-// one with a part in every place of the app
 export function sightings(id = "sightings", change: (manifest: Raw) => void = () => {}, files: Record<string, string> = {}): string {
   return example(id, change, files, "sightings");
 }

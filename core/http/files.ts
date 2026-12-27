@@ -31,7 +31,6 @@ for (const place of ["/settings", "/new", "/waiting"]) {
   WEB[place] = PAGE;
 }
 
-// a mon's pages, an addon's among them: the app says which there are
 const MON_PAGE = new RegExp("^/m/(" + MON_ID + ")(?:/.*)?$");
 const ADDON_SETTINGS = /^\/settings\/addon\/.+$/;
 

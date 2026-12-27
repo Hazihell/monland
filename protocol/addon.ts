@@ -4,7 +4,7 @@
 
 import { z } from "zod";
 import { SUBMON_ID, type MonId, type SubmonId } from "../lib/ids.ts";
-import { MON_PLACES, PATH } from "../lib/places.ts";
+import { RESERVED, PATH } from "../lib/places.ts";
 import type { Out } from "./model.ts";
 
 export const PROTOCOL = 1;
@@ -40,7 +40,6 @@ const CALLED = {
 
 const CALLER = z.enum(["mon", "submon"]);
 
-// always: for a submon started without MCP tools too
 const TOOL = z.strictObject({
   ...CALLED,
   who     : z.array(CALLER).min(1).refine(unique, "a caller is there twice").default(["mon", "submon"]),
@@ -59,7 +58,7 @@ const FILE = /^(?!\.\.?\/)[\w.-]+(\/(?!\.\.?\/)[\w.-]+)*$/;
 const PLACE_IN_APP = z.enum(["menu", "page", "head", "panel", "submon", "card", "settings"]);
 export type Place = z.infer<typeof PLACE_IN_APP>;
 
-const ADDRESS = z.string().regex(/^[a-z][a-z0-9-]{0,29}$/, "an address is 1 to 30 lowercase letters, digits and dashes, a letter first").refine((word) => !MON_PLACES.includes(word), { error: (issue) => "Monland has a page at " + String(issue.input) + " itself" });
+const ADDRESS = z.string().regex(/^[a-z][a-z0-9-]{0,29}$/, "an address is 1 to 30 lowercase letters, digits and dashes, a letter first").refine((word) => !RESERVED.includes(word), { error: (issue) => "Monland has a page at " + String(issue.input) + " itself" });
 
 export const SHARED = [
   "react", "react/jsx-runtime", "react-dom", "class-variance-authority", "cn",
@@ -73,7 +72,6 @@ export const SHARED = [
   "@base-ui/react/toggle-group", "@base-ui/react/toolbar", "@base-ui/react/tooltip", "@base-ui/react/use-render",
 ] as const;
 
-// press: only the user's own press runs it
 const APP_CALL = z.strictObject({ ...CALLED, rerun: z.boolean().default(false), press: z.boolean().default(false) }).refine((c) => !c.press || !c.rerun, "a call for the user's press can't rerun: a press is for one run");
 
 const APP = z.strictObject({
@@ -140,8 +138,7 @@ export type Size = z.infer<typeof SIZE>;
 // of the one before, while the screen doesn't know yet that it got here
 export const INPUTS = z.object({ frame: z.string(), inputs: z.array(INPUT).min(1).max(500), once: z.object({ screen: z.uuid(), no: z.number().int().positive(), after: z.number().int().positive().optional() }).optional() });
 
-// exit: what `monland addon` exits with, for a command that failed; say: what
-// the user's press says to the mon, as their own message
+// exit: what `monland addon` exits with, for a command that failed
 export type CalledOut = Out & { exit?: number; say?: string };
 const OUT: z.ZodType<CalledOut> = z.object({ text: z.string(), fail: z.boolean().default(false), say: z.string().min(1).max(20000).optional(), imgs: z.array(z.object({ type: z.enum(["image/png", "image/jpeg", "image/gif", "image/webp"]), data: z.base64() })).max(20).optional(), exit: z.union([z.literal(LATE_EXIT), z.int().min(10).max(99)]).optional() });
 
@@ -200,8 +197,6 @@ export type Use = { mon: MonId; submon?: SubmonId; name: string; mon_name: strin
 
 export type Locale = { languages: string[]; zone: string };
 
-// a mon as an addon is told of it, and its submons, those archived left out;
-// runs: whether it works now
 export type Known = { id: MonId; name: string; archived: boolean; submons: Array<{ id: SubmonId; name: string; runs: boolean }> };
 
 // data: the addon's own folder; folders: where the calling mon's files
@@ -226,7 +221,6 @@ export type ToAddon =
 
 export type EndedCard = { why: string | null };
 
-// what an addon put for a mon or a submon, for its pieces to draw
 export type Put = { addon: AddonId; state: unknown };
 
 export type ShownCard = { addon: AddonId; opening: number; card: Card };

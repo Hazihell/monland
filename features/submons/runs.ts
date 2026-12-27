@@ -183,7 +183,7 @@ export namespace Submons {
     Todo.watch((whose) => {
       const id = Submon.id_of(whose);
       if (id !== null) {
-        put(id);
+        tell_context(id);
       }
     });
     Submon.unsent().forEach(deliver);
@@ -278,7 +278,7 @@ export namespace Submons {
       }
       Setup.arm(s.mon, { repo: s.repo, worktree: s.worktree, dir: s.dir });
     }
-    const launch = { ...sub.launch, context: { ...sub.launch.context, resume: s.provider_session ?? "", run: [Todo.block(s.id), Addons.block(s.id)] }, without: Addons.replaced() };
+    const launch = { ...sub.launch, context: { ...sub.launch.context, resume: s.provider_session ?? "", run: [Todo.block(s.id), Addons.block(s.id)] }, dropped: Addons.replaced() };
     return Holders.launch(h, "Monland submon " + s.name, { launch, message, tools: kit_of(s, sub) });
   }
 
@@ -364,8 +364,7 @@ export namespace Submons {
     return Todo.block(id).text + Addons.block(id).text;
   }
 
-  // its todo list or what an addon put for it changed
-  export function put(id: SubmonId): void {
+  export function tell_context(id: SubmonId): void {
     Submon.set(id, {});
     Holders.send(id, { $: "context", text: context(id) });
     HOOKS.change();

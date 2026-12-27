@@ -61,12 +61,11 @@ function popping(module: Record<string, unknown>, addon: AddonId): Record<string
 
 const BOXES = new Map<AddonId, HTMLElement>();
 
-// whose part of the page the user presses now. The browser marks the events of
-// its user, and this hears each before any piece's code, being here before it.
-// A press is for one call, made before the browser goes on to anything else
 const OWNS = new WeakMap<Element, AddonId>();
-let pressed: AddonId | null = null;
+let pressed_in: AddonId | null = null;
 
+// The browser marks the events of its user, and this hears each before any
+// piece's code, being here before it.
 window.addEventListener("click", (ev) => {
   if (!ev.isTrusted) {
     return;
@@ -75,15 +74,15 @@ window.addEventListener("click", (ev) => {
   while (at !== null && !OWNS.has(at)) {
     at = at.parentElement;
   }
-  pressed = at === null ? null : OWNS.get(at) ?? null;
+  pressed_in = at === null ? null : OWNS.get(at) ?? null;
   setTimeout(() => {
-    pressed = null;
+    pressed_in = null;
   });
 }, true);
 
 function press_taken(addon: AddonId): boolean {
-  const own = pressed === addon;
-  pressed = own ? null : pressed;
+  const own = pressed_in === addon;
+  pressed_in = own ? null : pressed_in;
   return own;
 }
 
@@ -286,7 +285,6 @@ export function SubmonParts({ mon, submon, puts }: { mon: string; submon: string
   return usePieces("submon").map((piece) => <Drawn key={piece.addon} piece={piece} place="submon" mon={mon} submon={{ id: submon, state: puts.find((x) => x.addon === piece.addon)?.state ?? null }} className="mx-[calc(var(--gut)+1.375rem)] mb-2" />);
 }
 
-// the piece whose page an address is, and what follows the page's own
 export function page_at(pieces: Piece[], mon: string, pathname: string): { piece: Piece; rest: string } | null {
   for (const piece of pieces) {
     const base = [base_of(piece, mon), base_of({ ...piece, address: null }, mon)].find((b) => pathname === b || pathname.startsWith(b + "/"));
