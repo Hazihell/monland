@@ -37,6 +37,7 @@ const FROM_SERVER = z.discriminatedUnion("$", [
   z.object({ $: z.literal("request"), id: z.string(), request: z.unknown() }),
   z.object({ $: z.literal("requests"), ids: z.array(z.string()) }),
   z.object({ $: z.literal("stop"), id: z.string(), by: z.enum(["owner", "mon"]) }),
+  z.object({ $: z.literal("sent"), id: z.string(), mon: z.string().brand<"MonId">() }),
   z.object({ $: z.literal("keep"), days: z.number(), gb: z.number(), gone: z.array(z.string()) }),
   z.object({ $: z.literal("ack"), id: z.string(), error: z.string().optional() }),
   z.object({ $: z.literal("error"), text: z.string(), wire: z.number().optional() }),
@@ -141,6 +142,10 @@ export async function run(given: string | undefined): Promise<void> {
           stopped_in_call.add(msg.id);
         }
         Commands.stop(msg.id, msg.by);
+      } else if (msg?.$ === "sent") {
+        if (!Commands.started(msg.id) && !outs.has(end_id(msg.id))) {
+          put({ $: "done", id: end_id(msg.id), mon: msg.mon, text: DeviceTools.unstarted(msg.id, name as DeviceName), ok: false, cut: true });
+        }
       } else if (msg?.$ === "keep") {
         void Commands.drop(msg.gone);
         Commands.limit(msg);
@@ -223,7 +228,7 @@ export async function run(given: string | undefined): Promise<void> {
 
 const ENDED = "end ";
 
-function end_id(request: string): string {
+export function end_id(request: string): string {
   return ENDED + request;
 }
 

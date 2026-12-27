@@ -6,6 +6,7 @@ import { clip_page, text_pages } from "../../lib/clip.ts";
 import * as config from "../config/config.ts";
 import { Disk } from "../disk/disk.ts";
 import { err_why } from "../../lib/err.ts";
+import type { LoginHash } from "../../lib/ids.ts";
 import { parse } from "../../lib/json.ts";
 import { KIND } from "../../protocol/hold.ts";
 import { Prompts } from "../team/team.ts";
@@ -60,9 +61,16 @@ const PICKED = z.looseObject({ vendor: z.string(), model: z.string(), effort: z.
 
 export type Picked = { vendor: string; model: string; effort: string; speed: string; profile?: string };
 
+const SENT = z.object({ id: z.string(), login: z.string().brand<"LoginHash">(), host: z.string() });
+
+// a command a computer was sent (id: the request's; login, host: which
+// computer), its answer or its end not in yet
+export type Sent = { id: string; login: LoginHash; host: string };
+
 const SAVED = KEPT.extend({
   seen: KEPT, pick: PICKED.nullable(), goal: z.string().nullable(), work: z.array(z.string()), timers: z.array(TIMER), conversation: z.number().nullable(),
   overview: z.boolean(), overview_lines: z.number(), manage: z.boolean().nullable(), used: z.number().nullable(), used_at: z.number(), origin: z.string().nullable(),
+  sent: z.array(SENT).optional(),
 });
 
 type Saved = z.input<typeof SAVED>;
@@ -113,6 +121,7 @@ type Chosen = {
   used_at        : number;
   work           : string[];
   timers         : Timer[];
+  sent           : Sent[];
   origin         : string | null;
 };
 
@@ -182,7 +191,7 @@ export namespace Memory {
   export function load(dir: string, share: Memory["share"], acted: Memory["acted"]): Memory {
     fs.mkdirSync(dir, { recursive: true });
     const mem: Memory = {
-      dir, fds: new Map(), count: 0, open: 0, pick: null, goal: null, conversation: null, overview: false, overview_lines: OVERVIEW_LINES, manage: null, talked: new Map(), used: null, used_at: 0, work: [], timers: [], origin: null, queue: [], parked: [], nodes: new Map(), ready: [[], []],
+      dir, fds: new Map(), count: 0, open: 0, pick: null, goal: null, conversation: null, overview: false, overview_lines: OVERVIEW_LINES, manage: null, talked: new Map(), used: null, used_at: 0, work: [], timers: [], sent: [], origin: null, queue: [], parked: [], nodes: new Map(), ready: [[], []],
       view: { parts: [], size: 0, batch: false, high: VIEW_HIGH }, seen: { parts: [], size: 0, batch: false, high: config.section("memory").summary_context },
       busy: new Map(), sides: new Map(), calls: new Map(), hold: [null, "paused"], done: false, wait: new Set(), share, acted, again: null,
     };
@@ -196,6 +205,7 @@ export namespace Memory {
     mem.used = stored?.used ?? null;
     mem.work = stored?.work ?? [];
     mem.timers = stored?.timers ?? [];
+    mem.sent = stored?.sent ?? [];
     mem.origin = stored?.origin ?? null;
     const queued = read_or_set_aside(dir + "/queue.json", QUEUES);
     mem.queue = queued?.mon ?? [];
@@ -235,7 +245,7 @@ export namespace Memory {
   export function save(mem: Memory): void {
     const file = mem.dir + "/chat.json";
     const [chat, seen] = [mem.view, mem.seen].map((view): Kept => ({ parts: view.parts.map((part) => [part.l, part.i]), batch: view.batch }));
-    fs.writeFileSync(file + ".new", JSON.stringify({ ...chat, seen, pick: mem.pick, goal: mem.goal, conversation: mem.conversation, overview: mem.overview, overview_lines: mem.overview_lines, manage: mem.manage, used: mem.used, used_at: mem.used_at, work: mem.work, timers: mem.timers.map(timer_stored), origin: mem.origin } satisfies Saved));
+    fs.writeFileSync(file + ".new", JSON.stringify({ ...chat, seen, pick: mem.pick, goal: mem.goal, conversation: mem.conversation, overview: mem.overview, overview_lines: mem.overview_lines, manage: mem.manage, used: mem.used, used_at: mem.used_at, work: mem.work, timers: mem.timers.map(timer_stored), sent: mem.sent, origin: mem.origin } satisfies Saved));
     move_over(file + ".new", file);
     void Disk.wrote(file);
   }

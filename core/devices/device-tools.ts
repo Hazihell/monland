@@ -254,6 +254,10 @@ export namespace DeviceTools {
     return { text: delivery_text("job", job_id(c.id), c.device + ": " + ended(end) + took + ", output in " + file + (end.unsaved === true ? " (" + UNSAVED + ")" : "") + fenced(text)), ok: succeeded(end) };
   }
 
+  export function unstarted(request: string, device: DeviceName): string {
+    return delivery_text("job", job_id(request), device + ": it never started: start it again if it's still needed.");
+  }
+
   export function job_id(request: string): string {
     return "j" + (Bun.hash.crc32(request) % 1e6);
   }

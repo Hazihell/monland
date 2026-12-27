@@ -5,7 +5,11 @@ import { DIR } from "../home.ts";
 import { Memory } from "../../core/memory/memory.ts";
 import { Search } from "../../features/search/search.ts";
 import { tool_def, Tools } from "../../core/tools/tools.ts";
+import type { DeviceName, LoginHash } from "../../lib/ids.ts";
+import { Team } from "../../core/team/team.ts";
 import { mon_id } from "../ids.ts";
+
+Team.open();
 
 const HUB = { note: () => {}, change: () => {}, off: () => [], task_index: () => 0, taken: () => false };
 
@@ -28,4 +32,59 @@ test("a mon's tool called with a field of the wrong type fails saying which, bef
   tools.mons.set(mon_id("m"), { mem, note: () => {}, report: () => {}, timed: () => {}, ran: () => {}, manages: () => false });
 
   expect(await Tools.call(tools, mon_id("m"), { id: "c1", name: "date", args: { id: "last" } }, new AbortController().signal)).toEqual({ text: "date didn't run: its input doesn't match its schema.\n✖ Invalid input: expected number, received string\n  → at id", fail: true });
+});
+
+const SHELL = tool_def({ name: "shell", info: "", input: z.object({}), who: ["mon"], device: (_, { who }) => ({ device: "box" as DeviceName, request: { name: "shell", input: {}, cwd: who } }) });
+
+// a mon's tools, and what it was told; link: a computer linked, given what
+// it was asked of the mon's commands
+function seat(name: string) {
+  const tools = Tools.serve(HUB, [SHELL]);
+  const mon = mon_id(name);
+  const told: string[] = [];
+  const mem = Memory.load(DIR + "/mons/" + name, () => ({ system: "", own: "", searches: 0, server: "" }), () => {});
+  tools.mons.set(mon, { mem, note: () => {}, report: (text) => told.push(text), timed: () => {}, ran: () => {}, manages: () => false });
+  const link = (link_id: string, login: string) => {
+    const asked: string[] = [];
+    const send = (msg: { $?: string; id?: string }) => {
+      if (msg.$ === "sent") {
+        asked.push(msg.id ?? "");
+      }
+    };
+    Tools.attach(tools, { link_id, host: "box", login: login as LoginHash }, { send, live: () => true, work: "", scratch: "", shell: "sh" }, new Set(["here" as LoginHash]));
+    return asked;
+  };
+  const call = (id: string) => Tools.call(tools, mon, { id, name: "shell", args: {} }, new AbortController().signal);
+  const leave = (link_id: string) => Tools.detach(tools, link_id, "box" as DeviceName, "went away");
+  return { tools, told, link, call, leave };
+}
+
+test("a command whose device went away before it answered is asked about once that computer is back, not of another computer of its name; one that answered isn't", async () => {
+  const { tools, link, call, leave } = seat("asks");
+  expect(link("l1", "here")).toEqual([]);
+  const answered = call("c1");
+  Tools.done(tools, "box" as DeviceName, "c1", { text: "x", fail: false });
+  expect(await answered).toEqual({ text: "x", fail: false });
+  await new Promise((ok) => setImmediate(ok));
+  const lost = call("c2");
+  leave("l1");
+  expect((await lost).text).toBe("The device box that ran this went away; a command that started there goes on, and its report follows once the device is back.");
+
+  tools.devices.clear();
+  expect([link("l2", "another"), link("l3", "here")]).toEqual([[], ["c2"]]);
+});
+
+test("a command sent to a device since signed out is told once as no more heard of, and no device is asked about it", () => {
+  const { tools, told, link, call, leave } = seat("signed-out");
+  link("l1", "here");
+  void call("c1");
+  leave("l1");
+  tools.devices.clear();
+  Tools.prune(tools, new Set(["here" as LoginHash]));
+  expect(told).toEqual([]);
+
+  Tools.prune(tools, new Set());
+  Tools.prune(tools, new Set());
+  expect(told.map((text) => text.replace(/j\d+/, "J"))).toEqual(["[Job J] box: no word on it: the device was signed out"]);
+  expect(link("l2", "here")).toEqual([]);
 });

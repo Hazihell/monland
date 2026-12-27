@@ -178,6 +178,64 @@ for (const [name, more] of [["api", {}], ["claude code", SUB]] as const) {
   }
 }
 
+// a mon's command its device doesn't get: sent to it, held still, or not
+// even sent, the device being away
+async function not_got(sent: boolean): Promise<Omit<InCall, "open">> {
+  const k = await Monland.up();
+  const box = await k.device("box");
+  const t = tag();
+  sent ? process.kill(box.proc?.pid ?? 0, "SIGSTOP") : await box.kill();
+  await fake.next(t + ": go", { what: "tool", calls: [["shell", { device: "box", command: "echo x >> ran-" + t }]] });
+  await k.tell(t + ": go");
+  await until("the call noted", () => fs.globSync(k.dir + "/mons/*/turns/*/calls.jsonl").some((file) => read(file).includes(t)));
+  await until("it sent", () => !sent || !read(path.join(k.dir, "mons", k.mon, "chat.json")).includes('"sent":[]'));
+  await box.kill();
+  const turn = await until("its turn's process", () => procs().find((p) => p.cmd.includes(" hold " + k.dir + "/mons/"))?.pid);
+  return { k, box, t, turn, ran: () => read(path.join(box.scratch, k.mon, "ran-" + t)) };
+}
+
+for (const restarts of [1, 2]) {
+  test.concurrent("a command sent to a device that never read it, whose turn dies with the server" + (restarts === 1 ? "" : ", itself restarted again before the device is back") + ", is told once as never started, and never runs", async () => {
+    const { k, box, turn, ran } = await not_got(true);
+    for (let n = 0; n < restarts; n++) {
+      await k.kill();
+      if (n === 0) {
+        process.kill(turn, "SIGKILL");
+      }
+      await k.start();
+      await k.login();
+      await until("the mon told it goes on", async () => (await notes(k)).some((x) => GOES_ON.test(x)));
+    }
+    expect(await ends(k)).toEqual([]);
+
+    for (let times = 0; times < 2; times++) {
+      box.forget();
+      box.start();
+      await until("the device back", () => box.used());
+      await until("the word of it", async () => (await ends(k)).length > 0);
+      await quiet(k);
+      await box.kill();
+    }
+    const id = (await notes(k)).flatMap((x) => GOES_ON.exec(x)?.[1] ?? []).join();
+    expect([await ends(k), ran()]).toEqual([["[Job " + id + "] box: it never started: start it again if it's still needed."], ""]);
+  }, 60e3);
+}
+
+test.concurrent("a command that waits for its device as the server and its turn die is told at once as not started, and never runs", async () => {
+  const { k, box, turn, ran } = await not_got(false);
+  await k.kill();
+  process.kill(turn, "SIGKILL");
+  await k.start();
+  await k.login();
+
+  await until("the mon told", async () => (await notes(k)).length === 2);
+  box.forget();
+  box.start();
+  await until("the device back", () => box.used());
+  await quiet(k);
+  expect([(await notes(k)).toSorted(), await ends(k), ran()]).toEqual([[RESTARTED, "Your command on box answered as your turn was cut:\nStopped before it started."], [], ""]);
+}, 60e3);
+
 test.concurrent("a computer's restart in the middle of a call: the mon hears once that its command was cut off", async () => {
   const { k, box, t, turn, ran } = await in_call();
   await k.kill();

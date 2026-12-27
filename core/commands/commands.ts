@@ -160,7 +160,14 @@ export namespace Commands {
     return { text: out.text(), file };
   }
 
+  export function started(id: string): boolean {
+    return ALL.has(id) || fs.existsSync(dir_of(id));
+  }
+
   export function told(id: string): void {
+    if (!started(id)) {
+      return;
+    }
     LINKS.forget(id);
     ALL.delete(id);
     close(dir_of(id));

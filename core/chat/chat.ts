@@ -5,7 +5,7 @@ import { AskAI, OpenAI, LIMIT, Limit, Model, Models } from "../model/model.ts";
 import { call_parse, call_text } from "../../lib/call.ts";
 import { Disk } from "../disk/disk.ts";
 import { Addons } from "../addons/addons.ts";
-import { Mcp } from "../devices/devices.ts";
+import { end_id, Mcp } from "../devices/devices.ts";
 import * as Import from "../../lib/import.ts";
 import * as Md from "../../lib/md.ts";
 import { JOBS, Memory, type Msg as Log, type Pair, type Picked, type Share, type Pending, TOKEN } from "../memory/memory.ts";
@@ -1955,7 +1955,12 @@ function job_told(id: string, job: JobEnd): Answer | Promise<Answer> {
     return {};
   }
   const chat = chats.get(job.mon) ?? first();
-  return once(chat, id, () => job_done(chat, id, job));
+  return once(chat, id, () => job_done(chat, id, job)).then((out) => {
+    if (out.error === undefined) {
+      Tools.settled(tools, (c) => end_id(c.id) === id);
+    }
+    return out;
+  });
 }
 
 function device_act(link: Http.Device, device: DeviceName, id: string, act: FromDevice): Answer | Promise<Answer> {
