@@ -548,7 +548,7 @@ async function roomy(b: Browser, site: ReturnType<typeof pages>, having: string,
 const is_seen = ({ x, y }: { x: number; y: number }): boolean => x >= 0 && x <= 190 && y >= 0 && y <= 600;
 const GO: Input = { $: "tap", x: 187 / 390, y: 393 / 700 };
 
-for (const [what, having, hand] of [["a slider in a captcha as wide as the page", "captcha", {}], ["a field wider than the screen", "field", {}], ["what was handed over in a part wider than the screen", "part", { on: "Basic plan" }]] as const) {
+for (const [what, having, hand] of [["a slider in a captcha as wide as the page", "captcha", {}], ["a field wider than the screen", "field", {}], ["what was handed over in a part wider than the screen", "part", { on: "Basic plan" }], ["a sign-in in a frame before the page's own captcha", "framed", {}]] as const) {
   test.concurrent("a phone's whole screen opens at " + what, async () => {
     const site = pages();
     await using b = await Browser.up();
@@ -620,6 +620,20 @@ test.concurrent("a tap made as a phone's whole screen opens lands", async () => 
   b.send({ $: "size", card: b.card().key, size: ON_PHONE });
   await until("the whole page", () => b.live().height === ON_PHONE.height);
   await b.types("Email", "ann@example.com");
+});
+
+test.concurrent("a password that comes while a captcha is still there is brought into view", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  const need = await roomy(b, site, "after");
+  await on_screen(b);
+  await until("the captcha in view", () => is_seen(need()));
+  await Bun.sleep(1000);
+  const { y } = need();
+  b.input({ $: "scroll", x: 0.5, y: 0.5, dx: 0, dy: 40 / 700 });
+  await until("the page moved", () => need().y === y - 40);
+  site.did.length = 0;
+  await until("the password in view", () => is_seen(need()));
 });
 
 test.concurrent("a page stays where the user moved it while they type, whatever comes with it", async () => {
