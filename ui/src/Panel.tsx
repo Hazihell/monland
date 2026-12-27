@@ -1,7 +1,7 @@
 import { AlarmIcon, ClockClockwiseIcon, GearSixIcon, ListChecksIcon, PaintBrushIcon, PlayIcon, TerminalWindowIcon, TreeStructureIcon, BrainIcon, XIcon } from "@phosphor-icons/react";
 import { Link, type LinkProps, Navigate, useNavigate, useRouter, useSearch } from "@tanstack/react-router";
 import { cn } from "cn";
-import { useEffect, useState, type ReactNode } from "react";
+import { type Dispatch, type SetStateAction, useEffect, useState, type ReactNode } from "react";
 import { Asked, useWaiting } from "./Asked.tsx";
 import type { Needs } from "./Back.tsx";
 import { Blank } from "./Blank.tsx";
@@ -112,27 +112,34 @@ export function Todos({ mon, beside = false }: { mon: string; beside?: boolean }
   );
 }
 
+type Named = { id: string; arrivals: number; met: boolean };
+
 // a link to where the page is already leaves the address as it was, but loads
 // it again
-function useNamed(): { id: string; arrivals: number; met: () => void } {
+function useNamed(): [Named, Dispatch<SetStateAction<Named>>] {
   const router = useRouter();
-  const [named, setNamed] = useState(() => ({ id: router.state.location.hash, arrivals: router.state.location.hash === "" ? 0 : 1 }));
-  useEffect(() => router.subscribe("onLoad", ({ toLocation: { hash }, pathChanged }) => pathChanged || hash === "" || setNamed((was) => ({ id: hash, arrivals: was.arrivals + 1 }))), [router]);
-  return { ...named, met: () => setNamed((was) => ({ ...was, id: "" })) };
+  const [named, setNamed] = useState<Named>(() => ({ id: router.state.location.hash, arrivals: router.state.location.hash === "" ? 0 : 1, met: false }));
+  useEffect(() => router.subscribe("onLoad", ({ toLocation: { hash }, pathChanged }) => pathChanged || hash === "" || setNamed((was) => ({ id: hash, arrivals: was.arrivals + 1, met: false }))), [router]);
+  return [named, setNamed];
 }
 
 function HeldTodos({ mon, needs, waiting }: { mon: string; needs: boolean; waiting: Waiting[] }): ReactNode {
   const [items, send] = useTodo(useMonland((s) => s.todo), "/api/mons/:id/todo", mon);
-  const { id, arrivals, met } = useNamed();
+  const [{ id, arrivals, met }, setNamed] = useNamed();
   // an item answered leaves at once, and the next moves under the finger
   const settled = useSettled([...waiting.map((w) => w.since), ...items.filter((i) => i.state === "waiting").map((i) => i.id)].join(" "));
-  const landed = useSettled(arrivals + "#" + id);
-  // the list can be an older copy till the server's has come
+  const landed = useSettled(arrivals + " " + met);
   const current = useMonland((s) => s.greeted || s.offline);
-  const named = current ? items.find((i) => String(i.id) === id) : undefined;
-  return named !== undefined && paged(named)
-    ? <Navigate to="/m/$mon/todo/$item" params={{ mon, item: id }} replace />
-    : <div className={(needs && !settled) || (arrivals > 0 && !landed) ? "pointer-events-none" : undefined}><TodoList items={items} send={send} mon={mon} needs={needs} named={named?.id} met={met} /></div>;
+  const named = items.find((i) => String(i.id) === id);
+  if (named !== undefined && paged(named)) {
+    return <Navigate to="/m/$mon/todo/$item" params={{ mon, item: id }} replace />;
+  }
+  // till the server's list has come this can be an older one, without the
+  // spec the item got since
+  if (met && current && id !== "") {
+    setNamed({ id: "", arrivals, met });
+  }
+  return <div className={(needs && !settled) || (arrivals > 0 && !landed) ? "pointer-events-none" : undefined}><TodoList items={items} send={send} mon={mon} needs={needs} named={met ? undefined : named?.id} met={() => setNamed((was) => ({ ...was, met: true }))} /></div>;
 }
 
 export function Heading({ className, children }: { className?: string; children: string }): ReactNode {

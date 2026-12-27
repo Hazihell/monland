@@ -553,6 +553,17 @@ for (const width of [390, 1440]) {
   });
 }
 
+test.concurrent("the address of a todo item leads to it before the server's own list has come, while the app still waits for it", async () => {
+  const { k, page, row } = await linked(390);
+  await page.routeWebSocket(/\/ws/, () => undefined);
+  const first = (there: () => Promise<boolean>) => until("there, or the server given up on", async () => await there() ? "there" : await page.locator(".offline").count() > 0 && "given up");
+  await page.goto(k.url + "/m/" + k.mon + "/todo#25");
+  expect(await first(() => row("Chapter 25").evaluate((el) => getComputedStyle(el).backgroundColor !== "rgba(0, 0, 0, 0)"))).toBe("there");
+  await page.goto(k.url + "/m/" + k.mon + "/todo#32");
+  expect(await first(async () => new URL(page.url()).pathname === "/m/" + k.mon + "/todo/32")).toBe("there");
+  await k.kill();
+});
+
 test.concurrent("on a phone the owner opens a spec that waits on them, approves it, reads what its check found, says yes to a changed line and finds the older wording, and the mon is told each yes", async () => {
   const k = await Monland.up();
   const url = "/api/mons/" + k.mon + "/todo";
