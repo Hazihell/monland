@@ -1,4 +1,3 @@
-import { Database } from "bun:sqlite";
 import * as child from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -11,8 +10,9 @@ import { err_why } from "../lib/err.ts";
 import { gate_turns, smoke } from "./probe.ts";
 import { get, text_of } from "../lib/json.ts";
 import { until } from "../lib/wait.ts";
+import { snapshot } from "../core/disk/disk.ts";
 import { read_json } from "../core/write/write.ts";
-import { DATA_DIR, ENV, environment } from "../lib/env.ts";
+import { ENV, environment } from "../lib/env.ts";
 
 type Out = { ok: boolean; out: string; err: string };
 
@@ -230,35 +230,6 @@ async function check(args: string[]): Promise<number> {
   const verdict = sdk.reasons.length > 0 ? "NEEDS A LOOK on our side: " + sdk.reasons.join("; ") : sdk.available ? "update available, and nothing in it needs work on our side that these checks can see: `monland update apply --dry-run` tests it, `monland update apply` deploys it" : "up to date";
   console.log("monland update check: " + verdict + "\n\nAgent SDK\n" + sdk.lines.join("\n"));
   return 0;
-}
-
-function snapshot(): string {
-  const data = DATA_DIR;
-  const dir = SNAPSHOTS + "/" + stamp();
-  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-  const skip = (name: string) => /^claude-/.test(name) || name === "lock" || name === "server.pid" || /^monland\.db/.test(name);
-  // extensions: what addons were called, in a data folder the new version has not started on yet
-  const left_out = /^(?:addons|extensions)[\\/][^\\/]+[\\/]data[\\/]nobackup$/;
-  for (const name of fs.readdirSync(data).filter((n) => !skip(n))) {
-    // a held turn's socket lives only as long as its holder: nothing to restore
-    fs.cpSync(path.join(data, name), path.join(dir, name), { recursive: true, preserveTimestamps: true, verbatimSymlinks: true, filter: (from) => !left_out.test(path.relative(data, from)) && !fs.lstatSync(from).isSocket() });
-  }
-  const db = path.join(data, "monland.db");
-  if (fs.existsSync(db)) {
-    const from = new Database(db, { readonly: true });
-    from.run("VACUUM INTO '" + path.join(dir, "monland.db").replace(/'/g, "''") + "'");
-    from.close();
-    const copy = new Database(path.join(dir, "monland.db"), { readonly: true });
-    const check = copy.query("pragma integrity_check").get();
-    copy.close();
-    if (get(check, "integrity_check") !== "ok") {
-      throw new Stop("the backup of monland.db failed its integrity check: " + JSON.stringify(check));
-    }
-  }
-  for (const old of fs.readdirSync(SNAPSHOTS).sort().slice(0, -KEPT)) {
-    fs.rmSync(path.join(SNAPSHOTS, old), { recursive: true, force: true });
-  }
-  return dir;
 }
 
 function logged(file: string, title: string, cmd: string[], cwd: string): void {
@@ -543,7 +514,11 @@ async function apply(args: string[]): Promise<number> {
 
   // only a deploy can harm the data, so a dry run takes no snapshot
   console.log("==> snapshot ~/.monland (claude-<name>, the other Claude accounts' sign-ins, left out)");
-  const snap = snapshot();
+  const snap = SNAPSHOTS + "/" + stamp();
+  snapshot(snap);
+  for (const old of fs.readdirSync(SNAPSHOTS).sort().slice(0, -KEPT)) {
+    fs.rmSync(path.join(SNAPSHOTS, old), { recursive: true, force: true });
+  }
   console.log("    " + snap);
   const was = fs.existsSync(bin);
   keep_previous(bin, snap, commit);

@@ -3,6 +3,7 @@ import { expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { git, repo } from "../rig.ts";
+import { snapshot } from "../../core/disk/disk.ts";
 
 const CLI = path.resolve(import.meta.dir, "../../ops/cli.ts");
 
@@ -96,4 +97,22 @@ test.each(["SIGINT", "SIGTERM"] as const)("the cache gate of a branch stopped wi
 test("the cache gate takes a folder or a branch, not both", () => {
   const d = candidate(fs.mkdtempSync(path.join(DIR, "candidate-")));
   expect(gate({}, d, "--base", "main")).toEqual({ code: 1, out: "monland update: gate takes a checkout, or a clone's branch (--src, --base), not both\n" });
+});
+
+test("an update's snapshot leaves out the commands, what they printed and their variables, and going back leaves the live ones alone", () => {
+  const command = path.join(DIR, "commands", "r1");
+  const updates = fs.mkdtempSync(path.join(DIR, "claude-updates-"));
+  fs.mkdirSync(command, { recursive: true });
+  fs.writeFileSync(path.join(command, "start.json"), "{}");
+  fs.writeFileSync(path.join(DIR, "pins.json"), "[]");
+  const taken = path.join(updates, "snapshot");
+  snapshot(taken);
+  expect(["pins.json", "commands"].map((name) => fs.existsSync(path.join(taken, name)))).toEqual([true, false]);
+
+  const bin = path.join(updates, "monland");
+  fs.mkdirSync(path.join(updates, "previous"));
+  fs.writeFileSync(path.join(updates, "previous", "monland"), "before");
+  fs.writeFileSync(path.join(updates, "previous", "info.json"), JSON.stringify({ snapshot: taken }));
+  const p = Bun.spawnSync(["bun", CLI, "update", "rollback", "--bin", bin], { env: { ...process.env, MONLAND_UPDATES: updates }, stdout: "pipe", stderr: "pipe" });
+  expect([p.exitCode, fs.readFileSync(bin, "utf8"), fs.readdirSync(command)]).toEqual([0, "before", ["start.json"]]);
 });

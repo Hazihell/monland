@@ -5,6 +5,7 @@ import { z } from "zod";
 import { err_code, err_why } from "../../lib/err.ts";
 import { get, parse, text_of } from "../../lib/json.ts";
 import { DATA_DIR } from "../../lib/env.ts";
+export { snapshot } from "./snapshot.ts";
 
 const DIRTY = new Set<string>();
 let WAITS: Array<() => void> = [];
