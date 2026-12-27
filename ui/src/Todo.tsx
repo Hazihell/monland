@@ -15,7 +15,8 @@ import {
   DrawerTitle, Field, FieldGroup, FieldLabel, Input, InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput, Item, ItemContent, ItemDescription, Textarea,
 } from "./kit/kit.ts";
 import { useMedia } from "./media.ts";
-import { note, useMonland } from "./monland.ts";
+import { note } from "./monland.ts";
+import { Covers } from "./settled.ts";
 import { Answers, ToChat, Words } from "./Waiting.tsx";
 
 type Send = (args: Record<string, unknown>) => Promise<boolean>;
@@ -101,15 +102,6 @@ export function draft_of(i: Todo): Draft {
   return { id: i.id, text: i.text, topic: i.topic ?? "" };
 }
 
-// in the tree for as long as the editor is, its way out too
-function OnScreen(): null {
-  useEffect(() => {
-    useMonland.setState({ editing: true });
-    return () => useMonland.setState({ editing: false });
-  }, []);
-  return null;
-}
-
 export function Edit({ open, draft, set, items, send, close, closed, removed }: { open: boolean; draft: Draft; set: (d: Draft) => void; items: Todo[]; send: Send; close: () => void; closed?: () => void; removed?: () => void }): ReactNode {
   const box = useRef<HTMLTextAreaElement>(null);
   const last = useRef<HTMLInputElement | HTMLTextAreaElement>(null);
@@ -152,7 +144,7 @@ export function Edit({ open, draft, set, items, send, close, closed, removed }: 
   const submit = (ev: SyntheticEvent) => { ev.preventDefault(); void save(); };
   const fields = (
     <>
-      <OnScreen />
+      <Covers />
       <Field>
         <FieldLabel htmlFor={id + "text"}>Item</FieldLabel>
         <Textarea ref={box} id={id + "text"} className="min-h-11 py-2" value={draft.text} rows={1} maxLength={500} aria-label="The item" enterKeyHint="done" onFocus={used} onChange={(ev) => set({ ...draft, text: ev.target.value })} onKeyDown={(ev) => { if (ev.key === "Enter" && !ev.nativeEvent.isComposing) { ev.preventDefault(); ev.currentTarget.form?.requestSubmit(); } }} />

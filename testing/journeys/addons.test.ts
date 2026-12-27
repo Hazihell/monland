@@ -5,8 +5,8 @@ import { chromium, type Browser, type BrowserContextOptions, type Locator, type 
 import type { MonId } from "../../lib/ids.ts";
 import type { Card, FromAddon } from "../../protocol/addon.ts";
 import { commit, example, kept, pids } from "../addons.ts";
-import { click_after, intro_stays, message_stays, type Spot } from "../press.ts";
-import { chat, fake, Monland, said, tag, until } from "../rig.ts";
+import { click_after, double_press_lasts, drawn_late, intro_stays, message_stays, press_once_gone, rests, type Spot } from "../press.ts";
+import { chat, fake, Monland, ROOT, said, tag, until } from "../rig.ts";
 import { off_end, path_of } from "../scroll.ts";
 
 let browser: Browser;
@@ -62,7 +62,7 @@ async function works_and_stands_still(button: Locator): Promise<void> {
     const was = await button.boundingBox();
     await Bun.sleep(100);
     return await button.isEnabled() && Bun.deepEquals(await button.boundingBox(), was);
-  });
+  }, 5000);
 }
 
 async function press(button: Locator): Promise<void> {
@@ -181,7 +181,23 @@ async function four_asked(width: number, height = 844, seen = ["monland.intro", 
     await awake(last.getByRole("button", { name: "Yes" }));
   }
   const press = (at: Spot) => (phone ? page.touchscreen.tap(at.x, at.y) : page.mouse.click(at.x, at.y));
-  return { k, page, press, answers, last: last.getByRole("button", { name: "Yes" }), no: last.getByRole("button", { name: "No" }) };
+  const yes = last.getByRole("button", { name: "Yes" });
+  const yes_counts = async (sent: number) => {
+    // a press before the page has drawn the move is refused, as it should be
+    await yes.evaluate(async (el) => {
+      el.scrollIntoView({ block: "center" });
+      await new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)));
+    });
+    const at = await awake(yes);
+    await press(at);
+    await until("a yes that counts", async () => {
+      if (answers.sent !== sent) {
+        throw new Error("sent " + answers.sent + ", at the press is " + await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest("button, [role]")?.outerHTML.slice(0, 600) ?? "nothing", at));
+      }
+      return true;
+    }, 5000);
+  };
+  return { k, page, press, answers, last: yes, no: last.getByRole("button", { name: "No" }), yes_counts };
 }
 
 // where the X of the message on screen is, the chat scrolled until a
@@ -214,7 +230,7 @@ async function x_over_yes(page: Page): Promise<Spot> {
 for (const width of [390, 1440]) {
   for (const pressed of ["twice on the X of a message", "just after a message went by itself"]) {
     test.concurrent("a press " + pressed + " gives no yes to the question under it, at " + width + " px", async () => {
-      const { k, page, press, answers, last } = await four_asked(width, 900);
+      const { k, page, press, answers, last, yes_counts } = await four_asked(width, 900);
       await page.route("**/api/media?*", (route) => route.abort());
       await page.locator("input[type=file]").setInputFiles({ name: "a.txt", mimeType: "text/plain", buffer: Buffer.from("a") });
       await page.getByText("Could not upload").waitFor();
@@ -227,16 +243,15 @@ for (const width of [390, 1440]) {
         await press(x);
       }
       await clicked();
-      await last.click({ trial: true });
+      await awake(last);
       expect(answers.sent).toBe(0);
-      await press(await awake(last));
-      await until("a yes that counts", () => answers.sent === 1);
+      await yes_counts(1);
       await k.kill();
     });
   }
 
   test.concurrent("a press on the X of a message that a shorter one has just taken the place of gives no yes to the question under it, at " + width + " px", async () => {
-    const { k, page, press, answers, last, no } = await four_asked(width, width < 1000 ? 844 : 700);
+    const { k, page, answers, last, no, yes_counts } = await four_asked(width, width < 1000 ? 844 : 700);
     answers.why = "A long message, so that its X stands to the far right of where the X of the shorter one that takes its place will be.";
     const goes = await message_stays(page);
     await no.click();
@@ -248,10 +263,9 @@ for (const width of [390, 1440]) {
     const clicked = await click_after(page, x, 0, { reads: "Short." });
     await no.evaluate((el: HTMLElement) => el.click());
     await clicked();
-    await last.click({ trial: true });
+    await awake(last);
     expect(answers.sent).toBe(2);
-    await press(await awake(last));
-    await until("a yes that counts", () => answers.sent === 3);
+    await yes_counts(3);
     await k.kill();
   });
 }
@@ -284,7 +298,7 @@ for (const width of [390, 1440]) {
   });
 
   test.concurrent("the press that takes the chat to its latest messages, and a second one, give no answer to the question that slides in, at " + width + " px", async () => {
-    const { k, page, press, answers, last } = await four_asked(width, width < 1000 ? 844 : 500);
+    const { k, page, press, answers, last, yes_counts } = await four_asked(width, width < 1000 ? 844 : 500);
     const always = page.getByRole("group", { name: "Post d?" }).getByRole("button", { name: "Always" });
     const under = await always.boundingBox();
     await page.mouse.move(width / 2, 300);
@@ -302,15 +316,14 @@ for (const width of [390, 1440]) {
     const clicked = await click_after(page, phone ? both : { x: under.x + under.width / 2, y: under.y + under.height / 2 }, 500, "click");
     await press(phone ? both : await middle(latest));
     await clicked();
-    const later = await awake(last);
+    await awake(last);
     expect(answers.sent).toBe(0);
-    await press(later);
-    await until("a yes that counts", () => answers.sent === 1);
+    await yes_counts(1);
     await k.kill();
   });
 
   test.concurrent("a second press on a skill picked from the list above the message field gives no answer to the question under it, at " + width + " px", async () => {
-    const { k, page, press, answers, last } = await four_asked(width);
+    const { k, page, press, answers, last, yes_counts } = await four_asked(width);
     await k.device("box", {}, Object.fromEntries(Array.from({ length: 9 }, (_, n) => ["skill" + n, "What it does."])));
     const field = page.getByRole("textbox", { name: "Message Monland" });
     await field.fill("/");
@@ -321,29 +334,342 @@ for (const width of [390, 1440]) {
     await press(at);
     await clicked();
     expect(await field.inputValue()).toStartWith("/skill");
-    const later = await awake(last);
+    await awake(last);
     expect(answers.sent).toBe(0);
-    await press(later);
-    await until("a yes that counts", () => answers.sent === 1);
+    await yes_counts(1);
     await k.kill();
   });
 }
 
+// a card of the addon at the chat's end, and a question under it if there is one
+async function card_shown(width: number, blocks: Card["blocks"], question = false, waits = false) {
+  const k = await Monland.up();
+  await installed(k, "twin", { watcher: k.mon });
+  await shows(k, "twin", { title: "Pay", blocks, waits });
+  if (question) {
+    await says(k, "twin", { $: "ask", id: "q", mon: k.mon as MonId, for: "send", text: "Post it?", scope: "a" }, false);
+  }
+  const phone = width < 1000;
+  const page = await open(k, "/m/" + k.mon, { ...(phone ? PHONE : {}), viewport: { width, height: 640 } });
+  const card = page.getByRole("group", { name: /^Pay$| needs you on / });
+  await card.waitFor();
+  await page.locator(".talk [data-slot=message-scroller-viewport]").evaluate((el) => el.scrollTo(0, el.scrollHeight));
+  const press = (at: Spot) => (phone ? page.touchscreen.tap(at.x, at.y) : page.mouse.click(at.x, at.y));
+  const under = (at: Spot, selector: string) => until("it under the press", () => page.evaluate(([{ x, y }, selector]) => document.elementFromPoint(x, y)?.closest(selector) instanceof Element, [at, selector] as const));
+  // the first press, on No, whose answer takes longer than a double press may
+  const pressed_no = async (meanwhile = async (_: Spot) => {}) => {
+    const asked = page.getByRole("group", { name: "Post it?" });
+    const at = await awake(asked.getByRole("button", { name: "No" }));
+    const { promise: slow, resolve: answer } = Promise.withResolvers<undefined>();
+    await page.route("**/api/asks/*", async (route) => {
+      await slow;
+      await route.continue();
+    });
+    await press(at);
+    await Bun.sleep(700);
+    await meanwhile(at);
+    const over = await double_press_lasts(page);
+    answer(undefined);
+    await asked.waitFor({ state: "detached" });
+    return { at, over };
+  };
+  return { k, page, card, press, under, pressed_no, acts: () => kept(k.dir, "twin", "acts").split("\n").filter(Boolean) };
+}
+
+const step = (action: string, later = "Later"): Card["blocks"] => [
+  { $: "inputs", fields: [{ $: "text", key: "name", label: "Name" }] },
+  { $: "buttons", buttons: [{ action, label: action, look: "main" }, { action: "later", label: later, look: "plain" }, { action: "back", label: "Hand back", look: "plain" }] },
+];
+
+for (const width of [390, 1440]) {
+  test.concurrent("a second press on a question's No, as a slow answer takes it away, presses no button of the addon's card that slides down under it, which then takes a press, Enter and Space, at " + width + " px", async () => {
+    const pay = width < 1000 ? "Pay 42 euro" : "Pay 42 euro with the card that ends in 4242, and send the receipt by mail";
+    const { k, page, card, press, under, pressed_no, acts } = await card_shown(width, [{ $: "text", text: "A bill." }, { $: "buttons", buttons: [{ action: "cancel", label: "Cancel", look: "plain" }, { action: "pay", label: pay, look: "main" }] }], true);
+    const { at, over } = await pressed_no();
+    await under(at, "[aria-label=Pay] button");
+    await press(at);
+    await over();
+    expect(acts()).toEqual([]);
+
+    const button = card.getByRole("button", { name: pay });
+    await press(await middle(button));
+    await until("a press that counts", () => acts().length === 1);
+    for (const key of ["Enter", "Space"]) {
+      await awake(button);
+      await button.focus();
+      await page.keyboard.press(key);
+      await until(key + " that counts", () => acts().length === (key === "Enter" ? 2 : 3));
+    }
+    expect(new Set(acts())).toEqual(new Set(["pay"]));
+    await k.kill();
+  });
+
+  test.concurrent("a second press on a question's No does nothing in the live picture that slides down under it, which says that what is typed goes nowhere and then takes a tap, at " + width + " px", async () => {
+    const { k, page, press, pressed_no } = await card_shown(width, [{ $: "live", width: 640, height: 400, takes: ["tap", "scroll", "text"], spots: [{ key: "name", kind: "text", label: "Name", x: 0, y: 0, w: 1, h: 1, focused: false }] }], true);
+    const live = page.getByRole("group", { name: "Pay, live" });
+    await live.locator("img").waitFor();
+    const { at: no, over } = await pressed_no();
+    // the question's buttons stand a little over where the picture ends
+    const picture = await live.boundingBox() ?? { x: 0, y: 0, width: 0, height: 0 };
+    const at = { x: no.x, y: Math.min(no.y, picture.y + picture.height - 5) };
+    expect([at.x > picture.x, at.x < picture.x + picture.width, no.y - at.y < 60]).toEqual([true, true, true]);
+    await press(at);
+    await page.getByText(NOWHERE).waitFor();
+    await page.keyboard.type("lost");
+    await page.mouse.move(at.x, at.y);
+    await page.mouse.wheel(0, 20);
+    await over();
+    expect(did(k, "twin")).toEqual([]);
+
+    await press(await middle(live));
+    await page.getByText(NOWHERE).waitFor({ state: "detached" });
+    await page.keyboard.type("ann");
+    await until("what is typed later", () => (did(k, "twin") as Array<{ text?: string }>).map((x) => x.text ?? "").join("") === "ann");
+    await k.kill();
+  });
+
+  test.concurrent("a second Enter in a card's field answers nothing it asks in the place of what was answered, a later one does, and a held one only once, at " + width + " px", async () => {
+    const { k, page, card, acts } = await card_shown(width, step("next"));
+    await card.getByRole("textbox", { name: "Name" }).fill("Ada");
+    const over = await double_press_lasts(page);
+    await page.keyboard.press("Enter");
+    await until("the first Enter", () => acts().length === 1);
+    await shows(k, "twin", { title: "Pay", blocks: step("pay") });
+    await awake(card.getByRole("button", { name: "pay" }));
+    await page.keyboard.press("Enter");
+    await over();
+    expect(acts()).toEqual(["next"]);
+    await page.keyboard.down("Enter");
+    await until("a later Enter", () => acts().length === 2);
+    await awake(card.getByRole("button", { name: "pay" }));
+    // the key is held
+    await page.keyboard.down("Enter");
+    await Bun.sleep(300);
+    expect(acts()).toEqual(["next", "pay"]);
+    await k.kill();
+  });
+
+  test.concurrent("Enter held on a card's button presses it once, not again in the next step, which has it too, at " + width + " px", async () => {
+    const { k, page, card, acts } = await card_shown(width, step("next"));
+    const later = card.getByRole("button", { name: "Later" });
+    await awake(later);
+    await later.focus();
+    const hold = async (ms: number) => {
+      for (const end = Date.now() + ms; Date.now() < end; await Bun.sleep(33)) {
+        await page.keyboard.down("Enter");
+      }
+    };
+    await hold(400);
+    await shows(k, "twin", { title: "Pay", blocks: step("pay") });
+    await card.getByRole("button", { name: "pay" }).waitFor();
+    await hold(1000);
+    expect(acts()).toEqual(["later"]);
+    await k.kill();
+  });
+
+  for (const [what, was, now, there] of [
+    ["another button in its place", step("next"), step("pay"), "pay"],
+    ["the next button, as a shorter word on its own makes room", step("next", "Not right now"), step("next"), "Hand back"],
+  ] as const) {
+    test.concurrent("a second press on a card's button doesn't press " + what + ", which then takes a press, at " + width + " px", async () => {
+      const { k, page, card, press, under, acts } = await card_shown(width, was);
+      const pressed = card.getByRole("button", { name: there === "pay" ? "next" : "Not right now" });
+      await awake(pressed);
+      const { x, y, width: wide } = await pressed.boundingBox() ?? { x: 0, y: 0, width: 0 };
+      const at = { x: x + wide - 15, y: y + 15 };
+      const over = await double_press_lasts(page);
+      await press(at);
+      await until("the first press", () => acts().length === 1);
+      await shows(k, "twin", { title: "Pay", blocks: now });
+      await pressed.waitFor({ state: "detached" });
+      const button = card.getByRole("button", { name: there });
+      await awake(button);
+      await under(at, "[aria-label=Pay] button");
+      await press(at);
+      await over();
+      expect(acts()).toHaveLength(1);
+      await press(await middle(button));
+      await until("a press that counts", () => acts().length === 2);
+      await k.kill();
+    });
+  }
+
+  test.concurrent("a card that gets a line every 400 ms takes a press on its button, at " + width + " px", async () => {
+    const k = await Monland.up();
+    const grows = `let n = 0;
+setInterval(() => send({ $: "card", id: "r", mon: ${JSON.stringify(k.mon)} as MonId, card: { key: "c", title: "Work", waits: false, folded: false, blocks: [{ $: "text", text: Array.from({ length: ++n }, (_, at) => "line " + at).join("\\n\\n") }, { $: "buttons", buttons: [{ action: "stop", label: "Stop", look: "danger" }] }] } }), 400);
+`;
+    const main = fs.readFileSync(path.join(ROOT, "testing/addon/main.ts"), "utf8").replace("for await", grows + "for await");
+    await k.api("POST", "/api/addons", { url: example("twin", () => {}, { "main.ts": main }) });
+    await until("its process up", () => pids(k.dir, "twin").length === 1);
+    await k.api("POST", "/api/addons/twin/settings", { set: { watcher: k.mon } });
+    const phone = width < 1000;
+    const page = await open(k, "/m/" + k.mon, { ...(phone ? PHONE : {}), viewport: { width, height: 640 } });
+    const card = page.getByRole("group", { name: "Work", exact: true });
+    await card.getByText("line 2", { exact: true }).waitFor();
+    const acts = () => kept(k.dir, "twin", "acts").split("\n").filter(Boolean);
+    const press = (at: Spot) => (phone ? page.touchscreen.tap(at.x, at.y) : page.mouse.click(at.x, at.y));
+    const lines = () => card.getByText(/^line \d+$/).count();
+    const before = await lines();
+    // a line that comes between the look and the press may take the button away from under it
+    for (let n = 0; n < 5 && acts().length === 0; n++) {
+      await press(await middle(card.getByRole("button", { name: "Stop" })));
+      await Bun.sleep(250);
+    }
+    expect(acts()[0]).toBe("stop");
+    await until("one more line", async () => await lines() > before);
+    await k.kill();
+  });
+
+  test.concurrent("what is typed in a live picture's field pressed just after the chat was scrolled to it reaches the page, at " + width + " px", async () => {
+    const { k, page, press } = await card_shown(width, [{ $: "text", text: "line\n\n".repeat(30) }, { $: "live", width: 640, height: 400, takes: ["tap", "text"], spots: [{ key: "name", kind: "text", label: "Name", x: 0.1, y: 0.1, w: 0.8, h: 0.3, focused: false }] }]);
+    const field = page.getByRole("textbox", { name: "Name", exact: true });
+    await field.waitFor();
+    const at = await awake(field);
+    await page.mouse.move(width / 2, 100);
+    await page.mouse.wheel(0, -150);
+    await until("the chat scrolled", async () => (await middle(field)).y - at.y > 140);
+    await Bun.sleep(700);
+    await page.mouse.wheel(0, 150);
+    await until("the field in its place", async () => Math.abs((await middle(field)).y - at.y) < 2);
+    await press(at);
+    await page.keyboard.type("ann");
+    await until("what was typed", () => (did(k, "twin") as Array<{ text?: string }>).map((x) => x.text ?? "").join("") === "ann", 5000);
+    await k.kill();
+  });
+}
+
+for (const [what, meanwhile] of [
+  ["another one far from it", async (page: Page, { x, y }: Spot) => {
+    await page.touchscreen.tap(x, y - 150);
+    await rests(page);
+  }],
+  ["a scroll", async (page: Page, { x, y }: Spot) => await finger(page, [x, y - 150], [x, y - 90], [x, y - 250])],
+] as const) {
+  test.concurrent("a press where a question's No was presses nothing under it as a slow answer takes it away, also after " + what, async () => {
+    const { k, page, press, under, pressed_no, acts } = await card_shown(390, [{ $: "text", text: "line\n\n".repeat(30) }, { $: "buttons", buttons: [{ action: "cancel", label: "Cancel", look: "plain" }, { action: "pay", label: "Pay 42 euro", look: "main" }] }], true);
+    const { at, over } = await pressed_no((at) => meanwhile(page, at));
+    await under(at, "[aria-label=Pay] button");
+    await press(at);
+    await over();
+    await Bun.sleep(200);
+    expect(acts()).toEqual([]);
+    await k.kill();
+  });
+}
+
+test.concurrent("a press where a question's No was presses nothing under it, however long after the question went that is drawn", async () => {
+  const { k, page, press, acts } = await card_shown(390, [{ $: "text", text: "A bill." }, { $: "buttons", buttons: [{ action: "cancel", label: "Cancel", look: "plain" }, { action: "pay", label: "Pay 42 euro", look: "main" }] }], true);
+  const at = await awake(page.getByRole("group", { name: "Post it?" }).getByRole("button", { name: "No" }));
+  const question = "[role=group][aria-label='Post it?']";
+  const pressed = await press_once_gone(page, question, at, 80);
+  await drawn_late(page, 700, "gone", question);
+  await press(at);
+  expect(await pressed()).toBe(true);
+  await Bun.sleep(200);
+  expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest("[aria-label=Pay] button") instanceof Element, at)).toBe(true);
+  expect(acts()).toEqual([]);
+  await k.kill();
+});
+
+test.concurrent("a press on a card's button right after one on a switch far from it counts", async () => {
+  const { k, page, card, press, acts } = await card_shown(390, [{ $: "inputs", fields: [{ $: "toggle", key: "keep", label: "Keep me in", def: true }] }, { $: "text", text: "line\n\n".repeat(4) }, { $: "buttons", buttons: [{ action: "go", label: "Go", look: "main" }] }]);
+  const [flip, go] = [await awake(card.getByRole("switch", { name: "Keep me in" })), await awake(card.getByRole("button", { name: "Go" }))];
+  const over = await double_press_lasts(page);
+  await press(flip);
+  await press(go);
+  await over();
+  await until("it", () => acts().length === 1);
+  await k.kill();
+});
+
+test.concurrent("a press on a card's button counts, also when the card gets one more while the button is held down", async () => {
+  const buttons = ["go", "save"].map((action) => ({ action, label: action, look: "plain" as const }));
+  const { k, page, card, acts } = await card_shown(1440, [{ $: "buttons", buttons: buttons.slice(0, 1) }]);
+  const { x, y } = await awake(card.getByRole("button", { name: "go" }));
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await shows(k, "twin", { title: "Pay", blocks: [{ $: "buttons", buttons }] });
+  await card.getByRole("button", { name: "save" }).waitFor();
+  await page.mouse.up();
+  await until("it", () => acts().length === 1);
+  expect(acts()).toEqual(["go"]);
+  await k.kill();
+});
+
+test.concurrent("Open takes a press right after one in its place that came down on a card just going, and pressed nothing", async () => {
+  const { k, page, card } = await card_shown(390, [{ $: "text", text: "Sign in." }, { $: "live", width: 390, height: 640, takes: ["tap"], spots: [], screen: { place: "shop.example", done: "back" } }, { $: "buttons", buttons: [{ action: "back", label: "Hand back", look: "plain" }] }], false, true);
+  const { x, y } = await awake(card.getByRole("button", { name: "Open", exact: true }));
+  await installed(k, "viewer", { watcher: k.mon });
+  await shows(k, "viewer", { title: "News", blocks: [{ $: "text", text: "line\n\n".repeat(8) }] });
+  const news = page.getByRole("group", { name: "News", exact: true });
+  await awake(news);
+  await rests(page);
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest("[aria-label=News]") instanceof Element, { x, y })).toBe(true);
+  await says(k, "viewer", { $: "uncard", id: "r", card: "c" });
+  await news.waitFor({ state: "detached" });
+  await until("Open in its place", async () => Math.abs((await middle(card.getByRole("button", { name: "Open", exact: true }))).y - y) < 2);
+  await page.mouse.up();
+  await page.mouse.click(x, y);
+  await page.getByRole("dialog", { name: "shop.example" }).waitFor();
+  await k.kill();
+});
+
+for (const [opens, waits] of [["the sheet", true], ["the whole screen", false]] as const) {
+  test.concurrent("a second press on a question's No doesn't open " + opens + " of the card that slides down under it, which a later one does, on a phone", async () => {
+    const { k, page, press, under, pressed_no } = await card_shown(390, [{ $: "text", text: "Sign in." }, { $: "live", width: 390, height: 640, takes: ["tap"], spots: [], screen: { place: "shop.example", done: "back" } }, { $: "buttons", buttons: [{ action: "back", label: "Hand back", look: "plain" }] }], true, waits);
+    const { at, over } = await pressed_no();
+    await under(at, "[data-slot=card] button");
+    await press(at);
+    await over();
+    expect(await page.getByRole("dialog").count()).toBe(0);
+    await press(await middle(page.getByRole("button", { name: "Open", exact: true })));
+    await page.getByRole("dialog", { name: "shop.example" }).waitFor();
+    await k.kill();
+  });
+}
+
+test.concurrent("a finger that scrolls the chat presses nothing: a press on a card's button counts right after it, as does a form a password manager sends", async () => {
+  const { k, page, card, press, acts } = await card_shown(390, [{ $: "text", text: "line\n\n".repeat(30) }, ...step("save")]);
+  const save = card.getByRole("button", { name: "save" });
+  const at = await awake(save);
+  await page.mouse.move(195, 200);
+  await page.mouse.wheel(0, -100);
+  await until("the chat scrolled", async () => (await middle(save)).y - at.y > 90);
+  await rests(page);
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [at] });
+  for (const up of [30, 60, 90, 120, 150]) {
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: at.x, y: at.y - up }] });
+  }
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await until("the button back in its place", async () => Math.abs((await middle(save)).y - at.y) < 5);
+  await press(at);
+  await until("a press that counts", () => acts().length === 1);
+
+  await awake(save);
+  await card.locator("form").evaluate((form: HTMLFormElement) => form.requestSubmit());
+  await until("the form sent", () => acts().length === 2);
+  expect(acts()).toEqual(["save", "save"]);
+  await k.kill();
+});
+
 test.concurrent("the tap that skips the first visit's intro gives no yes to the question under it", async () => {
-  const { k, page, press, answers, last } = await four_asked(390, 844, ["monland.welcomed"]);
+  const { k, page, press, answers, last, yes_counts } = await four_asked(390, 844, ["monland.welcomed"]);
   await Bun.sleep(800);
   expect(await page.locator(".intro:not(.out)").count()).toBe(1);
   await press(await middle(last));
   await page.locator(".intro").waitFor({ state: "detached" });
-  await last.click({ trial: true });
+  await awake(last);
   expect(answers.sent).toBe(0);
-  await press(await awake(last));
-  await until("a yes that counts", () => answers.sent === 1);
+  await yes_counts(1);
   await k.kill();
 });
 
-test.concurrent("a second press on Save in the todo page's editor, or one as it goes once a slow save is done, gives no yes to the question under it", async () => {
-  const { k, page, press, answers, last } = await four_asked(390);
+test.concurrent("a second press on Save in the todo page's editor, one as it goes once a slow save is done, or one just after it has gone gives no yes to the question under it", async () => {
+  const { k, page, press, answers, last, yes_counts } = await four_asked(390);
   await k.api("POST", "/api/mons/" + k.mon + "/todo", { action: "add", items: [{ text: "Buy milk" }] });
   await page.goto(k.url + "/m/" + k.mon + "/todo");
   const save = page.getByRole("button", { name: "Save" });
@@ -363,7 +689,7 @@ test.concurrent("a second press on Save in the todo page's editor, or one as it 
   await press(twice);
   await clicked();
   await save.waitFor({ state: "detached" });
-  await last.click({ trial: true });
+  await awake(last);
   expect(answers.sent).toBe(0);
 
   await page.route("**/api/mons/*/todo", async (route) => {
@@ -376,17 +702,20 @@ test.concurrent("a second press on Save in the todo page's editor, or one as it 
   await press(slow);
   await again();
   await save.waitFor({ state: "detached" });
-  await last.click({ trial: true });
+  await save_over_yes();
+  const pressed = await press_once_gone(page, "[role=dialog]", "Yes", 80);
+  await page.keyboard.press("Escape");
+  expect(await pressed()).toBe(true);
+  await awake(last);
   expect(answers.sent).toBe(0);
-  await press(await awake(last));
-  await until("a yes that counts", () => answers.sent === 1);
+  await yes_counts(1);
   await k.kill();
 });
 
 test.concurrent("a second press beside the mon's menu on a phone gives no yes to the question under it", async () => {
-  const { k, page, press, answers, last } = await four_asked(390);
+  const { k, page, press, answers, last, yes_counts } = await four_asked(390);
   const menu = page.getByRole("menu");
-  await last.click({ trial: true });
+  await awake(last);
   const beside = await middle(last);
   await page.getByRole("button", { name: /^Monland(,|$)/ }).click();
   await menu.waitFor();
@@ -395,10 +724,9 @@ test.concurrent("a second press beside the mon's menu on a phone gives no yes to
   await press(beside);
   await clicked();
   await menu.waitFor({ state: "detached" });
-  await last.click({ trial: true });
+  await awake(last);
   expect(answers.sent).toBe(0);
-  await press(await awake(last));
-  await until("a yes that counts", () => answers.sent === 1);
+  await yes_counts(1);
   await k.kill();
 });
 
@@ -503,6 +831,7 @@ test.concurrent("a card shows its blocks in the chat, its button gives the addon
   await card.getByLabel("Pin", { exact: true }).fill("0007");
   await card.getByRole("combobox", { name: "How" }).selectOption("Call");
   await press(card.getByRole("switch", { name: "Keep me in" }));
+  await rests(page);
   await press(card.getByRole("button", { name: "Go on" }));
   await until("the addon told", async () => await said(k, '[Addon carder] go {"first":"","code":"123","pin":"0007","tries":2,"keep":false,"how":"Call"}') === 1);
   await until("the secret gone from the field", async () => await card.getByLabel("Pin", { exact: true }).inputValue() === "");
@@ -881,7 +1210,9 @@ test.concurrent("on a slow link, neither what the user does nor a newer picture 
   const on_its_way = new Set<string>();
   let slow = false;
   await page.route(/\/(input|picture\?.*)$/, async (route) => {
-    const response = await route.fetch();
+    // the app asks for two pictures at once while the link takes longer to answer than to bring one, and the second ask still waits
+    const response = await route.fetch({ url: route.request().url().replace("&spare", "") });
+    await Bun.sleep(200);
     const what = route.request().method();
     if (slow && !on_its_way.has(what) && response.status() === 200) {
       on_its_way.add(what);
@@ -1077,6 +1408,7 @@ test.concurrent("what is typed on a card put anew under its key gets there while
   await fake.next(t + ": go", { what: "tool", calls: [["viewer__say", { line: lines.map((x) => JSON.stringify(x)).join("\n"), waits: false }]] });
   await k.tell(t + ": go");
   await until("the new card's picture", async () => await picture() !== before);
+  await rests(page);
   await field("Name").click();
   await page.keyboard.type("5");
   await Bun.sleep(300);
@@ -1636,10 +1968,14 @@ async function handed(as: BrowserContextOptions = { ...PHONE, viewport: ROOM }, 
   await shows(k, "viewer", { title: "Sign in to shop.example", waits: true, blocks });
   const lines = (file: string) => kept(k.dir, "viewer", file).split("\n").filter(Boolean);
   const card = page.getByRole("group", { name: / needs you on /, exact: true });
+  const screen = page.getByRole("dialog", { name: "shop.example" });
   return {
-    k, page, card,
-    screen: page.getByRole("dialog", { name: "shop.example" }),
-    show: async () => await card.getByRole("button", { name: "Open", exact: true }).tap(),
+    k, page, card, screen,
+    show: async () => {
+      await press(card.getByRole("button", { name: "Open", exact: true }));
+      await screen.getByRole("button", { name: "Full screen" }).tap();
+    },
+    sheet: async () => await press(card.getByRole("button", { name: "Open", exact: true })),
     sizes: () => lines("sizes"),
     acts: () => lines("acts"),
   };
@@ -1657,7 +1993,7 @@ async function box_of(what: Locator): Promise<{ x: number; y: number; width: num
   return await what.boundingBox() ?? { x: 0, y: 0, width: 0, height: 0 };
 }
 
-test.concurrent("on a phone a card with a screen says which mon needs the user, where and why, with no picture, and Open fills the screen with the picture under a bar", async () => {
+test.concurrent("on a phone a card with a screen says which mon needs the user, where and why, with no picture, and its page fills the screen under a bar", async () => {
   const { k, page, card, screen, show, sizes } = await handed();
   let asked = 0;
   page.on("request", (r) => (asked += r.url().includes("/picture") ? 1 : 0));
@@ -1762,14 +2098,115 @@ test.concurrent("the phone's keyboard takes from what is seen of the picture, no
   await k.kill();
 });
 
-test.concurrent("a screen closed and opened again at once keeps its room, and gives it back only once it stays closed", async () => {
-  const { k, screen, show, sizes } = await handed();
-  for (let n = 0; n < 2; n++) {
-    await show();
-    await screen.locator("img").waitFor();
-    await screen.getByRole("button", { name: "Close", exact: true }).tap();
-    await screen.waitFor({ state: "detached" });
+// closes the sheet, and taps an Open at each spot once the sheet, still on its
+// way out, is off it
+async function open_as_it_leaves(page: Page, screen: Locator, ...spots: Spot[]): Promise<void> {
+  const going = await screen.elementHandle();
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Animation.enable");
+  await cdp.send("Animation.setPlaybackRate", { playbackRate: 0.1 });
+  await screen.getByRole("button", { name: "Close", exact: true }).tap();
+  await until("Open uncovered", () => page.evaluate((at) => at.every(({ x, y }) => document.elementFromPoint(x, y)?.textContent === "Open"), spots));
+  expect(await going?.evaluate((el) => el.isConnected)).toBe(true);
+  for (const { x, y } of spots) {
+    await page.touchscreen.tap(x, y);
   }
+  await cdp.send("Animation.setPlaybackRate", { playbackRate: 1 });
+  await until("the sheet gone", async () => await going?.evaluate((el) => !el.isConnected));
+}
+
+test.concurrent("Open takes a press as soon as the sheet on its way out is off it, before that has gone", async () => {
+  const { k, page, screen, card, sheet } = await handed(undefined, parted(PART));
+  await sheet();
+  await stands(screen);
+  await open_as_it_leaves(page, screen, await middle(page.getByText("Open", { exact: true })));
+  await screen.locator("img").waitFor();
+  await page.goBack();
+  await screen.waitFor({ state: "detached" });
+  await card.waitFor();
+  await k.kill();
+});
+
+test.concurrent("back from a screen opened while another one's sheet was on its way out is the chat, not that sheet", async () => {
+  const { k, page, screen, card } = await handed(undefined, parted(PART));
+  const other = HANDED.map((b) => (b.$ === "live" ? { ...b, screen: { place: "other.example", done: "back" } } : b));
+  await says(k, "viewer", { $: "card", id: "s", mon: k.mon as MonId, card: { key: "d", title: "Sign in to other.example", waits: true, folded: false, blocks: other } });
+  await card.nth(1).waitFor();
+  const at = await awake(card.nth(1).getByRole("button", { name: "Open", exact: true }));
+  await card.first().getByRole("button", { name: "Open", exact: true }).dispatchEvent("click");
+  await stands(screen);
+  await open_as_it_leaves(page, screen, at);
+  const opened = page.getByRole("dialog", { name: "other.example" });
+  await opened.waitFor();
+  await page.goBack();
+  await opened.waitFor({ state: "detached" });
+  expect([new URL(page.url()).search, await page.getByRole("dialog").count()]).toEqual(["", 0]);
+  await k.kill();
+});
+
+test.concurrent("back from a card that opened by itself as another one's sheet was left is the chat, not the page before it", async () => {
+  const { k, page, screen, sheet } = await handed();
+  await sheet();
+  await stands(screen);
+  await screen.getByRole("button", { name: "Save password" }).tap();
+  await until("the press", () => presses(k).length === 1);
+  const brought = HANDED.map((b) => (b.$ === "live" ? { ...b, screen: { place: "other.example", done: "back", press: presses(k)[0] } } : b));
+  await says(k, "viewer", { $: "card", id: "s", mon: k.mon as MonId, card: { key: "d", title: "Sign in to other.example", waits: true, folded: false, blocks: brought } }, false);
+  await page.getByRole("group", { name: / needs you on other.example/, includeHidden: true }).waitFor({ state: "attached" });
+  await page.goBack();
+  const opened = page.getByRole("dialog", { name: "other.example" });
+  await opened.waitFor();
+  await page.goBack();
+  await opened.waitFor({ state: "detached" });
+  expect(new URL(page.url()).pathname + new URL(page.url()).search).toBe("/m/" + k.mon);
+  await k.kill();
+});
+
+test.concurrent("of two cards' Open pressed while a sheet is on its way out, the last one opens", async () => {
+  const { k, page, screen, card } = await handed();
+  const other = HANDED.map((b) => (b.$ === "live" ? { ...b, screen: { place: "other.example", done: "back" } } : b));
+  await says(k, "viewer", { $: "card", id: "s", mon: k.mon as MonId, card: { key: "d", title: "Sign in to other.example", waits: true, folded: false, blocks: other } }, false);
+  await card.nth(1).waitFor();
+  const second = await awake(card.nth(1).getByRole("button", { name: "Open", exact: true }));
+  const first = await middle(card.first().getByRole("button", { name: "Open", exact: true }));
+  await card.first().getByRole("button", { name: "Open", exact: true }).dispatchEvent("click");
+  await stands(screen);
+  await open_as_it_leaves(page, screen, first, second);
+  await Bun.sleep(500);
+  expect(await page.getByRole("dialog", { name: "other.example" }).count()).toBe(1);
+  await k.kill();
+});
+
+test.concurrent("a screen opened again while the browser is still on its way back from it opens", async () => {
+  const { k, page, screen, card, sheet } = await handed();
+  await sheet();
+  await stands(screen);
+  const open_at = await middle(page.getByText("Open", { exact: true }));
+  await page.evaluate(() => {
+    const back = history.back.bind(history);
+    history.back = () => void setTimeout(back, 400);
+  });
+  const opened = await press_once_gone(page, "[role=dialog]", open_at, 100);
+  await screen.getByRole("button", { name: "Close", exact: true }).tap();
+  await opened();
+  await screen.locator("img").waitFor();
+  await page.goBack();
+  await screen.waitFor({ state: "detached" });
+  await card.waitFor();
+  await k.kill();
+});
+
+test.concurrent("a screen closed and opened again at once keeps its room, and gives it back only once it stays closed", async () => {
+  const { k, page, screen, sheet, sizes } = await handed();
+  await sheet();
+  await stands(screen);
+  const open_at = await middle(page.getByText("Open", { exact: true }));
+  await page.touchscreen.tap(open_at.x, open_at.y);
+  const opened = await press_once_gone(page, "[role=dialog]", open_at, 100);
+  await screen.getByRole("button", { name: "Close", exact: true }).tap();
+  await opened();
+  await screen.locator("img").waitFor();
+  await screen.getByRole("button", { name: "Close", exact: true }).tap();
   await until("the room given back", () => sizes().includes("none"));
   expect([sizes().indexOf("none"), new Set(sizes()).size]).toEqual([sizes().length - 1, 2]);
   await k.kill();
@@ -1808,6 +2245,403 @@ for (const [what, height, y, h] of [["fills the picture", 780, 0, 1], ["stands i
     await k.kill();
   });
 }
+
+type Part = { n: number; x: number; y: number; w: number; h: number };
+const PART: Part = { n: 1, x: 0.1, y: 0.5, w: 0.8, h: 0.3 };
+
+function parted(part?: Part, spots: Array<{ key: string; y: number }> = [{ key: "Password", y: 0.6 }]): Card["blocks"] {
+  return HANDED.map((b) => (b.$ === "live" ? { ...b, spots: spots.map(({ key, y }) => ({ key, kind: "text" as const, label: key, x: 0.2, y, w: 0.6, h: 0.05, focused: false })), screen: { place: "shop.example", done: "back", ...(part === undefined ? {} : { part }) } } : b));
+}
+
+async function in_sheet(screen: Locator): Promise<number[]> {
+  return await screen.locator("img").evaluate((img) => {
+    const [all, seen] = [img, img.parentElement?.parentElement ?? img].map((el) => el.getBoundingClientRect());
+    return [(seen.left - all.left) / all.width, (seen.top - all.top) / all.height, seen.width / all.width, seen.height / all.height].map((x) => Math.round(x * 100));
+  });
+}
+
+async function finger(page: Page, ...path: Array<[x: number, y: number]>): Promise<void> {
+  const cdp = await page.context().newCDPSession(page);
+  const touch = async (type: "touchStart" | "touchMove" | "touchEnd", at?: [number, number]) => await cdp.send("Input.dispatchTouchEvent", { type, touchPoints: at === undefined ? [] : [{ x: at[0], y: at[1] }] });
+  await touch("touchStart", path[0]);
+  for (const [k, [x, y]] of path.slice(1).entries()) {
+    const [was_x, was_y] = path[k];
+    for (let n = 1; n <= 10; n++) {
+      await touch("touchMove", [was_x + ((x - was_x) * n) / 10, was_y + ((y - was_y) * n) / 10]);
+      await Bun.sleep(16);
+    }
+  }
+  await touch("touchEnd");
+}
+
+async function stands(screen: Locator): Promise<{ x: number; y: number; width: number; height: number }> {
+  await screen.locator("img").waitFor();
+  let was = await box_of(screen);
+  await until("the sheet to stand still", async () => {
+    await Bun.sleep(700);
+    const now = await box_of(screen);
+    const same = Bun.deepEquals(now, was);
+    was = now;
+    return same;
+  });
+  await rests(screen.page());
+  return was;
+}
+
+test.concurrent("Open brings up a sheet over the chat with what to do and only what needs the user of the picture, a button there fills the screen with all of it and goes back", async () => {
+  const { k, page, card, screen, sheet, sizes } = await handed(undefined, parted(PART));
+  await sheet();
+  const at = await stands(screen);
+  expect([at.x, at.width, at.y + at.height]).toEqual([0, ROOM.width, ROOM.height]);
+  expect(at.y).toBeGreaterThan(200);
+  const why = page.getByText("Sign in, so I can look up your orders.");
+  expect([await why.count(), await why.first().isVisible(), await screen.getByText("Sign in, so I can look up your orders.").isVisible()]).toEqual([2, true, true]);
+  expect(await screen.locator("header").getByRole("button").evaluateAll((all) => all.map((x) => x.getAttribute("aria-label") ?? x.textContent))).toEqual(["Full screen", "Done", "Close"]);
+  expect(await in_sheet(screen)).toEqual([10, 50, 80, 30]);
+
+  await screen.getByRole("button", { name: "Full screen" }).tap();
+  await until("it fills the screen", async () => Bun.deepEquals(await box_of(screen), { x: 0, y: 0, ...ROOM }));
+  expect((await box_of(screen.locator("img"))).width).toBe(ROOM.width);
+  await Bun.sleep(700);
+  await screen.getByRole("button", { name: "Back to the sheet" }).tap();
+  await until("the sheet again", async () => Bun.deepEquals(await box_of(screen), at));
+  expect(await in_sheet(screen)).toEqual([10, 50, 80, 30]);
+  await Bun.sleep(500);
+  const bar = 49;
+  expect(sizes()).toEqual(["390x" + (ROOM.height - bar)]);
+  await page.goBack();
+  await screen.waitFor({ state: "detached" });
+  expect(await card.isVisible()).toBe(true);
+  await k.kill();
+});
+
+test.concurrent("the whole screen starts at what needs the user, also at the end of a picture that rows over and under it leave less room", async () => {
+  const { k, screen, show } = await handed(undefined, parted({ ...PART, y: 0.7 }));
+  await show();
+  await stands(screen);
+  const { y, height } = await box_of(screen.locator("img"));
+  const under = await box_of(screen.getByRole("button", { name: "Save password" }));
+  expect(y + height).toBeLessThanOrEqual(under.y);
+  await k.kill();
+});
+
+test.concurrent("a picture with no part that needs the user is whole in the sheet", async () => {
+  const { k, screen, sheet } = await handed(undefined, parted());
+  await sheet();
+  const { y } = await stands(screen);
+  const [left, top, wide] = await in_sheet(screen);
+  expect([left, top, wide, y > 0]).toEqual([0, 0, 100, true]);
+  await k.kill();
+});
+
+test.concurrent("a swipe on the sheet's picture moves the page and never the sheet, a sideways one is a drag from where the finger came down, and a tap on the chat behind closes nothing", async () => {
+  const { k, page, screen, sheet } = await handed(undefined, parted(PART));
+  await sheet();
+  const at = await stands(screen);
+  const room = await box_of(screen.locator("img").locator("../.."));
+  const inside = (x: number, y: number): [number, number] => [room.x + room.width * x, room.y + room.height * y];
+  await finger(page, inside(0.05, 0.1), inside(0.05, 0.95));
+  await until("the picture moved down", async () => (await in_sheet(screen))[1] < 45);
+  expect(await box_of(screen)).toEqual(at);
+  await finger(page, inside(0.05, 0.1), [room.x + 20, ROOM.height - 2]);
+  await finger(page, inside(0.05, 0.1), [room.x + 20, ROOM.height - 2]);
+  const dids = () => did(k, "viewer") as Array<{ $: string; at?: string; x: number; y: number; dy?: number }>;
+  await until("the page scrolled by the rest", () => dids().some((x) => x.$ === "scroll" && Number(x.dy) < 0));
+  expect(await box_of(screen)).toEqual(at);
+
+  const [, top, wide, high] = (await in_sheet(screen)).map((x) => x / 100);
+  await finger(page, inside(0.1, 0.9), inside(0.8, 0.9));
+  await until("the drag", () => dids().some((x) => x.at === "up"));
+  const [from, to] = ["down", "up"].map((when) => dids().find((x) => x.at === when) ?? { x: 0, y: 0 });
+  expect(from.x).toBeCloseTo(0.1 + 0.1 * wide, 1);
+  expect(from.y).toBeCloseTo(top + 0.9 * high, 1);
+  expect(to.x).toBeCloseTo(0.1 + 0.8 * wide, 1);
+  await page.touchscreen.tap(195, 40);
+  await Bun.sleep(700);
+  expect(await box_of(screen)).toEqual(at);
+  await k.kill();
+});
+
+test.concurrent("the sheet's handle pulled down closes it, and the card stays and opens again", async () => {
+  const { k, page, card, screen, sheet, acts } = await handed(undefined, parted(PART));
+  for (let n = 0; n < 2; n++) {
+    await sheet();
+    const { y } = await stands(screen);
+    await finger(page, [195, y + 6], [195, ROOM.height - 20]);
+    await screen.waitFor({ state: "detached" });
+    expect([await card.isVisible(), new URL(page.url()).search]).toEqual([true, ""]);
+  }
+  expect(acts()).toEqual([]);
+  await k.kill();
+}, 60000);
+
+test.concurrent("the sheet goes to what needs the user as that changes, and stays where the user swiped it until it is something else", async () => {
+  const { k, page, screen, sheet } = await handed(undefined, parted(PART));
+  const goes = async (part: Part) => await shows(k, "viewer", { title: "Sign in to shop.example", waits: true, blocks: parted(part) });
+  const until_in = async (...part: number[]) => await until("the part " + part.join(), async () => Bun.deepEquals(await in_sheet(screen), part));
+  await sheet();
+  await stands(screen);
+  await goes({ ...PART, h: 0.4 });
+  await until_in(10, 50, 80, 40);
+  await rests(page);
+  const room = await box_of(screen.locator("img").locator("../.."));
+  await finger(page, [room.x + 60, room.y + 20], [room.x + 160, room.y + 20]);
+  await goes({ ...PART, x: 0.2, h: 0.4 });
+  await Bun.sleep(500);
+  expect(await in_sheet(screen)).toEqual([10, 50, 80, 40]);
+  await goes({ ...PART, x: 0.2, w: 0.7, h: 0.4 });
+  await until_in(20, 50, 70, 40);
+  await goes({ ...PART, h: 0.4 });
+  await until_in(10, 50, 80, 40);
+  await rests(page);
+  await finger(page, [room.x + 10, room.y + 20], [room.x + 10, room.y + 120]);
+  await until("the picture moved down", async () => (await in_sheet(screen))[1] < 45);
+  const [, top] = await in_sheet(screen);
+  await goes({ ...PART, y: 0.3 });
+  await Bun.sleep(500);
+  expect(await in_sheet(screen)).toEqual([10, top, 80, 40]);
+  await goes({ n: 2, x: 0, y: 0.2, w: 1, h: 0.2 });
+  await until_in(0, 20, 100, 20);
+  await k.kill();
+}, 60000);
+
+test.concurrent("the sheet sits right above the phone's keyboard with the field typed in in view, and what is typed goes on in that field as the sheet fills the screen and comes back", async () => {
+  const { k, page, screen, sheet, sizes } = await handed(undefined, parted({ ...PART, h: 0.5 }, [{ key: "Email", y: 0.75 }, { key: "Password", y: 0.9 }]));
+  await sheet();
+  await stands(screen);
+  await until("the room told", () => sizes().length === 1);
+  const field = screen.getByRole("textbox", { name: "Password" });
+  await field.tap();
+  await keyboard(page, 460);
+  const above = async () => {
+    const [sheet, { y, height }, bar] = [await box_of(screen), await box_of(field), await box_of(screen.locator("header"))];
+    return sheet.y + sheet.height === 460 && height > 0 && y >= bar.y + bar.height && y + height <= 460;
+  };
+  await page.keyboard.type("se");
+  await until("the field over the keyboard", above);
+  const focused = () => page.evaluate(() => document.activeElement?.getAttribute("aria-label"));
+  for (const [to, text] of [["Full screen", "sa"], ["Back to the sheet", "me"]] as const) {
+    await Bun.sleep(700);
+    await screen.getByRole("button", { name: to }).tap();
+    await screen.getByRole("button", { name: to }).waitFor({ state: "detached" });
+    expect(await focused()).toBe("Password");
+    await page.keyboard.type(text);
+    await until("the field over the keyboard", async () => {
+      const { y, height } = await box_of(field);
+      return height > 0 && y > 0 && y + height <= 460;
+    });
+  }
+  await screen.getByRole("textbox", { name: "Email" }).tap();
+  await page.keyboard.type("ann");
+  const typed = () => (did(k, "viewer") as Typed[]).filter((x) => x.text !== undefined);
+  await until("all of it", () => typed().map((x) => x.text).join("") === "sesameann");
+  expect(["Password", "Email"].map((at) => typed().filter((x) => x.spot === at).map((x) => x.text).join(""))).toEqual(["sesame", "ann"]);
+  expect(new Set(sizes()).size).toBe(1);
+  await k.kill();
+});
+
+// presses what is at the middle of this button, ms after the sheet's bar next moves
+async function press_once_moved(page: Page, name: string, ms: number): Promise<() => Promise<string>> {
+  const pressed = await page.evaluateHandle(({ name, ms }) => {
+    const button = [...document.querySelectorAll("[role=dialog] header button")].find((el) => el.textContent === name);
+    const top = () => Math.round(button?.getBoundingClientRect().top ?? 0);
+    const was = top();
+    return { at: new Promise<string>((done) => {
+      const look = () => {
+        if (top() === was) {
+          requestAnimationFrame(look);
+          return;
+        }
+        setTimeout(() => {
+          const { x, y, width, height } = button?.getBoundingClientRect() ?? new DOMRect();
+          document.elementFromPoint(x + width / 2, y + height / 2)?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+          done(top() > was ? "lower" : "higher");
+        }, ms);
+      };
+      look();
+    }) };
+  }, { name, ms });
+  return () => pressed.evaluate(({ at }) => at);
+}
+
+test.concurrent("Done takes no press as it comes to where the page was, with a lower step, a question answered, the keyboard gone or the sheet on its way out, and does once the sheet has stood", async () => {
+  const { k, page, screen, sheet, acts } = await handed(undefined, parted({ ...PART, y: 0.1, h: 0.8 }));
+  await sheet();
+  await stands(screen);
+  const done = screen.getByRole("button", { name: "Done", exact: true });
+  const goes = async (blocks: Card["blocks"]) => await shows(k, "viewer", { title: "Sign in to shop.example", waits: true, blocks });
+  const pressed_as = async (change: () => Promise<unknown>, ms = 300) => {
+    await done.click({ trial: true });
+    const pressed = await press_once_moved(page, "Done", ms);
+    await change();
+    const moved = await pressed();
+    await Bun.sleep(200);
+    return [moved, ...acts()];
+  };
+  const low = parted({ ...PART, n: 2, h: 0.2 });
+  expect(await pressed_as(() => goes(low))).toEqual(["lower"]);
+  const [why, ...rest] = low;
+  await goes([why, { $: "text", text: "The page asks: Stay signed in?" }, { $: "buttons", buttons: [{ action: "yes-1", label: "Yes", look: "plain" }] }, ...rest]);
+  await screen.getByRole("button", { name: "Yes" }).waitFor();
+  expect(await pressed_as(() => goes(low))).toEqual(["lower"]);
+  await screen.getByRole("textbox", { name: "Password" }).tap();
+  await keyboard(page, 460);
+  await until("the sheet over the keyboard", async () => (await box_of(screen)).y + (await box_of(screen)).height === 460);
+  expect(await pressed_as(() => keyboard(page, null))).toEqual(["lower"]);
+  // so slowly that no computer draws its way out in one frame
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Animation.enable");
+  await cdp.send("Animation.setPlaybackRate", { playbackRate: 0.1 });
+  expect(await pressed_as(() => screen.getByRole("button", { name: "Close", exact: true }).tap(), 0)).toEqual(["lower"]);
+  await cdp.send("Animation.setPlaybackRate", { playbackRate: 1 });
+  await screen.waitFor({ state: "detached" });
+  await sheet();
+  await done.tap();
+  await screen.waitFor({ state: "detached" });
+  expect(acts()).toEqual(["back"]);
+  await k.kill();
+}, 60000);
+
+test.concurrent("Done takes no press as it is seen to come to where the page was, however long after its move that is drawn", async () => {
+  const { k, page, screen, sheet, acts } = await handed(undefined, parted({ ...PART, y: 0.1, h: 0.8 }));
+  await sheet();
+  await stands(screen);
+  const pressed = await press_once_moved(page, "Done", 300);
+  await drawn_late(page, 400, "moved", "[role=dialog] header");
+  await shows(k, "viewer", { title: "Sign in to shop.example", waits: true, blocks: parted({ ...PART, n: 2, h: 0.2 }) });
+  expect(await pressed()).toBe("lower");
+  await Bun.sleep(200);
+  expect(acts()).toEqual([]);
+  await k.kill();
+});
+
+test.concurrent("Done takes no press as it comes down only once a finger held on the page lifts, long after the page's lower step came", async () => {
+  const { k, page, screen, sheet, acts } = await handed(undefined, parted({ ...PART, y: 0.1, h: 0.8 }));
+  await sheet();
+  const { y, height } = await stands(screen);
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: 60, y: y + height / 2 }] });
+  const [, ...low] = parted({ ...PART, n: 2, h: 0.2 });
+  await shows(k, "viewer", { title: "Sign in to shop.example", waits: true, blocks: [{ $: "text", text: "Now the code." }, ...low] });
+  await screen.getByText("Now the code.").waitFor();
+  await Bun.sleep(800);
+  expect((await box_of(screen)).y).toBe(y);
+  const pressed = await press_once_moved(page, "Done", 300);
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  expect(await pressed()).toBe("lower");
+  await Bun.sleep(200);
+  expect(acts()).toEqual([]);
+  await screen.getByRole("button", { name: "Done", exact: true }).tap();
+  await screen.waitFor({ state: "detached" });
+  expect(acts()).toEqual(["back"]);
+  await k.kill();
+});
+
+// a card with four buttons that say Yes; sent counts what they send, which goes nowhere
+async function four_cards() {
+  const k = await Monland.up();
+  await installed(k, "twin", { watcher: k.mon });
+  await shows(k, "twin", { title: "Pay", waits: false, blocks: ["a", "b", "c", "d"].flatMap((x): Card["blocks"] => [{ $: "text", text: "Pay " + x + "?\n\n".repeat(3) }, { $: "buttons", buttons: [{ action: "yes-" + x, label: "Yes", look: "plain" }] }]) });
+  const page = await open(k, "/m/" + k.mon, { ...PHONE, viewport: { width: 390, height: 1200 } });
+  const answers = { sent: 0 };
+  await page.route("**/api/addons/twin/cards/*", (route) => {
+    answers.sent += 1;
+    return route.fulfill({ status: 400, json: { error: "Refused." } });
+  });
+  const last = page.getByRole("group", { name: "Pay", exact: true }).getByRole("button", { name: "Yes" }).last();
+  await last.waitFor();
+  return { k, page, answers, last };
+}
+
+for (const [opens, under] of [["the sheet", "question"], ["the whole screen", "question"], ["the sheet", "addon's card"]] as const) {
+  for (const by of [[...(opens === "the sheet" ? ["handle"] : []), "X"], ["back", "back, drawn late"], ["a fast Done", "a slow Done"], ["its card gone"]]) {
+    test.concurrent("a press just after " + opens + " of a page has gone gives no yes to the " + under + " under it, by " + by.join(" or "), async () => {
+      const { k, page, answers, last } = await (under === "question" ? four_asked(390, 1200) : four_cards());
+      await installed(k, "viewer", { watcher: k.mon });
+      await shows(k, "viewer", { title: "Sign in to shop.example", waits: true, blocks: parted(PART) });
+      const screen = page.getByRole("dialog", { name: "shop.example" });
+      const done = screen.getByRole("button", { name: "Done", exact: true });
+      const ways: Record<string, () => Promise<unknown>> = {
+        handle: async () => await finger(page, [195, (await box_of(screen)).y + 6], [195, 1180]),
+        X: async () => await screen.getByRole("button", { name: "Close", exact: true }).tap(),
+        back: async () => await page.goBack(),
+        "back, drawn late": async () => {
+          await drawn_late(page, 700, "gone", "[role=dialog]");
+          await page.goBack();
+        },
+        "a fast Done": async () => await done.tap(),
+        "a slow Done": async () => {
+          await page.route("**/api/addons/viewer/cards/*", async (route) => {
+            await Bun.sleep(800);
+            await route.continue();
+          });
+          await done.tap();
+        },
+        "its card gone": async () => await says(k, "viewer", { $: "uncard", id: "r", card: "c" }),
+      };
+      for (const [way, leave] of Object.entries(ways).filter(([way]) => by.includes(way))) {
+        await press(page.getByRole("group", { name: / needs you on /, exact: true }).getByRole("button", { name: "Open", exact: true }));
+        opens === "the sheet" || await screen.getByRole("button", { name: "Full screen" }).tap();
+        await done.tap({ trial: true });
+        await rests(page);
+        const pressed = await press_once_gone(page, "[role=dialog]", "Yes", 80);
+        await leave();
+        const found = await pressed();
+        await Bun.sleep(200);
+        expect([way, found, answers.sent]).toEqual([way, true, 0]);
+      }
+      await rests(page);
+      await press(last);
+      await until("a yes that counts", () => answers.sent === 1);
+      await k.kill();
+    });
+  }
+}
+
+test.concurrent("the sheet follows a lower keyboard only once that has stayed, and one that is higher or gone at once", async () => {
+  const { k, page, screen, sheet } = await handed(undefined, parted(PART));
+  await sheet();
+  await stands(screen);
+  await screen.getByRole("textbox", { name: "Password" }).tap();
+  await keyboard(page, 460);
+  await stands(screen);
+  const bottoms = await page.evaluateHandle(() => {
+    const seen: number[] = [];
+    const look = () => {
+      const bottom = Math.round(document.querySelector("[role=dialog]")?.getBoundingClientRect().bottom ?? 0);
+      seen.at(-1) === bottom || seen.push(bottom);
+      requestAnimationFrame(look);
+    };
+    look();
+    return seen;
+  });
+  await page.evaluate(async () => {
+    for (const height of [524, 460]) {
+      Object.defineProperty(visualViewport, "height", { configurable: true, value: height });
+      visualViewport?.dispatchEvent(new Event("resize"));
+      await new Promise((done) => setTimeout(done, 100));
+    }
+  });
+  await Bun.sleep(600);
+  expect(await bottoms.evaluate((all) => all)).toEqual([460]);
+  await keyboard(page, 524);
+  await until("the sheet on the lower keyboard", async () => (await bottoms.evaluate((all) => all)).at(-1) === 524);
+  await keyboard(page, 460);
+  await until("the sheet on the higher one", async () => (await bottoms.evaluate((all) => all)).at(-1) === 460);
+  await k.kill();
+});
+
+test.concurrent("a page the user took opens on the whole screen, with no sheet to go back to", async () => {
+  const k = await Monland.up();
+  await installed(k, "viewer", { watcher: k.mon });
+  const page = await open(k, "/m/" + k.mon, { ...PHONE, viewport: ROOM });
+  await shows(k, "viewer", { title: "You have shop.example", blocks: HANDED });
+  await page.getByRole("group", { name: "You have shop.example" }).getByRole("button", { name: "Open", exact: true }).tap();
+  const screen = page.getByRole("dialog", { name: "shop.example" });
+  await until("it fills the screen", async () => Bun.deepEquals(await box_of(screen), { x: 0, y: 0, ...ROOM }));
+  expect(await screen.locator("header").getByRole("button").count()).toBe(2);
+  await k.kill();
+});
 
 test.concurrent("a finger moves up what the keyboard hides of the picture first, and only then scrolls the page", async () => {
   const { k, page, screen, show } = await handed();
@@ -1849,6 +2683,7 @@ test.concurrent("what was typed and hadn't left the phone as the screen was clos
   await page.keyboard.type("Hunter2");
   await screen.getByRole("button", { name: "Close", exact: true }).tap();
   await screen.waitFor({ state: "detached" });
+  await rests(page);
   holds = false;
   await show();
   await screen.getByRole("textbox", { name: "Password" }).tap();
@@ -1885,7 +2720,13 @@ test.concurrent("a screen closed before the last letters are known to have arriv
   await screen.getByRole("button", { name: "Close", exact: true }).tap();
   await says.waitFor();
   expect([await screen.count(), texts()]).toEqual([0, "Hunter2"]);
-  await page.reload();
+  await k.kill();
+});
+
+test.concurrent("a screen closed before a tap is known to have arrived says so in the chat too", async () => {
+  const { k, page, screen, show } = await handed();
+  await page.route("**/input", () => {});
+  const says = page.getByText("The last of what you did may not have reached the page.");
   await show();
   await screen.locator("img").waitFor();
   expect(await says.count()).toBe(0);
@@ -1898,9 +2739,9 @@ test.concurrent("a screen closed before the last letters are known to have arriv
 test.concurrent("a long place keeps its end, the host's own name, in the bar", async () => {
   const place = "accounts.google.com.sign-in.session-4821.secure-login.check.evil.example";
   const [text, live, buttons] = HANDED;
-  const { k, page, show } = await handed(undefined, [text, { ...live, screen: { place, done: "back" } }, buttons] as Card["blocks"]);
+  const { k, page, sheet } = await handed(undefined, [text, { ...live, screen: { place, done: "back" } }, buttons] as Card["blocks"]);
   await page.getByText("needs you on " + place).waitFor();
-  await show();
+  await sheet();
   const title = page.getByRole("dialog").getByRole("heading", { name: place });
   await title.waitFor();
   const [ends, begins] = await title.evaluate((el) => {

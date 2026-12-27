@@ -63,8 +63,8 @@ async function installed(k: Monland, id: string, code: string): Promise<string> 
 }
 
 async function under(low: Locator, high: Locator): Promise<boolean> {
-  const [a, b] = [await low.boundingBox(), await high.boundingBox()];
-  return a !== null && b !== null && a.y >= b.y + b.height;
+  // at one moment: a menu grows as it opens
+  return await low.evaluate((low, high) => high instanceof Element && low.getBoundingClientRect().top >= high.getBoundingClientRect().bottom, await high.elementHandle());
 }
 
 async function told(k: Monland, page: Page): Promise<void> {

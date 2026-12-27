@@ -26,6 +26,7 @@ function Places(): ReactNode {
 
 export function Preview({ id }: { id: string }): ReactNode {
   const [open, show] = useState<string>();
+  const [full, setFull] = useState(false);
   const [got, setGot] = useState<PreviewPage | string | null>(null);
   const load = useCallback(() => api("/api/previews/:id", { id }).then((page) => {
     page.ok && useMonland.setState({ cards: page.data.cards, pieces: page.data.piece === null ? [] : [page.data.piece] });
@@ -35,7 +36,7 @@ export function Preview({ id }: { id: string }): ReactNode {
   return got === null ? null : typeof got === "string" ? <Blank>{got}</Blank> : (
     <main className="page">
       <div className="scroll py-6">
-        <Cards step={{ open, show, hide: () => show(undefined) }} />
+        <Cards step={{ open, full, show, fill: (_, on) => setFull(on), hide: () => show(undefined) }} />
         <Places />
         <Place><Group><Addon x={got.addon} load={load} open /></Group></Place>
       </div>

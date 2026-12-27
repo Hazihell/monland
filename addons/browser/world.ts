@@ -15,7 +15,9 @@ export type Kind = "sign-in" | "code" | "captcha" | "approval";
 
 type Scan = {
   url: string; origin: string; title: string; status: number; loaded: boolean; busy: boolean; view: { w: number; h: number }; scroll: Point; fields: Field[]; typed: Typed[];
-  needs: Array<{ kind: Kind; rect: Rect }>;
+  // all: with words that stand in no element made for them
+  needs: Array<{ kind: Kind; rect: Rect; all: Rect }>;
+  form: Rect | null;
   captcha_solved: boolean; hints: boolean;
   marked: Rect | null; moved_at: number; asks: string[]; reloaded: boolean;
 };
@@ -65,16 +67,20 @@ function injected(): World {
   const TEXTS = ["text", "password", "email", "tel", "number", "search", "url", ""];
   const FIELD = "input,textarea,select,[contenteditable=''],[contenteditable=true],[contenteditable=plaintext-only]";
   const PRESS = "button,input[type=submit],input[type=button],input[type=image],[role=button]";
+  const DRAWN = FIELD + "," + PRESS + ",label,h1,h2,h3,p,a,img,canvas,iframe";
   const TOUCH = FIELD + "," + PRESS + ",a,label,summary,iframe,canvas,[role=checkbox],[role=link],[role=slider],[role=radio],[onclick],[tabindex],[draggable=true]";
   const BY_PLACE = "canvas,iframe,img,svg,input,textarea,[role=slider]";
   const DRAGS = "canvas,input[type=range],[role=slider],[draggable=true]";
   const GRIP = /(grab|grabbing|move|all-scroll|-resize)$/;
   const PANS = /auto|manipulation|pan-(x|left|right)/;
   const KNOB = 100;
+  const SIGN_IN = /\b(sign|log)[-_ ]?(in|on)\b|\bentrar\b|iniciar sesi|anmelden|connexion|se connecter/i;
   const CODE = /one[- ]?time|otp|2fa|mfa|\btan\b|pass-?code|(verification|security|auth\w*|sms|login|access|confirm\w*)[-_ ]?code|\bcodes?\b|\bwe(['’]ve| have)?( just)? (sent|texted|e-?mailed)\b|\bpin\b|\b[4-8][- ]?(digit|number)s?\b|\bdigits?\b|\bnumbers?\b.{0,30}\b(app|authenticator|sent|texted|text message)\b|verification number/i;
   const NO_CODE = /zip|postal|post-?code|promo|coupon|discount|voucher|gift|country|area|card|cvv|cvc|invite|referral/i;
   const OTHER_CODE = /\b(postal|post|country|area|card|gift|promo|discount|qr|project|cost|item|product|job|(?<!one[- ]?)time|pay|task|charge|department|activity)[-_ ]?(codes?|numbers?)\b(?![^/]{0,20}\b(app|phone|authenticator|text|message|sms|e-?mail)\b)/gi;
   const APPROVE = /passkey|security key|two[- ]?(factor|step)|(approve|confirm|tap|check|open)\b.{0,60}\b(phone|device|authenticator|app)\b/i;
+  const SITES_FRAME = "nav,[role=navigation],[role=banner],[role=contentinfo],:is(header,footer):not(:is(main,article,section,form,dialog,[role=dialog]) *)";
+  const LEAD = 1 / 3;
   const SOLVED = "[name$='captcha-response'],[name='cf-turnstile-response']";
   const NO_LABEL = "Field";
   const NOT_TYPED = ["button", "submit", "image", "reset", "checkbox", "radio", "range", "color", "file", "hidden"];
@@ -383,8 +389,28 @@ function injected(): World {
   const is_for_code = (els: Element[]): boolean =>
     els.some((el) => el instanceof HTMLInputElement && (el.maxLength === 1 || el.autocomplete.includes("one-time-code"))) || says_code([...els.map(label_of), words_before(form_around(els)), words_in(form_around(els))].join(" / "));
   const drawn_in = (outer: Element): Rect => {
-    const parts = [...outer.querySelectorAll(FIELD + "," + PRESS + ",label,h1,h2,h3,p,a,img,canvas,iframe")].filter(seen);
+    const parts = [...outer.querySelectorAll(DRAWN)].filter(seen);
     return parts.length === 0 ? rect(outer.getBoundingClientRect()) : joined(parts);
+  };
+  const says = (el: Element): boolean => [...el.childNodes].some((x) => x instanceof Text && x.data.trim() !== "");
+  const all_drawn_in = (outer: Element): Rect => {
+    const parts = [...outer.querySelectorAll("*")].filter((el) => (el.matches(DRAWN) || says(el)) && seen(el));
+    return parts.length === 0 ? rect(outer.getBoundingClientRect()) : joined(parts);
+  };
+  // whatever isn't surely the site's own may be what the user needs
+  const approval_in = (page: Element): Rect => {
+    const matching = [...page.querySelectorAll("*")].filter((el) => APPROVE.test(el.textContent.replace(/\s+/g, " ")) && seen(el));
+    const asks = matching.filter((el) => !matching.some((x) => x !== el && el.contains(x)));
+    const { top, bottom } = (asks.at(0) ?? page).getBoundingClientRect();
+    if (bottom > innerHeight) {
+      return { x: 0, y: 0, w: innerWidth, h: innerHeight };
+    }
+    const sites = all(SITES_FRAME).filter((el) => !asks.some((x) => el.contains(x)) && (el.querySelector(PRESS) === null || el.getBoundingClientRect().bottom <= top));
+    const only_holds = (el: Element) => !says(el) && [...asks, ...sites].some((x) => x !== el && holds(el, x));
+    const { x, y, w, h } = joined([asks.at(0) ?? page, ...all("*").filter((el) => seen(el) && !only_holds(el) && !sites.some((x) => holds(x, el)))]);
+    // the message is in view as the sheet opens, whatever stands above it
+    const from = Math.max(y, top - innerHeight * LEAD);
+    return { x, y: from, w, h: Math.min(y + h, innerHeight) - from };
   };
 
   const record = (frame_began = performance.now()): void => {
@@ -625,15 +651,16 @@ function injected(): World {
       for (const [kind, els] of [["sign-in", passwords], ["code", waits]] as const) {
         if (els.length > 0) {
           group ??= form_around(els);
-          needs.push({ kind, rect: drawn_in(form_around(els)) });
+          needs.push({ kind, rect: drawn_in(form_around(els)), all: all_drawn_in(form_around(els)) });
         }
       }
-      captchas.forEach((el) => needs.push({ kind: "captcha", rect: rect(el.getBoundingClientRect()) }));
+      captchas.map((el) => rect(el.getBoundingClientRect())).forEach((r) => needs.push({ kind: "captcha", rect: r, all: r }));
       group ??= captchas.at(0) ?? null;
       const text = window === top && needs.length === 0 && inputs.length === 0 ? document.body?.innerText ?? "" : "";
       if (text.length < 1500 && APPROVE.test(text)) {
-        needs.push({ kind: "approval", rect: drawn_in(document.body) });
+        needs.push({ kind: "approval", rect: drawn_in(document.body), all: approval_in(document.body) });
       }
+      const signs_in = needs.length > 0 ? undefined : inputs.find((el) => (kind_of(el) === "email" || (el.getAttribute("autocomplete") ?? "").includes("username")) && SIGN_IN.test([location.pathname, document.title, words_in(form_around([el]))].join(" / ")));
       const before = new Set(touch);
       const touched = all(TOUCH);
       const every = [...new Set([...[...all(FIELD), ...all(PRESS), ...touched, ...all("a *")].filter(seen), ...drawn.flatMap((el) => [...el.querySelectorAll("*")]), ...touched])];
@@ -652,7 +679,7 @@ function injected(): World {
       group ??= marked;
       const with_password = passwords.length > 0;
       return {
-        url: location.href, origin: location.origin, title: document.title, status: performance.getEntriesByType("navigation").map((x) => (x as PerformanceNavigationTiming).responseStatus)[0] ?? 0, view: { w: innerWidth, h: innerHeight }, scroll: { x: Math.round(scrollX), y: Math.round(scrollY) }, captcha_solved, needs, asks: asking().map(({ ask }) => ask), reloaded: performance.getEntriesByType("navigation").some((x) => (x as PerformanceNavigationTiming).type === "reload"), marked: near, moved_at: Math.max(asked_at, moments.findLast((m) => m.goes_on)?.at ?? 0),
+        url: location.href, origin: location.origin, title: document.title, status: performance.getEntriesByType("navigation").map((x) => (x as PerformanceNavigationTiming).responseStatus)[0] ?? 0, view: { w: innerWidth, h: innerHeight }, scroll: { x: Math.round(scrollX), y: Math.round(scrollY) }, captcha_solved, needs, form: signs_in === undefined ? null : all_drawn_in(form_around([signs_in])), asks: asking().map(({ ask }) => ask), reloaded: performance.getEntriesByType("navigation").some((x) => (x as PerformanceNavigationTiming).type === "reload"), marked: near, moved_at: Math.max(asked_at, moments.findLast((m) => m.goes_on)?.at ?? 0),
         loaded: document.readyState === "complete", busy: all("[aria-busy=true],[role=progressbar],progress").some(seen),
         hints: inputs.some((el) => ![null, "", label_of(el)].includes(el.getAttribute("placeholder"))),
         typed: all(FIELD).filter(is_users).map((el) => {

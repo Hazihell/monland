@@ -9,6 +9,11 @@ import { BOXES, Browser, chrome, chrome_with_windows, COOKIE, crash, files_with,
 import { relayed } from "../relay.ts";
 import { until } from "../rig.ts";
 
+const STEPS_ON_A_PHONE = "<!doctype html><meta name=viewport content='width=device-width'><style>body{margin:0;font:16px sans-serif}form,.captcha{position:absolute;left:45px;top:100px;width:300px}form>*{position:absolute;box-sizing:border-box;left:0;width:300px;height:40px;margin:0}.captcha{top:300px;height:200px;background:#eee}</style>"
+  + "<form id=f onsubmit='return false'><h2 style='top:0'>Sign in</h2><div style='top:50px'>Email</div><input type=email style='top:90px'><button type=button style='top:140px' onclick='password()'>Continue</button></form><script>"
+  + "const password=()=>{f.innerHTML=\"<h2 style='top:0'>Welcome</h2><div style='top:50px'>Password</div><input type=password style='top:110px'><button type=button style='top:170px;height:20px' onclick='captcha()'>Go on</button><div style='top:190px'>That is not right.</div>\"};"
+  + "const captcha=()=>{f.outerHTML='<div class=captcha><p>Slide to complete the puzzle</p></div>'}</script>";
+
 test.concurrent("a mon opens a page, fills a field, picks from a list, is told what a dialog asked and answers yes only when it says so", async () => {
   const site = pages();
   await using b = await Browser.up();
@@ -3155,6 +3160,213 @@ test.concurrent("a page is laid out in the room a phone's screen has for it, aga
   b.act("back");
   await until("the page in its own size", () => site.did.at(-1) === own);
   expect(b.cards.size).toBe(0);
+});
+
+test.concurrent("a phone's screen is told what of the page needs the user: all of the form or the captcha with its words and buttons, no more than a margin beside it, another one with each step", async () => {
+  const served = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response(STEPS_ON_A_PHONE, { headers: { "content-type": "text/html" } }) });
+  await using b = await Browser.up();
+  await b.call("open", { url: served.url.href });
+  await b.call("hand_over", { why: "Sign in." });
+  await b.sees();
+  b.send({ $: "size", card: b.card().key, size: { width: 390, height: 700 } });
+  const at = async (what: string, top: number, left: number, wide: number, high: number, tap_again = () => {}) => {
+    const part = await until(what, async () => {
+      tap_again();
+      await Bun.sleep(200);
+      const { part } = b.live().screen ?? {};
+      return part !== undefined && Math.abs(part.y * 700 - (top - 20)) <= 2 && Math.abs(part.h * 700 - (high + 40)) <= 2 && part;
+    });
+    expect([what, Math.round(part.x * 390 / 5), Math.round(part.w * 390 / 5)]).toEqual([what, Math.round((left - 20) / 5), Math.round((wide + 40) / 5)]);
+    return part.n;
+  };
+  const tap = (y: number) => b.input({ $: "tap", x: 195 / 390, y: y / 700 });
+  const email = await at("the email step", 100, 45, 300, 180);
+  const password = await at("the password step, with what is wrong under it", 100, 45, 300, 230, () => tap(260));
+  const captcha = await at("the captcha", 300, 45, 300, 200, () => tap(280));
+  expect(new Set([email, password, captcha]).size).toBe(3);
+  await served.stop(true);
+});
+
+const PLACES = "<!doctype html><meta name=viewport content='width=device-width'><style>body{margin:0;font:16px sans-serif}body :not(form){position:absolute;box-sizing:border-box;margin:0;left:45px;width:300px}</style>";
+
+function placed(...all: Array<[tag: string, top: number, height: number, words: string]>): string {
+  return all.map(([tag, top, height, words]) => "<" + tag + " style='top:" + top + "px;height:" + height + "px'>" + words + "</" + tag.split(" ")[0] + ">").join("");
+}
+
+for (const [what, page, high, from, to] of [
+  ["a page to approve on another device is cut to its message on a desktop, and on a phone to all of that, with the number to match and not the page's top and end",
+    PLACES + placed(["header", 0, 40, "Bank"], ["h1", 200, 80, "Approve the sign-in on your phone"], ["p", 290, 40, "Tap this number there."], ["div", 420, 40, "42"], ["footer", 640, 20, "Contact"]), 170, 200, 460],
+  ["a sign-in with small print is cut to its fields on a desktop, and on a phone to all of that",
+    PLACES + placed(["div", 0, 40, "Shop"]) + "<form>" + placed(["input type=password", 200, 40, ""], ["button", 260, 40, "Sign in"], ["div", 320, 60, "By signing in you accept what the shop asks of you."]) + "</form>", 140, 200, 380],
+] as const) {
+  test.concurrent(what, async () => {
+    const served = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response(page, { headers: { "content-type": "text/html" } }) });
+    await using b = await Browser.up();
+    await b.call("open", { url: served.url.href });
+    await b.call("hand_over", { why: "Do it." });
+    await b.sees();
+    expect([b.live().width, b.live().height]).toEqual([340, high]);
+    b.send({ $: "size", card: b.card().key, size: { width: 390, height: 700 } });
+    await until("the part a phone shows", () => {
+      const { part } = b.live().screen ?? {};
+      return part !== undefined && Math.abs(part.y * 700 - (from - 20)) <= 2 && Math.abs((part.y + part.h) * 700 - (to + 20)) <= 2;
+    });
+    await served.stop(true);
+  });
+}
+
+const ASKS = "<h1>Approve the sign-in</h1><p>Open the app on your phone and tap Yes. Then come back here.</p>";
+const CONTINUE = "<button data-need type=button>Continue</button>";
+const LINKS = "<a href='#'>Help</a> <a href='#'>Privacy</a> <a href='#'>Terms</a>";
+const DOTS = "background:repeating-conic-gradient(#000 0 25%,#fff 0 50%) 0 0/20px 20px";
+
+// where each of these is on the page at a phone's size, as the page itself tells
+async function part_of(body: string): Promise<{ part: { from: number; to: number }; need: { from: number; to: number }; end: number }> {
+  let told: number[] = [];
+  const css = "<!doctype html><meta name=viewport content='width=device-width'><style>body{margin:0;font:16px/1.4 sans-serif}main{padding:24px}h1{font-size:24px;margin:16px 0}p{margin:8px 0}button{height:44px}.top,.foot{padding:16px 24px}.foot{margin-top:120px}.far{display:block;margin-top:70px}</style>";
+  const script = "<script>const at=(css)=>document.querySelector(css).getBoundingClientRect();addEventListener('resize',()=>{const need=at(document.querySelector('[data-need]')?'[data-need]':'h1');fetch('/at?'+[innerWidth,need.top,need.bottom,at('.foot').top])})</script>";
+  const served = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: (req) => {
+    const { pathname, search } = new URL(req.url);
+    told = pathname === "/at" ? search.slice(1).split(",").map(Number) : told;
+    return new Response(css + body + script, { headers: { "content-type": "text/html" } });
+  } });
+  await using b = await Browser.up();
+  await b.call("open", { url: served.url.href });
+  await b.call("hand_over", { why: "Do it." });
+  await b.sees();
+  b.send({ $: "size", card: b.card().key, size: { width: 390, height: 700 } });
+  await until("the page at a phone's size, and its part", () => told[0] === 390 && b.live().screen?.part !== undefined);
+  // less of the page is shown only 3 s after it changed
+  await Bun.sleep(3500);
+  const { y = 0, h = 0 } = b.live().screen?.part ?? {};
+  await served.stop(true);
+  const [, from, to, end] = told;
+  return { part: { from: y * 700, to: (y + h) * 700 }, need: { from, to }, end };
+}
+
+for (const [what, main, foot = "<footer class=foot>" + LINKS + "</footer>"] of [
+  ["a number right under the words", "<h1>Approve sign in request</h1><p>Open your Authenticator app, and enter the number shown to sign in.</p><div data-need style='font-size:48px;text-align:center'>42</div><p><a href='#'>I can't use my app right now</a></p>"],
+  ["a number far below, drawn", "<h1>Check your phone</h1><p>Open the app on your phone and tap the number below.</p><svg width=200 height=80 style='margin-top:90px;display:block'><text data-need x=60 y=60 font-size=48>42</text></svg>"],
+  ["a number of four digits far below", "<h1>Confirm on your phone</h1><p>Open the app on your phone and check that the number is the same.</p><div data-need style='font-size:40px;margin-top:70px'>73 91</div>"],
+  ["a button under a drawing", "<h1>Use your passkey</h1><p>Your device will ask for your fingerprint, face or screen lock.</p><div style='height:140px;margin-top:16px'></div>" + CONTINUE],
+  ["a button 24 px under", ASKS + "<div style='height:24px'></div>" + CONTINUE],
+  ["a button 56 px under", ASKS + "<div style='height:56px'></div>" + CONTINUE],
+  ["a button that sends the request, 56 px under", "<h1>Two-step sign-in</h1><p>We ask you to approve this sign-in on your phone.</p><button data-need type=button style='margin-top:56px'>Send the request</button>"],
+  ["a code of letters", ASKS + "<div data-need class=far>WDJB-MJHT</div>"],
+  ["a code of letters with its label", ASKS + "<div data-need class=far>Your code: WDJB-MJHT</div>"],
+  ["a code of three groups of letters", ASKS + "<div data-need class=far>WDJ BMJ HTK</div>"],
+  ["a number within a line", ASKS + "<div data-need class=far>Tap 42</div>"],
+  ["a number under its label in one element", ASKS + "<div data-need class=far>Your number<br>42</div>"],
+  ["a word to match", ASKS + "<div data-need class=far>Falcon</div>"],
+  ["a number in a web component", ASKS + "<x-number data-need class=far></x-number><script>document.querySelector('x-number').attachShadow({mode:'open'}).innerHTML='<b>42</b>'</script>"],
+  ["three links as the ways to confirm", ASKS + "<ul data-need class=far><li><a href='#'>Text message</a></li><li><a href='#'>Phone call</a></li><li><a href='#'>Backup code</a></li></ul>"],
+  ["three numbers as links", ASKS + "<div data-need class=far><a href='#'>17</a> <a href='#'>42</a> <a href='#'>88</a></div>"],
+  ["words with an onclick", ASKS + "<div data-need class=far onclick=1>Send it again</div>"],
+  ["words in what has an onclick", ASKS + "<div class=far onclick=1><span data-need>Send it again</span></div>"],
+  ["words with a listener", ASKS + "<div data-need class=far>Send it again</div><script>document.querySelector('[data-need]').addEventListener('click',()=>{})</script>"],
+  ["words that say they are a link", ASKS + "<div data-need class=far role=link tabindex=0>Send it again</div>"],
+  ["a choice and its label", ASKS + "<div data-need class=far><input type=radio id=sms><label for=sms>Text me instead</label></div>"],
+  ["a form's button", ASKS + "<form class=far><input data-need type=submit value=Continue></form>"],
+  ["three links in a sentence", ASKS + "<p data-need class=far>You can <a href='#'>send it again</a>, <a href='#'>get a call</a> or <a href='#'>use a code</a>.</p>"],
+  ["a picture to scan", ASKS + "<img data-need class=far width=120 height=120 src=\"data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg'/>\">"],
+  ["a frame with a picture to scan", ASKS + "<iframe data-need class=far width=120 height=120 srcdoc='<canvas></canvas>'></iframe>"],
+  ["a background to scan", ASKS + "<div data-need class=far style='width:120px;height:120px;" + DOTS + "'></div>"],
+  ["a background to scan with a logo on it", ASKS + "<div data-need class=far style='width:120px;height:120px;" + DOTS + "'><i style='display:block;width:20px;height:20px;translate:50px 50px;background:#fff'></i></div>"],
+  ["a table to scan", ASKS + "<table data-need class=far cellspacing=0>" + ("<tr>" + "<td style='width:12px;height:12px;padding:0;background:#000'></td>".repeat(8) + "</tr>").repeat(8) + "</table>"],
+  ["words beside the message in no element of their own", "<div data-need>" + ASKS + "<br><br><br><br>WDJB-MJHT</div>"],
+  ["a number above the message", "<div data-need style='font-size:48px;margin-bottom:60px'>42</div>" + ASKS],
+  ["a button in the bar at the page's end", ASKS, "<footer class=foot>" + CONTINUE + "</footer>"],
+] as const) {
+  test.concurrent("a phone's part of a page to approve elsewhere has all of " + what, async () => {
+    const { part, need } = await part_of("<header class=top>Example ID</header><main>" + main + "</main>" + foot);
+    expect(need.to).toBeGreaterThan(need.from);
+    expect(part.from).toBeLessThanOrEqual(need.from);
+    expect(part.to).toBeGreaterThanOrEqual(need.to);
+  });
+}
+
+for (const [what, top, foot] of [
+  ["its menu and its basket's number", "<header class=top><button>Menu</button> <span>3</span></header>", "<footer class=foot>Contact</footer>"],
+  ["links in a row", "<nav class=top>" + LINKS + "</nav>", "<nav class=foot><ul><li>" + LINKS + "</li></ul></nav>"],
+  ["the year, a phone number and a badge", "<div class=top role=banner>Bank</div>", "<div class=foot role=contentinfo><div>© 2026 Bank</div><div>0800 123 4567</div><img width=60 height=60 src=\"data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg'/>\"></div>"],
+] as const) {
+  test.concurrent("a phone's part of a page to approve elsewhere leaves out what is the site's own: " + what, async () => {
+    const { part, need, end } = await part_of(top + "<main style='padding-top:80px'>" + ASKS + "</main>" + foot);
+    expect(part.from).toBeGreaterThan(40);
+    expect(part.from).toBeLessThanOrEqual(need.from);
+    expect(part.to).toBeLessThan(end);
+  });
+}
+
+test.concurrent("a page with a field has no part to approve elsewhere, whatever its words", async () => {
+  const served = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response("<!doctype html><meta name=viewport content='width=device-width'>" + ASKS + "<input aria-label=Search>", { headers: { "content-type": "text/html" } }) });
+  await using b = await Browser.up();
+  await b.call("open", { url: served.url.href });
+  await b.call("hand_over", { why: "Do it." });
+  await b.sees();
+  b.send({ $: "size", card: b.card().key, size: { width: 390, height: 700 } });
+  await until("the page at a phone's size", () => b.live().height === 700);
+  await Bun.sleep(1000);
+  expect(b.live().screen?.part).toBeUndefined();
+  await served.stop(true);
+});
+
+test.concurrent("the part a phone shows stands still by an icon that turns and a line that comes and goes, and is less once the line stays away", async () => {
+  const stirs = "<i style='position:absolute;left:0;top:200px;width:48px;height:48px;animation:turn 1.2s linear infinite'>↻</i><div id=line style='position:absolute;top:250px'></div><style>@keyframes turn{to{rotate:360deg}}</style><button type=button style='top:170px;height:20px' onclick='ends()'>End</button>";
+  const page = STEPS_ON_A_PHONE.replace("</form>", stirs + "</form>") + "<script>const blinks=setInterval(()=>{line.innerHTML=line.innerHTML?'':'Checking<br>the<br>code'},700);const ends=()=>{clearInterval(blinks);line.innerHTML=''}</script>";
+  const served = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response(page, { headers: { "content-type": "text/html" } }) });
+  await using b = await Browser.up();
+  await b.call("open", { url: served.url.href });
+  await b.call("hand_over", { why: "Sign in." });
+  await b.sees();
+  b.send({ $: "size", card: b.card().key, size: { width: 390, height: 700 } });
+  const part = () => b.live().screen?.part;
+  await until("the form with its line", () => (part()?.h ?? 0) * 700 > 320);
+  await Bun.sleep(1500);
+  const seen = new Set<string>();
+  for (let n = 0; n < 40; n++) {
+    seen.add(JSON.stringify(part()));
+    await Bun.sleep(100);
+  }
+  expect(seen.size).toBe(1);
+  b.input({ $: "tap", x: 195 / 390, y: 280 / 700 });
+  await until("the form without its line", () => (part()?.h ?? 1) * 700 < 310);
+  await served.stop(true);
+});
+
+test.concurrent("a phone's screen is told no part of a page that asks for nothing known, such as one with a box for a newsletter", async () => {
+  const served = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response("<!doctype html><title>Shop</title><meta name=viewport content='width=device-width'><a href='#'>Sign in</a><button>Accept</button><form><label>News by email<input type=email></label><button>Subscribe</button></form>", { headers: { "content-type": "text/html" } }) });
+  await using b = await Browser.up();
+  await b.call("open", { url: served.url.href });
+  await b.call("hand_over", { why: "Accept the terms." });
+  await b.sees();
+  b.send({ $: "size", card: b.card().key, size: { width: 390, height: 700 } });
+  await until("the phone's size", () => b.live().height === 700);
+  await Bun.sleep(1000);
+  expect(b.live().spots.length).toBe(1);
+  expect(b.live().screen?.part).toBeUndefined();
+  await served.stop(true);
+});
+
+test.concurrent("what needs the user is still told to a phone's screen, as the same, once they scrolled it out of view", async () => {
+  const served = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response(STEPS_ON_A_PHONE.replace("{margin:0;", "{margin:0;height:3000px;"), { headers: { "content-type": "text/html" } }) });
+  await using b = await Browser.up();
+  await b.call("open", { url: served.url.href });
+  await b.call("hand_over", { why: "Sign in." });
+  await b.sees();
+  b.send({ $: "size", card: b.card().key, size: { width: 390, height: 700 } });
+  const part = () => b.live().screen?.part;
+  await until("the form", () => part() !== undefined);
+  const spots = () => b.live().spots.length;
+  await until("the form out of view", async () => {
+    b.input({ $: "scroll", x: 0.5, y: 0.5, dx: 0, dy: 1 });
+    await Bun.sleep(300);
+    return spots() === 0;
+  });
+  const was = part();
+  await Bun.sleep(500);
+  expect([part()?.n, part()?.y]).toEqual([was?.n ?? -1, 0]);
+  await served.stop(true);
 });
 
 test.concurrent("a page a phone's screen no longer shows is cut to what needs the user again, and what was typed in it stays", async () => {
