@@ -24,7 +24,7 @@ const REST = ARGS.filter((a) => !WEB.test(a) && !FLAGS.includes(a) && !HELPS.inc
 const FLAG = new Set(ARGS.filter((a) => FLAGS.includes(a)));
 
 // after the --env= given, which it reads
-const { BadSetting, DATA_DIR, ENV, take } = await import("../lib/env.ts").catch((err: unknown) => fail(err_why(err)));
+const { BadSetting, DATA_DIR, ENV, MON_MARK, SUBMON_MARK, take } = await import("../lib/env.ts").catch((err: unknown) => fail(err_why(err)));
 unset("MONLAND_SERVICE", "MONLAND_SUPERVISOR");
 
 type Cmd = {
@@ -63,7 +63,7 @@ function unset(...names: string[]): void {
 }
 
 function unmark_from_parent_shell(): void {
-  unset("MONLAND_MARK", "MONLAND_MON", "INVOCATION_ID");
+  unset("MONLAND_MARK", MON_MARK, SUBMON_MARK, "INVOCATION_ID");
 }
 
 function refused(err: unknown): never {

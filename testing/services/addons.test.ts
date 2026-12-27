@@ -11,7 +11,7 @@ import { Push } from "../../core/push/push.ts";
 import { Team } from "../../core/team/team.ts";
 import { Tools } from "../../core/tools/tools.ts";
 import { err_why } from "../../lib/err.ts";
-import type { Ask, AddonRow, AddonsPage, ShownCard, Value } from "../../protocol/addon.ts";
+import type { Ask, AddonRow, AddonsPage, ShownCard, Use, Value } from "../../protocol/addon.ts";
 import type { Out } from "../../protocol/model.ts";
 import { commit, example, kept, pids, type Raw } from "../addons.ts";
 import { mon_id } from "../ids.ts";
@@ -20,6 +20,7 @@ import { git, procs, until } from "../rig.ts";
 const TOOLS = Tools.serve({ note: () => {}, change: () => {}, off: () => [], task_index: () => 0, taken: () => false }, [Addons.TOOL]);
 const M = mon_id("m");
 const HEARD: string[] = [];
+const USES: Use[] = [{ mon: M, name: "M", mon_name: "M", cpu: 0.25, memory: 1024 }];
 
 let COOKIE = "";
 
@@ -33,7 +34,7 @@ beforeAll(async () => {
   COOKIE = /^monland=[^;]+/.exec(res?.headers.get("set-cookie") ?? "")?.[0] ?? "";
   const mem = Memory.load(DIR + "/mons/m", () => ({ system: "", own: "", searches: 0, server: "" }), () => {});
   TOOLS.mons.set(M, { mem, note: () => {}, report: (text) => HEARD.push(text), timed: () => {}, ran: () => {}, manages: () => true });
-  await Addons.boot(TOOLS, 8788);
+  await Addons.boot(TOOLS, 8788, () => Promise.resolve(USES));
 });
 
 afterAll(async () => {
@@ -78,8 +79,8 @@ async function installed(id: string, change?: (manifest: Raw) => void): Promise<
   return dir;
 }
 
-async function says(id: string, msg: object): Promise<{ ok: boolean; value?: string; why?: string }> {
-  return parsed((await call(id + "__say", { line: JSON.stringify({ id: "r", ...msg }) })).text) as { ok: boolean; value?: string; why?: string };
+async function says(id: string, msg: object): Promise<{ ok: boolean; value?: string; uses?: Use[]; why?: string }> {
+  return parsed((await call(id + "__say", { line: JSON.stringify({ id: "r", ...msg }) })).text) as { ok: boolean; value?: string; uses?: Use[]; why?: string };
 }
 
 function runs(pid: number): boolean {
@@ -148,7 +149,7 @@ test("a bad line is refused, answered when it has an id, and never quoted in the
   await call("bad__say", { line: "password hunter2", waits: false });
   await call("bad__say", { line: '{"$":"frame","card":"hunter2 hunter2"}', waits: false });
 
-  expect(await says("bad", { $: "launch", key: "hunter2" })).toMatchObject({ ok: false, why: "$: Invalid discriminator value. Expected 'ready' | 'pong' | 'notice' | 'result' | 'frame' | 'card' | 'uncard' | 'tell' | 'ask' | 'save' | 'read' | 'forget'" });
+  expect(await says("bad", { $: "launch", key: "hunter2" })).toMatchObject({ ok: false, why: "$: Invalid discriminator value. Expected 'ready' | 'pong' | 'notice' | 'result' | 'frame' | 'card' | 'uncard' | 'tell' | 'ask' | 'save' | 'read' | 'forget' | 'usage'" });
   expect(await says("bad", { $: "tell", mon: "nobody", text: "hi" })).toMatchObject({ ok: false, why: "There is no mon nobody." });
   expect((await call("bad__say", { line: '{"$":"result","id":"CALL","out":"hunter2"}' })).text).toStartWith("The addon bad's answer was wrong: out: Invalid input");
   const log = (await call("addon", { action: "log", id: "bad" })).text;
@@ -156,6 +157,11 @@ test("a bad line is refused, answered when it has an id, and never quoted in the
   expect(log).toContain("refused: card: a key is 1 to 64 letters");
   expect(log).not.toContain("hunter2");
   expect(pids(DIR, "bad")).toHaveLength(1);
+});
+
+test("an addon that asks what the mons use is told each one's, whose it is with it", async () => {
+  await installed("asker");
+  expect(await says("asker", { $: "usage" })).toMatchObject({ ok: true, uses: USES });
 });
 
 test("an addon of another protocol version is refused, at install and at an update, which leaves the one running", async () => {

@@ -1,7 +1,10 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { chromium, type Browser, type BrowserContextOptions, type Page } from "playwright-core";
 import type { Reading } from "../../addons/this-pc/measure.ts";
-import { Monland, until } from "../rig.ts";
+import type { MonId } from "../../lib/ids.ts";
+import type { Use } from "../../protocol/addon.ts";
+import { mon_id, submon_id } from "../ids.ts";
+import { fake, Monland, tag, until } from "../rig.ts";
 
 let browser: Browser;
 
@@ -18,7 +21,7 @@ const DESK: BrowserContextOptions = { viewport: { width: 1440, height: 900 } };
 const GB = 2 ** 30;
 const NORMAL: Reading = { on: 129700, threads: 12, cores: 6, temp: 63, cpu: 0.76, memory: { total: 14.5 * GB, free: 7.8 * GB }, disk: { total: 437 * GB, used: 149 * GB, free: 266 * GB } };
 
-type Looks = { asked: number; answers: () => Promise<Reading | null> };
+type Looks = { asked: number; for_mons: number; answers: () => Promise<Reading | null> };
 
 async function open(k: Monland, as: BrowserContextOptions, answers: Looks["answers"], at = "/m/" + k.mon): Promise<{ page: Page; looks: Looks }> {
   const ctx = await browser.newContext(as);
@@ -26,9 +29,10 @@ async function open(k: Monland, as: BrowserContextOptions, answers: Looks["answe
   await ctx.addInitScript(() => ["monland.intro", "monland.welcomed"].forEach((x) => localStorage.setItem(x, "1")));
   const page = await ctx.newPage();
   page.setDefaultTimeout(15000);
-  const looks: Looks = { asked: 0, answers };
+  const looks: Looks = { asked: 0, for_mons: 0, answers };
   await page.route("**/api/addons/this-pc/call", async (route) => {
     looks.asked++;
+    looks.for_mons += route.request().postData()?.includes("mons") === true ? 1 : 0;
     const reading = await looks.answers();
     await (reading === null ? route.fulfill({ status: 400, json: { error: "it stopped" } }) : route.fulfill({ json: { text: JSON.stringify(reading) } })).catch(() => {});
   });
@@ -134,7 +138,7 @@ test.concurrent("its page tells each number with its bar and a line on it, what 
     const { page, looks } = await open(k, as, () => Promise.resolve(NORMAL), "/m/" + k.mon + "/addon/this-pc");
     await page.getByText("On for 1 day and 12 hours").waitFor();
     const lines = async () => (await page.locator(".scroll [data-addon=this-pc]").innerText()).split("\n").map((x) => x.trim()).filter(Boolean).slice(1);
-    expect(await lines()).toEqual(["Temperature", "63 °C", "Processor. Gets hot from 85 °C", "CPU", "76%", "6 cores, 12 threads", "Memory", "6.7 GB", "of 14.5 GB, 7.8 GB can still be used", "Disk", "149 GB", "of 437 GB, 266 GB free"]);
+    expect(await lines()).toEqual(["Temperature", "63 °C", "Processor. Gets hot from 85 °C", "CPU", "76%", "6 cores, 12 threads", "Memory", "6.7 GB", "of 14.5 GB, 7.8 GB can still be used", "Disk", "149 GB", "of 437 GB, 266 GB free", "Using the most", "–"]);
     expect(await page.getByRole("meter").evaluateAll((all) => all.map((x) => x.getAttribute("aria-valuetext")))).toEqual(["63 °C", "76%", "6.7 GB", "149 GB"]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 
@@ -168,6 +172,7 @@ test.concurrent("on a phone it is asked again and again only while the menu is o
   expect(await asked(looks, 2500)).toBe(0);
   await page.getByRole("button", { name: "Monland", exact: true }).tap();
   await until("asked, and again", () => looks.asked >= 2);
+  expect([looks.for_mons, await page.getByText("Using the most").count()]).toEqual([0, 0]);
   await hide(page, true);
   await Bun.sleep(200);
   expect(await asked(looks, 4500)).toBe(0);
@@ -196,5 +201,74 @@ test.concurrent("on a wide screen it is asked again and again only while its row
   await desk.page.getByRole("textbox", { name: "Message Monland" }).waitFor();
   await Bun.sleep(500);
   expect(await asked(desk.looks, 4500)).toBe(0);
+  await k.kill();
+});
+
+const PAGE = "/addon/this-pc";
+const use = (name: string, cpu: number, gb: number, mon: MonId, submon?: string): Use => ({ mon, name, mon_name: submon === undefined ? name : "Ki", cpu, memory: gb * GB, ...(submon === undefined ? {} : { submon: submon_id(submon) }) });
+
+test.concurrent("its page says which mons and submons use the most, up to three, each with whose it is, and new numbers every 2 seconds; none, or a computer that doesn't tell, in words", async () => {
+  const k = await Monland.up();
+  const [ki, ola] = [mon_id("ki"), mon_id("ola")];
+  for (const as of [PHONE, DESK]) {
+    const { page, looks } = await open(k, as, () => Promise.resolve({ ...NORMAL, using: [use("OLA", 0.03, 0.4, ola), use("tests", 0.02, 1, ki, "0000000b"), use("Ki", 0.41, 2.1, ki), use("todo-specs", 0.12, 0.6, ki, "0000000a")] }), "/m/" + k.mon + PAGE);
+    const block = page.getByRole("region", { name: "Using the most" });
+    const lines = () => block.getByRole("button").allInnerTexts().then((all) => all.map((x) => x.replace(/\s+/g, " ").trim()));
+    await until("three", async () => (await lines()).length === 3);
+    expect(await lines()).toEqual(["Ki 41% CPU · 2.1 GB", "todo-specs (Ki) 12% CPU · 0.6 GB", "OLA 3% CPU · 0.4 GB"]);
+    const [disk, most] = [await page.getByText("of 437 GB, 266 GB free").boundingBox(), await block.boundingBox()];
+    expect(most?.y).toBeGreaterThan(disk?.y ?? Infinity);
+
+    const asked = looks.asked;
+    const from = performance.now();
+    await until("asked twice more", () => looks.asked >= asked + 2);
+    expect(performance.now() - from).toBeLessThan(6000);
+    expect(looks.for_mons).toBe(looks.asked);
+
+    looks.answers = () => Promise.resolve({ ...NORMAL, using: [use("a-submon-with-quite-a-long-name-that-goes-on", 0.004, 0.3, ki, "0000000a"), use("OLA", 0, 0.4, ola)] });
+    await until("one", async () => (await lines()).join() === "a-submon-with-quite-a-long-name-that-goes-on (Ki) <1% CPU · 0.3 GB");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    looks.answers = () => Promise.resolve({ ...NORMAL, using: [] });
+    await block.getByText("No mon is using the PC now", { exact: true }).waitFor();
+    looks.answers = () => Promise.resolve({ ...NORMAL, using: null });
+    await block.getByText("This computer doesn't say.").waitFor();
+    expect(await page.getByText("76%").isVisible()).toBe(true);
+    await page.context().close();
+  }
+  await k.kill();
+});
+
+test.concurrent("a tap on a mon opens its chat and one on a submon that submon, whatever its name is by then, archived too, and the way back is this page", async () => {
+  const k = await Monland.up();
+  const t = tag();
+  await fake.next(t + ": work", { what: "reply", text: t + " dug" });
+  const [s] = await k.submons({ task: t + ": work", name: "digger", memory: false });
+  await s.status("done");
+  const other = ((await k.api("POST", "/api/mons", { name: "Heron", about: "Waits.", prompt: "You are Heron." })).json.mon as { id: string }).id;
+  const at = "/m/" + k.mon + PAGE;
+  const { page, looks } = await open(k, PHONE, () => Promise.resolve({ ...NORMAL, using: [use("Old name", 0.4, 1, mon_id(other)), use("digger", 0.1, 1, mon_id(k.mon), s.id)] }), at);
+  await page.getByRole("button", { name: /^Old name/ }).tap();
+  await page.waitForURL("**/m/" + other);
+  await page.getByRole("textbox", { name: "Message Heron" }).waitFor();
+  await page.goBack();
+  await page.getByRole("button", { name: /^digger/ }).tap();
+  await page.waitForURL("**/m/" + k.mon + "/s/" + s.id);
+  await page.getByText(t + " dug").waitFor();
+  await page.getByRole("button", { name: "Back to what runs" }).tap();
+  await page.waitForURL("**" + at);
+
+  expect((await k.api("POST", "/api/submons/" + s.id + "/archive", { force: true })).status).toBe(200);
+  expect((await k.api("POST", "/api/mons/" + other + "/archive", {})).status).toBe(200);
+  await page.getByRole("button", { name: /^digger/ }).tap();
+  await page.getByText("Archived").waitFor();
+  await page.getByText(t + " dug").waitFor();
+  await page.goBack();
+  await page.getByRole("button", { name: /^Old name/ }).tap();
+  await page.getByRole("button", { name: "Heron, Archived" }).waitFor();
+  await page.goBack();
+
+  looks.answers = () => Promise.resolve({ ...NORMAL, using: [use("Gone", 0.4, 1, mon_id("nobody"))] });
+  await page.getByRole("button", { name: /^Gone/ }).tap();
+  await page.getByRole("textbox", { name: "Message Monland" }).waitFor();
   await k.kill();
 });

@@ -1,10 +1,11 @@
-import type { FromAddon, ToAddon } from "../../protocol/addon.ts";
+import type { FromAddon, ToAddon, Use } from "../../protocol/addon.ts";
 import { meter, type Reading } from "./measure.ts";
 
 const SHARED_MS = 1000;
 
 // its working folder is on the disk Monland keeps its data on
 const now = meter("/", ".");
+const ASKED = new Map<string, (uses: Use[] | null) => void>();
 let last: { at: number; reading: Promise<Reading> } | null = null;
 
 function send(msg: FromAddon): void {
@@ -16,6 +17,19 @@ function read(): Promise<Reading> {
     last = { at: performance.now(), reading: now() };
   }
   return last.reading;
+}
+
+function uses(): Promise<Use[] | null> {
+  const id = crypto.randomUUID();
+  const { promise, resolve } = Promise.withResolvers<Use[] | null>();
+  ASKED.set(id, resolve);
+  send({ $: "usage", id });
+  return promise;
+}
+
+async function told(mons: boolean): Promise<string> {
+  const [reading, using] = await Promise.all([read(), mons ? uses() : undefined]);
+  return JSON.stringify({ ...reading, using });
 }
 
 for await (const line of console) {
@@ -31,7 +45,11 @@ for await (const line of console) {
     case "stop":
       process.exit(0);
     case "call":
-      void read().then((reading) => send({ $: "result", id: msg.id, out: { text: JSON.stringify(reading), fail: false } }));
+      void told(msg.input.mons === true).then((text) => send({ $: "result", id: msg.id, out: { text, fail: false } }));
+      break;
+    case "answer":
+      ASKED.get(msg.id)?.(msg.uses ?? null);
+      ASKED.delete(msg.id);
       break;
   }
 }

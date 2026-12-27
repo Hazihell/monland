@@ -8,10 +8,11 @@ import { Reap } from "./reap.ts";
 import * as TeamAdmin from "../features/team-admin/team-admin.ts";
 import { SignIns } from "../features/sign-ins/sign-ins.ts";
 import { Team } from "../core/team/team.ts";
-import { Holders } from "../core/holders/holders.ts";
+import { Holders, type Holder } from "../core/holders/holders.ts";
 import { Models } from "../core/model/model.ts";
 import * as Lock from "./lock.ts";
 import * as Service from "../core/service/service.ts";
+import { Usage, type Worker } from "../core/usage/usage.ts";
 import * as Pins from "../features/pins/pins.ts";
 import { SUBMON_TODO, Todo, TODO } from "../features/todo/todo.ts";
 import { DEVICE_TOOLS, Tools, type ToolDef } from "../core/tools/tools.ts";
@@ -54,13 +55,15 @@ export async function serve(port: number): Promise<void> {
       Chat.change(chat);
     }
   });
-  await Addons.boot(tools, port);
+  const meter = Usage.meter("/proc", workers);
+  await Addons.boot(tools, port, meter.uses);
   Chat.boot(tools, hello, {
     parts  : [(c) => Pins.block(c.id, true), (c) => Tools.devices(c.tools, c.id, c.mem.dir, null), (c) => Tools.skills(c.tools, new Set()), (c) => Tools.at_work(c.tools, c.id, Capacity.said(Capacity.now(c.id))), (c) => Todo.block(c.id)],
     todo   : Todo.items,
     submons: (mon) => Submon.list(mon).map(Submons.row),
     owed   : Timers.owed,
     ran    : Timers.ran,
+    spent  : meter.spent,
     drops  : [Pins.drop, Todo.drop],
   });
   Submons.boot(tools, async (w) => {
@@ -96,6 +99,21 @@ export async function serve(port: number): Promise<void> {
       console.error("monland: " + note);
     }
   }
+}
+
+function workers(): Worker[] {
+  const mons = new Map(Team.active().map((m) => [m.id, m.name]));
+  return [
+    ...[...mons].map(([mon, name]) => ({ mon, name, mon_name: name, units: Chat.MonTurn.holders(mon).map(unit_of) })),
+    ...Submon.list(null).flatMap((s) => {
+      const mon_name = mons.get(s.mon);
+      return mon_name === undefined ? [] : [{ mon: s.mon, submon: s.id, name: s.name, mon_name, units: s.status === "running" && s.unit !== "" ? [unit_of(s)] : [] }];
+    }),
+  ];
+}
+
+function unit_of({ unit, dir }: Holder): Service.Unit {
+  return { name: unit, dir };
 }
 
 function unowned(err: unknown): void {

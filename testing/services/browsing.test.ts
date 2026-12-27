@@ -605,11 +605,12 @@ for (const [what, having] of [["a page that comes back at the same address", "ag
     await until("the field in view", () => is_seen(need()));
     await Bun.sleep(1000);
     const { y } = need();
+    const at_rest = b.n();
     b.input({ $: "scroll", x: 0.5, y: 0.5, dx: 0, dy: 40 / 700 });
     await until("the page moved", () => need().y === y - 40);
     await Bun.sleep(300);
     site.did.length = 0;
-    b.input({ ...GO, y: 353 / 700 });
+    b.input_on(at_rest, GO);
     await until("the field in view again", () => is_seen(need()));
     await Bun.sleep(1000);
     expect(need()).toSatisfy(is_seen);
@@ -852,6 +853,42 @@ test.concurrent("on a page slow to scroll, a tap after a swipe waits for one ste
   const [at, did] = site.did[0].split(" ");
   expect(Number(at)).toBe(0.02 * steps * 640);
   expect(did.split(",").filter((x) => x === "scroll").length).toBeLessThan(steps / 2);
+});
+
+test.concurrent("a tap right after a swipe presses what the picture showed, on a page that works in small pieces after each frame", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  await b.call("open", { url: site.at + "/pieces" });
+  await b.call("hand_over", { why: "Pick a place." });
+  await b.sees();
+  const n = b.n();
+  for (let k = 1; k <= 10; k++) {
+    b.input_on(n, { $: "scroll", x: 0.5, y: 0.9 - 0.02 * k, dx: 0, dy: 0.02 });
+    await Bun.sleep(16);
+  }
+  b.input_on(n, { $: "tap", x: 0.2, y: 0.5 });
+  await until("the tap", () => site.did.length === 1);
+  expect(site.did).toEqual(["320"]);
+});
+
+test.concurrent("taps soon after a swipe all land on a page that never stops drawing", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  await b.call("open", { url: site.at + "/draws-on" });
+  await b.call("hand_over", { why: "Pick a place." });
+  await b.sees();
+  await Bun.sleep(2500);
+  for (let k = 1; k <= 10; k++) {
+    b.input({ $: "scroll", x: 0.5, y: 0.9 - 0.02 * k, dx: 0, dy: 0.02 });
+    await Bun.sleep(16);
+  }
+  await Bun.sleep(200);
+  for (let k = 0; k < 5; k++) {
+    await Bun.sleep(100);
+    b.input({ $: "tap", x: 0.2, y: 0.5 });
+  }
+  await until("every tap", () => site.did.length === 5);
+  expect(site.did).toEqual(["448", "448", "448", "448", "448"]);
 });
 
 async function presses_what_it_showed(name: string, dy: number, y_of: (k: number) => number): Promise<number> {

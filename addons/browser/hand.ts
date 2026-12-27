@@ -480,7 +480,7 @@ export class Hand {
     const { tab } = this.owner;
     const top = tab === null ? undefined : top_of(tab);
     for (let k = 0; k < 2 && top !== undefined; k++) {
-      await inside(top, "scrolled").catch(() => {});
+      await inside(top, "draws").catch(() => {});
     }
   }
 

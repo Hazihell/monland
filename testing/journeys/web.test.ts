@@ -6,6 +6,7 @@ import { get, text_of } from "../../lib/json.ts";
 import { click_after, intro_stays, message_stays } from "../press.ts";
 import { chat, fake, gate, ROOT, said, SUB, tag, Monland, repo, until, waiting } from "../rig.ts";
 import { off_end, path_of } from "../scroll.ts";
+import { replies } from "../reply.ts";
 
 let browser: Browser;
 
@@ -1705,6 +1706,7 @@ test.concurrent("a reader who scrolls up as a reply streams in, by a notch or a 
 test.concurrent("a reader back at the chat's end, by a notch, by their own message after a small scroll up or as a keyboard closes or a draft goes under them, has the next message in view, and one still above it doesn't", async () => {
   const k = await Monland.up();
   const page = await phone(k, true);
+  const replied = replies(k, page);
   await page.goto(k.url + "/m/" + k.mon);
   const view = page.locator(".talk [data-slot=message-scroller-viewport]");
   const off = () => view.evaluate((el) => Math.round(el.scrollHeight - el.clientHeight - el.scrollTop));
@@ -1712,7 +1714,7 @@ test.concurrent("a reader back at the chat's end, by a notch, by their own messa
     const t = tag();
     await fake.next(text + t, { what: "reply", text: t + " told" });
     await k.tell(text + t);
-    await page.getByText(t + " told").first().waitFor();
+    await replied(t, t + " told");
     await page.getByRole("button", { name: "Stop", exact: true }).waitFor({ state: "detached" });
     return await off();
   };

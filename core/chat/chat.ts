@@ -24,7 +24,7 @@ import * as Timer from "../../lib/timer.ts";
 import { tag_read } from "../../lib/timer-stored.ts";
 import { MonTurn, type Port } from "./mon-turn.ts";
 import { SEARCHES, tool_def, Tools, type MonTools, type Ran } from "../tools/tools.ts";
-import { ACTIVE, type Answer, type Api, type Client as Says, type FromDevice as Wired, IDLE, type Live, type MonRow, type Part, type Posted as Posts, type Queued, type Server as Out, type SubmonRow, SUMMARIES, type Sums, type TodoItem, type Meter, type Wait, type Waiting } from "../../protocol/app.ts";
+import { ACTIVE, type Answer, type Api, type Client as Says, type FromDevice as Wired, IDLE, type Live, type MonRow, type Part, type Posted as Posts, type Queued, type Server as Out, type Spent, type SubmonRow, SUMMARIES, type Sums, type TodoItem, type Meter, type Wait, type Waiting } from "../../protocol/app.ts";
 import { IMAGES } from "../../lib/media.ts";
 import { limit_note } from "../../lib/time.ts";
 import { live_land, live_push } from "../../lib/live.ts";
@@ -34,6 +34,7 @@ import { err_stack, err_why } from "../../lib/err.ts";
 import { delivery_read, delivery_relayed, delivery_text, type Delivery } from "../../lib/delivery.ts";
 import { Wire } from "../../protocol/hold.ts";
 import { DATA_DIR } from "../../lib/env.ts";
+export { MonTurn } from "./mon-turn.ts";
 export { TurnCalls } from "./turn-calls.ts";
 
 const TURN = "the main turn";
@@ -156,6 +157,7 @@ const FROM_DEVICE = z.discriminatedUnion("$", [
   z.object({ $: z.literal("running"), jobs: z.array(JOB) }),
   z.object({ $: z.literal("done"), mon: z.string().brand<"MonId">(), text: z.string(), tag: z.string().optional(), ok: z.boolean().optional(), submon: z.string().brand<"SubmonId">().optional() }),
   z.object({ $: z.literal("out"), request: z.string(), out: z.unknown().transform(Wire.out) }),
+  z.object({ $: z.literal("spent"), pids: z.string(), pid: z.int(), mon: z.string().brand<"MonId">(), submon: z.string().brand<"SubmonId">().optional(), cpu: z.number().nonnegative(), ms: z.number() }),
 ]) satisfies z.ZodType<Wired>;
 type FromDevice = z.infer<typeof FROM_DEVICE>;
 
@@ -180,6 +182,7 @@ type Hooks = {
   todo   : (mon: MonId) => TodoItem[];
   submons: (mon: MonId) => SubmonRow[];
   owed   : (chat: Chat) => void;
+  spent  : (its: Spent) => void;
   ran    : (chat: Chat, tag: string, ran: Ran, text: string) => void;
   drops  : Array<(mon: MonId) => void>;
 };
@@ -1968,6 +1971,10 @@ function device_act(link: Http.Device, device: DeviceName, id: string, act: From
         Tools.done(tools, device, act.request, act.out);
         return {};
       });
+    }
+    case "spent": {
+      hooks.spent(act);
+      return {};
     }
   }
 }
