@@ -9,13 +9,14 @@ import { STILL } from "./Back.tsx";
 import { Blank } from "./Blank.tsx";
 import { api, failure, posting } from "./api.ts";
 import { Hint } from "./Hint.tsx";
+import { SpecLine } from "./SpecLine.tsx";
 import {
   Badge, Button, Checkbox, Collapsible, CollapsibleContent, CollapsibleTrigger, Dialog, DialogContent, DialogFooter, DialogTitle, Drawer, DrawerContent, DrawerFooter,
   DrawerTitle, Field, FieldGroup, FieldLabel, Input, InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput, Item, ItemContent, ItemDescription, Textarea,
 } from "./kit/kit.ts";
 import { useMedia } from "./media.ts";
 import { note, useMonland } from "./monland.ts";
-import { Answers, SpecLine, ToChat, Words } from "./Waiting.tsx";
+import { Answers, ToChat, Words } from "./Waiting.tsx";
 
 type Send = (args: Record<string, unknown>) => Promise<boolean>;
 

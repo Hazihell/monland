@@ -1,4 +1,4 @@
-import { CaretDownIcon, CaretRightIcon, ChatCircleTextIcon, CheckIcon, ListChecksIcon } from "@phosphor-icons/react";
+import { CaretDownIcon, ChatCircleTextIcon, CheckIcon } from "@phosphor-icons/react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { cn } from "cn";
 import { useId, useState, type ReactNode } from "react";
@@ -13,6 +13,7 @@ import { Hint } from "./Hint.tsx";
 import {
   Alert, AlertDescription, Button, buttonVariants, Card, CardContent, Collapsible, CollapsibleContent, CollapsibleTrigger, Empty, EmptyDescription, EmptyHeader, EmptyTitle, Spinner,
 } from "./kit/kit.ts";
+import { SpecLine } from "./SpecLine.tsx";
 import { Blocks, PROSE, short_links, Spans } from "./Markdown.tsx";
 import { note, useMonland } from "./monland.ts";
 import { ref_add } from "./refs.ts";
@@ -49,15 +50,6 @@ export function Answers({ mon, w, off = false }: { mon: string; w: { id: number;
 export function ToChat({ mon, w, variant, className, off = false }: { mon: string; w: { id: number; text: string }; variant: "outline" | "ghost"; className?: string; off?: boolean }): ReactNode {
   const add = useAdd(mon);
   return <Hint text="Add to chat"><Button variant={variant} size="icon-lg" className={cn("text-muted-foreground", className)} aria-label="Add to chat" disabled={off} onClick={() => add(w)}><ChatCircleTextIcon className="size-5" /></Button></Hint>;
-}
-
-export function SpecLine({ mon, id, says, asks }: { mon: string; id: number; says: string; asks: App.SpecWaits | null }): ReactNode {
-  return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm">
-      <span className={cn("flex items-center gap-1.5 tabular-nums", asks === null ? "text-muted-foreground" : "font-semibold text-act-ink")}><ListChecksIcon weight={asks === null ? "regular" : "bold"} className="size-4.5" />Spec, {says}</span>
-      {asks === null ? null : <Link to="/m/$mon/todo/$item" params={{ mon, item: String(id) }} className={buttonVariants({ size: "lg" })}>{asks.of === "line" ? "Read and approve" : "Read and answer"}<CaretRightIcon weight="bold" /></Link>}
-    </div>
-  );
 }
 
 function Waited({ h, handled, tick }: { h: WaitingItem; handled: boolean; tick: () => void }): ReactNode {
