@@ -577,11 +577,13 @@ export function Live({ at, opening, title, block, sent, pressing, fill, under, t
     }
     const [dx, dy] = [ev.clientX - f.x, ev.clientY - f.y];
     if (f.does === "tap" && Math.hypot(dx, dy) > SLOP) {
-      const scrolls = ev.pointerType === "touch" && takes("scroll") && (Math.abs(dy) > Math.abs(dx) || !takes("drag"));
-      const by_text = ev.pointerType === "touch" && spot_of(ev.target as Element) !== null;
-      f.does = scrolls ? "scroll" : takes("drag") && !by_text && !(fills && from_edge(f.x)) ? "drag" : "none";
+      const touch = ev.pointerType === "touch";
+      const goes_back = fills && from_edge(f.x);
+      const by_text = touch && spot_of(ev.target as Element) !== null;
+      const scrolls = touch && takes("scroll") && (Math.abs(dy) > Math.abs(dx) || !takes("drag") || (by_text && !goes_back));
+      f.does = scrolls ? "scroll" : takes("drag") && !by_text && !goes_back ? "drag" : "none";
       f.does !== "none" && box?.setPointerCapture(ev.pointerId);
-      f.does === "drag" && did([{ $: "drag", at: "down", ...f.at }], f.on);
+      f.does === "drag" && did([{ $: "drag", at: "down", ...f.at, ...(touch && takes("scroll") ? { touch } : {}) }], f.on);
     }
     const now = place(ev);
     if (f.does === "drag") {

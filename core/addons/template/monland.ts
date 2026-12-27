@@ -28,7 +28,7 @@ export type Card = { key: string; title: string; waits?: boolean; folded?: boole
 type On = { spot?: string; run?: string };
 export type Input =
   | On & { $: "tap"; x: number; y: number }
-  | { $: "drag"; at: "down" | "move" | "up"; x: number; y: number }
+  | { $: "drag"; at: "down" | "move" | "up"; x: number; y: number; touch?: true }
   | { $: "scroll"; x: number; y: number; dx: number; dy: number }
   | On & { $: "text"; text: string }
   | On & { $: "key"; key: string };

@@ -17,7 +17,7 @@ type Scan = {
   url: string; origin: string; title: string; status: number; loaded: boolean; busy: boolean; view: { w: number; h: number }; scroll: Point; fields: Field[]; typed: Typed[];
   needs: Array<{ kind: Kind; rect: Rect }>;
   captcha_solved: boolean; hints: boolean;
-  marked: Rect | null; moved_at: number;
+  marked: Rect | null; moved_at: number; asks: string[]; reloaded: boolean;
 };
 
 export type Focus = { key: string; since: number; asks_since: number; rect: Rect; room: number; field: boolean; inert: boolean };
@@ -40,6 +40,8 @@ export type World = {
   watch: (ms: number) => void;
   mark: (x: number, y: number) => boolean;
   show: () => void;
+  center: (ask: string) => void;
+  grip: (node: Node, in_captcha: boolean) => { drags: boolean; ground: number };
   aim: (key: string) => boolean;
   typed_in: (by: Who) => Focus | null;
   will_fill: (text: string, replaces: boolean) => void;
@@ -64,6 +66,10 @@ function injected(): World {
   const PRESS = "button,input[type=submit],input[type=button],input[type=image],[role=button]";
   const TOUCH = FIELD + "," + PRESS + ",a,label,summary,iframe,canvas,[role=checkbox],[role=link],[role=slider],[role=radio],[onclick],[tabindex],[draggable=true]";
   const BY_PLACE = "canvas,iframe,img,svg,input,textarea,[role=slider]";
+  const DRAGS = "canvas,input[type=range],[role=slider],[draggable=true]";
+  const GRIP = /(grab|grabbing|move|all-scroll|-resize)$/;
+  const PANS = /auto|manipulation|pan-(x|left|right)/;
+  const KNOB = 100;
   const CODE = /one[- ]?time|otp|2fa|mfa|\btan\b|pass-?code|(verification|security|auth\w*|sms|login|access|confirm\w*)[-_ ]?code|\bcodes?\b|\bwe(['’]ve| have)?( just)? (sent|texted|e-?mailed)\b|\bpin\b|\b[4-8][- ]?(digit|number)s?\b|\bdigits?\b|\bnumbers?\b.{0,30}\b(app|authenticator|sent|texted|text message)\b|verification number/i;
   const NO_CODE = /zip|postal|post-?code|promo|coupon|discount|voucher|gift|country|area|card|cvv|cvc|invite|referral/i;
   const OTHER_CODE = /\b(postal|post|country|area|card|gift|promo|discount|qr|project|cost|item|product|job|(?<!one[- ]?)time|pay|task|charge|department|activity)[-_ ]?(codes?|numbers?)\b(?![^/]{0,20}\b(app|phone|authenticator|text|message|sms|e-?mail)\b)/gi;
@@ -116,6 +122,9 @@ function injected(): World {
   let scanned_at = 0;
   let [looked_at, looked_before, look_took] = [0, 0, 0];
   let group: Element | null = null;
+  let captchas: Element[] = [];
+  const named = new WeakMap<Element, string>();
+  let marked_at: Element | null = null;
   let rows = new Set<Element>();
   let row = new Set<Element>();
   let codes: Element[] = [];
@@ -126,6 +135,11 @@ function injected(): World {
 
   let still_caret: { on: Document; sheet: CSSStyleSheet } | null = null;
 
+  const is_sizable = (el: Element): boolean => {
+    const { width, height } = el.getBoundingClientRect();
+    return width >= 120 && height >= 40;
+  };
+  const area = (el: Element): number => el.getBoundingClientRect().width * el.getBoundingClientRect().height;
   const rect = ({ x, y, width, height }: DOMRect): Rect => ({ x, y, w: width, h: height });
   const up = (el: Element): Element | null => el.parentElement ?? (el.getRootNode() instanceof ShadowRoot ? (el.getRootNode() as ShadowRoot).host : null);
   const holds = (outer: Element, inner: Element | null): boolean => {
@@ -310,6 +324,21 @@ function injected(): World {
   };
   const is_code = (el: Element, among: number): boolean => named_for_code(el) || (takes_code(el) && is_box(el) && among >= BOXES);
 
+  // a page may draw a field anew at any time, and change the words beside it
+  const asking = (): Array<{ ask: string; el: Element }> => {
+    if (marked !== null) {
+      return [{ ask: "part", el: marked }];
+    }
+    const field = all(FIELD).find((el) => (was_secret.has(el) || is_code(el, boxes)) && seen(el));
+    if (field !== undefined && !named.has(field)) {
+      named.set(field, (is_code(field, boxes) ? "code " : "password ") + label_of(field).replace(/\d+/g, ""));
+    }
+    return [
+      ...(field === undefined ? [] : [{ ask: named.get(field) ?? "", el: field }]),
+      ...captchas.slice(0, 1).map((el) => ({ ask: "captcha", el })),
+    ];
+  };
+
   const form_around = (els: Element[]): Element => {
     const form = els[0].closest("form");
     let at: Element | null = els[0];
@@ -404,6 +433,12 @@ function injected(): World {
     }
     return over;
   };
+
+  const is_ground = (el: Element): boolean => {
+    const { width, height } = el.getBoundingClientRect();
+    return el === document.body || el === document.documentElement || width * height > (innerWidth * innerHeight) / 2;
+  };
+  const things_from = (el: Element | null): Element[] => (el === null || is_ground(el) ? [] : [el, ...things_from(up(el))]);
 
   const over_it = (el: Element): Cover[] => {
     // a tap beside it has it let events by, so it only seems to lie under the page
@@ -580,11 +615,10 @@ function injected(): World {
       codes = inputs.filter((el) => is_code(el, boxes));
       const waits = codes.filter((el) => !passwords.includes(el));
       const answers = all(SOLVED).map(value_of);
-      const drawn = all("[class*='captcha' i],[id*='captcha' i]").filter((el, _, every) => {
-        const { width, height } = el.getBoundingClientRect();
-        return width >= 120 && height >= 40 && seen(el) && !(el instanceof HTMLInputElement) && el.closest(".grecaptcha-badge") === null && !every.some((other) => other !== el && holds(other, el));
-      });
+      const drawn = all("[class*='captcha' i],[id*='captcha' i]").filter((el, _, every) =>
+        is_sizable(el) && seen(el) && !(el instanceof HTMLInputElement) && el.closest(".grecaptcha-badge") === null && !every.some((other) => other !== el && holds(other, el)));
       const captcha_solved = answers.some((x) => x !== "");
+      captchas = captcha_solved ? [] : drawn;
       const needs: Scan["needs"] = [];
       group = null;
       for (const [kind, els] of [["sign-in", passwords], ["code", waits]] as const) {
@@ -593,10 +627,8 @@ function injected(): World {
           needs.push({ kind, rect: drawn_in(form_around(els)) });
         }
       }
-      if (!captcha_solved) {
-        drawn.forEach((el) => needs.push({ kind: "captcha", rect: rect(el.getBoundingClientRect()) }));
-        group ??= drawn.at(0) ?? null;
-      }
+      captchas.forEach((el) => needs.push({ kind: "captcha", rect: rect(el.getBoundingClientRect()) }));
+      group ??= captchas.at(0) ?? null;
       const text = window === top && needs.length === 0 && inputs.length === 0 ? document.body?.innerText ?? "" : "";
       if (text.length < 1500 && APPROVE.test(text)) {
         needs.push({ kind: "approval", rect: drawn_in(document.body) });
@@ -619,7 +651,7 @@ function injected(): World {
       group ??= marked;
       const with_password = passwords.length > 0;
       return {
-        url: location.href, origin: location.origin, title: document.title, status: performance.getEntriesByType("navigation").map((x) => (x as PerformanceNavigationTiming).responseStatus)[0] ?? 0, view: { w: innerWidth, h: innerHeight }, scroll: { x: Math.round(scrollX), y: Math.round(scrollY) }, captcha_solved, needs, marked: near, moved_at: Math.max(asked_at, moments.findLast((m) => m.goes_on)?.at ?? 0),
+        url: location.href, origin: location.origin, title: document.title, status: performance.getEntriesByType("navigation").map((x) => (x as PerformanceNavigationTiming).responseStatus)[0] ?? 0, view: { w: innerWidth, h: innerHeight }, scroll: { x: Math.round(scrollX), y: Math.round(scrollY) }, captcha_solved, needs, asks: asking().map(({ ask }) => ask), reloaded: performance.getEntriesByType("navigation").some((x) => (x as PerformanceNavigationTiming).type === "reload"), marked: near, moved_at: Math.max(asked_at, moments.findLast((m) => m.goes_on)?.at ?? 0),
         loaded: document.readyState === "complete", busy: all("[aria-busy=true],[role=progressbar],progress").some(seen),
         hints: inputs.some((el) => ![null, "", label_of(el)].includes(el.getAttribute("placeholder"))),
         typed: all(FIELD).filter(is_users).map((el) => {
@@ -686,6 +718,7 @@ function injected(): World {
 
     mark: (x, y) => {
       let at = document.elementFromPoint(x, y);
+      marked_at = at;
       while (at !== null && at !== document.body) {
         const { width, height } = at.getBoundingClientRect();
         if (width >= 240 && height >= 100) {
@@ -700,6 +733,28 @@ function injected(): World {
     show: () => {
       const [first] = all(FIELD).filter((el) => was_secret.has(el) || is_code(el, BOXES));
       (marked ?? first ?? group)?.scrollIntoView({ block: "center", behavior: "instant" });
+    },
+
+    center: (ask) => {
+      const el = asking().find((one) => one.ask === ask)?.el;
+      if (el === undefined) {
+        return;
+      }
+      const wide = (x: Element): boolean => x.getBoundingClientRect().width > innerWidth;
+      const parts = el === marked && marked_at?.isConnected === true ? [marked_at] : [...el.querySelectorAll("*")].filter((x) => is_sizable(x) && seen(x) && !wide(x)).toSorted((x, y) => area(y) - area(x));
+      const to = wide(el) ? parts[0] ?? el : el;
+      to.scrollIntoView({ block: "center", inline: wide(to) ? "start" : "center", behavior: "instant" });
+    },
+
+    grip: (node, in_captcha) => {
+      const hit = node instanceof Element ? node : node.parentElement;
+      if (hit === null) {
+        return { drags: false, ground: 0 };
+      }
+      const { width, height } = hit.getBoundingClientRect();
+      const things = things_from(hit);
+      const drags = hit.closest(DRAGS) !== null || GRIP.test(getComputedStyle(hit).cursor) || things.some((el) => !PANS.test(getComputedStyle(el).touchAction)) || (in_captcha && Math.max(width, height) <= KNOB);
+      return { drags, ground: things.length };
     },
 
     aim: (key) => {

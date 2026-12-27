@@ -113,7 +113,7 @@ const RUN = { spot: KEY.optional(), run: KEY.optional() };
 
 const INPUT = z.discriminatedUnion("$", [
   z.object({ $: z.literal("tap"), ...PLACE, ...RUN }),
-  z.object({ $: z.literal("drag"), at: z.enum(["down", "move", "up"]), ...PLACE }),
+  z.object({ $: z.literal("drag"), at: z.enum(["down", "move", "up"]), ...PLACE, touch: z.literal(true).optional() }),
   z.object({ $: z.literal("scroll"), ...PLACE, dx: z.number(), dy: z.number() }),
   z.object({ $: z.literal("text"), text: TEXT, ...RUN }),
   z.object({ $: z.literal("key"), key: z.string().min(1).max(40), ...RUN }),
