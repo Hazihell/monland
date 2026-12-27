@@ -5,7 +5,7 @@ import { chromium, type Browser, type BrowserContextOptions, type Locator, type 
 import type { MonId } from "../../lib/ids.ts";
 import type { Card, FromAddon } from "../../protocol/addon.ts";
 import { commit, example, kept, pids } from "../addons.ts";
-import { click_after, intro_stays, type Spot } from "../press.ts";
+import { click_after, intro_stays, message_stays, type Spot } from "../press.ts";
 import { chat, fake, Monland, said, tag, until } from "../rig.ts";
 import { off_end, path_of } from "../scroll.ts";
 
@@ -222,11 +222,13 @@ for (const width of [390, 1440]) {
   test.concurrent("a press on the X of a message that a shorter one has just taken the place of gives no yes to the question under it, at " + width + " px", async () => {
     const { k, page, answers, last, no } = await four_asked(width, width < 1000 ? 844 : 700);
     answers.why = "A long message, so that its X stands to the far right of where the X of the shorter one that takes its place will be.";
+    const goes = await message_stays(page);
     await no.click();
     await page.getByText(answers.why).waitFor();
     await no.click({ trial: true });
     const x = await x_over_yes(page);
     answers.why = "Short.";
+    await goes();
     const clicked = await click_after(page, x, 0, { reads: "Short." });
     await no.evaluate((el: HTMLElement) => el.click());
     await clicked();

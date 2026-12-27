@@ -3,7 +3,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { chromium, type Browser, type Locator, type Page } from "playwright-core";
 import { get, text_of } from "../../lib/json.ts";
-import { click_after, intro_stays } from "../press.ts";
+import { click_after, intro_stays, message_stays } from "../press.ts";
 import { chat, fake, gate, ROOT, said, SUB, tag, Monland, repo, until, waiting } from "../rig.ts";
 import { off_end, path_of } from "../scroll.ts";
 
@@ -605,6 +605,7 @@ async function two_asked(width: number, note = "") {
   await page.getByRole("button", { name: "Approve" }).click();
   await page.getByText("Not checked yet.").waitFor();
   await k.api("POST", url, { action: "update", items: [{ id: 1, asks: [1, 2].map((line) => ({ line, text: "It costs " + line + " euro.", why: "Clearer." })) }] });
+  await page.getByRole("button", { name: "Monland asks for 2 changes" }).waitFor();
   await page.reload();
   let sent = 0;
   await page.route("**/todo/answer", (route) => {
@@ -682,6 +683,7 @@ for (const width of [390, 1440]) {
       answered += 1;
       return route.fulfill({ status: 400, json: { error: why } });
     });
+    const goes = await message_stays(page);
     await second.click();
     await page.getByText(why).waitFor();
     await page.mouse.move(0, 0);
@@ -692,6 +694,7 @@ for (const width of [390, 1440]) {
     await until("the yeses awake", () => second.evaluate((el) => !el.hasAttribute("data-disabled")));
     expect((await at(first)).y).toBeCloseTo(x.y, 0);
     why = "Short.";
+    await goes();
     const clicked = await click_after(page, x, 0, { reads: "Short." });
     await second.evaluate((el: HTMLElement) => el.click());
     await clicked();

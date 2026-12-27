@@ -29,6 +29,17 @@ export async function click_after(page: Page, at: Spot, ms: number, when: "click
   return () => timed.evaluate(({ clicked }) => clicked);
 }
 
+// the message that comes next stays until another takes its place, however slow
+// the page: no timer of 3 s or more starts until the function it gives is called
+export async function message_stays(page: Page): Promise<() => Promise<void>> {
+  const kept = await page.evaluateHandle(() => {
+    const later = window.setTimeout.bind(window);
+    Object.assign(window, { setTimeout: (run: () => void, ms?: number) => (ms !== undefined && ms >= 3000 ? 0 : later(run, ms)) });
+    return { later };
+  });
+  return () => kept.evaluate(({ later }) => { window.setTimeout = later; });
+}
+
 // the first visit's intro stays until it is pressed, however slow the page: no
 // timer of 3 s or more ever ends
 export async function intro_stays(ctx: BrowserContext): Promise<void> {
