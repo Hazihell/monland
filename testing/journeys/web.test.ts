@@ -553,6 +553,66 @@ for (const width of [390, 1440]) {
   });
 }
 
+for (const width of [390, 1440]) {
+  test.concurrent("back from an item's page to a list a link opened is that list at its top, taking presses at once, also when the linked item got a spec meanwhile, at " + width + " px", async () => {
+    const { k, page, link, at, row, meant } = await linked(width);
+    const back = async () => {
+      await page.getByRole("button", { name: "Approve" }).waitFor();
+      await page.getByRole("button", { name: "Back", exact: true }).click();
+      await row("Chapter 1").waitFor({ timeout: 3000 });
+      expect(await row("Chapter 1").evaluate((el) => getComputedStyle(el).pointerEvents)).toBe("auto");
+      expect(await page.locator(".page .scroll").evaluate((el) => el.scrollTop)).toBe(0);
+      expect(await at()).toBe("/m/" + k.mon + "/todo#25");
+    };
+    await link("chapter").click();
+    await meant("Chapter 25", "Chapter 24");
+    await row("Sign in").getByRole("link", { name: "Read and approve" }).click();
+    await back();
+    await k.api("POST", "/api/mons/" + k.mon + "/todo", { action: "update", items: [{ id: 25, spec: { lines: ["It is dry."] } }] });
+    await row("Chapter 25").getByRole("link", { name: "Read and approve" }).click();
+    await back();
+    await k.kill();
+  });
+
+  for (const [how, id, act] of [
+    ["edits an item", 25, "edit"],
+    ["edits an item, the linked one not in the browser's list yet,", 33, "edit"],
+    ["types a new item, by keyboard alone,", 25, "add"],
+  ] as const) {
+    test.concurrent("what the owner types as the server's list comes, with a spec on the linked item, stays: the owner " + how + " at " + width + " px", async () => {
+      const { k, page, row } = await linked(width);
+      const list = "/m/" + k.mon + "/todo";
+      await page.goto(k.url + list);
+      await row("Chapter 1").waitFor();
+      await page.goto("about:blank");
+      const spec = { lines: ["It is dry."] };
+      await k.api("POST", "/api/mons/" + k.mon + "/todo", id === 33 ? { action: "add", items: [{ text: "Chapter 33", spec }] } : { action: "update", items: [{ id, spec }] });
+      const come = Promise.withResolvers<undefined>();
+      await page.routeWebSocket(/\/ws/, (ws) => {
+        const server = ws.connectToServer();
+        server.onMessage((msg) => void come.promise.then(() => ws.send(msg)));
+      });
+      await page.goto(k.url + list + "#" + id);
+      await row("Chapter 24").waitFor();
+      const field = page.getByRole("textbox", { name: act === "edit" ? "The item" : "Add an item" });
+      if (act === "edit") {
+        await row("Chapter 24").getByText("Chapter 24", { exact: true }).click();
+        await field.fill("In new words");
+      } else {
+        await until("the field reached", async () => {
+          await page.keyboard.press("Tab");
+          return field.evaluate((el) => el === document.activeElement);
+        });
+        await page.keyboard.type("In new words");
+      }
+      come.resolve(undefined);
+      await row("Chapter " + id).getByText("Spec, 1 line", { exact: true }).waitFor({ state: "attached", timeout: 5000 });
+      expect(await field.inputValue()).toBe("In new words");
+      await k.kill();
+    });
+  }
+}
+
 test.concurrent("the address of a todo item leads to it before the server's own list has come, while the app still waits for it", async () => {
   const { k, page, row } = await linked(390);
   await page.routeWebSocket(/\/ws/, () => undefined);

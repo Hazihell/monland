@@ -114,11 +114,18 @@ export function Todos({ mon, beside = false }: { mon: string; beside?: boolean }
 
 type Named = { id: string; arrivals: number; met: boolean };
 
+// the places in the history a link landed at: back to one is no new arrival
+const ARRIVED = new Set<string | undefined>();
+
 // a link to where the page is already leaves the address as it was, but loads
 // it again
 function useNamed(): [Named, Dispatch<SetStateAction<Named>>] {
   const router = useRouter();
-  const [named, setNamed] = useState<Named>(() => ({ id: router.state.location.hash, arrivals: router.state.location.hash === "" ? 0 : 1, met: false }));
+  const [named, setNamed] = useState<Named>(() => {
+    const { hash, state } = router.state.location;
+    return hash === "" || ARRIVED.has(state.__TSR_key) ? { id: "", arrivals: 0, met: false } : { id: hash, arrivals: 1, met: false };
+  });
+  useEffect(() => void ARRIVED.add(router.state.location.state.__TSR_key), [router, named.arrivals]);
   useEffect(() => router.subscribe("onLoad", ({ toLocation: { hash }, pathChanged }) => pathChanged || hash === "" || setNamed((was) => ({ id: hash, arrivals: was.arrivals + 1, met: false }))), [router]);
   return [named, setNamed];
 }
@@ -139,7 +146,9 @@ function HeldTodos({ mon, needs, waiting }: { mon: string; needs: boolean; waiti
   if (met && current && id !== "") {
     setNamed({ id: "", arrivals, met });
   }
-  return <div className={(needs && !settled) || (arrivals > 0 && !landed) ? "pointer-events-none" : undefined}><TodoList items={items} send={send} mon={mon} needs={needs} named={met ? undefined : named?.id} met={() => setNamed((was) => ({ ...was, met: true }))} /></div>;
+  // the owner is at something in the list: the page stays
+  const stay = () => setNamed((was) => (was.id === "" ? was : { ...was, id: "" }));
+  return <div onClickCapture={stay} onFocusCapture={stay} className={(needs && !settled) || (arrivals > 0 && !landed) ? "pointer-events-none" : undefined}><TodoList items={items} send={send} mon={mon} needs={needs} named={met ? undefined : named?.id} met={() => setNamed((was) => ({ ...was, met: true }))} /></div>;
 }
 
 export function Heading({ className, children }: { className?: string; children: string }): ReactNode {
