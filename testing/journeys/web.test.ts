@@ -1732,13 +1732,19 @@ test.concurrent("a reader back at the chat's end, by a notch, by their own messa
   await notch(-40, 40);
   expect(await says("A line about reeds.\n".repeat(20))).toBe(0);
 
+  // on the page's clock, so after the app's own wait however busy the computer is
+  const stood = async () => await page.evaluate(() => new Promise((r) => setTimeout(r, 300)));
   const thinks = async () => {
     const t = tag();
-    await fake.next(t, { what: "reply", think: "Of herons.", text: "A paragraph about herons.\n\n".repeat(40) + t + " told" });
+    await fake.next(t, { what: "reply", text: ["", "A paragraph about herons.\n\n".repeat(40) + t + " told"] });
     await k.tell(t);
     await page.getByRole("button", { name: "Stop", exact: true }).waitFor();
     await until("the end", async () => await off() === 0);
-    return () => page.getByRole("button", { name: "Stop", exact: true }).waitFor({ state: "detached" });
+    return async () => {
+      await stood();
+      await fake.release(t);
+      await page.getByRole("button", { name: "Stop", exact: true }).waitFor({ state: "detached" });
+    };
   };
   const up = async () => {
     await page.mouse.wheel(0, -60);
@@ -1765,8 +1771,7 @@ test.concurrent("a reader back at the chat's end, by a notch, by their own messa
   await until("the end came up to them", async () => await off() === 0);
   await fake.release(slow);
   await page.getByText("High water.").waitFor();
-  // on the page's clock, so after the app's own wait however busy the computer is
-  await page.evaluate(() => new Promise((r) => setTimeout(r, 300)));
+  await stood();
   await fake.release(slow);
   await page.getByText(slow + " told").waitFor();
   await until("the end is followed", async () => await off() === 0);
