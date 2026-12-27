@@ -1,9 +1,8 @@
 import { autoUpdate } from "@floating-ui/dom";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type RefObject } from "react";
 import { useMonland } from "./monland.ts";
 
 const DOUBLE_CLICK = 600;
-const LOOK = 100;
 
 // whether place has been this one for longer than a double click takes,
 // whose second half is meant for what was there before
@@ -34,64 +33,81 @@ export function useSettledUncovered(place: string, own = ".page"): boolean {
   return useSettled(JSON.stringify([place, told, faded, covered, presses])) && !covered;
 }
 
-// a shorter word on one button moves the next one in its row
-function look(el: HTMLElement): number[] {
-  return [el, ...el.querySelectorAll("button")].flatMap((x) => {
-    const { left, right, top } = x.getBoundingClientRect();
-    return [left, right, top];
-  });
+type Stand = Pick<DOMRect, "left" | "right" | "top">;
+
+function look(el: HTMLElement): Stand {
+  const { left, right, top } = el.getBoundingClientRect();
+  return { left, right, top };
 }
 
-const same = (a: number[], b: number[]) => a.length === b.length && a.every((x, k) => Math.abs(x - b[k]) < 4);
+const same = (a: Stand | null, b: Stand) => a !== null && Math.max(Math.abs(a.left - b.left), Math.abs(a.right - b.right), Math.abs(a.top - b.top)) < 4;
 
-// tells as it falls asleep and wakes, not as it moves: a place in a state
-// would draw its card again at each frame of a scroll
-function resting(tell: (rests: boolean) => void): { still: (el: HTMLElement) => boolean; stop: () => void } {
-  let stand: number[] = [];
-  let rests = false;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const turn = (to: boolean) => {
-    rests = to;
-    tell(to);
-  };
-  const stop = () => {
-    clearTimeout(timer);
-    stand = [];
-  };
-  const still = (el: HTMLElement) => {
-    const now = look(el);
-    if (!same(stand, now)) {
-      stop();
-      stand = now;
-      turn(false);
-      timer = setTimeout(() => turn(true), DOUBLE_CLICK);
+// awake: whether a card's buttons have stood still on the screen, whatever
+// moves them, and nothing lay over them. still: the same as a press comes,
+// which can be before the page shows a move
+export function useStill(at: RefObject<HTMLElement | null>): { awake: boolean; still: () => boolean } {
+  const [stand, setStand] = useState<Stand | null>(null);
+  useEffect(() => {
+    const el = at.current;
+    return el === null ? undefined : autoUpdate(el, null, () => {
+      const now = look(el);
+      setStand((was) => (same(was, now) ? was : now));
+    });
+  }, [at]);
+  const still = () => {
+    const now = at.current === null ? null : look(at.current);
+    if (now === null || same(stand, now)) {
+      return now !== null;
     }
-    return rests;
+    setStand(now);
+    return false;
   };
-  return { still, stop };
+  return { awake: useSettledUncovered(JSON.stringify(stand), "[data-slot=card]"), still };
 }
 
-// awake: whether what a card has here has stood still on the screen, whatever
-// moves it, and nothing lay over it. still: the same as a press comes, which
-// can be before the page shows a move
-export function useStill(el: HTMLElement | null): { awake: boolean; still: () => boolean } {
-  const [rests, setRests] = useState(false);
-  const [rest] = useState(() => resting(setRests));
-  const uncovered = useSettledUncovered("", el?.closest("[role=dialog]") ? "[role=dialog]" : "[data-slot=card]");
-  useEffect(() => rest.stop, [el, rest]);
-  // asleep it only looks now and then: at each frame of a scroll that costs more than the scroll
-  useEffect(() => {
-    if (el === null) {
-      return undefined;
+// as far apart as Android has the two taps of a double tap at most
+const DOUBLE_PLACE = 100;
+
+type Pressing = Pick<MouseEvent, "type" | "target" | "timeStamp" | "detail" | "clientX" | "clientY">;
+
+// on: the data-press it went to, null for anything else on the page. at: when,
+// or when that went away, as only then something else can stand there. place:
+// null for a key's
+type Press = { on: string | null; at: number; place: { x: number; y: number } | null; el: Element; pointer: number };
+let presses: Press[] = [];
+
+function pressed_on(el: EventTarget | null): string | null {
+  return el instanceof Element ? el.closest("[data-press]")?.getAttribute("data-press") ?? null : null;
+}
+
+function place_of({ type, detail, clientX, clientY }: Pressing): Press["place"] {
+  return type === "click" && detail === 0 ? null : { x: clientX, y: clientY };
+}
+
+const goes = new MutationObserver(() => {
+  const last = presses.at(-1);
+  if (last !== undefined && (!last.el.isConnected || pressed_on(last.el) !== last.on)) {
+    last.at = performance.now();
+    goes.disconnect();
+  }
+});
+
+for (const kind of ["pointerdown", "click"] as const) {
+  window.addEventListener(kind, (ev) => {
+    if (ev.target instanceof Element) {
+      presses = [...presses.filter((p) => ev.timeStamp - p.at < DOUBLE_CLICK), { on: pressed_on(ev.target), at: ev.timeStamp, place: place_of(ev), el: ev.target.closest("button") ?? ev.target, pointer: ev.pointerId }];
+      goes.observe(document, { subtree: true, childList: true, attributeFilter: ["data-press"] });
     }
-    if (rests) {
-      return autoUpdate(el, null, () => rest.still(el));
-    }
-    const looks = setInterval(() => rest.still(el), LOOK);
-    return () => clearInterval(looks);
-  }, [el, rest, rests]);
-  useEffect(() => {
-    el !== null && rest.still(el);
-  });
-  return { awake: rests && uncovered, still: () => el !== null && rest.still(el) };
+  }, true);
+}
+// a finger that scrolls the page presses nothing
+window.addEventListener("pointercancel", (ev) => {
+  const last = presses.findLastIndex((p) => p.pointer === ev.pointerId);
+  presses = presses.filter((_, k) => k !== last);
+}, true);
+
+// false: the second half of a double press whose first went to something else
+export function counts(ev: Pressing): boolean {
+  const [on, place] = [pressed_on(ev.target), place_of(ev)];
+  return presses.every((p) => p.on === on || ev.timeStamp - p.at >= DOUBLE_CLICK || (p.place !== null && place !== null && Math.hypot(p.place.x - place.x, p.place.y - place.y) > DOUBLE_PLACE));
 }

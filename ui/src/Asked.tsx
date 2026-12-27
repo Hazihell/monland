@@ -1,15 +1,15 @@
 import { CaretRightIcon, HandPalmIcon, PuzzlePieceIcon } from "@phosphor-icons/react";
 import { Link } from "@tanstack/react-router";
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { text_of } from "../../lib/json.ts";
 import { post } from "../../lib/post.ts";
 import type { Waiting } from "../../protocol/app.ts";
 import type { Ask } from "../../protocol/addon.ts";
-import { Answers } from "./Answers.tsx";
 import { needs_of } from "./Back.tsx";
 import { Dots } from "./Dots.tsx";
-import { Badge, buttonVariants, Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "./kit/kit.ts";
+import { Badge, Button, buttonVariants, Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "./kit/kit.ts";
 import { note, useMonland } from "./monland.ts";
+import { useStill } from "./settled.ts";
 import { useNow } from "./Submons.tsx";
 
 const MINUTE = 60e3;
@@ -33,8 +33,13 @@ export function From({ parts }: { parts: ReactNode[] }): ReactNode {
 }
 
 function Question({ ask, since }: { ask: Ask; since: number }): ReactNode {
+  const buttons = useRef<HTMLDivElement>(null);
+  const { awake, still } = useStill(buttons);
   const [busy, setBusy] = useState(false);
   const answer = async (ok: boolean, always = false) => {
+    if (!still()) {
+      return;
+    }
     setBusy(true);
     const out = await post("/api/asks/" + ask.id, { ok, always });
     if (out.error !== undefined) {
@@ -42,6 +47,7 @@ function Question({ ask, since }: { ask: Ask; since: number }): ReactNode {
       setBusy(false);
     }
   };
+  const off = { disabled: busy || !awake, focusableWhenDisabled: true, className: "data-disabled:opacity-50" };
   return (
     <Card size="sm" role="group" aria-label={ask.text} className="gap-3">
       <CardHeader>
@@ -57,14 +63,11 @@ function Question({ ask, since }: { ask: Ask; since: number }): ReactNode {
       )}
       <CardContent className="grid gap-3">
         {ask.always ? <p className="text-sm text-pretty wrap-anywhere text-muted-foreground">Always: all your mons may do this for <b className="font-medium text-foreground">{ask.scope}</b> without asking, until you revoke that in Settings.</p> : null}
-        <Answers
-          size="lg" className="justify-end" off={busy}
-          all={[
-            { id: "no", label: "No", variant: "outline", act: () => void answer(false) },
-            ...(ask.always ? [{ id: "always", label: "Always", variant: "outline" as const, act: () => void answer(true, true) }] : []),
-            { id: "yes", label: "Yes", act: () => void answer(true) },
-          ]}
-        />
+        <div ref={buttons} className="flex flex-wrap justify-end gap-2">
+          <Button variant="outline" size="lg" {...off} onClick={() => void answer(false)}>No</Button>
+          {ask.always ? <Button variant="outline" size="lg" {...off} onClick={() => void answer(true, true)}>Always</Button> : null}
+          <Button size="lg" {...off} onClick={() => void answer(true)}>Yes</Button>
+        </div>
       </CardContent>
     </Card>
   );

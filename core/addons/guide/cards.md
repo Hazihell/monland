@@ -26,7 +26,7 @@ start({
 });
 ```
 
-- `show` again with the same key changes the card, and keeps what it does unless you give that anew. `hide` takes it away. Both throw if Monland refuses.
+- `show` again with the same key changes the card, and keeps what it does unless you give that anew. A new question needs new action names: a second press on a button that keeps its name answers it too. `hide` takes it away. Both throw if Monland refuses.
 - waits: true when it needs the user, who is notified. folded: true for one they may want but needn't see: a line with its title until they open it.
 - Blocks: `text` in markdown; `progress` with `label`, `done`, `total`; `inputs`, whose fields are as settings (topic manifest); `buttons`, their `look` main, plain or danger. At most 10 cards of 64 KB in a chat.
 - A press has the values of all the card's fields; a field left empty isn't in them.

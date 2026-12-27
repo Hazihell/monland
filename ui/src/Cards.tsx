@@ -1,25 +1,25 @@
 import { CaretRightIcon } from "@phosphor-icons/react";
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import * as Md from "../../lib/md.ts";
 import { text_of } from "../../lib/json.ts";
 import { post } from "../../lib/post.ts";
 import { field_wrong, type Card as CardData, type EndedCard, type Field, type ShownCard, type Value } from "../../protocol/addon.ts";
-import { Answers } from "./Answers.tsx";
 import { From, Needed, Questions, useWaiting } from "./Asked.tsx";
 import type { CardStep } from "./Back.tsx";
-import { Card, CardAction, CardContent, CardHeader, CardTitle, Collapsible, CollapsibleContent, CollapsibleTrigger, FieldError, FieldGroup, Progress, ProgressLabel, ProgressValue } from "./kit/kit.ts";
+import { Button, Card, CardAction, CardContent, CardHeader, CardTitle, Collapsible, CollapsibleContent, CollapsibleTrigger, FieldError, FieldGroup, Progress, ProgressLabel, ProgressValue } from "./kit/kit.ts";
 import { Live, type Fill, type TypedIn } from "./Live.tsx";
 import { Blocks, PROSE } from "./Markdown.tsx";
 import { useMedia } from "./media.ts";
 import { note, useMonland } from "./monland.ts";
 import { Place } from "./Rows.tsx";
 import { Screen } from "./Screen.tsx";
-import { useSettled } from "./settled.ts";
+import { counts } from "./settled.ts";
 import { draft_of, value_of, ValueField, type Draft } from "./ValueField.tsx";
 import { uuid } from "./view.ts";
 
 type Block = CardData["blocks"][number];
 type Picture = Extract<Block, { $: "live" }>;
+type Press = Extract<Block, { $: "buttons" }>["buttons"][number];
 
 // a tablet's keyboard makes the view as low as a phone on its side, but not the device
 const PHONE = matchMedia("(width < 48rem), (pointer: coarse) and ((device-width < 30rem) or (device-height < 30rem))");
@@ -57,9 +57,7 @@ function Shown({ addon, opening, card, step, pressed, ...typing }: ShownCard & T
   const fields = card.blocks.flatMap((b) => (b.$ === "inputs" ? b.fields : []));
   const buttons = card.blocks.flatMap((b) => (b.$ === "buttons" ? b.buttons : []));
   const main = buttons.find((b) => b.look === "main");
-  // a card may ask something else in the same place, under a finger or a key that answers what was there
-  const known = useSettled(JSON.stringify([opening, fields.map((f) => f.key), buttons.map((b) => b.action)]));
-  const off = busy || !known;
+  const names = (what: string) => JSON.stringify([opening, fields.map((f) => f.key), buttons.map((b) => b.action), what]);
   const at = "/api/addons/" + addon + "/cards/" + card.key;
   const id = id_of({ addon, opening, card });
   const press = async (action: string, then = () => {}) => {
@@ -82,24 +80,20 @@ function Shown({ addon, opening, card, step, pressed, ...typing }: ShownCard & T
       setDrafts((all) => Object.fromEntries(Object.entries(all).filter(([key]) => !fields.some((f) => f.$ === "secret" && f.key === key))));
     }
   };
+  const button = (b: Press) => (
+    <Button key={b.action} type={b === main ? "submit" : "button"} variant={LOOK[b.look]} className="h-auto min-h-10 max-w-full py-1 whitespace-normal wrap-anywhere" disabled={busy} data-press={names(b.action)} onClick={(ev) => (!counts(ev) ? ev.preventDefault() : b !== main && void press(b.action))}>{b.label}</Button>
+  );
   const live = (b: Picture, fill?: Fill, under?: ReactNode) => <Live key={opening} at={at} opening={opening} title={card.title} block={b} sent={sent} pressing={pressing} fill={fill} under={under} {...typing} />;
   const block = (b: Block): ReactNode => {
     switch (b.$) {
       case "text": return <div className={PROSE}><Blocks x={Md.md_parse(b.text)} /></div>;
       case "progress": return <Progress value={Math.min(b.done, b.total)} max={b.total}><ProgressLabel className="min-w-0 wrap-anywhere">{b.label}</ProgressLabel><ProgressValue>{() => b.done.toLocaleString("en-US") + " of " + b.total.toLocaleString("en-US")}</ProgressValue></Progress>;
       case "inputs": return <FieldGroup className="gap-4 pointer-coarse:**:data-[slot=input]:h-11 pointer-coarse:**:data-[slot=native-select]:h-11">{b.fields.map((f) => <ValueField key={f.key} field={f} draft={draft(f, drafts)} set={(to) => setDrafts((all) => ({ ...all, [f.key]: to }))} />)}</FieldGroup>;
-      case "buttons": return <Answers off={off} button="h-auto min-h-10 max-w-full py-1 whitespace-normal wrap-anywhere" all={b.buttons.map((x) => ({ id: x.action, label: x.label, type: x === main ? "submit" : "button", variant: LOOK[x.look], act: () => void press(x.action) }))} />;
+      case "buttons": return <div className="flex flex-wrap gap-2">{b.buttons.map(button)}</div>;
       case "live": return live(b);
     }
   };
-  // goes to the field the user is in, wherever that has moved: a phone's keyboard moves the card as it opens
-  const enter = (ev: KeyboardEvent) => {
-    if (ev.key === "Enter" && !ev.defaultPrevented && ev.target instanceof HTMLInputElement && !ev.nativeEvent.isComposing) {
-      ev.preventDefault();
-      main !== undefined && !off && !ev.repeat && void press(main.action);
-    }
-  };
-  const form = (inside: ReactNode) => <form className="contents" autoComplete="off" onKeyDown={enter} onSubmit={(ev) => ev.preventDefault()}>{inside}</form>;
+  const form = (inside: ReactNode) => <form className="contents" autoComplete="off" onKeyDown={(ev) => ev.key === "Enter" && ev.repeat && ev.preventDefault()} onSubmit={(ev) => { ev.preventDefault(); main !== undefined && !busy && void press(main.action); }}>{inside}</form>;
   const contents = (all: Block[]) => all.map((b, k) => <CardContent key={b.$ + all.slice(0, k).filter((x) => x.$ === b.$).length}>{block(b)}</CardContent>);
   const wrong = why === "" ? null : <CardContent><FieldError>{why}</FieldError></CardContent>;
   const picture = card.blocks.find((b) => b.$ === "live");
@@ -117,7 +111,7 @@ function Shown({ addon, opening, card, step, pressed, ...typing }: ShownCard & T
       <Card size="sm" role="group" aria-label={title}>
         <CardHeader><CardTitle className="text-lg text-pretty wrap-anywhere">{title}</CardTitle></CardHeader>
         {contents(texts.filter((b) => b.text !== ""))}
-        <CardContent><Answers size="lg" button="w-full" all={[{ id: "open", label: "Open", act: () => step.show(id) }]} /></CardContent>
+        <CardContent><Button size="lg" className="w-full" data-press={names("")} onClick={(ev) => counts(ev) && step.show(id)}>Open</Button></CardContent>
         {step.open !== id ? null : (
           <Screen place={place} over={JSON.stringify([over.map((b) => (b.$ === "buttons" ? b.buttons.map((x) => x.action) : b.$)), why, busy && over.length > 0])} busy={busy} done={() => void press(done, () => step.hide(id))} hide={() => step.hide(id)}>
             {(fill) => form(<>{row(over, wrong)}{live(picture, fill, fill.keyboard ? null : row(under))}</>)}
@@ -128,7 +122,7 @@ function Shown({ addon, opening, card, step, pressed, ...typing }: ShownCard & T
   }
   const body = form(<>{contents(card.blocks)}{wrong}</>);
   return card.folded && !card.waits ? (
-    <Collapsible data-slot="card" render={<Card size="sm" role="group" aria-label={card.title} className="gap-0 py-0" />}>
+    <Collapsible render={<Card size="sm" role="group" aria-label={card.title} className="gap-0 py-0" />}>
       <CollapsibleTrigger className="group flex min-h-11 w-full items-center gap-2 px-4 text-left text-sm">
         <span className="min-w-0 flex-1 truncate">{card.title}</span>
         <CaretRightIcon className="size-4 shrink-0 text-muted-foreground transition-transform group-aria-expanded:rotate-90" />

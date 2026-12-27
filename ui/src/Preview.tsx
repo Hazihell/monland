@@ -28,8 +28,7 @@ export function Preview({ id }: { id: string }): ReactNode {
   const [open, show] = useState<string>();
   const [got, setGot] = useState<PreviewPage | string | null>(null);
   const load = useCallback(() => api("/api/previews/:id", { id }).then((page) => {
-    // no intro plays here, and a card's buttons wait for it to end
-    page.ok && useMonland.setState({ cards: page.data.cards, pieces: page.data.piece === null ? [] : [page.data.piece], intro: false });
+    page.ok && useMonland.setState({ cards: page.data.cards, pieces: page.data.piece === null ? [] : [page.data.piece] });
     setGot(page.ok ? page.data : failure(page));
   }), [id]);
   useEffect(() => void load(), [load]);
