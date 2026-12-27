@@ -62,6 +62,7 @@ const ROOM: Record<string, string> = {
   typed: "<label>Password <span id=how></span><input id=need type=password name=p></label><div id=check hidden class=captcha style='position:absolute;left:60px;top:2000px;width:300px;height:120px;border:1px solid'>Slide</div><script>need.oninput=()=>{how.textContent='weak';check.hidden=false}</script>",
   late: "<input id=need type=password name=p><button id=go onclick=\"need.id='';later.hidden=false;later.id='need'\">Go on</button><div id=later hidden class=captcha style='left:60px;top:2000px;width:300px;height:120px;border:1px solid'>Slide</div>",
   tab: "<input id=need type=password name=p><a id=go target=_blank href='/roomy?with=field'>Go on</a>",
+  counts: "<div id=r></div><script>let left=90;const draw=()=>{r.innerHTML='<label>Password, asked again in '+left--+' s<input id=need type=password></label>'};draw();setInterval(draw,1000)</script>",
   reloads: "<input id=need type=password name=p><script>addEventListener('wheel',()=>setTimeout(()=>location.reload(),600),{once:true})</script>",
   grows: "<div id=need class=captcha style='left:20px;width:300px;height:120px;border:1px solid'>Slide</div><script>addEventListener('wheel',()=>setTimeout(()=>{need.style.width='600px'},1000),{once:true})</script>",
 };

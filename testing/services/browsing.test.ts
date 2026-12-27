@@ -638,19 +638,21 @@ test.concurrent("a page stays where the user moved it while they type, whatever 
   expect(need().y).toBe(y - 100);
 });
 
-test.concurrent("a page that loads itself again stays where the user moved it", async () => {
-  const site = pages();
-  await using b = await Browser.up();
-  const need = await roomy(b, site, "reloads");
-  await on_screen(b);
-  await until("the field in view", () => is_seen(need()));
-  await Bun.sleep(1000);
-  const { y } = need();
-  b.input({ $: "scroll", x: 0.5, y: 0.5, dx: 0, dy: 500 / 700 });
-  await until("the page moved", () => need().y === y - 500);
-  await Bun.sleep(3000);
-  expect(need().y).toBe(y - 500);
-});
+for (const [what, having] of [["loads itself again", "reloads"], ["draws its field anew with other seconds in its label", "counts"]] as const) {
+  test.concurrent("a page that " + what + " stays where the user moved it", async () => {
+    const site = pages();
+    await using b = await Browser.up();
+    const need = await roomy(b, site, having);
+    await on_screen(b);
+    await until("the field in view", () => is_seen(need()));
+    await Bun.sleep(1000);
+    const { y } = need();
+    b.input({ $: "scroll", x: 0.5, y: 0.5, dx: 0, dy: 500 / 700 });
+    await until("the page moved", () => need().y === y - 500);
+    await Bun.sleep(3000);
+    expect(need().y).toBe(y - 500);
+  });
+}
 
 test.concurrent("a phone's whole screen opens at what needs the user after they moved the card, and again as the phone is turned", async () => {
   const site = pages();

@@ -331,7 +331,7 @@ function injected(): World {
     }
     const field = all(FIELD).find((el) => (was_secret.has(el) || is_code(el, boxes)) && seen(el));
     if (field !== undefined && !named.has(field)) {
-      named.set(field, (is_code(field, boxes) ? "code " : "password ") + label_of(field));
+      named.set(field, (is_code(field, boxes) ? "code " : "password ") + label_of(field).replace(/\d+/g, ""));
     }
     return [
       ...(field === undefined ? [] : [{ ask: named.get(field) ?? "", el: field }]),
