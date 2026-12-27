@@ -1791,7 +1791,7 @@ let teamed: ReturnType<typeof setTimeout> | undefined;
 function mon_rows(): MonRow[] {
   return Team.all().map((a) => {
     const chat = chats.get(a.id);
-    return { id: a.id, name: a.name, about: a.about, picture: a.picture, unread: a.unread, last: chat === undefined ? "" : last(chat), busy: chat?.turn.busy === true, edited: EDITED.get(a.id) ?? 0, archived: a.archived ?? 0, submons: hooks.submons(a.id), waiting: [...Addons.waiting(a.id), ...hooks.todo(a.id).flatMap((i): Waiting[] => (i.state === "waiting" ? [{ $: "todo", id: i.id, text: i.text, since: i.since, noted: i.note !== undefined, ...(i.options === undefined ? {} : { options: i.options }), ...(i.spec !== undefined && spec_waits(i.spec) !== null ? { yes: true as const } : {}) }] : []))] };
+    return { id: a.id, name: a.name, about: a.about, picture: a.picture, unread: a.unread, last: chat === undefined ? "" : last(chat), busy: chat?.turn.busy === true, edited: EDITED.get(a.id) ?? 0, archived: a.archived ?? 0, submons: hooks.submons(a.id), waiting: [...Addons.waiting(a.id), ...hooks.todo(a.id).flatMap((i): Waiting[] => (i.state === "waiting" ? [{ $: "todo", id: i.id, text: i.text, since: i.since, noted: i.note !== undefined, ...(i.options === undefined ? {} : { options: i.options }), spec: (i.spec && spec_waits(i.spec)) ?? undefined }] : []))] };
   });
 }
 

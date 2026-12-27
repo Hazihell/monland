@@ -1,9 +1,9 @@
 import { CaretRightIcon, HandPalmIcon, PlusIcon, TrashIcon } from "@phosphor-icons/react";
 import { useNavigate } from "@tanstack/react-router";
 import { cn } from "cn";
-import { useEffect, useId, useLayoutEffect, useRef, useState, type FocusEvent, type ReactNode, type SyntheticEvent } from "react";
-import type { TodoItem as Todo } from "../../protocol/app.ts";
-import { spec_count } from "../../lib/spec.ts";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ComponentProps, type FocusEvent, type ReactNode, type SyntheticEvent } from "react";
+import type { Spec, TodoItem as Todo } from "../../protocol/app.ts";
+import { spec_count, spec_waits, waits_say } from "../../lib/spec.ts";
 import { Ask } from "./Ask.tsx";
 import { STILL } from "./Back.tsx";
 import { Blank } from "./Blank.tsx";
@@ -15,7 +15,7 @@ import {
 } from "./kit/kit.ts";
 import { useMedia } from "./media.ts";
 import { note, useMonland } from "./monland.ts";
-import { Answers, ToChat, Words } from "./Waiting.tsx";
+import { Answers, SpecLine, ToChat, Words } from "./Waiting.tsx";
 
 type Send = (args: Record<string, unknown>) => Promise<boolean>;
 
@@ -215,6 +215,12 @@ export function paged(item: Todo): boolean {
   return item.spec !== undefined || item.files !== undefined;
 }
 
+function standing(spec: Spec, done: boolean): Pick<ComponentProps<typeof SpecLine>, "says" | "asks"> {
+  const waits = spec_waits(spec);
+  const says = waits === null || (done && waits.of === "change") ? spec_count(spec) + " done" : waits_say(waits);
+  return { says, asks: done ? null : waits };
+}
+
 const LIT = "color-mix(in oklab, var(--act) 18%, transparent)";
 
 function Row({ item, send, edit, topic, mon, met }: { item: Todo; send: Send; edit: () => void; topic: boolean; mon?: string; met?: () => void }): ReactNode {
@@ -235,8 +241,8 @@ function Row({ item, send, edit, topic, mon, met }: { item: Todo; send: Send; ed
         {topic && item.topic !== null ? <ItemDescription className="text-xs">{item.topic}</ItemDescription> : null}
         <Button variant="ghost" className="pointer-events-none absolute inset-y-1 start-0 -end-1.5 h-auto rounded-xl" aria-label={(paged(item) ? "Open: " : "Edit: ") + item.text} />
       </ItemContent>
-      {item.spec === undefined ? null : <span className="py-2.5 ps-3 whitespace-nowrap text-muted-foreground tabular-nums in-[.panel]:ps-2">{spec_count(item.spec)}</span>}
       {mon === undefined ? null : <ToChat mon={mon} w={item} variant="ghost" className="my-0.5 ms-1.5" />}
+      {mon === undefined || item.spec === undefined ? null : <div className="basis-full ps-12.5 pb-2.5"><SpecLine mon={mon} id={item.id} {...standing(item.spec, done)} /></div>}
       {mon === undefined || item.state !== "waiting" || item.options === undefined ? null : <div className="basis-full ps-12.5 pb-2.5"><Answers mon={mon} w={item} /></div>}
     </Item>
   );

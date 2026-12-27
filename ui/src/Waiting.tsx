@@ -1,8 +1,9 @@
-import { CaretDownIcon, CaretRightIcon, ChatCircleTextIcon, CheckIcon, HandPalmIcon } from "@phosphor-icons/react";
+import { CaretDownIcon, CaretRightIcon, ChatCircleTextIcon, CheckIcon, ListChecksIcon } from "@phosphor-icons/react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { cn } from "cn";
 import { useId, useState, type ReactNode } from "react";
 import * as Md from "../../lib/md.ts";
+import { waits_say } from "../../lib/spec.ts";
 import type * as App from "../../protocol/app.ts";
 import { api, failure, posting } from "./api.ts";
 import { Age, Asked } from "./Asked.tsx";
@@ -50,6 +51,16 @@ export function ToChat({ mon, w, variant, className, off = false }: { mon: strin
   return <Hint text="Add to chat"><Button variant={variant} size="icon-lg" className={cn("text-muted-foreground", className)} aria-label="Add to chat" disabled={off} onClick={() => add(w)}><ChatCircleTextIcon className="size-5" /></Button></Hint>;
 }
 
+// asks: what of the spec the owner is asked for a yes to now, if anything
+export function SpecLine({ mon, id, says, asks }: { mon: string; id: number; says: string; asks: App.SpecWaits | null }): ReactNode {
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm">
+      <span className={cn("flex items-center gap-1.5 tabular-nums", asks === null ? "text-muted-foreground" : "font-semibold text-act-ink")}><ListChecksIcon weight={asks === null ? "regular" : "bold"} className="size-4.5" />Spec, {says}</span>
+      {asks === null ? null : <Link to="/m/$mon/todo/$item" params={{ mon, item: String(id) }} className={buttonVariants({ size: "lg" })}>{asks.of === "line" ? "Read and approve" : "Read and answer"}<CaretRightIcon weight="bold" /></Link>}
+    </div>
+  );
+}
+
 function Waited({ h, handled, tick }: { h: WaitingItem; handled: boolean; tick: () => void }): ReactNode {
   const id = useId();
   const [open, setOpen] = useState(false);
@@ -66,12 +77,12 @@ function Waited({ h, handled, tick }: { h: WaitingItem; handled: boolean; tick: 
       <Collapsible open={open} onOpenChange={flip}>
         <CardContent onClick={(ev) => h.w.noted && !(ev.target instanceof Element && ev.target.closest("a, button") !== null) && flip()}>
           <p id={id} className={cn("text-pretty wrap-break-word", handled && "text-muted-foreground line-through decoration-muted-foreground/70")}><Words text={h.w.text} /></p>
-          {h.w.yes === true && !handled ? <p className="mt-1 flex items-center gap-1.5 text-sm font-semibold text-act-ink"><HandPalmIcon weight="fill" className="size-4" />Waiting for your yes</p> : null}
+          {h.w.spec === undefined ? null : <div className="mt-1.5"><SpecLine mon={h.mon} id={h.w.id} says={waits_say(h.w.spec)} asks={handled ? null : h.w.spec} /></div>}
           <div className="mt-1 flex items-center gap-2 text-sm text-muted-foreground">
             <Age since={h.w.since} />
             {h.w.noted ? <CollapsibleTrigger render={<Button variant="ghost" size="sm" className="text-act-ink" />}>Note<CaretDownIcon weight="bold" className="size-3.5 transition-transform group-aria-expanded/button:rotate-180" /></CollapsibleTrigger> : null}
             <ToChat mon={h.mon} w={h.w} variant="outline" className="ms-auto" off={handled} />
-            {h.w.yes === true ? <Link to="/m/$mon/todo/$item" params={{ mon: h.mon, item: String(h.w.id) }} className={buttonVariants({ variant: "outline", size: "lg" })}>Open<CaretRightIcon /></Link> : <Hint text="Done"><Button variant="outline" size="icon-lg" className={handled ? "border-ok bg-ok text-background dark:bg-ok" : "text-muted-foreground"} aria-label="Done" aria-pressed={handled} disabled={handled} onClick={tick}><CheckIcon className="size-5" /></Button></Hint>}
+            {h.w.spec !== undefined ? null : <Hint text="Done"><Button variant="outline" size="icon-lg" className={handled ? "border-ok bg-ok text-background dark:bg-ok" : "text-muted-foreground"} aria-label="Done" aria-pressed={handled} disabled={handled} onClick={tick}><CheckIcon className="size-5" /></Button></Hint>}
           </div>
         </CardContent>
         <CollapsibleContent className={cn(PROSE, "px-(--card-spacing) pt-2 text-sm wrap-break-word text-muted-foreground")}>

@@ -1,7 +1,14 @@
-import type { LineChange, Spec, SpecLine } from "../protocol/app.ts";
+import type { LineChange, Spec, SpecLine, SpecWaits } from "../protocol/app.ts";
 
-export function spec_waits(spec: Spec): number | null {
-  return spec.$ === "asked" ? spec.since : spec.asks.length === 0 ? null : Math.min(...spec.asks.map((a) => a.since));
+export function spec_waits(spec: Spec): SpecWaits | null {
+  if (spec.$ === "asked") {
+    return { since: spec.since, n: spec.lines.length, of: "line" };
+  }
+  return spec.asks.length === 0 ? null : { since: Math.min(...spec.asks.map((a) => a.since)), n: spec.asks.length, of: "change" };
+}
+
+export function waits_say({ n, of }: SpecWaits): string {
+  return n + " " + of + (n === 1 ? "" : "s") + (of === "change" ? " asked" : "");
 }
 
 export function spec_count({ lines }: Pick<Spec, "lines">): string {
