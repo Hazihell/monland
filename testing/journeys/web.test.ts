@@ -5,7 +5,7 @@ import { chromium, type Browser, type Locator, type Page } from "playwright-core
 import { get, text_of } from "../../lib/json.ts";
 import { click_after, intro_stays, message_stays } from "../press.ts";
 import { chat, fake, gate, ROOT, said, SUB, tag, Monland, repo, until, waiting } from "../rig.ts";
-import { off_end, path_of } from "../scroll.ts";
+import { draws_nothing, off_end, path_of } from "../scroll.ts";
 import { replies } from "../reply.ts";
 
 let browser: Browser;
@@ -1712,6 +1712,42 @@ test.concurrent("a reader who scrolls up as a reply streams in, by a notch or a 
   expect(await off_end(view)).toBeLessThanOrEqual(1);
   await k.kill();
 }, 120000);
+
+test.concurrent("a reader a little above the chat's end is taken to their own message and its reply when both come between two frames, and one far above it isn't", async () => {
+  const k = await Monland.up();
+  const page = await phone(k, true);
+  const got: string[] = [];
+  page.on("websocket", (ws) => ws.on("framereceived", ({ payload }) => got.push(String(payload))));
+  await page.goto(k.url + "/m/" + k.mon);
+  const view = page.locator(".talk [data-slot=message-scroller-viewport]");
+  const off = () => view.evaluate((el) => Math.round(el.scrollHeight - el.clientHeight - el.scrollTop));
+  const says = async (text: string) => {
+    const t = tag();
+    await fake.next(t, { what: "reply", text: t + " told" });
+    const draws = await draws_nothing(page);
+    await k.tell(text + t);
+    await until("the page has the reply", () => got.some((msg) => msg.startsWith('{"$":"entry"') && msg.includes(t + " told")));
+    await draws();
+    return page.getByText(t + " told");
+  };
+  await (await says("A line about herons.\n".repeat(60))).waitFor();
+  await until("the end", async () => await off() === 0);
+  await page.mouse.move(200, 400);
+  await page.mouse.wheel(0, -40);
+  await until("a little up", async () => await off() === 40);
+  await (await says("A line about reeds.\n".repeat(20))).waitFor();
+  await until("the end", async () => await off() === 0);
+
+  await page.mouse.wheel(0, -300);
+  await until("far above", async () => await off() === 300);
+  const at = () => view.evaluate((el) => ({ top: el.scrollTop, height: el.scrollHeight }));
+  const { top, height } = await at();
+  await says("A line about ponds.\n".repeat(20));
+  await until("the chat longer", async () => (await at()).height > height);
+  await Bun.sleep(300);
+  expect((await at()).top).toBe(top);
+  await k.kill();
+});
 
 test.concurrent("a reader back at the chat's end, by a notch, by their own message after a small scroll up or as a keyboard closes or a draft goes under them, has the next message in view, and one still above it doesn't", async () => {
   const k = await Monland.up();
