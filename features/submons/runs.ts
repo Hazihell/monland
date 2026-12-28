@@ -278,7 +278,7 @@ export namespace Submons {
       }
       Setup.arm(s.mon, { repo: s.repo, worktree: s.worktree, dir: s.dir });
     }
-    const launch = { ...sub.launch, context: { ...sub.launch.context, resume: s.provider_session ?? "", run: [Todo.block(s.id), Addons.block(s.id)] }, dropped: Addons.replaced() };
+    const launch = { ...sub.launch, context: { ...sub.launch.context, resume: s.provider_session ?? "", run: [Todo.block(s.id), Addons.block(s.id)] }, dropped: Addons.replaced(), whose: { mon: s.mon, submon: s.id } };
     return Holders.launch(h, "Monland submon " + s.name, { launch, message, tools: kit_of(s, sub) });
   }
 

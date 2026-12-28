@@ -26,13 +26,13 @@ const SW         = file_path(UI["/sw.js"]);
 
 const WEB: Record<string, string> = { ...UI, "/": PAGE };
 
-// the app's own places, each the page; a mon's are MON_PAGE's
-for (const place of ["/settings", "/new", "/waiting"]) {
+for (const place of ["/settings", "/new", "/waiting", "/pc"]) {
   WEB[place] = PAGE;
 }
 
 const MON_PAGE = new RegExp("^/m/(" + MON_ID + ")(?:/.*)?$");
 const ADDON_SETTINGS = /^\/settings\/addon\/.+$/;
+const COMMAND_PAGE = /^\/pc\/[^/]+$/;
 
 // an addon's looks, for a browser that isn't signed in
 const PREVIEW = /^\/preview\/[\w-]+$/;
@@ -90,7 +90,7 @@ function file_path(x: unknown): string {
 }
 
 export function file(pathname: string, req: Request, opening: (mon: string | null) => string): Response {
-  const file = WEB[MON_PAGE.test(pathname) || ADDON_SETTINGS.test(pathname) || PREVIEW.test(pathname) ? "/" : pathname];
+  const file = WEB[MON_PAGE.test(pathname) || ADDON_SETTINGS.test(pathname) || COMMAND_PAGE.test(pathname) || PREVIEW.test(pathname) ? "/" : pathname];
   if (file === undefined) {
     return new Response("not found", { status: 404 });
   }

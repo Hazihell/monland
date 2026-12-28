@@ -113,7 +113,7 @@ export namespace Holders {
     const begin: Start = { ...start, sock: h.sock };
     fs.writeFileSync(path.join(h.dir, START), JSON.stringify(begin, null, 1) + "\n", { mode: 0o600 });
     const env = { ...variables_set(PASSED), MONLAND_DIR: DATA_DIR };
-    const why = transient({ name: h.unit, dir: h.dir }, about, [...command(), "hold", h.dir], env);
+    const why = transient({ name: h.unit, dir: h.dir }, about, [...command(), "hold", h.dir], env, ["Delegate=yes"]);
     if (why === null) {
       LINKS.unlink(h.id);
       LINKS.link(h.id);

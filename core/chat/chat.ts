@@ -25,6 +25,7 @@ import { tag_read } from "../../lib/timer-stored.ts";
 import { MonTurn, type Port } from "./mon-turn.ts";
 import { SEARCHES, tool_def, Tools, type MonTools, type Ran } from "../tools/tools.ts";
 import { ACTIVE, type Answer, type Api, type Client as Says, type FromDevice as Wired, IDLE, type JobEnd, type Live, type MonRow, type Part, type Posted as Posts, type Queued, type Server as Out, type Spent, type SubmonRow, SUMMARIES, type Sums, type TodoItem, type Meter, type Wait, type Waiting } from "../../protocol/app.ts";
+import { GOING, OPENED, RAN } from "../../protocol/command.ts";
 import { IMAGES } from "../../lib/media.ts";
 import { limit_note } from "../../lib/time.ts";
 import { live_land, live_push } from "../../lib/live.ts";
@@ -32,6 +33,7 @@ import * as Http from "../http/http.ts";
 import * as config from "../config/config.ts";
 import { err_stack, err_why } from "../../lib/err.ts";
 import { delivery_read, delivery_relayed, delivery_text, type Delivery } from "../../lib/delivery.ts";
+import { Running } from "../running/running.ts";
 import { Wire } from "../../protocol/hold.ts";
 import { DATA_DIR } from "../../lib/env.ts";
 export { MonTurn } from "./mon-turn.ts";
@@ -133,7 +135,6 @@ const ACTS = [
   z.object({ $: z.literal("mcp"), name: z.string(), on: ON }),
   z.object({ $: z.literal("conversation"), on: ON }),
   z.object({ $: z.literal("unschedule"), id: z.string() }),
-  z.object({ $: z.literal("stop_job"), device: z.string().brand<"DeviceName">(), job: z.string() }),
 ] as const;
 type Act = z.infer<(typeof ACTS)[number]>;
 
@@ -159,6 +160,8 @@ const FROM_DEVICE = z.discriminatedUnion("$", [
   z.object({ $: z.literal("running"), jobs: z.array(JOB) }),
   z.object({ $: z.literal("done"), ...JOB_END }),
   z.object({ $: z.literal("out"), request: z.string(), out: z.unknown().transform(Wire.out), job: z.object(JOB_END).optional() }),
+  z.object({ $: z.literal("ran"), ran: RAN }),
+  z.object({ $: z.literal("seen"), look: z.string(), pids: z.string(), running: z.array(GOING), opened: OPENED.nullable() }),
   z.object({ $: z.literal("spent"), pids: z.string(), pid: z.int(), mon: z.string().brand<"MonId">(), submon: z.string().brand<"SubmonId">().optional(), cpu: z.number().nonnegative(), ms: z.number() }),
 ]) satisfies z.ZodType<Wired>;
 type FromDevice = z.infer<typeof FROM_DEVICE>;
@@ -1544,10 +1547,6 @@ function set_state(chat: Chat, id: string, act: Act): Answer | Promise<Answer> {
       unschedule({ mem: chat.mem, timed: () => timed(chat) }, act.id);
       return {};
     }
-    case "stop_job": {
-      const why = Tools.stop_job(tools, chat.id, act.device, act.job);
-      return why === null ? {} : { error: why };
-    }
     case "conversation": {
       const mem = chat.mem;
       if ((mem.conversation !== null) === act.on) {
@@ -1804,6 +1803,7 @@ function keep_picks(): void {
 
 export function offer_all(): void {
   Tools.keep(tools);
+  Running.limit();
   chats.forEach((chat) => offer(chat));
 }
 
@@ -1812,7 +1812,7 @@ let teamed: ReturnType<typeof setTimeout> | undefined;
 function mon_rows(): MonRow[] {
   return Team.all().map((a) => {
     const chat = chats.get(a.id);
-    return { id: a.id, name: a.name, about: a.about, picture: a.picture, unread: a.unread, last: chat === undefined ? "" : last(chat), busy: chat?.turn.busy === true, edited: EDITED.get(a.id) ?? 0, archived: a.archived ?? 0, submons: hooks.submons(a.id), waiting: [...Addons.waiting(a.id), ...hooks.todo(a.id).flatMap((i): Waiting[] => (i.state === "waiting" ? [{ $: "todo", id: i.id, text: i.text, since: i.since, noted: i.note !== undefined, ...(i.options === undefined ? {} : { options: i.options }), spec: i.spec && spec_stand(i.spec, false) }] : []))] };
+    return { id: a.id, name: a.name, about: a.about, picture: a.picture, unread: a.unread, last: chat === undefined ? "" : last(chat), busy: chat?.turn.busy === true, edited: EDITED.get(a.id) ?? 0, archived: a.archived ?? 0, submons: hooks.submons(a.id), going: Running.count(a.id), waiting: [...Addons.waiting(a.id), ...hooks.todo(a.id).flatMap((i): Waiting[] => (i.state === "waiting" ? [{ $: "todo", id: i.id, text: i.text, since: i.since, noted: i.note !== undefined, ...(i.options === undefined ? {} : { options: i.options }), spec: i.spec && spec_stand(i.spec, false) }] : []))] };
   });
 }
 
@@ -2009,6 +2009,14 @@ function device_act(link: Http.Device, device: DeviceName, id: string, act: From
         return Disk.synced().then(() => ({}));
       }
       return job === undefined ? {} : job_told(id, job);
+    }
+    case "ran": {
+      Running.ended(act.ran, device);
+      return {};
+    }
+    case "seen": {
+      Tools.seen(act);
+      return {};
     }
     case "spent": {
       hooks.spent(act);

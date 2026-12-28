@@ -17,7 +17,7 @@ const TAIL = 20e6;
 
 const LINGER = 5000;
 
-const STOP = 10e3;
+export const STOP = 10e3;
 
 const LEFT = 5000;
 
@@ -26,7 +26,7 @@ const WIN = process.platform === "win32";
 export async function keep(dir: string): Promise<never> {
   const start = started(dir);
   const others = unit_others(start.unit);
-  const out = output(path.join(dir, "out.log"));
+  const out = logged(path.join(dir, "out.log"));
   const k: Keeping = { conn: null, proc: null, end: null, stopped: null };
   const acked = Promise.withResolvers<null>();
   const halted = Promise.withResolvers<null>();
@@ -65,8 +65,7 @@ export async function keep(dir: string): Promise<never> {
     k.proc = proc;
     const ended = Promise.all([proc.stdout, proc.stderr].map((stream) => read(stream, out.add))).then(() => proc.exited);
     await Promise.race([ended, halted.promise]);
-    const signal = proc.signalCode;
-    how = signal === null ? { $: "exit", code: proc.exitCode ?? 1 } : { $: "exit", code: 128 + (typeof signal === "string" ? os.constants.signals[signal] : signal), signal: String(signal) };
+    how = exit_of(proc);
   } catch (err) {
     out.add(Buffer.from(err_why(err) + "\n"));
     how = { $: "exit", code: 127 };
@@ -88,6 +87,11 @@ export async function keep(dir: string): Promise<never> {
   server.close();
   fs.rmSync(start.sock, { force: true });
   process.exit(0);
+}
+
+export function exit_of(proc: Bun.Subprocess): Extract<End["how"], { $: "exit" }> {
+  const signal = proc.signalCode;
+  return signal === null ? { $: "exit", code: proc.exitCode ?? 1 } : { $: "exit", code: 128 + (typeof signal === "string" ? os.constants.signals[signal] : signal), signal: String(signal) };
 }
 
 function started(dir: string): Start {
@@ -123,7 +127,7 @@ async function read(stream: ReadableStream<Uint8Array> | undefined, add: (chunk:
   }
 }
 
-function output(file: string): { add: (chunk: Uint8Array) => void; whole: () => boolean } {
+export function logged(file: string): { add: (chunk: Uint8Array) => void; whole: () => boolean } {
   let fd: number | null = null;
   let size = 0;
   let cut = 0;
@@ -131,16 +135,11 @@ function output(file: string): { add: (chunk: Uint8Array) => void; whole: () => 
   try {
     fd = fs.openSync(file, "w+", 0o600);
   } catch {}
-  const put = (to: number, bytes: Uint8Array, at: number) => {
-    for (let done = 0; done < bytes.length; ) {
-      done += fs.writeSync(to, bytes, done, bytes.length - done, at + done);
-    }
-  };
   const shorten = (to: number) => {
     const tail = Buffer.alloc(TAIL);
     fs.readSync(to, tail, 0, TAIL, size - TAIL);
     cut += size - HEAD - mark.length - TAIL;
-    mark = Buffer.from("\n[... " + cut + " bytes not kept ...]\n");
+    mark = cut_mark(cut);
     fs.ftruncateSync(to, HEAD);
     put(to, mark, HEAD);
     put(to, tail, HEAD + mark.length);
@@ -162,6 +161,38 @@ function output(file: string): { add: (chunk: Uint8Array) => void; whole: () => 
     }
   };
   return { add, whole: () => fd !== null };
+}
+
+export function copied(from: string, to: string): void {
+  const { size } = fs.statSync(from);
+  if (size <= MOST) {
+    fs.copyFileSync(from, to);
+    fs.chmodSync(to, 0o600);
+    return;
+  }
+  const [read, write] = [fs.openSync(from, "r"), fs.openSync(to, "w", 0o600)];
+  try {
+    const [head, tail] = [Buffer.alloc(HEAD), Buffer.alloc(TAIL)];
+    fs.readSync(read, head, 0, HEAD, 0);
+    fs.readSync(read, tail, 0, TAIL, size - TAIL);
+    const mark = cut_mark(size - HEAD - TAIL);
+    put(write, head, 0);
+    put(write, mark, HEAD);
+    put(write, tail, HEAD + mark.length);
+  } finally {
+    fs.closeSync(read);
+    fs.closeSync(write);
+  }
+}
+
+function cut_mark(bytes: number): Buffer<ArrayBuffer> {
+  return Buffer.from("\n[... " + bytes + " bytes not kept ...]\n");
+}
+
+function put(to: number, bytes: Uint8Array, at: number): void {
+  for (let done = 0; done < bytes.length; ) {
+    done += fs.writeSync(to, bytes, done, bytes.length - done, at + done);
+  }
 }
 
 // tried again on a full disk: with no end.json the command counts as cut

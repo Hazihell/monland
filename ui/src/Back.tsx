@@ -2,6 +2,7 @@ import { CaretLeftIcon } from "@phosphor-icons/react";
 import { useCanGoBack, useNavigate, useRouter, useSearch } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef, type ReactNode } from "react";
 import { Button } from "./kit/kit.ts";
+import { BESIDE } from "./media.ts";
 
 // an iPhone's home-screen app has no back gesture of its own: a swipe from
 // the left edge stands in for it
@@ -29,7 +30,9 @@ export const TURNS = CSS.supports("selector(:active-view-transition-type(a))");
 export function turn({ fromLocation, toLocation, pathChanged }: { fromLocation?: { pathname: string }; toLocation: { pathname: string }; pathChanged: boolean }): string[] | false {
   const gesture = moved;
   moved = false;
-  if (fromLocation === undefined || !pathChanged || gesture) {
+  const list = (path: string) => /^(?:\/pc|\/m\/[^/]+\/running)(?=\/|$)/.exec(path)?.[0];
+  const beside = fromLocation !== undefined && BESIDE.matches && list(fromLocation.pathname) !== undefined && list(fromLocation.pathname) === list(toLocation.pathname);
+  if (fromLocation === undefined || !pathChanged || gesture || beside) {
     return false;
   }
   const depth = (path: string) => path.split("/").filter((part) => part !== "").length;

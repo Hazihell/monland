@@ -13,19 +13,21 @@ export type By = z.infer<typeof BY>;
 const HOW = z.discriminatedUnion("$", [
   z.object({ $: z.literal("exit"), code: z.number(), signal: z.string().optional() }),
   z.object({ $: z.literal("stopped"), by: BY }),
-  z.object({ $: z.literal("cut") }),
+  z.object({ $: z.literal("cut"), restart: z.boolean().optional() }),
 ]);
 
 // end.json; unsaved: the end of its output isn't in out.log; pid, cpu: its
-// shell's, and the CPU time in µs it and the children it waited for took
-export const END = z.object({ since: z.number(), at: z.number(), how: HOW.catch({ $: "cut" }), unsaved: z.boolean().optional(), pid: z.number().optional(), cpu: z.number().optional() });
+// shell's, and the CPU time in µs it and the children it waited for took;
+// said: its own result says that the user stopped it
+export const END = z.object({ since: z.number(), at: z.number(), how: HOW.catch({ $: "cut" }), unsaved: z.boolean().optional(), said: z.boolean().optional(), pid: z.number().optional(), cpu: z.number().optional() });
 export type End = z.infer<typeof END>;
 
 // command.json; id: that of the request that asked for it; tag: what a run
 // timer started it with; task_index: which of its submon's tasks it is for
 export const RECORD = z.object({
   id: z.string(), mon: z.string().brand<"MonId">(), submon: z.string().brand<"SubmonId">().optional(), task_index: z.number().optional(), tag: z.string().optional(),
-  command: z.string(), cwd: z.string(), device: z.string().brand<"DeviceName">(), since: z.number(), unit: z.string(),
+  name: z.string().optional(), command: z.string(), cwd: z.string(), device: z.string().brand<"DeviceName">(), since: z.number(), unit: z.string(),
+  group: z.object({ keeper: z.string(), root: z.string(), cgroup: z.string().optional(), mark: z.string().optional() }).optional(),
 });
 type Asked = z.infer<typeof RECORD>;
 
@@ -47,3 +49,46 @@ export type ToKeeper = { $: "hello" } | { $: "stop"; by: By } | { $: "ack" };
 export function from_keeper(line: string): FromKeeper | null {
   return FROM_KEEPER.safeParse(parse(line)).data ?? null;
 }
+
+const OF = { id: RECORD.shape.id, mon: RECORD.shape.mon, submon: RECORD.shape.submon, tag: RECORD.shape.tag, name: RECORD.shape.name, command: z.string(), cwd: z.string(), since: z.number() };
+
+// one that runs, as its computer tells it to a server someone looks at; cpu:
+// a fraction of all cores; memory: bytes; last: the last line it printed
+export const GOING = z.object({ ...OF, cpu: z.number(), memory: z.number(), last: z.string() });
+export type Going = z.infer<typeof GOING>;
+
+export const RAN = z.object({ ...OF, at: z.number(), how: HOW });
+export type Ran = z.infer<typeof RAN>;
+
+// a part of an output by its bytes: from one on, before one, or its last
+export type At = { from?: number; before?: number };
+const PART = z.object({ from: z.number(), to: z.number(), size: z.number(), text: z.string() });
+export type Part = z.infer<typeof PART>;
+
+// programs: the names of what it runs now, without their arguments
+export const OPENED = z.object({ part: PART.nullable(), programs: z.array(z.string()) });
+export type Opened = z.infer<typeof OPENED>;
+
+// what the pages show. device: "" is the server's computer; away: it can't be
+// asked now, so its figures are not known
+type Shown = { name: string; device: string; submon_name?: string };
+export type RunningRow = Shown & { [K in keyof Pick<Going, "id" | "mon" | "submon" | "command" | "cwd" | "since">]: Going[K] } & { use: { cpu: number; memory: number } | null; last: string; away?: boolean };
+export type EndedRow = Shown & Pick<Ran, "id" | "mon" | "submon" | "command" | "cwd" | "since" | "at" | "how">;
+
+// in bytes, °C and fractions; null: the computer doesn't tell
+export type Reading = {
+  temp: number | null;
+  cpu: number | null;
+  memory: { total: number; free: number } | null;
+  disk: { total: number; used: number; free: number } | null;
+};
+
+// how much of the CPU's time each mon, Monland itself and the rest use, which
+// add up to its cpu
+export type Shares = { cpu: number; mons: Array<{ mon: Going["mon"]; cpu: number; memory: number }>; monland: number; others: number };
+
+export type RunningPage = { pc: Reading; shares: Shares | null; running: RunningRow[]; ended: EndedRow[] };
+
+export type Passed = { at: number; updated: boolean };
+
+export type CommandPage = Opened & { row: RunningRow | EndedRow; passed: Passed[] };

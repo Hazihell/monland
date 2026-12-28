@@ -73,8 +73,8 @@ export type Mon = { id: string; name: string; archived: boolean; submons: Array<
 
 // what a mon, its submons left out, or a submon uses of the server's computer;
 // name: its own, mon_name: its mon's; cpu: a fraction of the whole computer's;
-// memory: in bytes
-export type Use = { mon: string; submon?: string; name: string; mon_name: string; cpu: number; memory: number };
+// memory: in bytes; commands: those of its that took over 2 seconds
+export type Use = { mon: string; submon?: string; name: string; mon_name: string; cpu: number; memory: number; commands?: Array<{ name: string; cpu: number; memory: number }> };
 
 // a tool's, a command's or an app call's; never: each names the type of its own input, as addon.json has it
 type Tool = (input: never, call: Call) => Out | Promise<Out>;

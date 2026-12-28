@@ -1,5 +1,5 @@
 import { CaretRightIcon } from "@phosphor-icons/react";
-import { Link, RouterContextProvider, useLocation, useRouter } from "@tanstack/react-router";
+import { Link, Navigate, RouterContextProvider, useLocation, useRouter } from "@tanstack/react-router";
 import * as Cva from "class-variance-authority";
 import * as Cn from "cn";
 import * as React from "react";
@@ -296,6 +296,9 @@ export function AddonPage({ mon }: { mon: string }): ReactNode {
   const held = useMonland((s) => s.mon === mon && s.loaded);
   useHold(mon);
   const loading = <Spinner className="mx-auto mt-10 text-muted-foreground" />;
+  if (told && at === null && pathname === "/m/" + mon + "/addon/this-pc") {
+    return <Navigate to="/pc" replace />;
+  }
   if (told && !known) {
     return <Bare to="/" title="Not found"><Blank>There is no such mon here.</Blank></Bare>;
   }

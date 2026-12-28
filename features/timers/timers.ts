@@ -125,7 +125,7 @@ function run(chat: Chat.Chat, t: Timer.RunTimer, act: string): boolean {
   }
   const { token, secret } = Token.make(chat.id, name, "run", { device: run.device, login: signin });
   const tag: Timer.Tag = { timer: t.id, run: token.id, once: t.cron === null, device: run.device };
-  const job = { name: "run", input: { command: run.command, env: { MONLAND_TOKEN: secret }, tag: JSON.stringify(tag) }, cwd: chat.id };
+  const job = { name: "run", input: { command: run.command, name: t.label, env: { MONLAND_TOKEN: secret }, tag: JSON.stringify(tag) }, cwd: chat.id };
   void Tools.on_device(chat.tools, run.device, job, new AbortController().signal, crypto.randomUUID()).then((out) => out.fail && console.error("monland: timer " + t.id + "'s run: " + out.text));
   return true;
 }

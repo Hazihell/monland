@@ -13,6 +13,7 @@ import { Back, needs_of, steps_of, turn, TURNS, useBack, useEdgeBack, useStep } 
 import { Mons, Memory, Running, Todo, usePop } from "./Pages.tsx";
 import { Menu, Panel, useGoing } from "./Panel.tsx";
 import { AddonPage, AddonSettings, usePieces } from "./Pieces.tsx";
+import { ThisPc } from "./Running.tsx";
 import { list_set, panel_set, usePrefs } from "./prefs.ts";
 import { Timeline } from "./Timeline.tsx";
 import { Viewer } from "./Viewer.tsx";
@@ -110,7 +111,7 @@ const WIDER = matchMedia("(min-width: 80rem)");
 
 // where the ground's lamps sit for each screen
 function lamps(path: string): string {
-  const own = /^\/m\/[^/]+\/(running|todo|memory|tree|s)\b/.exec(path)?.[1];
+  const own = /^\/m\/[^/]+\/(running|todo|memory|tree|s)\b/.exec(path)?.[1] ?? (path.startsWith("/pc") ? "running" : undefined);
   return own === "tree" ? "memory" : own === "s" || own === "todo" ? "running" : own ?? (/^\/m\/[^/]+$/.test(path) ? "chat" : "team");
 }
 
@@ -188,7 +189,7 @@ function Shell(): ReactNode {
   const at = useMatches({ select: (all) => all.at(-1)?.routeId });
   const wide = useMedia(WIDE);
   const listed = usePrefs((s) => s.list);
-  const split = wide && (path === "/" || path.startsWith("/m/") || path === "/new" || path === "/waiting" || path.startsWith("/settings"));
+  const split = wide && (path === "/" || path.startsWith("/m/") || path === "/new" || path === "/waiting" || path.startsWith("/settings") || path === "/pc" || path.startsWith("/pc/"));
   // with the column away the button takes the top left corner: a chat's floating
   // head has it level with its own buttons, and a page with a back button of
   // its own moves over for it
@@ -369,6 +370,9 @@ const fresh    = createRoute({ getParentRoute: () => root, path: "/new", compone
 const edit     = createRoute({ getParentRoute: () => root, path: "/m/$mon/edit", component: () => <MonPage mon={edit.useParams().mon} /> });
 const look     = createRoute({ getParentRoute: () => root, path: "/m/$mon/look", component: () => <Look mon={look.useParams().mon} /> });
 const running  = createRoute({ getParentRoute: () => root, path: "/m/$mon/running", component: () => <Running mon={running.useParams().mon} /> });
+const of_mon   = createRoute({ getParentRoute: () => running, path: "$command" });
+const pc       = createRoute({ getParentRoute: () => root, path: "/pc", component: ThisPc });
+const of_team  = createRoute({ getParentRoute: () => pc, path: "$command" });
 const todo     = createRoute({ getParentRoute: () => root, path: "/m/$mon/todo", validateSearch: needs_of, component: () => <Todo mon={todo.useParams().mon} /> });
 const item     = createRoute({ getParentRoute: () => root, path: "/m/$mon/todo/$item", component: () => <TodoPage key={item.useParams().item} mon={item.useParams().mon} id={Number(item.useParams().item)} /> });
 const submon   = createRoute({ getParentRoute: () => root, path: "/m/$mon/s/$submon", component: () => <SubmonPage key={submon.useParams().submon} mon={submon.useParams().mon} id={submon.useParams().submon} /> });
@@ -406,7 +410,7 @@ function stringifySearch(search: Record<string, unknown>): string {
   return WRITTEN.get(text) ?? text;
 }
 
-export const router = createRouter({ parseSearch, stringifySearch, routeTree: root.addChildren([home, chat, fresh, edit, look, running, todo, item, submon, memory, tree, claimed, settings, its, waiting]), defaultViewTransition: TURNS && { types: turn } });
+export const router = createRouter({ parseSearch, stringifySearch, routeTree: root.addChildren([home, chat, fresh, edit, look, running.addChildren([of_mon]), pc.addChildren([of_team]), todo, item, submon, memory, tree, claimed, settings, its, waiting]), defaultViewTransition: TURNS && { types: turn } });
 
 declare module "@tanstack/react-router" {
   interface Register {

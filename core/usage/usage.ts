@@ -8,20 +8,25 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { MON_MARK, SUBMON_MARK } from "../../lib/env.ts";
 import type { Use } from "../../protocol/addon.ts";
+import type { Shares } from "../../protocol/command.ts";
 import type { Spent } from "../../protocol/app.ts";
 import { in_cgroup, PIDS, readings, spent, status_memory, unit_pids, type Reading, type Unit } from "../service/service.ts";
 import { HZ, running_pids, stat_read, UNIT_MARK, type Stat } from "../../lib/proc.ts";
+export { computer } from "./computer.ts";
 
 export type Worker = Omit<Use, "cpu" | "memory"> & { units: Unit[] };
 
-type Id = Worker["mon"] | NonNullable<Worker["submon"]>;
+type Id = Worker["mon"] | NonNullable<Worker["submon"]> | typeof MONLAND;
+
+const MONLAND = "monland itself";
 
 // adopts: the first process of a namespace of its own (a sandbox's, a test
 // suite's), which waits for those in it whose parent ended before them
 type Proc = Stat & { whose: Id | null; memory: number; adopts: boolean };
 
-// ticks: the computer's whole CPU time, at rest too
-type Look = { at: number; ticks: number; units: Map<string, Reading>; procs: Map<number, Proc> };
+type Look = { at: number; ticks: number; rest: number; units: Map<string, Reading>; procs: Map<number, Proc> };
+
+const OWN = /(?:^|\/|\0)(?:monland|ops\/cli\.ts)(?:\.exe)?\0(?:serve|device|keep|within|hold)(?:\0|$)/;
 
 const SHARED_MS = 1000;
 const RECENT_MS = 10e3;
@@ -33,9 +38,10 @@ type Gone = Map<number, { at: number; told: number }>;
 
 type Ended = Spent & { start: number };
 
-type Meter = {
+export type Meter = {
   // null: this computer has no /proc to tell it
   uses: () => Promise<Use[] | null>;
+  shares: () => Promise<Shares | null>;
   spent: (its: Spent) => void;
 };
 
@@ -46,7 +52,7 @@ export namespace Usage {
     let since = 0;
     let ended: Ended[] = [];
     let gone: Gone = new Map();
-    let last: { at: number; uses: Promise<Use[] | null> } | null = null;
+    let last: { at: number; got: Promise<{ uses: Use[]; shares: Shares } | null> } | null = null;
     const measured = async () => {
       if (!fs.existsSync(path.join(proc, "stat"))) {
         return null;
@@ -65,16 +71,19 @@ export namespace Usage {
       gone = new Map([...[...gone].filter(([, x]) => now.at - x.at < RECENT_MS), ...[...spends.gone].map(([pid, told]) => [pid, { at: now.at, told }] as const)]);
       const ends = ended_spent(ended, gone, since, all);
       ended = [];
-      return used(then, now, all, (id) => (spends.by.get(id) ?? 0) + (ends.get(id) ?? 0));
+      const uses = used(then, now, all, (id) => (spends.by.get(id) ?? 0) + (ends.get(id) ?? 0));
+      return { uses, shares: shared(uses, then, now, spends.by.get(MONLAND) ?? 0) };
+    };
+    const got = () => {
+      if (last === null || performance.now() - last.at >= SHARED_MS) {
+        last = { at: performance.now(), got: measured() };
+      }
+      return last.got;
     };
     return {
-      uses: () => {
-        if (last === null || performance.now() - last.at >= SHARED_MS) {
-          last = { at: performance.now(), uses: measured() };
-        }
-        return last.uses;
-      },
-      spent: (its) => {
+      uses   : async () => (await got())?.uses ?? null,
+      shares : async () => (await got())?.shares ?? null,
+      spent  : (its) => {
         const at = performance.now();
         if (its.pids === PIDS && was !== null && at - was.at <= RECENT_MS) {
           ended.push({ ...its, start: at - its.ms });
@@ -108,7 +117,7 @@ function look(proc: string, workers: Worker[]): Look {
     if (its === undefined || before !== undefined) {
       return before ?? null;
     }
-    const got = marked(text(proc, pid, "environ") ?? "") ?? whose(its.parent);
+    const got = marked(text(proc, pid, "environ") ?? "") ?? (OWN.test(text(proc, pid, "cmdline") ?? "") ? MONLAND : whose(its.parent));
     known.set(pid, got);
     return got;
   };
@@ -119,7 +128,7 @@ function look(proc: string, workers: Worker[]): Look {
     // its id in each namespace it is in, its own last
     its.adopts = /^NSpid:.*\t1$/m.test(status);
   });
-  return { at: performance.now(), ticks: ticks(proc), units: readings(counted), procs };
+  return { at: performance.now(), ...ticks(proc), units: readings(counted), procs };
 }
 
 function whose_by_mark(workers: Worker[]): (environ: string) => Id | null {
@@ -155,6 +164,20 @@ function used(then: Look, now: Look, workers: Worker[], commands: (id: Id) => nu
     const cpu = took + sum(its.map(([a, b]) => (a === undefined || b === undefined ? 0 : spent(a.cpu, b.cpu))));
     return [{ ...who, cpu: whole > 0 ? Math.min(1, cpu / whole) : 0, memory: sum(procs.map((p) => p.memory)) + sum(its.map(([, b]) => b?.memory ?? 0)) }];
   });
+}
+
+function shared(uses: Use[], then: Look, now: Look, monland: number): Shares {
+  const ticks = now.ticks - then.ticks;
+  const mons = new Map<Use["mon"], { cpu: number; memory: number }>();
+  for (const { mon, cpu, memory } of uses) {
+    const its = mons.get(mon) ?? { cpu: 0, memory: 0 };
+    mons.set(mon, { cpu: its.cpu + cpu, memory: its.memory + memory });
+  }
+  const own = ticks > 0 ? monland / ((ticks * 1e6) / HZ) : 0;
+  const known = sum([...mons.values()].map((m) => m.cpu)) + own;
+  const cpu = Math.min(1, Math.max(known, ticks > 0 ? 1 - (now.rest - then.rest) / ticks : 0));
+  const fit = known > cpu ? cpu / known : 1;
+  return { cpu, mons: [...mons].map(([mon, m]) => ({ mon, cpu: m.cpu * fit, memory: m.memory })), monland: own * fit, others: Math.max(0, cpu - known * fit) };
 }
 
 // what each one's processes spent between two looks. One that ended meanwhile
@@ -221,9 +244,10 @@ function ended_spent(ended: Ended[], gone: Gone, since: number, workers: Worker[
   return out;
 }
 
-function ticks(proc: string): number {
+function ticks(proc: string): Pick<Look, "ticks" | "rest"> {
   // user nice system idle iowait irq softirq steal; a guest's are in user already
-  return sum((text(proc, "stat") ?? "").split("\n", 1)[0].split(/\s+/).slice(1, 9).map(Number));
+  const told = (text(proc, "stat") ?? "").split("\n", 1)[0].split(/\s+/).slice(1, 9).map(Number);
+  return { ticks: sum(told), rest: told[3] + told[4] };
 }
 
 function text(proc: string, ...at: Array<string | number>): string | null {

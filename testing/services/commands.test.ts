@@ -258,6 +258,23 @@ test("an ended command its mon was told of is kept the days and up to the GB set
   expect(kept()).toEqual(["d1", "d20-untold", "d5"]);
 });
 
+test("the days and the GB count the commands of a device and those of submons together", () => {
+  const aged = (top: string, id: string, days: number) => {
+    const dir = path.join(top, id);
+    fs.mkdirSync(dir, { recursive: true });
+    ["end.json", "told", "out.log"].forEach((name) => fs.writeFileSync(path.join(dir, name), ""));
+    fs.truncateSync(path.join(dir, "out.log"), 0.6e9);
+    const at = new Date(Date.now() - days * 864e5);
+    fs.utimesSync(path.join(dir, "end.json"), at, at);
+    return dir;
+  };
+  const [own, theirs, old] = [aged(TOP, "both-1", 1), aged(path.join(DIR, "submon-commands"), "both-2", 2), aged(path.join(DIR, "submon-commands"), "both-20", 20)];
+  Commands.limit({ days: 14, gb: 0 });
+  expect([own, theirs, old].map((dir) => fs.existsSync(dir))).toEqual([true, true, false]);
+  Commands.limit({ days: 14, gb: 1 });
+  expect([own, theirs].map((dir) => fs.existsSync(dir))).toEqual([true, false]);
+});
+
 test("a mon gone takes its commands with it, and what one that ended left running, and no other mon's", async () => {
   begin("gone-1", "sleep 651", process.env, "m-gone");
   begin("gone-2", "sleep 653 > /dev/null 2>&1 &", process.env, "m-gone");

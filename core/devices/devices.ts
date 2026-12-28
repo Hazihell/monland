@@ -11,7 +11,7 @@ import { err_code, err_why } from "../../lib/err.ts";
 import { get, parse } from "../../lib/json.ts";
 import * as Service from "../service/service.ts";
 import { Commands } from "../commands/commands.ts";
-import type { Command, End } from "../../protocol/command.ts";
+import type { At, Command, End } from "../../protocol/command.ts";
 import type { DeviceName } from "../../lib/ids.ts";
 import { install_cmd } from "../../lib/version.ts";
 import { DATA_DIR, from_home } from "../../lib/env.ts";
@@ -39,10 +39,13 @@ const FROM_SERVER = z.discriminatedUnion("$", [
   z.object({ $: z.literal("stop"), id: z.string(), by: z.enum(["owner", "mon"]) }),
   z.object({ $: z.literal("sent"), id: z.string(), mon: z.string().brand<"MonId">() }),
   z.object({ $: z.literal("keep"), days: z.number(), gb: z.number(), gone: z.array(z.string()) }),
+  z.object({ $: z.literal("look"), id: z.string(), open: z.object({ id: z.string(), from: z.number().optional(), before: z.number().optional() }).nullable() }),
   z.object({ $: z.literal("ack"), id: z.string(), error: z.string().optional() }),
   z.object({ $: z.literal("error"), text: z.string(), wire: z.number().optional() }),
   z.object({ $: z.literal("note"), text: z.string() }),
 ]);
+
+type Kept = Extract<FromDevice, { $: "out" | "done" | "ran" }> & { id: string };
 
 export async function signin(given: string | undefined): Promise<{ url: string; token: string; name: string; work: string }> {
   let conf;
@@ -65,7 +68,8 @@ export async function run(given: string | undefined): Promise<void> {
   console.log("monland device " + name + " on " + url + ", work dir " + work);
   const query = "?tab=" + crypto.randomUUID() + "&wire=" + WIRE + "&device=" + encodeURIComponent(name) + "&work=" + encodeURIComponent(work) + "&scratch=" + encodeURIComponent(SCRATCH) + (WIN ? "&shell=PowerShell" : "");
   const asked = new Map<string, AbortController>();
-  const outs = new Map<string, Extract<FromDevice, { $: "out" | "done" }> & { id: string }>();
+  const outs = new Map<string, Kept>();
+  const rans = new Set<string>();
   let coming: Set<string> | null = null;
   const stopped_in_call = new Set<string>();
   let refused_ends: Timer | null = null;
@@ -106,7 +110,20 @@ export async function run(given: string | undefined): Promise<void> {
       send({ $: "running", id: crypto.randomUUID(), jobs: running });
     }
   };
-  const put = (msg: Extract<FromDevice, { $: "out" | "done" }> & { id: string }) => {
+  const tell_rans = () => {
+    for (const { state, ...c } of Commands.list()) {
+      if (state.$ === "ended" && !rans.has(c.id)) {
+        rans.add(c.id);
+        put({ $: "ran", id: "ran " + c.id, ran: { ...c, since: state.since, at: state.at, how: state.how } });
+      }
+    }
+  };
+  const seen = async (look: string, open: ({ id: string } & At) | null) => {
+    const uses = new Map((await Commands.uses()).map((use) => [use.id, use]));
+    const running = Commands.list().flatMap((c) => (c.state.$ === "running" ? [{ ...c, ...(uses.get(c.id) ?? { cpu: 0, memory: 0, last: "" }) }] : []));
+    send({ $: "seen", id: crypto.randomUUID(), look, pids: Service.PIDS, running, opened: open === null ? null : { part: Commands.part(open.id, open), programs: Commands.programs(open.id) } });
+  };
+  const put = (msg: Kept) => {
     outs.set(msg.id, msg);
     send(msg);
   };
@@ -149,6 +166,8 @@ export async function run(given: string | undefined): Promise<void> {
       } else if (msg?.$ === "keep") {
         void Commands.drop(msg.gone);
         Commands.limit(msg);
+      } else if (msg?.$ === "look") {
+        void seen(msg.id, msg.open);
       } else if (msg?.$ === "ack") {
         outs.delete(msg.id);
         if (msg.error !== undefined) {
@@ -205,7 +224,10 @@ export async function run(given: string | undefined): Promise<void> {
   const spent: Server["spent"] = (its) => send({ $: "spent", id: crypto.randomUUID(), pids: Service.PIDS, ...its });
   const server: Server = { url, token, device: name as DeviceName, spent };
   Commands.boot({
-    changed : tell_jobs,
+    changed : () => {
+      tell_rans();
+      tell_jobs();
+    },
     ended   : (c, { pid, cpu, since, at }) => {
       if (pid !== undefined && cpu !== undefined) {
         spent({ pid, cpu, mon: c.mon, submon: c.submon, ms: at - since });

@@ -164,5 +164,5 @@ export function SubmonRows({ mon, ended }: { mon: string; ended: boolean }): Rea
   const now = useNow(submons.some(submon_live));
   const leads = submons.filter((w) => !submons.some((x) => x.id === w.lead));
   const rows = leads.filter((w) => submon_stoppable(submons, w) !== ended).flatMap((w) => [w, ...led_by(submons, w)]).map((w) => <Row key={w.id} mon={mon} submons={submons} w={w} now={now} />);
-  return ended && rows.length > 0 ? <><h3 className="px-5.5 pt-3 font-sans text-sm font-semibold text-muted-foreground">Done</h3>{rows}</> : rows;
+  return rows.length === 0 ? null : <><h2 className="px-5.5 pt-2.5 pb-0.5 font-sans text-sm font-semibold text-muted-foreground">{ended ? "Done" : "Submons"}</h2>{rows}</>;
 }

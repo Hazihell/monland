@@ -10,6 +10,7 @@ import { err_why } from "../../lib/err.ts";
 import { get, rec, str } from "../../lib/json.ts";
 import { until } from "../../lib/wait.ts";
 import { MCP_VERSION, NAME_MOST } from "../devices/devices.ts";
+import { WITHIN, within } from "../commands/commands.ts";
 import { reap } from "../service/service.ts";
 import { read_json } from "../write/write.ts";
 import { Setup } from "../workspace/workspace.ts";
@@ -370,7 +371,7 @@ export namespace Hold {
       }
       const launch: Launch = { ...start.launch, dir, tools: start.tools };
       const driver = Model.driver(launch);
-      const io: Io = { emit: h.emit, inbox: inbox(h.box), call: (c) => call(h, start.tools, c), context: () => h.context };
+      const io: Io = { emit: h.emit, inbox: inbox(h.box), call: (c) => call(h, start.tools, c), context: () => h.context, commands: within(dir, { top: WITHIN, mon: "", submon: "", ...launch.whose }) };
       try {
         end = { k: "end", ...(typeof driver === "string" ? { ok: false, text: driver } : await driver(launch, io)) };
       } catch (err) {

@@ -7,6 +7,8 @@ import * as path from "node:path";
 // they're found again
 export const UNIT_MARK = "MONLAND_HOLD";
 
+export const COMMAND_MARK = "MONLAND_COMMAND";
+
 const PF_EXITING = 0x4;
 
 export const BOOT = read("/proc/sys/kernel/random/boot_id")?.trim() ?? "";
@@ -65,26 +67,84 @@ export function birth_of(pid: number): string | null {
   return s === null || s.state === "Z" || (s.flags & PF_EXITING) !== 0 ? null : s.start + " " + BOOT;
 }
 
+export function process_name(pid: number): string {
+  return pid + " " + birth_of(pid);
+}
+
+export function process_runs(name: string): boolean {
+  const pid = parseInt(name, 10);
+  return birth_of(pid) !== null && process_name(pid) === name;
+}
+
 // the detached unit a process that runs is of (so not one that took the id
 // of one since), told once its program is loaded; null: none
-export function mark_of(pid: number): string | null {
+export function mark_of(pid: number, mark = UNIT_MARK): string | null {
   if (birth_of(pid) === null) {
     return null;
   }
-  const own = read("/proc/" + pid + "/environ")?.split("\0").find((v) => v.startsWith(UNIT_MARK + "="));
-  return own === undefined ? null : own.slice(UNIT_MARK.length + 1);
+  const own = read("/proc/" + pid + "/environ")?.split("\0").find((v) => v.startsWith(mark + "="));
+  return own === undefined ? null : own.slice(mark.length + 1);
 }
 
 // Windows tells no process' environment
-function marked(name: string): number[] {
+export function marked(name: string, mark = UNIT_MARK): number[] {
   if (process.platform === "win32") {
     return [];
   }
   if (process.platform === "darwin") {
-    const mark = UNIT_MARK + "=" + name;
-    return ps("-wwE", "-U", String(process.getuid?.()), "-o", "pid=,command=").map((line) => line.split(/\s+/)).filter((words) => words.includes(mark)).map((words) => Number(words[0]));
+    return ps("-wwE", "-U", String(process.getuid?.()), "-o", "pid=,command=").map((line) => line.split(/\s+/)).filter((words) => words.includes(mark + "=" + name)).map((words) => Number(words[0]));
   }
-  return running_pids().filter((pid) => mark_of(pid) === name);
+  return running_pids().filter((pid) => mark_of(pid, mark) === name);
+}
+
+// mark: the variable that names the command in its processes' environment
+export type Group = { root: string; cgroup?: string; mark?: string };
+
+export function group_pids(id: string, { root, cgroup, mark = COMMAND_MARK }: Group): number[] {
+  if (cgroup !== undefined) {
+    return cgroup_pids(cgroup);
+  }
+  return [...new Set([...marked(id, mark), ...(process_runs(root) ? tree(parseInt(root, 10)) : [])])];
+}
+
+export function words_of(pid: number): string[] {
+  return (read("/proc/" + pid + "/cmdline") ?? "").replace(/\0$/, "").split("\0").filter((word, i) => i > 0 || word !== "");
+}
+
+function tree(root: number): number[] {
+  const under = new Map<number, number[]>();
+  for (const pid of running_pids()) {
+    const stat = read("/proc/" + pid + "/stat");
+    const { state, parent } = stat === null ? { state: "Z", parent: 0 } : stat_read(stat);
+    if (state !== "Z") {
+      under.set(parent, [...(under.get(parent) ?? []), pid]);
+    }
+  }
+  const all = [root];
+  for (const pid of all) {
+    all.push(...(under.get(pid) ?? []));
+  }
+  return all;
+}
+
+export function cgroup_make(name: string): string | null {
+  const own = /^0::(.+)$/m.exec(read("/proc/self/cgroup") ?? "")?.[1];
+  const dir = own === undefined ? null : cgroup_dir(own);
+  if (dir === null) {
+    return null;
+  }
+  try {
+    fs.mkdirSync(path.join(dir, name));
+    return path.join(dir, name);
+  } catch {
+    return null;
+  }
+}
+
+export function cgroup_remove(dir: string): void {
+  try {
+    fs.rmdirSync(dir);
+  } catch {}
 }
 
 function signal_all(pids: number[], signal: "SIGTERM" | "SIGKILL"): void {

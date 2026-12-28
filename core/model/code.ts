@@ -20,6 +20,7 @@ import { MCP_VERSION } from "../devices/devices.ts";
 import { retold, type Driver, type End, type Io, type Launch } from "./driver.ts";
 import { err_why } from "../../lib/err.ts";
 import { get, list, rec, str } from "../../lib/json.ts";
+import { quoted } from "../../lib/shell.ts";
 import { Limit } from "./limit.ts";
 import { Loop } from "./loop.ts";
 import type { Spec } from "../../protocol/model.ts";
@@ -104,12 +105,14 @@ export namespace Code {
       return marked_content([...blocks.map((b) => b.text), text], blocks.length === 0 ? -1 : marked);
     });
 
+    const shell = io.commands.through === null ? {} : { CLAUDE_CODE_SHELL_PREFIX: commands_through(job.dir, io.commands.through) };
+
     const q = sdk.query({ prompt: box.read(), options: {
       cwd                        : folder,
       model                      : job.model === "" ? undefined : job.model,
       effort                     : job.effort === "" ? undefined : job.effort as Options["effort"],
       pathToClaudeCodeExecutable : ClaudeSub.bin(),
-      env                        : { ...env, ...CODE_ENV, CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS: "1", ...ttl, ...ClaudeSub.home(dir), PATH: [path.join(job.dir, BIN), env.PATH].filter((p) => p !== undefined).join(path.delimiter) },
+      env                        : { ...env, ...CODE_ENV, CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS: "1", ...shell, ...ttl, ...ClaudeSub.home(dir), PATH: [path.join(job.dir, BIN), env.PATH].filter((p) => p !== undefined).join(path.delimiter) },
       systemPrompt               : { type: "preset", preset: "claude_code", append: [job.system, job.own].filter((s) => s !== "").join("\n\n") },
       tools                      : { type: "preset", preset: "claude_code" },
       settingSources             : ["user", "project", "local"],
@@ -121,7 +124,9 @@ export namespace Code {
       resume                     : id === "" ? undefined : id,
       canUseTool                 : (_, input) => Promise.resolve({ behavior: "allow", updatedInput: input }),
       hooks                      : {
-        PostToolBatch : [{ hooks: [() => Promise.resolve(cut(watch, false))] }],
+        PreToolUse    : [{ hooks: [(input) => Promise.resolve(asked_of(input, io))] }],
+        PostToolUse   : [{ hooks: [(input) => Promise.resolve(answered(input, io))] }],
+        PostToolBatch : [{ hooks: [(input) => Promise.resolve(answered(input, io)), () => Promise.resolve(cut(watch, false))] }],
         SessionStart  : [{ hooks: [(input) => Promise.resolve(again(input, retold(job, io)))] }],
         ...(repo ? { WorktreeCreate: [{ hooks: [(input) => Promise.resolve(isolated(input, folder))] }] } : {}),
       },
@@ -199,6 +204,45 @@ export namespace Code {
 
   function again(input: HookInput, text: string): SyncHookJSONOutput {
     return input.hook_event_name === "SessionStart" && input.source === "compact" && text !== "" ? { hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: text } } : {};
+  }
+
+  // the program Claude Code starts each shell line with: its commands go
+  // through the holder's (Io's commands), and its hooks and MCP servers, which
+  // it starts so too, tell themselves by these variables and run as they are
+  function commands_through(dir: string, words: string[]): string {
+    const file = path.join(dir, BIN, "shell-line");
+    const text = [
+      "#!/bin/sh",
+      "unset CLAUDE_CODE_SHELL_PREFIX",
+      "case \"$AI_AGENT:$CLAUDE_PROJECT_DIR\" in *_agent:)",
+      // Bun reads the .env of the folder it starts in
+      "  cwd=$PWD; cd " + quoted(dir) + " && exec " + words.map(quoted).join(" ") + " \"$cwd\" \"$SHELL\" \"$1\"",
+      "esac",
+      "exec /bin/sh -c \"$1\"",
+      "",
+    ].join("\n");
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, text, { mode: 0o700 });
+    return file;
+  }
+
+  function asked_of(input: HookInput, io: Io): SyncHookJSONOutput {
+    const command = input.hook_event_name === "PreToolUse" ? str(get(input.tool_input, "command")) : undefined;
+    // (an MCP server's tool starts no shell of Claude Code's)
+    if (input.hook_event_name === "PreToolUse" && command !== undefined && !input.tool_name.startsWith("mcp__")) {
+      io.commands.asked({ id: input.tool_use_id, command, name: str(get(input.tool_input, "description")) });
+    }
+    return {};
+  }
+
+  function answered(input: HookInput, io: Io): SyncHookJSONOutput {
+    if (input.hook_event_name === "PostToolUse") {
+      io.commands.answered(input.tool_use_id);
+    }
+    if (input.hook_event_name === "PostToolBatch") {
+      input.tool_calls.forEach((call) => io.commands.over(call.tool_use_id));
+    }
+    return {};
   }
 
   // the worktree of a submon that Claude Code's Agent runs isolated

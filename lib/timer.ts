@@ -53,6 +53,8 @@ const FIELDS: Array<[number, number, string[]]> = [
 
 const DAYS: Record<string, number> = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
 
+const WEEK = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+
 const CLOCKS = new Map<string, Intl.DateTimeFormat>();
 
 function clock(zone: string): Intl.DateTimeFormat | null {
@@ -330,6 +332,25 @@ export function timer_when(t: Timer): string {
   const next = wall_show(Date.parse(t.at), t.zone) + " " + t.zone;
   const when = t.cron === null ? (timer_owes(t) ? "once, due " + next : "once, " + next) : "cron " + t.cron + ", next " + next;
   return when + timer_runs(t);
+}
+
+export function timer_every({ cron, zone }: Timer): string {
+  if (cron === null) {
+    return "once";
+  }
+  const [minute, hour, day, month, week] = cron.split(/\s+/);
+  const at = (field: string) => /^\d+$/.test(field);
+  const every = /^\*(?:\/(\d+))?$/.exec(minute);
+  const weekday = Object.keys(DAYS).findIndex((name, i) => week === String(i) || week.toLowerCase() === name.toLowerCase());
+  if (day === "*" && month === "*") {
+    if (at(minute) && at(hour) && (week === "*" || week === "1-5" || weekday !== -1)) {
+      return "every " + (week === "*" ? "day" : week === "1-5" ? "weekday" : WEEK[weekday]);
+    }
+    if (hour === "*" && week === "*" && (at(minute) || every !== null)) {
+      return every === null ? "every hour" : every[1] === undefined || every[1] === "1" ? "every minute" : "every " + every[1] + " minutes";
+    }
+  }
+  return "cron " + cron + ", " + zone;
 }
 
 export function timer_runs(t: Timer): string {

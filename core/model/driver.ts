@@ -5,6 +5,7 @@
 // done. The holder keeps the rest: the socket to the server, what was told
 // and not acked, the log. Model picks a launch's driver.
 import { z } from "zod";
+import type { Within } from "../commands/commands.ts";
 import type { Out, Spec } from "../../protocol/model.ts";
 import type { Calling, Ev } from "../../protocol/hold.ts";
 
@@ -41,6 +42,7 @@ export const LAUNCH = z.object({
   write   : z.boolean(),
   web     : z.number(),
   dropped : z.array(z.string()).default([]),
+  whose   : z.object({ mon: z.string(), submon: z.string() }).optional(),
 });
 export type Launch = z.infer<typeof LAUNCH> & { dir: string; tools: Spec[] };
 
@@ -57,6 +59,7 @@ export type Io = {
   inbox   : Inbox;
   call    : (call: Calling) => Promise<Out>;
   context : () => string;
+  commands: Within;
 };
 
 // what a run is told again once its provider compacted its context, whose

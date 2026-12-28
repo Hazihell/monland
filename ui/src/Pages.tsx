@@ -1,9 +1,10 @@
-import { GearSixIcon, HandPalmIcon, PlusIcon, PushPinIcon, PushPinSlashIcon } from "@phosphor-icons/react";
+import { DesktopIcon, GearSixIcon, HandPalmIcon, PlayIcon, PlusIcon, PushPinIcon, PushPinSlashIcon } from "@phosphor-icons/react";
 import { Link, useLocation } from "@tanstack/react-router";
 import { cn } from "cn";
 import { useEffect, useState, type ReactNode } from "react";
 import type { Pin, SubmonRow } from "../../protocol/app.ts";
 import type * as App from "../../protocol/app.ts";
+import { figures } from "../../lib/figures.ts";
 import type { MonId } from "../../lib/ids.ts";
 import { Blank } from "./Blank.tsx";
 import { api } from "./api.ts";
@@ -17,8 +18,10 @@ import {
 } from "./kit/kit.ts";
 import { MOODS, mood_of, show, useMonland, submon_mood, submons_said } from "./monland.ts";
 import { Minis, type Mini } from "./Minis.tsx";
+import { Commands } from "./Running.tsx";
+import { useComputer } from "./running.ts";
 import { submon_seed } from "./Submons.tsx";
-import { Context, Heading, RunList, Todos, useContext } from "./Panel.tsx";
+import { Context, Heading, Todos, useContext, useGoing } from "./Panel.tsx";
 
 // what makes a count's badge, keyed by the count, pop in once it changed in
 // sight: not as a page first draws it, nor as the same badge starts counting
@@ -47,6 +50,7 @@ function MonItem({ m, side }: { m: App.MonRow; side: boolean }): ReactNode {
   const said = m.last === "" ? m.about : m.last;
   const pop = usePop(m.unread);
   const submons = m.submons ?? [];
+  const going = useGoing(m.id);
   return (
     <Item size="xs" className={cn("col-span-full mx-1.5 grid min-h-20 w-auto grid-cols-subgrid gap-x-3 py-1.25 pe-3.75 aria-[current=page]:bg-muted active:bg-muted", side ? "ps-2.25" : "ps-2")} render={<Link to="/m/$mon" params={{ mon: m.id }} />}>
       <ItemMedia className="group-has-data-[slot=item-description]/item:translate-y-0 group-has-data-[slot=item-description]/item:self-center"><Face picture={m.picture} id={m.id} mood={mood} size={side ? 56 : 68} /></ItemMedia>
@@ -54,6 +58,7 @@ function MonItem({ m, side }: { m: App.MonRow; side: boolean }): ReactNode {
         <ItemTitle className="col-span-full line-clamp-none flex w-auto min-w-0 items-center gap-2"><b className="truncate font-heading text-xl/[1.15] font-bold tracking-[-0.015em]">{m.name}</b><Minis items={minis_of(submons)} label={submons_said(submons)} /></ItemTitle>
         <ItemDescription className="line-clamp-1 wrap-anywhere">{MOODS[mood] === "" ? null : <span className="sr-only">{MOODS[mood] + ". "}</span>}{said}</ItemDescription>
         <span className="flex items-center gap-2.5">
+          {side && going > 0 ? <Badge variant="ghost" className="px-0 text-sm text-muted-foreground tabular-nums [&>svg]:size-4!" aria-label={going + " at work"}><PlayIcon />{going}</Badge> : null}
           {m.waiting.length > 0 ? <Badge variant="ghost" className="px-0 text-sm text-act-ink tabular-nums [&>svg]:size-4!" aria-label={m.waiting.length + " waiting on you"}><HandPalmIcon />{m.waiting.length}</Badge> : null}
           {m.unread > 0 ? <Badge key={m.unread} className={cn(COUNT, pop)} aria-label={m.unread + " unread"}>{m.unread > 99 ? "99+" : m.unread}</Badge> : null}
         </span>
@@ -78,6 +83,19 @@ function Waits({ side }: { side: boolean }): ReactNode {
   );
 }
 
+function Computer({ side }: { side: boolean }): ReactNode {
+  const now = useComputer();
+  const { cpu, temp } = figures(now ?? { temp: null, cpu: null, memory: null, disk: null });
+  const on = useLocation().pathname.startsWith("/pc");
+  return (
+    <Item size="xs" className={cn("mx-[calc(var(--gut,0px)+0.375rem)] mb-1 w-auto flex-nowrap gap-3 pe-3.75 text-base font-semibold aria-[current=page]:bg-muted active:bg-muted", side ? "ps-2.25" : "ps-2")} render={<Link to="/pc" aria-current={on ? "page" : undefined} />}>
+      <ItemMedia className={side ? "w-14" : "w-17"}><DesktopIcon size={22} /></ItemMedia>
+      This PC
+      <span className="ms-auto text-sm font-normal text-muted-foreground tabular-nums"><Dots parts={[cpu === null ? null : cpu.n + (side ? "%" : "% CPU"), temp === null ? null : <span className={temp.hot ? "text-destructive" : undefined}>{temp.n + " °C"}</span>]} /></span>
+    </Item>
+  );
+}
+
 const PLACE = cn(buttonVariants({ variant: "outline", size: "icon-lg" }), "aria-[current=page]:bg-act/16 aria-[current=page]:text-act-ink");
 
 // the home screen: every mon with what it does now and its last words;
@@ -92,6 +110,7 @@ export function Mons({ side = false }: { side?: boolean }): ReactNode {
         <Link to="/settings" className={PLACE} aria-label="Monland's settings"><GearSixIcon className="size-5" /></Link>
       </header>
       <Waits side={side} />
+      <Computer side={side} />
       <div className="scroll grid grid-cols-[auto_minmax(0,1fr)_auto] content-start gap-x-3">
         {team.map((m) => <MonItem key={m.id} m={m} side={side} />)}
       </div>
@@ -111,20 +130,22 @@ export function useHold(mon: string): void {
   }, [mon]);
 }
 
-// what goes on for one mon without the owner: its submons, background
-// jobs and timers
 export function Running({ mon }: { mon: string }): ReactNode {
   const name = useMonland((s) => s.team.find((m) => m.id === mon)?.name ?? "");
   useHold(mon);
   return (
-    <section className="page">
-      <header className="head">
-        <Back to={"/m/" + mon} label="Back to the chat" />
-        <h1>Running</h1>
-      </header>
-      {name === "" ? null : <Lede>{name}'s submons, background jobs and timers.</Lede>}
-      <div className="scroll"><RunList mon={mon} /></div>
-    </section>
+    <Commands
+      mon={mon}
+      head={(
+        <>
+          <header className="head">
+            <Back to={"/m/" + mon} label="Back to the chat" />
+            <h1>Running</h1>
+          </header>
+          {name === "" ? null : <Lede>What {name} has going, its submons too.</Lede>}
+        </>
+      )}
+    />
   );
 }
 
