@@ -131,20 +131,24 @@ export function refusing(env: Record<string, string | undefined>): Record<string
   const own = { ...env };
   stop_refusing(own);
   const dir = path.join(DATA_DIR, REFUSING_DIR);
+  const login = path.join(dir, ".login");
   const refusals = Object.entries(READS).map(([tool, reads]) => [tool, refusal(tool, started(tool, reads))]);
   if (Bun.which("sudo", { PATH: own.PATH }) !== null) {
     refusals.push(["sudo", refusal("sudo", SUDO)]);
   }
   for (const [tool, text] of refusals) {
-    const file = path.join(dir, tool);
-    if (!fs.existsSync(file) || fs.readFileSync(file, "utf8") !== text) {
-      fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-      write_whole(file, text, 0o700);
-    }
-    // (a login shell sets PATH anew: bash still finds the function)
-    own["BASH_FUNC_" + tool + "%%"] = "() { " + quoted(file) + " \"$@\"; }";
+    write_changed(path.join(dir, tool), text, 0o700);
   }
-  return { ...own, PATH: dir + path.delimiter + own.PATH };
+  // (a login shell sets PATH anew, and bash reads this file after that)
+  write_changed(login, "case :$PATH: in *:" + quoted(dir) + ":*) ;; *) PATH=" + quoted(dir) + ":$PATH;; esac\n", 0o600);
+  return { ...own, PATH: dir + path.delimiter + own.PATH, BASH_ENV: own.BASH_ENV ?? login };
+}
+
+function write_changed(file: string, text: string, mode: number): void {
+  if (tried(() => fs.readFileSync(file, "utf8")) !== text) {
+    fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+    write_whole(file, text, mode);
+  }
 }
 
 function started(tool: string, reads: string): string {

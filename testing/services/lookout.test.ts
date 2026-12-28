@@ -178,12 +178,16 @@ test("where there is no systemd, cron or Docker nothing is listed and nothing fa
   process.env.PATH = PATH;
 });
 
-const run = (command: string) => {
-  const { exitCode, stdout, stderr } = Bun.spawnSync(["bash", "-c", command], { env: refusing(process.env), stdout: "pipe", stderr: "pipe" });
+const home = path.join(DIR, "home");
+fs.mkdirSync(path.join(home, "bin"), { recursive: true });
+fs.writeFileSync(path.join(home, ".bash_profile"), "PATH='" + pc.bin + "':/usr/bin:/bin\n");
+
+const run = (command: string, env: Record<string, string | undefined> = process.env) => {
+  const { exitCode, stdout, stderr } = Bun.spawnSync(["bash", "-c", command], { env: refusing({ ...env, HOME: home }), stdout: "pipe", stderr: "pipe" });
   return { exitCode, said: stdout.toString() + stderr.toString() };
 };
 
-const STARTS = ["sudo crontab x", "sudo -n -u root at now", "sudo -nuroot -- at now", "sudo --user root crontab x", "sudo --user=root A=b systemd-run x", "crontab -uana x", "at -f x now", "PATH=/usr/bin:/bin; systemd-run x", "PATH=/usr/bin:/bin; sudo crontab x"];
+const STARTS = ["sudo crontab x", "sudo -n -u root at now", "sudo -nuroot -- at now", "sudo --user root crontab x", "sudo --user=root A=b systemd-run x", "crontab -uana x", "at -f x now", "bash -lc 'systemd-run x'", "bash -lc 'sudo crontab x'"];
 
 test.each(STARTS)("%p is refused", (command) => {
   const before = pc.read("calls");
@@ -196,4 +200,14 @@ test.each(STARTS)("%p is refused", (command) => {
 test.each(["crontab -l", "crontab -u ana -l", "at -c 4", "systemd-run --version", "systemd-run --user --version", "docker ps", "sudo systemctl --user show -p UnitPath", "sudo printf 'a  b'", "sudo --user"])("%p goes through", (command) => {
   expect(run(command).said).not.toContain("Refused");
   expect(pc.read("calls").trim().split("\n").at(-1)).toBe(command.replace(/^sudo (?!--user$|printf)/, "").replaceAll("'", ""));
+});
+
+test("$! of a script's sudo in the background is what it runs", () => {
+  const script = path.join(home, "script");
+  fs.writeFileSync(script, "sudo sleep 30 &\nsleep 0.3\nps -o comm= -p $!\nkill $!\n");
+  expect(run("bash '" + script + "'").said.trim()).toBe("sleep");
+});
+
+test("bash in POSIX mode says nothing new", () => {
+  expect(run("bash --posix -c 'echo hi'").said).toBe("hi\n");
 });

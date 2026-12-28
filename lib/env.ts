@@ -85,10 +85,8 @@ export function stop_refusing(env: Record<string, string | undefined>): void {
   if (env.PATH !== undefined) {
     env.PATH = env.PATH.split(path.delimiter).filter((dir) => path.basename(dir) !== REFUSING_DIR).join(path.delimiter);
   }
-  for (const name of Object.keys(env)) {
-    if (name.startsWith("BASH_FUNC_") && env[name]?.includes("/" + REFUSING_DIR + "/") === true) {
-      delete env[name];
-    }
+  if (env.BASH_ENV?.includes("/" + REFUSING_DIR + "/") === true) {
+    delete env.BASH_ENV;
   }
 }
 
