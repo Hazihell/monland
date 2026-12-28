@@ -149,6 +149,9 @@ function TeamList({ page, rows, open, on, again }: { page: RunningPage; rows: Ro
   if (shown.some((id) => !seen.has(id))) {
     setSeen(new Set([...seen, ...shown]));
   }
+  if (team.length === 0) {
+    return <Spinner className="mx-5.5 my-2 text-muted-foreground" />;
+  }
   const parts = page.shares === null ? [] : parts_of(page.shares, new Map(team.map((m) => [m.id, m.name])), seen);
   const ended = page.ended.filter((row) => !rows.some((x) => x.id === row.id));
   const row_of = (row: Row) => <CommandRow key={row.id} row={row} now={now} mine={false} open={open} on={row.id === on} again={again} />;

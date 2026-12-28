@@ -127,6 +127,22 @@ test.concurrent("no row moves while the page is open: one that ends stays in its
   await k.kill();
 });
 
+test.concurrent("rows that come before the team wait for it: none is shown as of a deleted mon meanwhile", async () => {
+  const k = await Monland.up();
+  const { check, server } = rows(...await two(k));
+  const page = await open(k, PHONE, "/pc", async (p) => {
+    await listed(p, { running: [server, check] });
+    await p.addInitScript(() => {
+      const soon = requestAnimationFrame.bind(window);
+      window.requestAnimationFrame = (draw) => (performance.now() > 1500 ? soon(draw) : Number(setTimeout(() => soon(draw), 1500)));
+      new MutationObserver(() => document.body.innerText.includes("Of a deleted mon") && localStorage.setItem("wrong", "1")).observe(document, { childList: true, subtree: true });
+    });
+  });
+  await page.getByRole("link", { name: "Full check" }).waitFor();
+  expect(await page.evaluate(() => localStorage.getItem("wrong"))).toBeNull();
+  await k.kill();
+});
+
 test.concurrent("a command of a deleted mon is listed too; red is only what failed or was cut and a number that is too high; the bar's parts add up to the CPU's number", async () => {
   const k = await Monland.up();
   const [ki, ola] = await two(k);
