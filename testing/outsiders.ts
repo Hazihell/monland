@@ -32,7 +32,7 @@ grep -v "^$1	" "$HERE/jobs" > "$HERE/jobs.new"; mv "$HERE/jobs.new" "$HERE/jobs"
 [ "$1" != -n ] || shift
 exec "$@"`,
   "dpkg-query": `
-[ "$2" = /etc/cron.d/a-package ]`,
+case "$2" in /etc/cron.d/a-package|*/packaged.service) ;; *) exit 1 ;; esac`,
   podman: `
 [ "$1" != ps ] || cat "$HERE/pods"`,
   docker: `

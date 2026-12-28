@@ -292,7 +292,8 @@ async function units(scope: Scope, is_theirs: Theirs): Promise<Found[]> {
   const all = got.out.split("\n\n").map(unit_of).filter((u) => runs(u) && !own.includes("/" + u.Id) && !COMPUTERS_FILE.test(u.FragmentPath) && !words(u.Names).some(not_outside) && (!u.Id.endsWith(".scope") || of_a_command(u)));
   const timers = (u: Unit) => words(u.TriggeredBy).filter((name) => files.has(name));
   const alone = all.filter((u) => !timers(u).some((name) => theirs(name) || all.some((t) => t.Id === name)));
-  return alone.map((u) => ({
+  const packaged = await Promise.all(alone.map((u) => a_packages_unit(u.FragmentPath)));
+  return alone.filter((_, i) => !packaged[i]).map((u) => ({
     id        : id(u.Id),
     kind      : u.Id.endsWith(".timer") ? "timer" : "service",
     name      : u.Id,
@@ -300,6 +301,19 @@ async function units(scope: Scope, is_theirs: Theirs): Promise<Found[]> {
     installed : installed(u.Id),
     stop      : () => stop_unit(scope, u, all.filter((x) => words(x.TriggeredBy).join() === u.Id).map((x) => x.Id)),
   }));
+}
+
+const PACKAGED = new Map<string, Promise<boolean>>();
+
+function a_packages_unit(file: string): Promise<boolean> {
+  const real = tried(() => fs.realpathSync(file));
+  if (real === null || real.startsWith("/run/")) {
+    return Promise.resolve(false);
+  }
+  const key = real + " " + fs.statSync(real).ctimeMs;
+  const got = PACKAGED.get(key) ?? a_packages(real);
+  PACKAGED.set(key, got);
+  return got;
 }
 
 // (systemd quotes a word that has a space or a backslash in it)

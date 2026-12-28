@@ -103,6 +103,16 @@ test("Stop of an at job leaves a later one that has its number", async () => {
   expect(await listed()).toEqual([]);
 });
 
+test("a package's unit isn't listed, one the user or a command edited since is", async () => {
+  const file = path.join(pc.dir, "--system/config/packaged.service");
+  pc.unit("packaged.service", { scope: "--system" });
+  fs.utimesSync(file, 1e9, 1e9);
+  expect(await listed()).toEqual([]);
+  fs.appendFileSync(file, "[Service]\n");
+  expect(await names()).toEqual(["packaged.service"]);
+  expect(await ask({ $: "stop", id: "system packaged.service" })).toBeNull();
+});
+
 test("Stop of anything that isn't listed ends nothing: Monland's, the computer's own, the user's", async () => {
   const before = [pc.up(), pc.read("crontab"), pc.read("containers")];
   for (const id of ["user monland-serve.service", "user monland-hold-ab12-1.service", "user app-editor@autostart.service", "user linked.service", "user vpn.service", "cron 0 3 * * * caf\ufffd", "docker shop-db"]) {
