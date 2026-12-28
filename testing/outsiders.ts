@@ -9,7 +9,7 @@ const FAKES = {
   systemctl: `
 cd "$HERE/$1"; shift
 case "$1 $3" in
-  "show UnitPath") echo "$PWD/config $PWD/run/systemd/generator" ;;
+  "show UnitPath") echo "\\"$PWD/config\\" \\"$PWD/run/systemd/generator\\"" ;;
   show*) shift 4
     for name; do [ -f "up/$name" ] && cat "up/$name" && echo; done ;;
   stop*) shift; for name; do rm -f "up/$name"; done ;;
@@ -28,6 +28,8 @@ esac`,
 exec "$@"`,
   "dpkg-query": `
 [ "$2" = /etc/cron.d/a-package ]`,
+  podman: `
+[ "$1" != ps ] || cat "$HERE/pods"`,
   docker: `
 case "$1" in
   ps) cat "$HERE/containers" ;;
@@ -35,15 +37,17 @@ case "$1" in
 esac`,
 };
 
+const as_word = (text: string) => (/[ \\]/.test(text) ? '"' + text.replaceAll("\\", "\\\\") + '"' : text);
+
 export class Outsiders {
-  readonly dir = fs.mkdtempSync(path.join(os.tmpdir(), "outsiders-josé-"));
+  readonly dir = fs.mkdtempSync(path.join(os.tmpdir(), "outsiders josé-"));
   readonly bin = path.join(this.dir, "bin");
 
   constructor() {
     ["bin", ...["--user", "--system"].flatMap((scope) => ["up", "config", "run/systemd/generator"].map((name) => path.join(scope, name)))].forEach((name) => fs.mkdirSync(path.join(this.dir, name), { recursive: true }));
-    ["crontab", "containers", "calls", "disabled"].forEach((name) => fs.writeFileSync(path.join(this.dir, name), ""));
+    ["crontab", "containers", "pods", "calls", "disabled"].forEach((name) => fs.writeFileSync(path.join(this.dir, name), ""));
     for (const [name, script] of Object.entries(FAKES)) {
-      const text = "#!/bin/sh\nHERE=" + this.dir + "\necho \"" + name + " $*\" >> $HERE/calls" + script + "\n";
+      const text = "#!/bin/sh\nHERE='" + this.dir + "'" + "\necho \"" + name + " $*\" >> \"$HERE/calls\"" + script + "\n";
       fs.writeFileSync(path.join(this.bin, name), text, { mode: 0o755 });
     }
   }
@@ -57,7 +61,7 @@ export class Outsiders {
       fs.writeFileSync(file + ".conf", drop_in);
     }
     const [active, sub] = state === "running" && name.endsWith(".timer") ? ["active", "waiting"] : state === "running" ? ["active", "running"] : ["active", state];
-    fs.writeFileSync(path.join(this.dir, scope, "up", name), ["Id=" + id, "Names=" + id + " " + name, "ActiveState=" + active, "SubState=" + sub, "UnitFileState=" + (enabled ? "enabled" : "static"), "TriggeredBy=" + by, "FragmentPath=" + file, "DropInPaths=" + (drop_in === undefined ? "" : file + ".conf"), "ControlGroup=", "InactiveExitTimestamp=Mon 2026-12-28 14:02:00 UTC"].join("\n") + "\n");
+    fs.writeFileSync(path.join(this.dir, scope, "up", name), ["Id=" + id, "Names=" + [id, name].map(as_word).join(" "), "ActiveState=" + active, "SubState=" + sub, "UnitFileState=" + (enabled ? "enabled" : "static"), "TriggeredBy=" + as_word(by), "FragmentPath=" + file, "DropInPaths=" + (drop_in === undefined ? "" : as_word(file + ".conf")), "ControlGroup=", "InactiveExitTimestamp=Mon 2026-12-28 14:02:00 UTC"].join("\n") + "\n");
   }
 
   file(name: string): void {

@@ -48,13 +48,13 @@ test("a service, a timer, a cron line and a container started since are listed, 
   pc.unit("once.service", { state: "exited" });
   pc.unit("app-preview.service");
   pc.unit("sync.service");
-  pc.unit("nightly.timer");
-  pc.unit("nightly.service", { by: "nightly.timer" });
+  pc.unit("nightly\\x2dsync.timer");
+  pc.unit("nightly\\x2dsync.service", { by: "nightly\\x2dsync.timer" });
   pc.cron("*/5 * * * * curl example.com");
   pc.container("bbb1", "web", NOW);
 
   const rows = await listed();
-  expect(rows.map((r) => [r.kind, r.name]).sort()).toEqual([["container", "web"], ["cron", "*/5 * * * * curl example.com"], ["service", "app-preview.service"], ["service", "sync.service"], ["timer", "nightly.timer"]]);
+  expect(rows.map((r) => [r.kind, r.name]).sort()).toEqual([["container", "web"], ["cron", "*/5 * * * * curl example.com"], ["service", "app-preview.service"], ["service", "sync.service"], ["timer", "nightly\\x2dsync.timer"]]);
   expect(rows.find((r) => r.name === "sync.service")?.since).toBe(Date.UTC(2026, 11, 28, 14, 2));
 });
 
@@ -67,8 +67,8 @@ test("Stop ends that thing alone: a service, one that starts with the computer n
   expect(await ask({ $: "stop", id: await id("sync.service") })).toBeNull();
   expect(await ask({ $: "stop", id: await id("boots.service") })).toBeNull();
   expect(pc.read("disabled")).toBe("--quiet\n--\nboots.service\n");
-  expect(await ask({ $: "stop", id: await id("nightly.timer") })).toBeNull();
-  expect(before.filter((name) => !pc.up().includes(name))).toEqual(["app-preview.service", "boots.service", "nightly.service", "nightly.timer", "sync.service"]);
+  expect(await ask({ $: "stop", id: await id("nightly\\x2dsync.timer") })).toBeNull();
+  expect(before.filter((name) => !pc.up().includes(name))).toEqual(["app-preview.service", "boots.service", "nightly\\x2dsync.service", "nightly\\x2dsync.timer", "sync.service"]);
 
   expect(await ask({ $: "stop", id: await id("*/5 * * * * curl example.com") })).toBeNull();
   expect(pc.read("crontab")).toMatch(/^MAILTO=ana\n# backups\n0 3 \* \* \* caf\xe9\n# stopped in Monland \d{4}-\d\d-\d\d: \*\/5 \* \* \* \* curl example\.com\n$/);
@@ -81,7 +81,7 @@ test("Stop ends that thing alone: a service, one that starts with the computer n
 
 test("Stop of anything that isn't listed ends nothing: Monland's, the computer's own, the user's", async () => {
   const before = [pc.up(), pc.read("crontab"), pc.read("containers")];
-  for (const id of ["user monland-serve.service", "user monland-hold-ab12-1.service", "user app-editor@autostart.service", "user linked.service", "user vpn.service", "cron 0 3 * * * caf\ufffd", "container shop-db"]) {
+  for (const id of ["user monland-serve.service", "user monland-hold-ab12-1.service", "user app-editor@autostart.service", "user linked.service", "user vpn.service", "cron 0 3 * * * caf\ufffd", "docker shop-db"]) {
     expect(await ask({ $: "stop", id })).toBe("It no longer runs.");
   }
   expect([pc.up(), pc.read("crontab"), pc.read("containers")]).toEqual(before);
@@ -132,17 +132,28 @@ test("a crontab that couldn't be read once is read again, and a Stop meanwhile c
   expect(await ask({ $: "stop", id: "cron 7 7 * * * later" })).toBeNull();
 });
 
-test("a line in /etc/cron.d is listed and becomes a comment, unless a package put its file there", async () => {
+test("a line in /etc/cron.d is listed and becomes a comment, and none of a package's file that wasn't edited", async () => {
   if (!fs.existsSync("/etc/cron.d")) {
     return;
   }
   fs.writeFileSync("/etc/cron.d/a-package", "1 1 * * * root packaged\n");
+  fs.utimesSync("/etc/cron.d/a-package", 1e9, 1e9);
   fs.writeFileSync("/etc/cron.d/hidden", "MAILTO=ana\n2 2 * * * root hidden\n");
   expect(await listed()).toMatchObject([{ kind: "cron", name: "2 2 * * * root hidden" }]);
   expect(await ask({ $: "stop", id: "cron /etc/cron.d/hidden 2 2 * * * root hidden" })).toBeNull();
   expect(fs.readFileSync("/etc/cron.d/hidden", "utf8")).toMatch(/^MAILTO=ana\n# stopped in Monland \S+: 2 2 \* \* \* root hidden\n$/);
   expect(await listed()).toEqual([]);
+  fs.appendFileSync("/etc/cron.d/a-package", "3 3 * * * root added\n");
+  expect(await names()).toContain("3 3 * * * root added");
   fs.rmSync("/etc/cron.d/a-package");
+});
+
+test("containers of Docker and of Podman with one name are two, and one both list is one", async () => {
+  pc.container("ccc1", "same", NOW);
+  fs.writeFileSync(path.join(pc.dir, "pods"), "ddd1\tsame\t" + NOW + "\nccc1\tsame\t" + NOW + "\n");
+  expect((await listed()).map((r) => r.id).sort()).toEqual(["docker same", "podman same"]);
+  fs.writeFileSync(path.join(pc.dir, "pods"), "");
+  expect(await ask({ $: "stop", id: "docker same" })).toBeNull();
 });
 
 test("a crontab that didn't change isn't read again", async () => {
@@ -182,7 +193,7 @@ test.each(STARTS)("%p is refused", (command) => {
   expect(pc.read("calls")).toBe(before);
 });
 
-test.each(["crontab -l", "crontab -u ana -l", "at -c 4", "systemd-run --version", "docker ps", "sudo systemctl --user show -p UnitPath", "sudo printf 'a  b'", "sudo --user"])("%p goes through", (command) => {
+test.each(["crontab -l", "crontab -u ana -l", "at -c 4", "systemd-run --version", "systemd-run --user --version", "docker ps", "sudo systemctl --user show -p UnitPath", "sudo printf 'a  b'", "sudo --user"])("%p goes through", (command) => {
   expect(run(command).said).not.toContain("Refused");
   expect(pc.read("calls").trim().split("\n").at(-1)).toBe(command.replace(/^sudo (?!--user$|printf)/, "").replaceAll("'", ""));
 });

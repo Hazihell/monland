@@ -21,7 +21,7 @@ const out = (t: string) => {
 };
 
 function command(t: string): string {
-  const calls = ["systemd-run --user " + t, "echo '* * * * * " + t + "' | crontab -", "crontab " + t, "at now " + t, "sudo -n -u root crontab " + t, "sudo crontab -l " + t, "crontab -l " + t, pc.bin + "/at full " + t];
+  const calls = ["systemd-run --user " + t, "echo '* * * * * " + t + "' | crontab -", "crontab " + t, "at now " + t, "sudo -n -u root crontab " + t, "sudo crontab -l " + t, "crontab -l " + t, "'" + pc.bin + "/at' full " + t];
   return "{ " + calls.map((call) => call + "; echo \"exit $?\"").join("; ") + "; echo over; } > " + path.join(OUT, t) + " 2>&1";
 }
 
