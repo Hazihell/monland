@@ -117,7 +117,7 @@ export function running(part: Part): string | null {
 export function served(part: Part): void {
   SERVED = part;
   if (!WIN && !MAC) {
-    linux_renew(part);
+    linux_upgrade_earlier_unit(part);
   }
 }
 
@@ -203,9 +203,7 @@ async function linux_start(part: Part, args: string[], env: Record<string, strin
   }
 }
 
-// a unit an earlier version wrote, which stayed off after a polite kill or
-// five ends in five minutes, brought up to date
-function linux_renew(part: Part): void {
+function linux_upgrade_earlier_unit(part: Part): void {
   const file = unit(part);
   const was = read(file);
   const now = was?.replace("StartLimitIntervalSec=300\nStartLimitBurst=5\n", "StartLimitIntervalSec=0\n").replace("Restart=on-failure\n", "Restart=always\n");
@@ -479,7 +477,7 @@ export async function supervise(part: Part, args: string[]): Promise<never> {
   if (read(file)?.startsWith(process.pid + " ")) {
     fs.rmSync(file, { force: true });
   }
-  // launchd starts a job again unless it exits with 0
+  // the plist's SuccessfulExit: launchd starts it again only after an exit that isn't 0
   process.exit(WIN ? 0 : code || 1);
 }
 

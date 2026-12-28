@@ -8,17 +8,14 @@ import { until } from "../../lib/wait.ts";
 const CLI = path.resolve(import.meta.dir, "../../ops/cli.ts");
 const CONFIG = path.join(DIR, "config");
 const UNIT = path.join(CONFIG, "systemd/user/monland-serve.service");
-const BIN = fs.mkdtempSync(path.join(os.tmpdir(), "systemd-"));
-const CALLS = path.join(BIN, "calls");
+const FAKE_SYSTEMD = fs.mkdtempSync(path.join(os.tmpdir(), "systemd-"));
+const CALLS = path.join(FAKE_SYSTEMD, "calls");
 
-// a user's systemd, faked: it logs how it's called, and a unit it restarts
-// is up at once
 fs.mkdirSync(path.join(DIR, "logs"), { recursive: true });
-fs.writeFileSync(path.join(BIN, "systemctl"), "#!/bin/sh\necho \"$*\" >> " + CALLS + "\n[ \"$2\" = restart ] && echo \"" + process.pid + " 1\" > " + DIR + "/logs/serve.up\nexit 0\n", { mode: 0o755 });
-process.env.PATH = BIN + ":" + process.env.PATH;
+fs.writeFileSync(path.join(FAKE_SYSTEMD, "systemctl"), "#!/bin/sh\necho \"$*\" >> " + CALLS + "\n[ \"$2\" = restart ] && echo \"" + process.pid + " 1\" > " + DIR + "/logs/serve.up\nexit 0\n", { mode: 0o755 });
+process.env.PATH = FAKE_SYSTEMD + ":" + process.env.PATH;
 process.env.XDG_CONFIG_HOME = CONFIG;
 
-// once its folders are set, which it reads as it loads
 const { served } = await import("../../core/service/service.ts");
 
 function section(unit: string, name: string): string[] {
@@ -57,7 +54,6 @@ test("a unit Monland didn't make is left as it is", () => {
   expect(runs_with(theirs)).toEqual({ unit: theirs, calls: "" });
 });
 
-// launchd starts a job again after an exit that isn't 0
 for (const [whom, who] of [["the server", 1], ["its supervisor", 0]] as const) {
   test("a polite kill of " + whom + " is no successful exit to launchd, so it starts it again", async () => {
     const [up, pids] = ["up", "pid"].map((end) => path.join(DIR, "logs/serve." + end));
