@@ -4,9 +4,11 @@ type Target = { targetId: string; type: string; title: string; url: string; open
 
 export type Cookie = { name: string; value: string; domain: string; path: string; expires: number; httpOnly: boolean; secure: boolean; session: boolean; sameSite?: string; partitionKey?: unknown };
 
+export type Described = { backendNodeId: number; frameId?: string; children?: Described[]; shadowRoots?: Described[]; shadowRootType?: string };
+
 type Results = {
   "DOM.getFrameOwner": { backendNodeId: number };
-  "DOM.describeNode": { node: { backendNodeId: number; frameId?: string } };
+  "DOM.describeNode": { node: Described };
   "DOM.getBoxModel": { model: { content: number[]; border: number[]; width: number; height: number } };
   "DOM.getNodeForLocation": { backendNodeId: number; frameId: string };
   "DOM.resolveNode": { object: { objectId: string } };

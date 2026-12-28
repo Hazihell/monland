@@ -1,10 +1,10 @@
-import { Gone } from "./cdp.ts";
+import { Gone, type Described } from "./cdp.ts";
 import { frames_of, inside, send, top_of, type Frame, type Tab } from "./tabs.ts";
-import { WORLD, type Point, type World } from "./world.ts";
+import { WORLD, type Point, type Tapped, type World } from "./world.ts";
 
 type Scaled = Point & { scale: number };
 
-export type Aim = { frame: Frame; base: Scaled; at: Point };
+export type Aim = { frame: Frame; base: Scaled; at: Point; at_on_page: Point | undefined; tapped: Tapped | undefined };
 
 export type Gesture = "tap" | "drag" | "scroll";
 
@@ -25,7 +25,8 @@ const out_of = (from: Scaled, { x, y }: Point): Point => ({ x: from.x + x * from
 const into = (to: Scaled, { x, y }: Point): Point => ({ x: (x - to.x) / to.scale, y: (y - to.y) / to.scale });
 
 type Child = { frame: Frame | undefined; box: Scaled; bent: boolean };
-type NowAt = (frame: Frame, at: Point) => Promise<(Point & { frame: boolean }) | null>;
+type Now = Point & { frame: boolean; on_page?: Point; tapped?: Tapped };
+type NowAt = (frame: Frame, at: Point) => Promise<Now | null>;
 
 export async function aimed(tab: Tab, at: Point, to: Gesture, now_at: NowAt): Promise<Aim | null> {
   let [frame, own, base] = [top_of(tab), WHOLE, WHOLE];
@@ -34,9 +35,9 @@ export async function aimed(tab: Tab, at: Point, to: Gesture, now_at: NowAt): Pr
     if (found === null) {
       return null;
     }
-    const { here, child } = found;
+    const { here, now: { on_page, tapped }, child } = found;
     if (child === null) {
-      return { frame, base, at: out_of(base, here) };
+      return { frame, base, at: out_of(base, here), at_on_page: own === WHOLE ? on_page : undefined, tapped };
     }
     if (child.bent && to !== "scroll") {
       return null;
@@ -48,15 +49,15 @@ export async function aimed(tab: Tab, at: Point, to: Gesture, now_at: NowAt): Pr
   return null;
 }
 
-async function found_in(tab: Tab, frame: Frame, own: Scaled, at: Point, now_at: NowAt): Promise<{ here: Point; child: Child | null } | null> {
+async function found_in(tab: Tab, frame: Frame, own: Scaled, at: Point, now_at: NowAt): Promise<{ here: Point; now: Now; child: Child | null } | null> {
   let to = await now_at(frame, at);
   for (let k = 0; k < TRIES && to !== null; k++) {
     const here = out_of(own, to);
     const child = await child_at(tab, frame, here);
     const after = child === null && !to.frame ? to : await now_at(frame, at);
-    const moved_meanwhile = !Bun.deepEquals(after, to);
+    const moved_meanwhile = after?.x !== to.x || after.y !== to.y || after.frame !== to.frame;
     if (!moved_meanwhile) {
-      return { here, child };
+      return { here, now: after, child };
     }
     to = after;
   }
@@ -94,7 +95,11 @@ async function child_at(tab: Tab, { id, session }: Frame, { x, y }: Point): Prom
 
 async function node_at(session: string, { x, y }: Point): Promise<{ backendNodeId: number; frameId: string } | null> {
   const { cssLayoutViewport: { pageX, pageY } } = await send(session, "Page.getLayoutMetrics");
-  return await send(session, "DOM.getNodeForLocation", { x: Math.floor(x + pageX), y: Math.floor(y + pageY) }).catch(() => null);
+  return await node_on(session, { x: x + pageX, y: y + pageY });
+}
+
+async function node_on(session: string, { x, y }: Point): Promise<{ backendNodeId: number; frameId: string } | null> {
+  return await send(session, "DOM.getNodeForLocation", { x: Math.floor(x), y: Math.floor(y) }).catch(() => null);
 }
 
 export async function drags_at({ frame: { id, session }, base, at }: Aim, in_captcha: boolean): Promise<boolean> {
@@ -114,6 +119,44 @@ export async function drags_at({ frame: { id, session }, base, at }: Aim, in_cap
   const heard = await Promise.all(things.map(async ({ value }) => (await send(session, "DOMDebugger.getEventListeners", { objectId: value?.objectId })).listeners.map((l) => l.type)));
   return heard.some((types) => types.length < LISTENS_TO_ALL && types.some((type) => PRESSES.includes(type)))
     || (await send(session, "Runtime.callFunctionOn", { objectId: around.result.objectId, functionDeclaration: REACT_HEARS_PRESS, returnByValue: true })).result.value === true;
+}
+
+export async function pressed_on({ frame: { id, session }, base, at, at_on_page, tapped }: Aim): Promise<Tapped> {
+  if (tapped !== undefined) {
+    return tapped;
+  }
+  const node = at_on_page === undefined ? node_at(session, into(base, at)) : node_on(session, at_on_page);
+  return await asked_of(session, id, node.then((hit) => hit?.backendNodeId), "tapped_on");
+}
+
+function closed_in({ children = [], shadowRoots = [] }: Pick<Described, "children" | "shadowRoots">): Described[] {
+  return [...shadowRoots.filter((root) => root.shadowRootType === "closed"), ...[...children, ...shadowRoots].flatMap(closed_in)];
+}
+
+// the focus in a closed component shows only as its host's
+export async function passed_field(frame: Frame): Promise<boolean> {
+  if (await inside(frame, "passed_field")) {
+    return true;
+  }
+  const { id, session } = frame;
+  const { executionContextId: contextId } = await send(session, "Page.createIsolatedWorld", { frameId: id, worldName: WORLD });
+  for (let k = 0; ; k++) {
+    const { result: { objectId } } = await send(session, "Runtime.evaluate", { contextId, expression: WORLD + ".passed(" + k + ")" });
+    if (objectId === undefined) {
+      return false;
+    }
+    const { node: { shadowRoots } } = await send(session, "DOM.describeNode", { objectId, depth: -1, pierce: true });
+    for (const { backendNodeId } of closed_in({ shadowRoots })) {
+      if (await asked_of(session, id, backendNodeId, "holds_field")) {
+        return true;
+      }
+    }
+  }
+}
+
+async function asked_of<K extends "tapped_on" | "holds_field">(session: string, frameId: string, node: number | Promise<number | undefined>, name: K): Promise<ReturnType<World[K]>> {
+  const { object: { objectId } } = await in_our_world(session, frameId, node);
+  return (await send(session, "Runtime.callFunctionOn", { objectId, functionDeclaration: "function () { return " + WORLD + "." + name + "(this); }", returnByValue: true })).result.value as ReturnType<World[K]>;
 }
 
 // null for a box that is turned, skewed, mirrored or stretched. Chrome gives its width and
@@ -172,8 +215,8 @@ export async function ready_for(tab: Tab, aim: Aim, to: Gesture): Promise<() => 
   };
 }
 
-async function in_our_world(session: string, frameId: string | null, backendNodeId: number): Promise<{ object: { objectId: string } }> {
-  const { executionContextId } = await send(session, "Page.createIsolatedWorld", { frameId, worldName: WORLD });
+async function in_our_world(session: string, frameId: string | null, node: number | Promise<number | undefined>): Promise<{ object: { objectId: string } }> {
+  const [{ executionContextId }, backendNodeId] = await Promise.all([send(session, "Page.createIsolatedWorld", { frameId, worldName: WORLD }), node]);
   return await send(session, "DOM.resolveNode", { backendNodeId, executionContextId });
 }
 
