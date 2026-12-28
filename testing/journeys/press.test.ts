@@ -36,7 +36,7 @@ for await (const line of console) {
   }
 }`;
 
-const PAGE = `import { useEffect, useState } from "react";
+const PAGE = `import { Fragment, useEffect, useRef, useState } from "react";
 class Shadowed extends HTMLElement {
   connectedCallback() {
     this.attachShadow({ mode: "open" }).innerHTML = "<button>Approve</button>";
@@ -55,17 +55,26 @@ function Shape({ of, all, approve, call }) {
       clearInterval(ticks);
     };
   }, []);
+  const later = useRef(false);
   const [one] = all;
   const ok = () => approve(one);
   const form = (its) => <form onSubmit={(ev) => { ev.preventDefault(); ok(); }}>{one} <input aria-label="Field" onChange={() => setN(1)} /><p style={{ height: 40 * n }} />{its}</form>;
   switch (of) {
     case "one": return <div key={one}><p>{one}</p><div><button onClick={ok}>Approve</button></div></div>;
-    case "named": return <div data-press={one}><p>{one}</p><div><button onClick={ok}>Approve</button></div></div>;
+    case "fragment": return <Fragment key={one}><p>{one}</p><button onClick={ok}>Approve</button></Fragment>;
+    case "apart": return <><div>{one === "5 euros" ? <button onClick={ok}>Approve</button> : null}</div><div>{one === "5 euros" ? null : <button onClick={ok}>Approve</button>}</div>{one}</>;
+    case "named": return <div><p>{one}</p><button data-press={one} onClick={ok}>Approve</button></div>;
+    case "named-around": return <div data-press="order"><button key={one} onClick={ok}>Approve {one}</button></div>;
     case "clock": return <p><button onClick={ok}>Approve {n}</button> {one}, asked {n} s ago</p>;
-    case "named-anew": return <div data-press={one}><button key={one + n} onClick={ok}>Approve {one}, {n} s left</button></div>;
-    case "anew": return <div onPointerDown={() => setN(n + 1)}>{one} <button key={n} onClick={ok}>Approve</button></div>;
+    case "named-anew": return <button key={one + n} data-press={one} onClick={ok}>Approve {one}, {n} s left</button>;
     case "steps": return n === 0 ? <button onClick={() => setN(1)}>Delete</button> : <button onClick={ok}>Really delete</button>;
     case "icons": return <div>{one} <button onClick={() => setN(n + 1)}>{n === 0 ? <i>o</i> : <b>x</b>}</button> <button onClick={ok}>Approve</button></div>;
+    case "busy": return <button onClick={() => { later.current ? later.current = false : (ok(), later.current = true); }}>Approve {one}</button>;
+    case "saves": return <div><button disabled={n > 0} className="disabled:pointer-events-none" style={{ height: 40 }} onClick={() => setN(1)}>Save</button><p><button onClick={ok}>Approve</button> {one}</p></div>;
+    case "closes": return <div><div style={{ height: 300 }}>{n === 0 ? <button onClick={() => setN(1)}>Close</button> : null}</div><button onClick={ok}>Approve</button> {one}</div>;
+    case "reached": return form(<button className={n === 0 ? "pointer-events-none" : ""}>Approve</button>);
+    case "edge": return <div><p>{one}</p><button style={{ display: "block", height: 40, width: 200, marginTop: 2 * n }} onPointerDown={() => setN(1)} onClick={ok}>Approve</button><p>Asked by Ann</p></div>;
+    case "long": return <div style={{ height: 3000, paddingTop: 300 }}><button onClick={ok}>Approve</button> {one}</div>;
     case "below": return form(<>{GONE}<button>Approve</button></>);
     case "hidden": return form(<button style={{ display: "none" }}>Approve</button>);
     case "contents": return all.map((x) => <label key={x} style={{ display: "contents" }}><input type="checkbox" onChange={() => approve(x)} /><b style={{ display: "block", height: 60 }}>{x}</b></label>);
@@ -198,7 +207,7 @@ test.concurrent("a press on what is no button is not the user's word", async () 
   await k.kill();
 });
 
-test.concurrent.each(SCREENS.flatMap(([on, as]) => [["the one question on the page", "one"], ["what the addon says a button is for", "named"], ["the same, on a button drawn anew with it", "named-anew"], ["what shows a button", "unseen"]].map(([what, of]) => [on, what, of, as] as const)))("on %s, a press as %s just changed is refused, and the reason leaves the button free to be pressed again", async (_, __, of, as) => {
+test.concurrent.each(SCREENS.flatMap(([on, as]) => [["the one question on the page", "one"], ["what the addon says a button is for", "named"], ["the same, on a button drawn anew with it", "named-anew"], ["a question of loose parts", "fragment"], ["the button, for one elsewhere on the page,", "apart"], ["a button in a part with a name", "named-around"], ["what shows a button", "unseen"]].map(([what, of]) => [on, what, of, as] as const)))("on %s, a press as %s just changed is refused, and the reason leaves the button free to be pressed again", async (_, __, of, as) => {
   const { k, page, ask, press, approved, refused } = await asks(as, "/a/" + of, "5 euros");
   await rests(page);
   const over = await double_press_lasts(page);
@@ -254,6 +263,11 @@ test.concurrent.each(SCREENS)("on %s the second half of a double press does not 
   await k.kill();
 });
 
+const one_after = async (page: Page, first: string) => {
+  await page.getByRole("button", { name: first }).click();
+  await page.getByRole("button", { name: "Approve" }).click();
+};
+
 const ENTER = async (page: Page) => {
   await page.getByLabel("Field").press("a");
   await page.getByLabel("Field").press("Enter");
@@ -269,6 +283,9 @@ test.concurrent.each(SCREENS.flatMap(([on, as]) => ([
     await page.getByRole("button", { name: "o", exact: true }).click();
     await page.getByRole("button", { name: "Approve" }).click();
   }],
+  ["a button below one that went out of reach as it was pressed", "saves", (page) => one_after(page, "Save")],
+  ["a button far from one that just went", "closes", (page) => one_after(page, "Close")],
+  ["Enter in a form whose button could just now be reached", "reached", ENTER],
   ["Enter in a form whose button is out of sight", "below", ENTER],
   ["Enter in a form whose button is hidden", "hidden", ENTER],
   ["a label with no box of its own", "contents", (page) => page.getByText("Apples").click()],
@@ -278,6 +295,71 @@ test.concurrent.each(SCREENS.flatMap(([on, as]) => ([
   await rests(page);
   await (how === null ? press() : how(page));
   await until("it is approved", async () => (await approved()).length === 1);
+  await k.kill();
+});
+
+test.concurrent.each(SCREENS)("on %s a user who goes on pressing after a refusal is heard", async (_, as) => {
+  const { k, page, ask, press, approved, refused } = await asks(as, "/a/one", "5 euros");
+  await rests(page);
+  await ask("Stay euros");
+  await page.getByText("Stay euros").waitFor();
+  await press();
+  await refused();
+  for (let n = 0; n < 8; n++) {
+    await press();
+    await Bun.sleep(250);
+  }
+  expect((await approved()).length).toBeGreaterThan(0);
+  await k.kill();
+});
+
+test.concurrent("a finger that comes down a little beside a button that sinks as it is pressed presses it", async () => {
+  const { k, page, approved } = await asks(SCREENS[0][1], "/a/edge", "Apples");
+  await rests(page);
+  const at = await page.getByRole("button", { name: "Approve" }).boundingBox() ?? { x: 0, y: 0 };
+  await page.touchscreen.tap(at.x + 80, at.y - 3);
+  await until("it is approved", async () => (await approved()).length === 1);
+  await k.kill();
+});
+
+test.concurrent.each(SCREENS)("on %s a button half of which just came in sight takes a press at once on its other half", async (_, as) => {
+  const { k, page, approved } = await asks(as, "/a/goes", "Apples");
+  await rests(page);
+  const at = await page.getByRole("button", { name: "Approve" }).boundingBox() ?? { x: 0, y: 0, width: 0 };
+  await page.evaluate(() => window.dispatchEvent(new Event("draw")));
+  await page.locator("[data-cover]").waitFor({ state: "detached" });
+  await (as.hasTouch === true ? page.touchscreen.tap(at.x + 0.9 * at.width, at.y + 20) : page.mouse.click(at.x + 0.9 * at.width, at.y + 20));
+  await until("it is approved", async () => (await approved()).length === 1);
+  await k.kill();
+});
+
+test.concurrent("a button scrolled into place takes the user's press once it has stood there", async () => {
+  const { k, page, approved } = await asks(SCREENS[1][1], "/a/long", "Stay plums");
+  for (let n = 1; n <= 5; n++) {
+    await page.getByRole("button", { name: "Approve" }).evaluate((el, by) => {
+      let at = el.parentElement;
+      while (at !== null && at.scrollHeight - at.clientHeight < 200) {
+        at = at.parentElement;
+      }
+      (at ?? document.documentElement).scrollTop += by;
+    }, n % 2 === 1 ? 100 : -100);
+    const { x, y } = await page.getByRole("button", { name: "Approve" }).boundingBox() ?? { x: 0, y: 0 };
+    await rests(page);
+    await page.mouse.click(x + 8, y + 8);
+    await until("approved " + n, async () => (await approved()).length === n);
+  }
+  await k.kill();
+});
+
+test.concurrent("a third press at once still takes the call of the first, though the second made none", async () => {
+  const { k, page, press, approved } = await asks(SCREENS[1][1], "/a/busy", "Stay plums");
+  await rests(page);
+  const over = await double_press_lasts(page);
+  await press();
+  await press();
+  await press();
+  await until("approved twice", async () => (await approved()).length === 2);
+  await over();
   await k.kill();
 });
 

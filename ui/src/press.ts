@@ -8,12 +8,14 @@ const UNCOVERED = SPOTS.map(() => false);
 
 type Stood = { at: DOMRect; covered: boolean[]; what: string | null; from: number };
 
-type Control = { box: Element; spot: string; stood: Stood[]; pressed: { at: number; call: string | null } | null };
+type Control = { spot: string; stood: Stood[]; pressed: { at: number; call: string | null } | null };
 
 type Press = { on: AddonId | null; early: boolean; high: boolean; before: Control["pressed"]; control: Control };
 
 const BOXES = new Map<EventTarget, AddonId>();
 let controls = new Map<Element, Control>();
+// what stood in each part that holds a control
+let children = new Map<Node, Node[]>();
 let due = false;
 const REST_PER_LOOK = 5;
 let next = 0;
@@ -35,6 +37,7 @@ export function own(el: Element, addon: AddonId): () => void {
       clearInterval(moves);
       moves = undefined;
       controls = new Map();
+      children = new Map();
     }
   };
 }
@@ -59,19 +62,24 @@ function look(): void {
   due = false;
   const now = performance.now();
   const gone = new Map([...controls].flatMap(([el, c]) => (el.isConnected ? [] : [[c.spot, { el, c }]])));
-  const drawn = new Map<Element, string>();
+  const alike = new Map<Node, Node[] | null>();
   const seen: typeof controls = new Map();
+  const holding: typeof children = new Map();
   for (const box of watched()) {
     for (const el of controls_in(box)) {
       const at = place_of(el);
       const spot = spot_of(el, at);
-      const what = what_of(el, box);
+      const what = el.getAttribute("data-press");
       const old = gone.get(spot);
-      const was = controls.get(el) ?? (old?.c.box === box && ((what !== null && last_of(old.c).what !== null) || redrawn(old.el, el, drawn)) ? old.c : undefined);
-      seen.set(el, { box, spot, stood: stands(el, at, what, now, was?.stood ?? []), pressed: was?.pressed ?? null });
+      const was = controls.get(el) ?? (old !== undefined && (what !== null || redrawn(old.el, el, alike)) ? old.c : undefined);
+      seen.set(el, { spot, stood: stands(el, at, what, now, was?.stood ?? []), pressed: was?.pressed ?? null });
+      for (let part = el.parentElement; part !== null && box.contains(part) && !holding.has(part); part = part.parentElement) {
+        holding.set(part, [...part.childNodes]);
+      }
     }
   }
   controls = seen;
+  children = holding;
   const over = performance.now();
   next = over + REST_PER_LOOK * (over - now);
 }
@@ -80,21 +88,27 @@ function last_of({ stood }: Control): Stood {
   return stood[stood.length - 1];
 }
 
-function what_of(el: Element, box: Element): string | null {
-  const named = el.closest("[data-press]");
-  return named !== null && box.contains(named) ? named.getAttribute("data-press") : null;
+// whether el came in old's place with all around it as it was
+function redrawn(old: Element, el: Element, alike: Map<Node, Node[] | null>): boolean {
+  let part: Node = el;
+  while (part.parentNode !== null && !children.has(part.parentNode)) {
+    part = part.parentNode;
+  }
+  const within = part.parentNode;
+  const then = within === null ? undefined : children.get(within);
+  if (within === null || then === undefined) {
+    return false;
+  }
+  if (!alike.has(within)) {
+    const now = [...within.childNodes];
+    alike.set(within, now.length === then.length && now.every((x, n) => x === then[n] || html_of(x) === html_of(then[n])) ? now : null);
+  }
+  const now = alike.get(within) ?? [];
+  return then[now.indexOf(part)] === old.getRootNode();
 }
 
-// whether el came with the same page's part as old went with
-function redrawn(old: Element, el: Element, drawn: Map<Element, string>): boolean {
-  let [was, now]: Array<Element | null> = [old, el];
-  while (was?.parentElement != null) {
-    [was, now] = [was.parentElement, now?.parentElement ?? null];
-  }
-  for (const x of [was, now]) {
-    x !== null && !drawn.has(x) && drawn.set(x, x.outerHTML);
-  }
-  return was !== null && now !== null && drawn.get(was) === drawn.get(now);
+function html_of(x: Node): string | null {
+  return x instanceof Element ? x.outerHTML : x.textContent;
 }
 
 function controls_in(root: Element | ShadowRoot): Element[] {
@@ -129,14 +143,14 @@ function stands(el: Element, at: DOMRect, what: string | null, now: number, was:
   return all.length === 1 ? all : all.slice(Math.max(0, all.findLastIndex(({ from }) => from <= now - DOUBLE_CLICK)));
 }
 
-function steady(ev: MouseEvent, control: Control): boolean {
+function steady(ev: MouseEvent, el: Element, control: Control): boolean {
   const now = last_of(control);
   const by_key = ev.detail === 0;
   const fits = ({ at, covered, what }: Stood) => {
     const under_finger = same(at, now.at) || (ev.clientX >= at.left && ev.clientX <= at.right && ev.clientY >= at.top && ev.clientY <= at.bottom);
     return what === now.what && (by_key || under_finger) && covered.every((was, n) => !was || now.covered[n] || (!by_key && n !== nearest(ev, at)));
   };
-  return ev.timeStamp - control.stood[0].from >= DOUBLE_CLICK && control.stood.every(fits) && !doubles(ev);
+  return ev.timeStamp - control.stood[0].from >= DOUBLE_CLICK && control.stood.every(fits) && !doubles(ev, el);
 }
 
 function nearest({ clientX, clientY }: MouseEvent, at: DOMRect): number {
@@ -155,16 +169,16 @@ window.addEventListener("pointerdown", (ev) => {
 }, true);
 
 // whether what the user pressed at this spot just before has gone from it
-function doubles(ev: MouseEvent): boolean {
-  return ev.detail > 0 && downs.some(({ el, spot, x, y, at }) => ev.timeStamp - at < DOUBLE_CLICK && Math.hypot(x - ev.clientX, y - ev.clientY) <= DOUBLE_PLACE && !there(el, spot, x, y));
+function doubles(ev: MouseEvent, on: Element): boolean {
+  return downs.some(({ el, spot, x, y, at }) => el !== on && ev.timeStamp - at < DOUBLE_CLICK && Math.hypot(x - ev.clientX, y - ev.clientY) <= DOUBLE_PLACE && !there(el, spot, x, y));
 }
 
 function there(el: Element, spot: string, x: number, y: number): boolean {
-  const root = el.getRootNode();
-  let at = (root instanceof ShadowRoot ? root : document).elementFromPoint(x, y);
-  if (at?.contains(el) === true) {
+  if (el.isConnected && spot_of(el) === spot) {
     return true;
   }
+  const root = el.getRootNode();
+  let at = (root instanceof ShadowRoot ? root : document).elementFromPoint(x, y);
   while (at !== null && at !== el && spot_of(at) !== spot) {
     at = at.parentElement;
   }
@@ -204,7 +218,7 @@ function pressed(ev: MouseEvent): Press | null {
   const { at } = last_of(control);
   const before = control.pressed !== null && ev.timeStamp - control.pressed.at < DOUBLE_CLICK ? control.pressed : null;
   control.pressed = { at: ev.timeStamp, call: before?.call ?? null };
-  return { on: BOXES.get(box) ?? null, early: !steady(ev, control), high: at.top + at.bottom < innerHeight, before, control };
+  return { on: BOXES.get(box) ?? null, early: !steady(ev, el, control), high: at.top + at.bottom < innerHeight, before, control };
 }
 
 export function press_taken(addon: AddonId): Press | null {
@@ -215,6 +229,8 @@ export function press_taken(addon: AddonId): Press | null {
 
 export function meant({ early, before, control }: Press, call: string): boolean {
   if (early || (before !== null && before.call !== call)) {
+    // a refused press starts no new wait
+    control.pressed = before ?? control.pressed;
     return false;
   }
   control.pressed = { at: control.pressed?.at ?? 0, call };

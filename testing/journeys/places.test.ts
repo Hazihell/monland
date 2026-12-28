@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { chromium, type Browser, type BrowserContextOptions, type Page } from "playwright-core";
-import { placed, sightings } from "../addons.ts";
+import { example, placed, sightings } from "../addons.ts";
 import { rests } from "../press.ts";
 import { chat, down, fake, Monland, ROOT, tag, until } from "../rig.ts";
 
@@ -234,11 +234,12 @@ test.concurrent.each(SCREENS)("on %s a call for the user's press is refused to a
   await refused.waitFor();
   await page.reload();
   await keep.waitFor();
-  expect(await k.api("POST", "/api/addons", { url: placed("prizes", PRIZES, ["page", "card"]) })).toMatchObject({ status: 200 });
+  expect(await k.api("POST", "/api/addons", { url: example("prizes", (m) => (m.app = { experimental: true, file: "app.tsx", places: ["page", "card"], calls: [{ name: "win", info: "Wins.", input: { type: "object" }, press: true }] }), { "app.tsx": PRIZES }) })).toMatchObject({ status: 200 });
   await page.goto(k.url + "/m/" + k.mon);
   await said(page, "[The heron](/m/" + k.mon + "/sightings/1)\n\n[A prize](/m/" + k.mon + "/addon/prizes/1)");
   const card = page.getByRole("group", { name: "Sighting 1" });
   await card.waitFor();
+  await rests(page);
   for (const prize of [page.getByRole("button", { name: "Win a prize" }), page.getByText("Win a car")]) {
     const answer = page.waitForResponse("**/api/addons/sightings/call");
     await prize.click();
