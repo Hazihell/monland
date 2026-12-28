@@ -1,12 +1,13 @@
 import * as fs from "node:fs";
 import { z } from "zod";
-import { Commands, SHOWN, type Use as Used } from "../commands/commands.ts";
+import { Commands, SHOWN, stopped_by, type Use as Used } from "../commands/commands.ts";
 import * as config from "../config/config.ts";
 import { Disk } from "../disk/disk.ts";
 import type { Route } from "../http/http.ts";
 import { command as program, PIDS } from "../service/service.ts";
 import { Tools } from "../tools/tools.ts";
 import { computer, type Meter } from "../usage/usage.ts";
+import { delivery_text } from "../../lib/delivery.ts";
 import { DATA_DIR } from "../../lib/env.ts";
 import type { DeviceName, MonId, SubmonId } from "../../lib/ids.ts";
 import { plain } from "../../lib/plain.ts";
@@ -15,7 +16,7 @@ import type { Use } from "../../protocol/addon.ts";
 import type { Answer, Api } from "../../protocol/app.ts";
 import { type At, type EndedRow, type Going, type Opened, type Passed, RAN, type Ran, type RunningRow } from "../../protocol/command.ts";
 
-type Hooks = { tools: Tools; meter: Meter; submon: (id: SubmonId) => string | undefined; recounted: () => void };
+type Hooks = { tools: Tools; meter: Meter; submon: (id: SubmonId) => string | undefined; tell: (id: SubmonId, message: { key: string; text: string }) => void; recounted: () => void };
 
 const NAME = 100;
 
@@ -139,6 +140,9 @@ export namespace Running {
     for (const { state, ...c } of Commands.list()) {
       if (state.$ === "ended") {
         ended({ ...c, since: state.since, at: state.at, how: state.how }, "");
+        if (c.submon !== undefined && state.how.$ === "stopped" && state.how.by === "owner" && state.said !== true) {
+          on?.tell(c.submon, { key: "stopped " + c.id, text: delivery_text("job", Bun.hash(c.id).toString(36), "your command was " + stopped_by("owner") + ": " + c.command) });
+        }
         Commands.told(c.id);
       }
     }

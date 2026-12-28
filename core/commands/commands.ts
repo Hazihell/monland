@@ -46,6 +46,9 @@ const TIDY = 60e3;
 // what even a small file takes on the disk
 const BLOCK = 4096;
 
+// how often what can't be watched is looked at: a user has only so many watches
+const UNWATCHED = 1000;
+
 const APART = 250;
 const RECENT = 10e3;
 
@@ -90,11 +93,17 @@ export namespace Commands {
   export function boot_within(on: Hooks): void {
     top = WITHIN;
     fs.mkdirSync(top, { recursive: true, mode: 0o700 });
-    fs.watch(top, (_, name) => {
-      if (name !== null && !name.startsWith(".")) {
-        adopt(name);
-      }
-    });
+    const looked = () => folders().filter((name) => !name.startsWith(".")).forEach(adopt);
+    const polled = () => void setInterval(looked, UNWATCHED).unref();
+    try {
+      fs.watch(top, (_, name) => {
+        if (name !== null && !name.startsWith(".")) {
+          adopt(name);
+        }
+      }).on("error", polled);
+    } catch {
+      polled();
+    }
     boot(on);
   }
 

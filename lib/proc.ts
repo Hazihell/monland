@@ -87,7 +87,7 @@ export function mark_of(pid: number, mark = UNIT_MARK): string | null {
 }
 
 // Windows tells no process' environment
-function marked(name: string, mark = UNIT_MARK): number[] {
+export function marked(name: string, mark = UNIT_MARK): number[] {
   if (process.platform === "win32") {
     return [];
   }
@@ -97,20 +97,21 @@ function marked(name: string, mark = UNIT_MARK): number[] {
   return running_pids().filter((pid) => mark_of(pid, mark) === name);
 }
 
-export type Group = { root: string; cgroup?: string };
+// mark: the variable that names the command in its processes' environment
+export type Group = { root: string; cgroup?: string; mark?: string };
 
-export function group_pids(id: string, { root, cgroup }: Group): number[] {
+export function group_pids(id: string, { root, cgroup, mark = COMMAND_MARK }: Group): number[] {
   if (cgroup !== undefined) {
     return cgroup_pids(cgroup);
   }
-  return [...new Set([...marked(id, COMMAND_MARK), ...(process_runs(root) ? tree(parseInt(root, 10)) : [])])];
+  return [...new Set([...marked(id, mark), ...(process_runs(root) ? tree(parseInt(root, 10)) : [])])];
 }
 
 export function words_of(pid: number): string[] {
   return (read("/proc/" + pid + "/cmdline") ?? "").replace(/\0$/, "").split("\0").filter((word, i) => i > 0 || word !== "");
 }
 
-export function tree(root: number): number[] {
+function tree(root: number): number[] {
   const under = new Map<number, number[]>();
   for (const pid of running_pids()) {
     const stat = read("/proc/" + pid + "/stat");

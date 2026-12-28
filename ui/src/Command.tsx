@@ -158,6 +158,7 @@ export function Command({ id, back }: { id: string; back: string | null }): Reac
   const at = found.length === 0 ? 0 : ((picked % found.length) + found.length) % found.length;
 
   const following = follow && words === null;
+  const drawn = row !== undefined;
   const tall = useRef({ from, height: 0 });
   useLayoutEffect(() => {
     const el = box.current;
@@ -176,14 +177,19 @@ export function Command({ id, back }: { id: string; back: string | null }): Reac
     if (el === null || !following) {
       return undefined;
     }
+    // (the text grows too, as its font comes)
     const seen = new ResizeObserver(() => (el.scrollTop = el.scrollHeight));
-    seen.observe(el);
+    [el, ...el.children].forEach((x) => seen.observe(x));
     return () => seen.disconnect();
-  }, [following]);
+  }, [following, drawn]);
+  const top = useRef(0);
   const scrolled = () => {
     const el = box.current;
     if (el !== null) {
-      setFollow(el.scrollHeight - el.scrollTop - el.clientHeight < END);
+      const up = el.scrollTop < top.current;
+      top.current = el.scrollTop;
+      const at_end = el.scrollHeight - el.scrollTop - el.clientHeight < END;
+      (at_end || up) && setFollow(at_end);
       el.scrollTop < el.clientHeight && void load();
     }
   };
@@ -227,7 +233,7 @@ export function Command({ id, back }: { id: string; back: string | null }): Reac
           </InputGroup>
         )}
         <pre ref={box} tabIndex={0} aria-label="Output" onScroll={scrolled} className="mt-2 min-h-48 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain rounded-2xl border border-border bg-card p-3.5 font-mono text-xs/5.25 wrap-anywhere whitespace-pre-wrap">
-          {text === "" ? <span className="text-muted-foreground">{empty}</span> : <Marked text={text} found={found} length={words?.length ?? 0} at={at} />}
+          <div>{text === "" ? <span className="text-muted-foreground">{empty}</span> : <Marked text={text} found={found} length={words?.length ?? 0} at={at} />}</div>
         </pre>
         <div className="mt-1 shrink-0">
           <More name="Command and folder">

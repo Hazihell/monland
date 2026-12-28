@@ -24,7 +24,6 @@ import type { Out, Spec } from "../../protocol/model.ts";
 import { BIN } from "../workspace/workspace.ts";
 import { ChatGPT } from "./chatgpt.ts";
 import * as config from "../config/config.ts";
-import { stopped_by } from "../commands/commands.ts";
 import { retold, type Driver, type Io, type Launch } from "./driver.ts";
 import { err_why } from "../../lib/err.ts";
 import { get, list, parse, str } from "../../lib/json.ts";
@@ -95,6 +94,8 @@ const NOTICE = z.discriminatedUnion("method", [
 ]).catch({ method: "other" });
 
 type Notice = z.infer<typeof NOTICE>;
+
+const CALL_MARK = "CODEX_TOOL_CALL_ID";
 
 const RECORD = z.record(z.string(), z.unknown()).catch({});
 
@@ -201,15 +202,11 @@ export namespace Codex {
       }
       if (told.method === "item/started" && told.params.item.type === "commandExecution") {
         const { id, command, cwd } = told.params.item;
-        commands.set(id, io.commands.began({ id, command: script(command) }, cwd ?? job.cwd ?? "", proc.pid));
+        commands.set(id, io.commands.began({ id, command: script(command) }, cwd ?? job.cwd ?? "", CALL_MARK));
       }
       if (told.method === "item/completed" && told.params.item.type === "commandExecution") {
-        const { id, command, exitCode, aggregatedOutput } = told.params.item;
-        void commands.get(id)?.ended({ $: "exit", code: exitCode ?? 1 }, aggregatedOutput ?? "").then(({ how }) => {
-          if (how.$ === "stopped" && how.by === "owner") {
-            steer(labeled("Your command was " + stopped_by(how.by) + ": " + script(command)));
-          }
-        });
+        const { id, exitCode, aggregatedOutput } = told.params.item;
+        void commands.get(id)?.ended({ $: "exit", code: exitCode ?? 1 }, aggregatedOutput ?? "");
         commands.delete(id);
       }
       if (told.method === "item/completed") {

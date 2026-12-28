@@ -57,7 +57,6 @@ export async function serve(port: number): Promise<void> {
     }
   });
   const meter = Usage.meter("/proc", workers);
-  Running.boot({ tools, meter, submon: (id) => Submon.readable(id)?.name, recounted: Chat.team_soon });
   await Addons.boot(tools, port, Running.uses);
   Chat.boot(tools, hello, {
     parts  : [(c) => Pins.block(c.id, true), (c) => Tools.devices(c.tools, c.id, c.mem.dir, null), (c) => Tools.skills(c.tools, new Set()), (c) => Tools.at_work(c.tools, c.id, Capacity.said(Capacity.now(c.id))), (c) => Todo.block(c.id)],
@@ -72,6 +71,7 @@ export async function serve(port: number): Promise<void> {
     const chat = Chat.get(w.mon);
     return chat !== undefined && (await Chat.wake(chat, w)).error === undefined;
   }, () => Chat.team_soon());
+  Running.boot({ tools, meter, submon: (id) => Submon.readable(id)?.name, tell: Submons.report, recounted: Chat.team_soon });
   Cleanup.start();
   SubmonTool.boot(tools, async (mon) => {
     const chat = Chat.get(mon);

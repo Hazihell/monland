@@ -105,14 +105,14 @@ export namespace Code {
       return marked_content([...blocks.map((b) => b.text), text], blocks.length === 0 ? -1 : marked);
     });
 
-    const shell = commands_through(job.dir, io.commands.through);
+    const shell = io.commands.through === null ? {} : { CLAUDE_CODE_SHELL_PREFIX: commands_through(job.dir, io.commands.through) };
 
     const q = sdk.query({ prompt: box.read(), options: {
       cwd                        : folder,
       model                      : job.model === "" ? undefined : job.model,
       effort                     : job.effort === "" ? undefined : job.effort as Options["effort"],
       pathToClaudeCodeExecutable : ClaudeSub.bin(),
-      env                        : { ...env, ...CODE_ENV, CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS: "1", CLAUDE_CODE_SHELL_PREFIX: shell, ...ttl, ...ClaudeSub.home(dir), PATH: [path.join(job.dir, BIN), env.PATH].filter((p) => p !== undefined).join(path.delimiter) },
+      env                        : { ...env, ...CODE_ENV, CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS: "1", ...shell, ...ttl, ...ClaudeSub.home(dir), PATH: [path.join(job.dir, BIN), env.PATH].filter((p) => p !== undefined).join(path.delimiter) },
       systemPrompt               : { type: "preset", preset: "claude_code", append: [job.system, job.own].filter((s) => s !== "").join("\n\n") },
       tools                      : { type: "preset", preset: "claude_code" },
       settingSources             : ["user", "project", "local"],
@@ -212,8 +212,8 @@ export namespace Code {
     const file = path.join(dir, BIN, "shell-line");
     const text = [
       "#!/bin/sh",
+      "unset CLAUDE_CODE_SHELL_PREFIX",
       "case \"$AI_AGENT:$CLAUDE_PROJECT_DIR\" in *_agent:)",
-      "  unset CLAUDE_CODE_SHELL_PREFIX",
       // Bun reads the .env of the folder it starts in
       "  cwd=$PWD; cd " + quoted(dir) + " && exec " + words.map(quoted).join(" ") + " \"$cwd\" \"$SHELL\" \"$1\"",
       "esac",

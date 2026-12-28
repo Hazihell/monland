@@ -125,7 +125,7 @@ test.concurrent("no row moves while the page is open: one that ends stays in its
   await k.kill();
 });
 
-test.concurrent("red is only what failed or was cut and a number that is too high; the bar's parts add up to the CPU's number", async () => {
+test.concurrent("a command of a deleted mon is listed too; red is only what failed or was cut and a number that is too high; the bar's parts add up to the CPU's number", async () => {
   const k = await Monland.up();
   const [ki, ola] = await two(k);
   const { check, tests, server, late } = rows(ki, ola);
@@ -134,12 +134,14 @@ test.concurrent("red is only what failed or was cut and a number that is too hig
     const page = await open(k, { ...PHONE, colorScheme }, "/pc", async (p) => (its = await listed(p, {
       shares: { cpu: 0.76, mons: [{ mon: mon_id(ki), cpu: 0.506, memory: GB }, { mon: mon_id(ola), cpu: 0.108, memory: GB }], monland: 0.042, others: 0.104 },
       pc: PC,
-      running: [server],
+      running: [server, { ...late, id: "c6", mon: mon_id("a0000000"), name: "Left behind" }],
       ended: [ended(late, { $: "exit", code: 0 }), ended(check, { $: "exit", code: 2 }), ended(tests, { $: "cut", restart: true }), ended({ ...late, id: "c5", name: "Stopped one" }, { $: "stopped", by: "owner" })],
     })));
     const red = async () => await page.locator(".scroll .text-destructive").allInnerTexts();
     await page.getByText("Ended today").waitFor();
     expect(await red()).toEqual(["Failed", "Cut by a PC restart"]);
+    await page.getByRole("heading", { name: "Of a deleted mon" }).waitFor();
+    expect(await page.getByRole("link", { name: "Left behind" }).count()).toBe(1);
     const used = await page.getByRole("list", { name: "CPU used by" }).getByRole("listitem").allInnerTexts();
     expect(used.map(words)).toEqual(["Monland 51%", "Heron 11%", "Monland itself 4%", "Other programs 10%"]);
     its.page = { ...its.page, pc: { temp: 85, cpu: 1, memory: { total: 10 * GB, free: GB }, disk: { total: 100 * GB, used: 91 * GB, free: 9 * GB } } };
@@ -168,6 +170,11 @@ test.concurrent("a command's output wraps on a phone, follows its end until the 
   await until("its end in sight", async () => (await output.innerText()).endsWith("widewide") && await near() < 2);
   expect(await output.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
   expect(await sideways(page)).toBe(0);
+
+  await page.reload();
+  await until("its end in sight again", async () => (await output.innerText()).endsWith("widewide") && await near() < 2);
+  await page.evaluate(() => document.fonts.ready.then(() => new Promise((ok) => setTimeout(ok, 500))));
+  expect([await near() < 2, await page.getByRole("button", { name: "Go to the end" }).count()]).toEqual([true, 0]);
 
   await output.evaluate((el) => el.scrollBy(0, -400));
   await page.getByRole("button", { name: "Go to the end" }).waitFor();

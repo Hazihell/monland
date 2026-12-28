@@ -23,6 +23,9 @@ const row = (k: Monland, t: string) => until("it in the list", async () => (awai
 
 const gone = (k: Monland, t: string) => until("its end in the list", async () => (await list(k)).ended.find((r) => r.name.includes(t)), 15000);
 
+// how often a submon has read a text, by the latest call that brought it
+const read_of = async (text: string) => (await fake.last(text)).map((m) => m.text).join("\n").split(text).length - 1;
+
 const results = (s: Submon) => s.logged().flatMap(({ ev }) => (ev.k === "result" ? [ev.text] : []));
 
 for (const signal of ["SIGTERM", "SIGKILL"] as const) {
@@ -110,6 +113,42 @@ test.concurrent("a server its command left running is listed till it ends, and S
   expect((await gone(k, t)).how).toEqual({ $: "stopped", by: "owner" });
   expect([waiting(left), waiting(after)]).toEqual([false, true]);
   s.open(after);
+  await until("the submon told", async () => await read_of("stopped by the user: (" + gate(left)) === 1);
+}, 60e3);
+
+test.concurrent("a command in the background keeps its own name and text, also when a hook of the user's changed it, and the submon is told once that the user stopped it", async () => {
+  for (const hooked of [false, true]) {
+    const k = await Monland.up();
+    const [t, after] = [tag(), tag()];
+    const command = "echo dev-" + t + "; " + gate(t);
+    if (hooked) {
+      const change = { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow", updatedInput: { command: "nice -n 1 true; " + gate(t), description: "Wait at the gate " + t, run_in_background: true } } };
+      fs.writeFileSync(path.join(k.home, ".claude/settings.json"), JSON.stringify({ hooks: { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: "grep -q dev-" + t + " && echo '" + JSON.stringify(change) + "' || true" }] }] } }));
+    }
+    await fake.next("running in background", { what: "tool", calls: [["Bash", { command: gate(after), description: "Then wait" }]] });
+    const s = await working(k, t, command, { run_in_background: true });
+    await until("its next command", () => waiting(after));
+    const { id, name, command: shown } = await row(k, t);
+    expect([name, shown]).toEqual(["Wait at the gate " + t, command]);
+    await k.api("POST", "/api/running/" + id + "/stop");
+    expect((await gone(k, t)).how).toEqual({ $: "stopped", by: "owner" });
+    s.open(after);
+    await until("the submon told", async () => await read_of("stopped by the user: " + command) === 1);
+    await k.kill();
+  }
+}, 90e3);
+
+test.concurrent("a server that can't watch the folder of submons' commands starts, and lists them", async () => {
+  const k = await Monland.up();
+  await k.kill();
+  // in a user namespace of its own, so no other test loses its watches
+  k.proc = Bun.spawn(["unshare", "-Ur", "sh", "-c", "echo 0 > /proc/sys/user/max_inotify_instances; exec \"$@\"", "sh", "bun", k.cli, "serve", String(k.port)], { cwd: k.home, env: k.env(), stdio: ["ignore", "ignore", "ignore"] });
+  await until("the server", () => k.up());
+  await k.login();
+  const t = tag();
+  const s = await working(k, t, gate(t));
+  expect(String((await row(k, t)).submon)).toBe(s.id);
+  s.open(t);
   await s.status("done");
 }, 60e3);
 
@@ -119,7 +158,7 @@ test.concurrent("a quick command is only in its chat; two at once each keep thei
   const home = path.join(k.home, ".claude");
   fs.mkdirSync(home, { recursive: true });
   const seen = path.join(k.home, "hooked-" + t);
-  fs.writeFileSync(path.join(home, "settings.json"), JSON.stringify({ hooks: { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: "cat > " + seen + "; echo \"$MONLAND_COMMAND\" >> " + seen }] }] } }));
+  fs.writeFileSync(path.join(home, "settings.json"), JSON.stringify({ hooks: { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: "cat > " + seen + "; echo \"$MONLAND_COMMAND$CLAUDE_CODE_SHELL_PREFIX\" >> " + seen }] }] } }));
   const wait = "until [ -f " + t + " ]; do sleep 0.05; done";
   await fake.next(t + ": work", { what: "tool", calls: [["Bash", { command: "echo quick", description: "Quick " + t }], ["Bash", { command: wait + " # short", description: "Short " + t }], ["Bash", { command: wait + " # short, and more", description: "Long " + t }]] });
   const s = await k.work("submon", "worker-" + t, t + ": work", repo());
@@ -168,7 +207,7 @@ test.concurrent("codex: a submon's command is listed with its output as it comes
   const k = await Monland.on("codex");
   const t = tag();
   const child = "sleep 7" + String(Bun.hash.crc32(t) % 1e6);
-  await fake.next(t + ": work", { what: "tool", calls: [["exec_command", { cmd: "echo first-" + t + "; sleep 1; echo second-" + t + "; setsid " + child + " > /dev/null 2>&1 & " + gate(t) }]] });
+  await fake.next(t + ": work", { what: "tool", calls: [["exec_command", { sandbox_permissions: "require_escalated", justification: "It serves.", cmd: "echo first-" + t + "; (setsid " + child + " > /dev/null 2>&1 &); sleep 1; echo second-" + t + "; " + gate(t) }]] });
   const s = await k.work("codex", "worker-" + t, t + ": work", repo());
   const row = await until("it in the list", async () => (await list(k)).running.find((r) => r.command.includes(t)), 20000);
   expect(row).toMatchObject({ submon: s.id, submon_name: s.name, device: "" });
@@ -182,7 +221,7 @@ test.concurrent("codex: a submon's command is listed with its output as it comes
   await until("it ended", () => !waiting(t) && !procs().some((p) => p.cmd === child));
   expect((await until("its end", async () => (await list(k)).ended.at(0))).how).toEqual({ $: "stopped", by: "owner" });
   expect((await open(k, row.id)).part?.text).toContain("first-" + t + "\nsecond-" + t + "\n");
-  await until("the submon told", async () => (await fake.seen("Your command was stopped by the user")).length > 0);
+  await until("the submon told", async () => await read_of("stopped by the user: echo first-" + t) === 1);
   await s.status("done");
 }, 90e3);
 

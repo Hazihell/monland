@@ -17,8 +17,9 @@ const HOW = z.discriminatedUnion("$", [
 ]);
 
 // end.json; unsaved: the end of its output isn't in out.log; pid, cpu: its
-// shell's, and the CPU time in µs it and the children it waited for took
-export const END = z.object({ since: z.number(), at: z.number(), how: HOW.catch({ $: "cut" }), unsaved: z.boolean().optional(), pid: z.number().optional(), cpu: z.number().optional() });
+// shell's, and the CPU time in µs it and the children it waited for took;
+// said: its own result says that the user stopped it
+export const END = z.object({ since: z.number(), at: z.number(), how: HOW.catch({ $: "cut" }), unsaved: z.boolean().optional(), said: z.boolean().optional(), pid: z.number().optional(), cpu: z.number().optional() });
 export type End = z.infer<typeof END>;
 
 // command.json; id: that of the request that asked for it; tag: what a run
@@ -26,7 +27,7 @@ export type End = z.infer<typeof END>;
 export const RECORD = z.object({
   id: z.string(), mon: z.string().brand<"MonId">(), submon: z.string().brand<"SubmonId">().optional(), task_index: z.number().optional(), tag: z.string().optional(),
   name: z.string().optional(), command: z.string(), cwd: z.string(), device: z.string().brand<"DeviceName">(), since: z.number(), unit: z.string(),
-  group: z.object({ keeper: z.string(), root: z.string(), cgroup: z.string().optional() }).optional(),
+  group: z.object({ keeper: z.string(), root: z.string(), cgroup: z.string().optional(), mark: z.string().optional() }).optional(),
 });
 type Asked = z.infer<typeof RECORD>;
 

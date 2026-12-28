@@ -115,6 +115,7 @@ function TeamList({ page, rows, open, on, again }: { page: RunningPage; rows: Ro
   const parts = page.shares === null ? [] : parts_of(page.shares, new Map(team.map((m) => [m.id, m.name])), seen);
   const ended = page.ended.filter((row) => !rows.some((x) => x.id === row.id));
   const row_of = (row: Row) => <CommandRow key={row.id} row={row} now={now} mine={false} open={open} on={row.id === on} again={again} />;
+  const orphans = rows.filter((r) => !team.some((m) => m.id === r.mon));
   return (
     <Still at={[...parts.map((p) => p.key), ...rows.map((r) => r.id), "", ...ended.map((r) => r.id)]}>
       <Computer pc={page.pc} parts={parts} />
@@ -132,6 +133,7 @@ function TeamList({ page, rows, open, on, again }: { page: RunningPage; rows: Ro
           </section>
         );
       })}
+      {orphans.length === 0 ? null : <Group name="Of a deleted mon">{orphans.map(row_of)}</Group>}
       {ended.length === 0 ? null : <Group name="Ended today">{ended.map(row_of)}</Group>}
     </Still>
   );

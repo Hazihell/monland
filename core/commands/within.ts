@@ -4,7 +4,7 @@ import * as fs from "node:fs";
 import * as net from "node:net";
 import * as path from "node:path";
 import { by_line, get, parse, str, text_of } from "../../lib/json.ts";
-import { cgroup_make, cgroup_remove, COMMAND_MARK, end_all, group_pids, process_name, tree, words_of, type Group } from "../../lib/proc.ts";
+import { cgroup_make, cgroup_remove, COMMAND_MARK, end_all, group_pids, marked, process_name, process_runs, type Group } from "../../lib/proc.ts";
 import type { By, End, FromKeeper } from "../../protocol/command.ts";
 import { copied, exit_of, logged, STOP } from "./keeper.ts";
 
@@ -12,7 +12,7 @@ type Whose = { top: string; mon: string; submon: string };
 
 type Call = { id: string; command: string; name?: string };
 
-type Run = { cwd: string; since: number; group: () => Group | null; file?: string };
+type Run = { cwd: string; since: number; group: () => Group | null; file?: string; waited?: () => boolean };
 
 type Watched = { add: (chunk: string) => void; stop: (by: By) => void; stopping: (by: By) => void; ended: (how: End["how"], all?: string) => Promise<End> };
 
@@ -20,6 +20,10 @@ export const SHOWN = 2000;
 
 const WHOSE = "commands.json";
 const CALLS = "calls";
+// of a call's file: it has its result, its command runs
+const OVER = ".over";
+const RAN = ".ran";
+const UNCLAIMED = 10e3;
 
 const JOIN = "{ echo 0 > \"$0/cgroup.procs\"; } 2>/dev/null; exec \"$@\"";
 
@@ -130,7 +134,7 @@ function watched({ top, ...whose }: Whose, call: Call, its: Run): Watched {
       const at = Date.now();
       clearTimeout(timer);
       await halted;
-      const end: End = { since: its.since, at, how: by === null ? how : { $: "stopped", by } };
+      const end: End = { since: its.since, at, how: by === null ? how : { $: "stopped", by }, ...(by === "owner" && its.waited?.() === true ? { said: true } : {}) };
       try {
         await making;
         if (making !== null && door !== null) {
@@ -153,7 +157,7 @@ function watched({ top, ...whose }: Whose, call: Call, its: Run): Watched {
 export async function run_within(job: string, cwd: string, shell: string, line: string): Promise<never> {
   const x = parse(fs.readFileSync(path.join(job, WHOSE), "utf8"));
   const whose: Whose = { top: text_of(get(x, "top")), mon: text_of(get(x, "mon")), submon: text_of(get(x, "submon")) };
-  const call = claimed(path.join(job, CALLS), line);
+  const { waited, ...call } = claimed(path.join(job, CALLS), line);
   const cgroup = cgroup_make("command-" + folder_of(call.id)) ?? undefined;
   const env: Record<string, string | undefined> = { ...process.env, PWD: cwd, OLDPWD: undefined, [COMMAND_MARK]: call.id };
   const argv = [shell, "-c", line];
@@ -161,7 +165,7 @@ export async function run_within(job: string, cwd: string, shell: string, line: 
   const proc = Bun.spawn(cgroup === undefined ? argv : ["/bin/sh", "-c", JOIN, cgroup, ...argv], { cwd, env, stdio: ["inherit", "inherit", "inherit"] });
   const root = process_name(proc.pid);
   const file = fs.readlinkSync("/proc/self/fd/1");
-  const its = watched(whose, call, { cwd, since, group: () => ({ root, cgroup }), file });
+  const its = watched(whose, call, { cwd, since, group: () => ({ root, cgroup }), file, waited });
   for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) {
     process.on(signal, () => {
       its.stopping("mon");
@@ -170,27 +174,35 @@ export async function run_within(job: string, cwd: string, shell: string, line: 
   }
   await proc.exited;
   const exit = exit_of(proc);
-  const { how } = await its.ended(exit);
-  if (how.$ === "stopped" && how.by === "owner") {
-    fs.writeSync(1, (/(^|\n)$/.test(text_in(file).slice(-1)) ? "" : "\n") + "(" + stopped_by(how.by) + ")\n");
+  const { said } = await its.ended(exit);
+  if (said === true) {
+    fs.writeSync(1, (/(^|\n)$/.test(text_in(file).slice(-1)) ? "" : "\n") + "(" + stopped_by("owner") + ")\n");
   }
   process.exit(exit.code);
 }
 
-function claimed(calls: string, line: string): Call {
+// waited: its submon waits for its result still
+function claimed(calls: string, line: string): Call & { waited: () => boolean } {
   const bare = (text: string) => text.replace(/<\s*\/dev\/null|[\s'"\\]/g, "");
   const whole = bare(line);
-  const asked = fs.readdirSync(calls).map((id): Call => {
-    const x = parse(text_in(path.join(calls, id)));
-    return { id, command: text_of(get(x, "command")), name: str(get(x, "name")) };
-  }).filter((call) => call.command !== "" && whole.includes(bare(call.command)));
-  for (const call of asked.sort((a, b) => b.command.length - a.command.length)) {
-    try {
-      fs.rmSync(path.join(calls, call.id));
-      return call;
-    } catch {}
+  const asked = fs.readdirSync(calls).filter((name) => !name.endsWith(RAN)).map((name) => {
+    const x = parse(text_in(path.join(calls, name)));
+    return { at: name, id: path.basename(name, OVER), command: text_of(get(x, "command")), name: str(get(x, "name")) };
+  });
+  const fit = asked.filter(({ command }) => command !== "" && whole.includes(bare(command))).sort((a, b) => b.command.length - a.command.length);
+  // (a hook of the user's may have changed the command)
+  const its = fit.at(0) ?? (asked.length === 1 ? asked[0] : undefined);
+  if (its === undefined) {
+    return { id: crypto.randomUUID(), command: line, waited: () => false };
   }
-  return { id: crypto.randomUUID(), command: line };
+  const { at, ...call } = its;
+  const ran = path.join(calls, call.id + RAN);
+  try {
+    fs.renameSync(path.join(calls, at), ran);
+  } catch {
+    return claimed(calls, line);
+  }
+  return { ...call, waited: () => !at.endsWith(OVER) && fs.existsSync(ran) };
 }
 
 export type Within = ReturnType<typeof within>;
@@ -201,44 +213,55 @@ export function within(job: string, whose: Whose) {
   fs.mkdirSync(calls, { recursive: true, mode: 0o700 });
   fs.writeFileSync(path.join(job, WHOSE), JSON.stringify(whose) + "\n", { mode: 0o600 });
   const file = (id: string) => path.join(calls, folder_of(id));
-  const taken = new Set<number>();
   return {
+    // null: here a command's processes and its output can't be found.
     // (/proc has the holder's own program after an update replaced it)
-    through : ["/proc/" + process.pid + "/exe", ...(path.basename(process.execPath).startsWith("bun") ? [path.resolve(process.argv[1])] : []), "within", job],
+    through : process.platform !== "linux" ? null : ["/proc/" + process.pid + "/exe", ...(path.basename(process.execPath).startsWith("bun") ? [path.resolve(process.argv[1])] : []), "within", job],
     asked   : ({ id, ...call }: Call) => {
       fs.writeFileSync(file(id), JSON.stringify(call), { mode: 0o600 });
     },
-    over    : (ids: string[]) => ids.forEach((id) => fs.rmSync(file(id), { force: true })),
-    began   : (call: Call, cwd: string, under: number): Watched => watched(whose, call, { cwd, since: Date.now(), group: () => grouped(call, under, taken) }),
+    // one in the background has its result before its shell starts
+    over    : (ids: string[]) => ids.map(file).forEach((at) => {
+      try {
+        fs.renameSync(at, at + OVER);
+        setTimeout(() => fs.rmSync(at + OVER, { force: true }), UNCLAIMED).unref();
+      } catch {
+        fs.rmSync(at + RAN, { force: true });
+      }
+    }),
+    // mark: the variable its provider names the call by in the environment of all it runs
+    began   : (call: Call, cwd: string, mark: string): Watched => watched(whose, call, { cwd, since: Date.now(), group: () => grouped(call.id, mark) }),
   };
 }
 
-function grouped(call: Call, under: number, taken: Set<number>): Group | null {
-  const bare = (text: string) => text.replace(/[\s'"\\]/g, "");
-  const ends = ["-c", "-lc"].map((shell) => shell + bare(call.command));
-  const root = tree(under).find((pid) => {
-    const words = bare(words_of(pid).join(" "));
-    return pid !== under && !taken.has(pid) && ends.some((end) => words.endsWith(end));
-  });
-  if (root === undefined) {
+function grouped(id: string, mark: string): Group | null {
+  const all = marked(id, mark);
+  if (all.length === 0) {
     return null;
   }
-  taken.add(root);
-  const cgroup = cgroup_make("command-" + folder_of(call.id)) ?? undefined;
-  if (cgroup !== undefined) {
-    try {
-      for (let moved = new Set<number>(), more = tree(root); more.length > 0; more = tree(root).filter((pid) => !moved.has(pid))) {
-        more.forEach((pid) => {
-          moved.add(pid);
-          fs.writeFileSync(path.join(cgroup, "cgroup.procs"), String(pid));
-        });
-      }
-    } catch {
-      cgroup_remove(cgroup);
-      return { root: process_name(root) };
-    }
+  const group = { root: process_name(Math.min(...all)), mark };
+  const cgroup = cgroup_make("command-" + folder_of(id));
+  if (cgroup === null) {
+    return group;
   }
-  return { root: process_name(root), cgroup };
+  try {
+    for (let moved = new Set<number>(), more = all; more.length > 0; more = marked(id, mark).filter((pid) => !moved.has(pid))) {
+      more.forEach((pid) => {
+        moved.add(pid);
+        try {
+          fs.writeFileSync(path.join(cgroup, "cgroup.procs"), String(pid));
+        } catch (err) {
+          if (process_runs(process_name(pid))) {
+            throw err;
+          }
+        }
+      });
+    }
+  } catch {
+    cgroup_remove(cgroup);
+    return group;
+  }
+  return { ...group, cgroup };
 }
 
 function text_in(file: string): string {
