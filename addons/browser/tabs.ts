@@ -225,7 +225,8 @@ async function hear(event: Event): Promise<void> {
       framed(targetId, sessionId, parentFrameId);
       void cdp.send("Page.getFrameTree", {}, sessionId).then(({ frameTree }) => {
         const each = ({ frame, childFrames }: Tree): void => {
-          FRAMES.get(frame.id)?.session === sessionId || framed(frame.id, sessionId, frame.parentId);
+          // what Chrome told of a frame meanwhile is newer than this
+          FRAMES.has(frame.id) || framed(frame.id, sessionId, frame.parentId);
           childFrames?.forEach(each);
         };
         each(frameTree);
