@@ -62,6 +62,8 @@ function Shape({ of, all, approve, call }) {
   switch (of) {
     case "one": return <div key={one}><p>{one}</p><div><button onClick={ok}>Approve</button></div></div>;
     case "fragment": return <Fragment key={one}><p>{one}</p><button onClick={ok}>Approve</button></Fragment>;
+    case "more": return <div data-one={one}>{(one === "5 euros" ? [1] : [1, 2]).map((x) => <Fragment key={one + x}><button onClick={ok}>Approve</button><p>{x}</p></Fragment>)}</div>;
+    case "ticks": return <label data-press={one}><input type="checkbox" style={{ width: 40, height: 40 }} onChange={ok} /> {one}</label>;
     case "apart": return <><div>{one === "5 euros" ? <button onClick={ok}>Approve</button> : null}</div><div>{one === "5 euros" ? null : <button onClick={ok}>Approve</button>}</div>{one}</>;
     case "named": return <div><p>{one}</p><button data-press={one} onClick={ok}>Approve</button></div>;
     case "named-around": return <div data-press="order"><button key={one} onClick={ok}>Approve {one}</button></div>;
@@ -207,7 +209,7 @@ test.concurrent("a press on what is no button is not the user's word", async () 
   await k.kill();
 });
 
-test.concurrent.each(SCREENS.flatMap(([on, as]) => [["the one question on the page", "one"], ["what the addon says a button is for", "named"], ["the same, on a button drawn anew with it", "named-anew"], ["a question of loose parts", "fragment"], ["the button, for one elsewhere on the page,", "apart"], ["a button in a part with a name", "named-around"], ["what shows a button", "unseen"]].map(([what, of]) => [on, what, of, as] as const)))("on %s, a press as %s just changed is refused, and the reason leaves the button free to be pressed again", async (_, __, of, as) => {
+test.concurrent.each(SCREENS.flatMap(([on, as]) => [["the one question on the page", "one"], ["what the addon says a button is for", "named"], ["the same, on a button drawn anew with it", "named-anew"], ["a question of loose parts", "fragment"], ["how many of the same there are", "more"], ["the button, for one elsewhere on the page,", "apart"], ["a button in a part with a name", "named-around"], ["what shows a button", "unseen"]].map(([what, of]) => [on, what, of, as] as const)))("on %s, a press as %s just changed is refused, and the reason leaves the button free to be pressed again", async (_, __, of, as) => {
   const { k, page, ask, press, approved, refused } = await asks(as, "/a/" + of, "5 euros");
   await rests(page);
   const over = await double_press_lasts(page);
@@ -313,6 +315,35 @@ test.concurrent.each(SCREENS)("on %s a user who goes on pressing after a refusal
   await k.kill();
 });
 
+test.concurrent("a key held down is one press, however long", async () => {
+  const { k, page, approved } = await asks(SCREENS[1][1], "/a/named", "Apples", "Pears", "Plums");
+  await rests(page);
+  await page.getByRole("button", { name: "Approve" }).focus();
+  for (let n = 0; n < 15; n++) {
+    await page.keyboard.down("Enter");
+    await Bun.sleep(100);
+  }
+  await page.keyboard.up("Enter");
+  expect(await approved()).toEqual(["Approved Apples"]);
+  await rests(page);
+  await page.keyboard.press("Enter");
+  await until("the next is approved", async () => (await approved()).length === 2);
+  await k.kill();
+});
+
+test.concurrent.each(SCREENS)("on %s a tick box whose label says what it is for is refused as that just changed", async (_, as) => {
+  const { k, page, ask, approved, refused } = await asks(as, "/a/ticks", "5 euros");
+  await rests(page);
+  const over = await double_press_lasts(page);
+  await ask("5000 euros");
+  await page.getByText("5000 euros").waitFor();
+  await page.getByRole("checkbox").click();
+  await refused();
+  await over();
+  expect(await approved()).toEqual([]);
+  await k.kill();
+});
+
 test.concurrent("a finger that comes down a little beside a button that sinks as it is pressed presses it", async () => {
   const { k, page, approved } = await asks(SCREENS[0][1], "/a/edge", "Apples");
   await rests(page);
@@ -391,6 +422,7 @@ test.concurrent("a second press at once is refused when its call has another inp
   await over();
   expect(await approved()).toEqual([]);
   await page.reload();
+  await page.getByRole("button", { name: "Approve" }).waitFor();
   await rests(page);
   await press();
   await rests(page);

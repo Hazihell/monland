@@ -69,7 +69,7 @@ function look(): void {
     for (const el of controls_in(box)) {
       const at = place_of(el);
       const spot = spot_of(el, at);
-      const what = el.getAttribute("data-press");
+      const what = (el.closest("label[data-press]") ?? el).getAttribute("data-press");
       const old = gone.get(spot);
       const was = controls.get(el) ?? (old !== undefined && (what !== null || redrawn(old.el, el, alike)) ? old.c : undefined);
       seen.set(el, { spot, stood: stands(el, at, what, now, was?.stood ?? []), pressed: was?.pressed ?? null });
@@ -185,6 +185,14 @@ function there(el: Element, spot: string, x: number, y: number): boolean {
   return at !== null;
 }
 
+// a key held down clicks again and again, and only the first is a press
+let repeats = false;
+for (const kind of ["keydown", "keyup"] as const) {
+  window.addEventListener(kind, (ev) => {
+    repeats = ev.repeat;
+  }, true);
+}
+
 let press: Press | null = null;
 let label: HTMLLabelElement | null = null;
 
@@ -192,7 +200,7 @@ let label: HTMLLabelElement | null = null;
 // piece's code, being here before it.
 window.addEventListener("click", (ev) => {
   // a press on a label clicks what it is for too
-  if (!ev.isTrusted || (label !== null && label.control === ev.composedPath()[0])) {
+  if (!ev.isTrusted || (repeats && ev.detail === 0) || (label !== null && label.control === ev.composedPath()[0])) {
     return;
   }
   press = pressed(ev);
