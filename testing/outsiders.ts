@@ -23,15 +23,20 @@ case "$1" in
   -) cat > "$HERE/crontab.new"; mv "$HERE/crontab.new" "$HERE/crontab"; [ ! -d /var/spool/cron ] || rm -rf "$(mktemp -d -p /var/spool/cron)" ;;
 esac`,
   at: `
-[ "$1" != -c ] || cat "$HERE/job$2"`,
+[ "$1" != -c ] || { [ ! -f "$HERE/broken" ] && cat "$HERE/job$2"; }`,
   atq: `
 cat "$HERE/jobs"`,
   atrm: `
 grep -v "^$1	" "$HERE/jobs" > "$HERE/jobs.new"; mv "$HERE/jobs.new" "$HERE/jobs"`,
   sudo: `
+case "$*" in
+  "-n crontab -l") [ -f "$HERE/roots" ] || { echo "sudo: a password is required" >&2; exit 1; }; exec cat "$HERE/roots" ;;
+  "-n crontab -") cat > "$HERE/roots.new"; mv "$HERE/roots.new" "$HERE/roots"; exit ;;
+esac
 [ "$1" != -n ] || shift
 exec "$@"`,
   "dpkg-query": `
+[ ! -f "$HERE/broken" ] || exit 2
 case "$2" in /etc/cron.d/a-package|*/packaged.service) ;; *) exit 1 ;; esac`,
   podman: `
 [ "$1" != ps ] || cat "$HERE/pods"`,
@@ -65,7 +70,7 @@ export class Outsiders {
     if (drop_in !== undefined) {
       fs.writeFileSync(file + ".conf", drop_in);
     }
-    const [active, sub] = state === "running" && name.endsWith(".timer") ? ["active", "waiting"] : state === "running" ? ["active", "running"] : ["active", state];
+    const [active, sub] = state === "running" && /\.(timer|path|socket)$/.test(name) ? ["active", "waiting"] : state === "running" ? ["active", "running"] : ["active", state];
     fs.writeFileSync(path.join(this.dir, scope, "up", name), ["Id=" + id, "Names=" + [id, name].map(as_word).join(" "), "ActiveState=" + active, "SubState=" + sub, "UnitFileState=" + (enabled ? "enabled" : "static"), "TriggeredBy=" + by.split(" ").map(as_word).join(" "), "FragmentPath=" + file, "DropInPaths=" + (drop_in === undefined ? "" : as_word(file + ".conf")), "ControlGroup=", "InactiveExitTimestamp=Mon 2026-12-28 14:02:00 UTC"].join("\n") + "\n");
   }
 

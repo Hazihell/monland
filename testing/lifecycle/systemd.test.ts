@@ -30,8 +30,8 @@ esac`,
 for (const [name, script] of Object.entries(SCRIPTS)) {
   fs.writeFileSync(path.join(BIN, name), "#!/bin/sh\ncd " + BIN + script + "\n", { mode: 0o755 });
 }
-const OUTER_REFUSING = path.join(BIN, "refused-commands");
-fs.mkdirSync(OUTER_REFUSING);
+const OUTER_REFUSING = path.join(BIN, "refused-commands", "systemd-run");
+fs.mkdirSync(OUTER_REFUSING, { recursive: true });
 fs.writeFileSync(path.join(OUTER_REFUSING, "systemd-run"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
 process.env.PATH = OUTER_REFUSING + ":" + BIN + ":" + process.env.PATH;
 

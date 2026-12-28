@@ -83,7 +83,7 @@ export const REFUSING_DIR = "refused-commands";
 
 export function stop_refusing(env: Record<string, string | undefined>): void {
   if (env.PATH !== undefined) {
-    env.PATH = env.PATH.split(path.delimiter).filter((dir) => path.basename(dir) !== REFUSING_DIR).join(path.delimiter);
+    env.PATH = env.PATH.split(path.delimiter).filter((dir) => path.basename(path.dirname(dir)) !== REFUSING_DIR).join(path.delimiter);
   }
   if (env.BASH_ENV?.includes("/" + REFUSING_DIR + "/") === true) {
     delete env.BASH_ENV;

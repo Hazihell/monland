@@ -1,6 +1,7 @@
 import { DIR } from "../home.ts";
 import { beforeAll, expect, test } from "bun:test";
 import * as fs from "node:fs";
+import * as os from "node:os";
 import * as path from "node:path";
 import { Lookout, refusing } from "../../core/commands/commands.ts";
 import type { Outside, OutsideAsk } from "../../protocol/command.ts";
@@ -91,6 +92,32 @@ test("Stop of a timer leaves a service that another timer starts too", async () 
   expect(await listed()).toEqual([]);
 });
 
+test("a socket is listed once with the service it starts and Stop ends both, but Stop of a timer leaves a service that a socket starts too", async () => {
+  pc.unit("door.socket");
+  pc.unit("door.service", { by: "door.socket" });
+  pc.unit("knock.timer");
+  pc.unit("knocked.service", { by: "knock.timer door.socket" });
+  expect(await names()).toEqual(["door.socket", "knock.timer"]);
+  expect(await ask({ $: "stop", id: "user knock.timer" })).toBeNull();
+  expect(pc.up()).toContain("knocked.service");
+  expect(await ask({ $: "stop", id: "user door.socket" })).toBeNull();
+  expect(pc.up()).not.toContain("door.service");
+  expect(await ask({ $: "stop", id: "user knocked.service" })).toBeNull();
+});
+
+test("a unit with a name systemd-run made up isn't the user's because an earlier one of that name was", async () => {
+  pc.unit("run-u5.service");
+  const [{ id }] = await listed();
+  expect(await ask({ $: "mine", id })).toBeNull();
+  expect(await listed()).toEqual([]);
+  fs.rmSync(path.join(pc.dir, "--user/config/run-u5.service"));
+  await Bun.sleep(20);
+  pc.unit("run-u5.service");
+  const [again] = await listed();
+  expect(again.name).toBe("run-u5.service");
+  expect(await ask({ $: "stop", id: again.id })).toBeNull();
+});
+
 test("Stop of an at job leaves a later one that has its number", async () => {
   pc.job(7, "echo first");
   const [first] = await listed();
@@ -99,15 +126,26 @@ test("Stop of an at job leaves a later one that has its number", async () => {
   expect(await ask({ $: "stop", id: first.id })).toBe("It no longer runs.");
   const [second] = await listed();
   expect(second.name).toStartWith("echo second");
+  fs.writeFileSync(path.join(pc.dir, "broken"), "");
+  expect(await listed()).toEqual([]);
+  fs.rmSync(path.join(pc.dir, "broken"));
   expect(await ask({ $: "stop", id: second.id })).toBeNull();
   expect(await listed()).toEqual([]);
 });
 
-test("a package's unit isn't listed, one the user or a command edited since is", async () => {
+test("a package's unit isn't listed, also when the packages couldn't be asked once, one the user or a command edited since is", async () => {
   const file = path.join(pc.dir, "--system/config/packaged.service");
   pc.unit("packaged.service", { scope: "--system" });
   fs.utimesSync(file, 1e9, 1e9);
+  fs.writeFileSync(path.join(pc.dir, "broken"), "");
+  expect(await names()).toEqual(["packaged.service"]);
+  fs.rmSync(path.join(pc.dir, "broken"));
   expect(await listed()).toEqual([]);
+  pc.unit("extra.timer", { scope: "--system" });
+  pc.unit("packaged.service", { scope: "--system", by: "extra.timer" });
+  expect(await ask({ $: "stop", id: "system extra.timer" })).toBeNull();
+  expect(pc.up("--system")).toContain("packaged.service");
+  pc.unit("packaged.service", { scope: "--system" });
   fs.appendFileSync(file, "[Service]\n");
   expect(await names()).toEqual(["packaged.service"]);
   expect(await ask({ $: "stop", id: "system packaged.service" })).toBeNull();
@@ -213,7 +251,7 @@ test("where there is no systemd, cron or Docker nothing is listed and nothing fa
 });
 
 const home = path.join(DIR, "home");
-fs.mkdirSync(path.join(home, "bin"), { recursive: true });
+fs.mkdirSync(home);
 fs.writeFileSync(path.join(home, ".bash_profile"), "PATH='" + pc.bin + "':/usr/bin:/bin\n");
 
 const run = (command: string, env: Record<string, string | undefined> = process.env) => {
@@ -221,7 +259,7 @@ const run = (command: string, env: Record<string, string | undefined> = process.
   return { exitCode, said: stdout.toString() + stderr.toString() };
 };
 
-const STARTS = ["sudo crontab x", "sudo -n -u root at now", "sudo -nuroot -- at now", "sudo --user root crontab x", "sudo --user=root A=b systemd-run x", "crontab -uana x", "at -f x now", "bash -lc 'systemd-run x'", "bash -lc 'sudo crontab x'"];
+const STARTS = ["sudo crontab x", "sudo -n -u root at now", "sudo -nuroot -- at now", "sudo --user root crontab x", "sudo --user=root A=b systemd-run x", "crontab -uana x", "at -f x now", "crontab -c /etc/crontabs x", "HOME='" + pc.dir + "' at now", "bash -lc 'systemd-run x'", "bash -lc 'sudo crontab x'"];
 
 test.each(STARTS)("%p is refused", (command) => {
   const before = pc.read("calls");
@@ -231,7 +269,7 @@ test.each(STARTS)("%p is refused", (command) => {
   expect(pc.read("calls")).toBe(before);
 });
 
-test.each(["crontab -l", "crontab -u ana -l", "crontab -n x", "crontab -h", "at -h", "at -c 4", "systemd-run --version", "systemd-run --user --version", "docker ps", "sudo systemctl --user show -p UnitPath", "sudo printf 'a  b'", "sudo --user"])("%p goes through", (command) => {
+test.each(["crontab -l", "crontab -u ana -l", "crontab -n x", "crontab -h", "crontab -c", "at -h", "at -c 4", "systemd-run --version", "systemd-run --user --version", "docker ps", "sudo systemctl --user show -p UnitPath", "sudo printf 'a  b'", "sudo --user"])("%p goes through", (command) => {
   expect(run(command).said).not.toContain("Refused");
   expect(pc.read("calls").trim().split("\n").at(-1)).toBe(command.replace(/^sudo (?!--user$|printf)/, "").replaceAll("'", ""));
 });
@@ -242,13 +280,34 @@ test("$! of a script's sudo in the background is what it runs", () => {
   expect(run("bash '" + script + "'").said.trim()).toBe("sleep");
 });
 
-test("bash in POSIX mode says nothing new", () => {
+test("bash in POSIX mode, or one that prints what it runs, says nothing new", () => {
   expect(run("bash --posix -c 'echo hi'").said).toBe("hi\n");
+  expect(run("bash -xc 'echo hi'").said).toBe("hi\n+ echo hi\n");
+});
+
+test("a script that sets its PATH on purpose gets that PATH", () => {
+  const theirs = pc.bin + ":/usr/bin:/bin";
+  expect(run("PATH='" + theirs + "' bash -c 'echo $PATH'").said).toBe(theirs + "\n");
+});
+
+test("a command stays refused while another one runs with a PATH that has none of the tools", () => {
+  const env = refusing(process.env);
+  refusing({ ...process.env, PATH: path.join(DIR, "none") });
+  expect(Bun.spawnSync(["bash", "-c", "systemd-run x"], { env, stderr: "pipe" }).stderr.toString()).toStartWith("Refused");
+});
+
+test("a login shell is refused too with a data folder of any name, and nothing in the name runs", () => {
+  const data = path.join(DIR, "it's $(touch ran) `touch ran` \"b\" DIR");
+  const script = 'const { refusing } = await import(process.argv[1]); Bun.spawnSync(["bash", "-lc", "systemd-run x"], { env: refusing(process.env), stdio: ["ignore", "inherit", "inherit"] });';
+  const { stderr } = Bun.spawnSync(["bun", "-e", script, path.resolve("core/commands/commands.ts")], { cwd: path.resolve("."), env: { ...process.env, HOME: home, MONLAND_DIR: data }, stderr: "pipe" });
+  expect(stderr.toString()).toStartWith("Refused");
+  expect(fs.existsSync("ran")).toBe(false);
 });
 
 test("a program of the user's own named at runs, and where there is no at none is found", () => {
-  fs.writeFileSync(path.join(home, "bin/at"), "#!/bin/sh\necho \"mine $*\"\n", { mode: 0o755 });
-  expect(run("at now", { ...process.env, PATH: path.join(home, "bin") + ":" + process.env.PATH }).said).toBe("mine now\n");
+  const bin = fs.mkdtempSync(path.join(os.homedir(), "bin-"));
+  fs.writeFileSync(path.join(bin, "at"), "#!/bin/sh\necho \"mine $*\"\n", { mode: 0o755 });
+  expect(run("at now", { ...process.env, PATH: bin + ":" + process.env.PATH }).said).toBe("mine now\n");
   const bare = path.join(DIR, "bare");
   fs.mkdirSync(bare);
   ["bash", "sh"].forEach((name) => fs.symlinkSync(Bun.which(name) ?? "", path.join(bare, name)));
