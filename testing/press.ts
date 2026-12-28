@@ -121,34 +121,44 @@ export async function intro_stays(ctx: BrowserContext): Promise<void> {
   });
 }
 
+declare global {
+  var said_held: { has: (text: string) => boolean; draw: () => void };
+}
+
 // what the server says to the pages opened from now on is held. heard: till
 // something with this text is; drawn_with: presses this, and draws all that is
 // held before anything the press left for later runs
 export async function server_held(page: Page): Promise<{ heard: (text: string) => Promise<unknown>; drawn_with: (what: Locator) => Promise<void> }> {
   await page.addInitScript(() => {
-    const native = Object.getOwnPropertyDescriptor(WebSocket.prototype, "onmessage");
     const held: Array<{ data: string; tell: () => void }> = [];
     let open = false;
-    Object.defineProperty(WebSocket.prototype, "onmessage", { configurable: true, set(this: WebSocket, hear: ((ev: MessageEvent<string>) => void) | null) {
-      native?.set?.call(this, hear && ((ev: MessageEvent<string>) => (open ? hear(ev) : held.push({ data: ev.data, tell: () => this.readyState === WebSocket.OPEN && hear(ev) }))));
-    } });
-    Object.assign(window, { held, tell_held: () => {
-      open = true;
-      const frame = window.requestAnimationFrame;
-      window.requestAnimationFrame = (draw) => {
-        draw(performance.now());
-        return 0;
-      };
-      held.splice(0).forEach(({ tell }) => tell());
-      window.requestAnimationFrame = frame;
-    } });
+    window.WebSocket = class extends WebSocket {
+      constructor(url: string | URL) {
+        super(url);
+        let hear: ((ev: MessageEvent<string>) => void) | null = null;
+        Object.defineProperty(this, "onmessage", { set: (to: typeof hear) => { hear = to; } });
+        this.addEventListener("message", (ev: MessageEvent<string>) => (open ? hear?.(ev) : held.push({ data: ev.data, tell: () => hear?.(ev) })));
+      }
+    };
+    globalThis.said_held = {
+      has: (text) => held.some(({ data }) => data.includes(text)),
+      draw: () => {
+        open = true;
+        const frame = window.requestAnimationFrame.bind(window);
+        window.requestAnimationFrame = (draw) => {
+          draw(performance.now());
+          return 0;
+        };
+        held.splice(0).forEach(({ tell }) => tell());
+        window.requestAnimationFrame = frame;
+      },
+    };
   });
-  type Held = { held: Array<{ data: string }>; tell_held: () => void };
   return {
-    heard: (text) => page.waitForFunction((text) => (window as unknown as Held).held.some(({ data }) => data.includes(text)), text),
+    heard: (text) => page.waitForFunction((text) => said_held.has(text), text),
     drawn_with: (what) => what.evaluate((el: HTMLElement) => {
       el.click();
-      (window as unknown as Held).tell_held();
+      said_held.draw();
     }),
   };
 }
