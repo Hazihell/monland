@@ -3,7 +3,7 @@ import { expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { until } from "../rig.ts";
+import { until } from "../../lib/wait.ts";
 
 const CLI = path.resolve(import.meta.dir, "../../ops/cli.ts");
 const CONFIG = path.join(DIR, "config");
@@ -18,6 +18,7 @@ fs.writeFileSync(path.join(BIN, "systemctl"), "#!/bin/sh\necho \"$*\" >> " + CAL
 process.env.PATH = BIN + ":" + process.env.PATH;
 process.env.XDG_CONFIG_HOME = CONFIG;
 
+// once its folders are set, which it reads as it loads
 const { served } = await import("../../core/service/service.ts");
 
 function section(unit: string, name: string): string[] {
@@ -59,13 +60,11 @@ test("a unit Monland didn't make is left as it is", () => {
 // launchd starts a job again after an exit that isn't 0
 for (const [whom, who] of [["the server", 1], ["its supervisor", 0]] as const) {
   test("a polite kill of " + whom + " is no successful exit to launchd, so it starts it again", async () => {
-    const file = path.join(DIR, "logs/serve.pid");
-    fs.rmSync(file, { force: true });
-    const p = Bun.spawn(["bun", CLI, "serve", "2878" + who, "--service"], { env: { ...process.env }, stdout: "ignore", stderr: "ignore" });
-    const up = path.join(DIR, "logs/serve.up");
+    const [up, pids] = ["up", "pid"].map((end) => path.join(DIR, "logs/serve." + end));
     fs.rmSync(up, { force: true });
-    await until("the server up", () => fs.existsSync(up));
-    process.kill(Number(fs.readFileSync(file, "utf8").trim().split(" ")[who]), "SIGTERM");
+    const p = Bun.spawn(["bun", CLI, "serve", "2878" + who, "--service"], { env: { ...process.env }, stdout: "ignore", stderr: "ignore" });
+    expect(await until(() => fs.existsSync(up), 50, 20e3)).toBe(true);
+    process.kill(Number(fs.readFileSync(pids, "utf8").trim().split(" ")[who]), "SIGTERM");
     expect(await p.exited).not.toBe(0);
   });
 }

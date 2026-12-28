@@ -24,9 +24,7 @@ const LINE  = 16384;
 
 const LINES = 200;
 
-const RESTARTS = WIN ? 3 : 0;
-const AFTER    = 60000;
-const RAN      = 600000;
+const AFTER = 60000;
 
 const BYE      = 5000;
 
@@ -118,6 +116,9 @@ export function running(part: Part): string | null {
 
 export function served(part: Part): void {
   SERVED = part;
+  if (!WIN && !MAC) {
+    linux_renew(part);
+  }
 }
 
 export function ready(part: Part): void {
@@ -177,13 +178,12 @@ async function linux_start(part: Part, args: string[], env: Record<string, strin
     "# " + MARK + ": `monland " + part + " -d` wrote this unit, and writes it again; `monland " + part + " stop` removes it.",
     "[Unit]",
     "Description=" + ABOUT[part],
-    "StartLimitIntervalSec=300",
-    "StartLimitBurst=5",
+    "StartLimitIntervalSec=0",
     "",
     "[Service]",
     "ExecStart=" + [...command(), part, ...args].map((a) => q(a).replace(/\$/g, "$$$$")).join(" "),
     ...Object.entries({ ...env, MONLAND_SERVICE: part }).map(([k, v]) => "Environment=" + q(k + "=" + v)),
-    "Restart=on-failure",
+    "Restart=always",
     "RestartSec=10",
     "",
     "[Install]",
@@ -194,13 +194,30 @@ async function linux_start(part: Part, args: string[], env: Record<string, strin
   fs.writeFileSync(unit(part), text);
   systemctl("daemon-reload");
   systemctl("enable", "--quiet", n);
-  run(["systemctl", "--user", "reset-failed", n]);
   systemctl("restart", "--no-block", n);
   const state = () => run(["systemctl", "--user", "is-active", n]).out;
-  say(part, await up(part, was, () => state() === "failed", () => state() === "active"), "the systemd user service " + n + ", started at login");
+  say(part, await up(part, was, () => false, () => state() === "active"), "the systemd user service " + n + ", started at login");
   const user = os.userInfo().username;
   if (Bun.which("loginctl") !== null && run(["loginctl", "show-user", user, "--property=Linger", "--value"]).out === "no") {
     console.log("Lingering is off, so it runs only while you're logged in: `loginctl enable-linger` starts it at boot and keeps it up after you log out.");
+  }
+}
+
+// a unit an earlier version wrote, which stayed off after a polite kill or
+// five ends in five minutes, brought up to date
+function linux_renew(part: Part): void {
+  const file = unit(part);
+  const was = read(file);
+  const now = was?.replace("StartLimitIntervalSec=300\nStartLimitBurst=5\n", "StartLimitIntervalSec=0\n").replace("Restart=on-failure\n", "Restart=always\n");
+  if (now === undefined || now === was || !now.includes(MARK)) {
+    return;
+  }
+  try {
+    fs.writeFileSync(file + ".new", now);
+    fs.renameSync(file + ".new", file);
+    run(["systemctl", "--user", "daemon-reload"]);
+  } catch (err) {
+    console.error("monland: " + file + " stays as it was: " + err_why(err));
   }
 }
 
@@ -404,7 +421,7 @@ function TASK(about: string, who: string, line: string, dir: string, admin: bool
     <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
     <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
     <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
-    <RestartOnFailure><Interval>PT1M</Interval><Count>${RESTARTS}</Count></RestartOnFailure>
+    <RestartOnFailure><Interval>PT1M</Interval><Count>3</Count></RestartOnFailure>
     <Enabled>true</Enabled>
   </Settings>
   <Actions Context="Author"><Exec><Command>conhost.exe</Command><Arguments>${x(line)}</Arguments><WorkingDirectory>${x(dir)}</WorkingDirectory></Exec></Actions>
@@ -462,7 +479,8 @@ export async function supervise(part: Part, args: string[]): Promise<never> {
   if (read(file)?.startsWith(process.pid + " ")) {
     fs.rmSync(file, { force: true });
   }
-  process.exit(run.stopping ? 0 : code);
+  // launchd starts a job again unless it exits with 0
+  process.exit(WIN ? 0 : code || 1);
 }
 
 type Supervised = { child: ReturnType<typeof Bun.spawn> | null; stopping: boolean };
@@ -482,21 +500,20 @@ async function end_earlier_supervisors(part: Part): Promise<void> {
 }
 
 async function run_restarting(part: Part, args: string[], file: string, log: (line: string) => void, run: Supervised): Promise<number> {
-  let [tries, code] = [0, 0];
   while (true) {
-    const began = Date.now();
     const env = { ...environment(), MONLAND_SERVICE: part, MONLAND_SUPERVISOR: String(process.pid) };
     const child = (run.child = Bun.spawn([...command(), part, ...args], { env, stdin: "ignore", stdout: "pipe", stderr: "pipe", windowsHide: true }));
     fs.writeFileSync(file, process.pid + " " + child.pid + "\n");
     await Promise.all([lines(child.stdout, log), lines(child.stderr, log), child.exited]);
-    code = child.exitCode ?? 1;
+    const code = child.exitCode ?? 1;
     log("monland " + part + " ended (exit " + code + ")");
-    tries = Date.now() - began > RAN ? 1 : tries + 1;
-    if (code === 0 || run.stopping || tries > RESTARTS) {
+    if (!WIN || run.stopping) {
       return code;
     }
-    log("starting it again in a minute (" + tries + " of " + RESTARTS + ")");
-    await Bun.sleep(AFTER);
+    log("starting it again in a minute");
+    if (await until(() => run.stopping, 250, AFTER) !== null) {
+      return code;
+    }
   }
 }
 
