@@ -73,6 +73,9 @@ export function RunList({ mon }: { mon: string }): ReactNode {
             <ItemTitle className="in-[.panel]:text-sm">Job <span className="font-mono text-[0.84em]">{job.id}</span></ItemTitle>
             <ItemDescription>on {job.device}</ItemDescription>
           </ItemContent>
+          <Ask hint="Stop" title={"Stop job " + job.id + "?"} verb="Stop the job" no="Let it run" yes={() => act({ $: "StopJob", job })}>
+            <Button variant="outline" size="icon-lg" className="text-muted-foreground in-[.offline]:opacity-45" aria-label={"Stop job " + job.id}><XIcon weight="bold" /></Button>
+          </Ask>
         </Item>
       ))}
       {timers.map(timer_read).map((timer) => (

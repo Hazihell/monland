@@ -28,7 +28,8 @@ export const CONTROL = 9999;
 // the summary task, as core/memory/memory.ts words it, past its view
 const TASK = /^(?:Summary|Compaction): (?:compress message \d+ |merge lines \d+\+\d+ and \d+\+\d+, )/m;
 
-const REMINDER = /<system-reminder>[\s\S]*?<\/system-reminder>/g;
+// (not the one a background command's end comes in, which starts a turn)
+const REMINDER = /<system-reminder>(?!\s*\[SYSTEM NOTIFICATION)[\s\S]*?<\/system-reminder>/g;
 
 // (an input item that sets a model's effort, after the messages it is for)
 const EFFORT = "configuration_update";

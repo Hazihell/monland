@@ -151,6 +151,10 @@ export function ran(chat: Chat.Chat, text_tag: string, ran: Ran, text: string): 
   if (ran === "gone") {
     return;
   }
+  if (ran === "cut") {
+    void tell(Timer.timer_cut(tag.timer, text));
+    return;
+  }
   if (t?.$ !== "run") {
     if (ran === "failed" && tag.once) {
       void tell(Timer.timer_failed({ id: tag.timer, cron: null, run: { device: tag.device, failed: 1 } }, text));

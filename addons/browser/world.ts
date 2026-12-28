@@ -26,7 +26,7 @@ export type Focus = { key: string; origin: string; since: number; asks_since: nu
 
 type Cover = { el: Element; whole: boolean };
 
-type Moment = { at: number; before: number; scroll: Point; goes_on: boolean };
+type Moment = { at: number; before: number; scroll: Point; width: number; goes_on: boolean };
 
 type Place = { at: number; not_at: number; r: DOMRect | null; by: Cover[]; under: DOMRect[] };
 
@@ -491,7 +491,8 @@ function injected(put_in: typeof put): World {
     const at = Date.now();
     const last = moments.at(-1);
     const rolls = last !== undefined && (rolled_at >= last.at || last.scroll.x !== scrollX || last.scroll.y !== scrollY);
-    let moves = rolls || last === undefined;
+    const resized = last !== undefined && last.width !== innerWidth;
+    let moves = rolls || resized || last === undefined;
     watch_focus();
     focused !== null && asks_since(focused);
     const now = new Set([...touch, ...(group === null ? [] : [group])].filter((el) => el.isConnected));
@@ -511,7 +512,7 @@ function injected(put_in: typeof put): World {
       }
     }
     if (moves) {
-      moments.push({ at, before: recorded_at, scroll: { x: scrollX, y: scrollY }, goes_on: rolls || at - (last?.at ?? 0) < LATE_MS });
+      moments.push({ at, before: recorded_at, scroll: { x: scrollX, y: scrollY }, width: innerWidth, goes_on: rolls || resized || at - (last?.at ?? 0) < LATE_MS });
       moments.splice(0, moments.length - MOMENTS_KEPT);
     }
     // a busy page runs this late, on the scroll of when its frame began
@@ -578,7 +579,11 @@ function injected(put_in: typeof put): World {
     return false;
   };
   const by_scrolls_alone = (seen_at: number, { x, y }: Point): Point | null => {
-    const then = moments.findLast((m) => m.at <= seen_at)?.scroll ?? { x: scrollX, y: scrollY };
+    const last = moments.findLast((m) => m.at <= seen_at);
+    if (last !== undefined && last.width !== innerWidth) {
+      return null;
+    }
+    const then = last?.scroll ?? { x: scrollX, y: scrollY };
     const here = at_point({ x, y });
     const by = held_by(here, "fixed") ? { x: 0, y: 0 } : { x: then.x - scrollX, y: then.y - scrollY };
     const to = { x: x + by.x, y: y + by.y };
@@ -679,10 +684,14 @@ function injected(put_in: typeof put): World {
   };
   const presses_other = ({ el, press }: { el: Element; press: Element | null }, over: Element, at: Point): boolean => {
     const now = press_of(over);
-    if (holds(over, el) || redrawn(press, now) || redrawn(el, over)) {
+    if (redrawn(press, now) || redrawn(el, over)) {
       return false;
     }
-    return press !== now || (!in_one_press(el, over) && !has(el.getBoundingClientRect(), at));
+    const moved_off = !has(el.getBoundingClientRect(), at);
+    if (holds(over, el)) {
+      return press !== now && moved_off && is_ground(over);
+    }
+    return press !== now || (!in_one_press(el, over) && moved_off);
   };
   const same_press = (p: Point | null, q: Point | null): boolean => {
     const [a, b] = [p, q].map((to) => to && at_point(to));

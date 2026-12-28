@@ -17,7 +17,7 @@ type Config = {
   models   : { offer: Allowed; default_model: Pick; summary_model: Pick };
   memory   : { summary_context: number };
   chat     : { after: string; thinking: boolean };
-  cleanup  : { archive_days: number; worktree_days: number };
+  cleanup  : { archive_days: number; worktree_days: number; command_days: number; command_gb: number };
   // off: the MCP servers switched off in Settings, for every mon
   mcp      : { off: string[]; notes: { env: string | null; file: string | null } };
   keys     : Record<string, string>;
@@ -53,6 +53,8 @@ const FILE = z.object({
   thinking        : TEXT,
   archive_days    : TEXT,
   worktree_days   : TEXT,
+  command_days    : TEXT,
+  command_gb      : TEXT,
   after           : TEXT,
   chatgpt         : PLACE,
   claude          : PLACE,
@@ -72,7 +74,7 @@ const FILE = z.object({
 
 export type File = z.infer<typeof FILE>;
 
-type SettingKey = "vendors" | "hidden_models" | "default_model" | "summary_model" | "summary_context" | "thinking" | "archive_days" | "worktree_days" | "after";
+type SettingKey = "vendors" | "hidden_models" | "default_model" | "summary_model" | "summary_context" | "thinking" | "archive_days" | "worktree_days" | "command_days" | "command_gb" | "after";
 
 type TextKey = SettingKey | "chatgpt" | "claude" | "codex" | "agent_browser" | "media_mb";
 
@@ -91,6 +93,8 @@ export const SETTINGS: Setting[] = [
   { key: "thinking",        def: "on",                       server_only: false },
   { key: "archive_days",    def: "3",                        server_only: false },
   { key: "worktree_days",   def: "14",                       server_only: false },
+  { key: "command_days",    def: "14",                       server_only: false },
+  { key: "command_gb",      def: "1",                        server_only: false },
   { key: "after",           def: "",                         server_only: true },
 ];
 
@@ -377,7 +381,7 @@ export function config_make(file: File): Config {
     models  : { offer, default_model: config_run(file, "default_model", offer), summary_model: config_run(file, "summary_model", offer) },
     memory  : { summary_context: config_whole(file, "summary_context", "of KB from 1 to 128", 1, 128) * 1000 },
     chat    : { after: config_value(file, "after"), thinking: config_on(file, "thinking") },
-    cleanup : { archive_days: config_whole(file, "archive_days", "of days (0: never)"), worktree_days: config_whole(file, "worktree_days", "of days (0: never)") },
+    cleanup : { archive_days: config_whole(file, "archive_days", "of days (0: never)"), worktree_days: config_whole(file, "worktree_days", "of days (0: never)"), command_days: config_whole(file, "command_days", "of days (0: no limit)"), command_gb: config_whole(file, "command_gb", "of GB (0: no limit)") },
     mcp     : { off: file.mcp_off ?? [], notes: MCP_NOTES },
   };
 }

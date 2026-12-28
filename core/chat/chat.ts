@@ -5,7 +5,7 @@ import { AskAI, OpenAI, LIMIT, Limit, Model, Models } from "../model/model.ts";
 import { call_parse, call_text } from "../../lib/call.ts";
 import { Disk } from "../disk/disk.ts";
 import { Addons } from "../addons/addons.ts";
-import { Mcp } from "../devices/devices.ts";
+import { end_id, Mcp } from "../devices/devices.ts";
 import * as Import from "../../lib/import.ts";
 import * as Md from "../../lib/md.ts";
 import { JOBS, Memory, type Msg as Log, type Pair, type Picked, type Share, type Pending, TOKEN } from "../memory/memory.ts";
@@ -24,7 +24,7 @@ import * as Timer from "../../lib/timer.ts";
 import { tag_read } from "../../lib/timer-stored.ts";
 import { MonTurn, type Port } from "./mon-turn.ts";
 import { SEARCHES, tool_def, Tools, type MonTools, type Ran } from "../tools/tools.ts";
-import { ACTIVE, type Answer, type Api, type Client as Says, type FromDevice as Wired, IDLE, type Live, type MonRow, type Part, type Posted as Posts, type Queued, type Server as Out, type Spent, type SubmonRow, SUMMARIES, type Sums, type TodoItem, type Meter, type Wait, type Waiting } from "../../protocol/app.ts";
+import { ACTIVE, type Answer, type Api, type Client as Says, type FromDevice as Wired, IDLE, type JobEnd, type Live, type MonRow, type Part, type Posted as Posts, type Queued, type Server as Out, type Spent, type SubmonRow, SUMMARIES, type Sums, type TodoItem, type Meter, type Wait, type Waiting } from "../../protocol/app.ts";
 import { IMAGES } from "../../lib/media.ts";
 import { limit_note } from "../../lib/time.ts";
 import { live_land, live_push } from "../../lib/live.ts";
@@ -133,6 +133,7 @@ const ACTS = [
   z.object({ $: z.literal("mcp"), name: z.string(), on: ON }),
   z.object({ $: z.literal("conversation"), on: ON }),
   z.object({ $: z.literal("unschedule"), id: z.string() }),
+  z.object({ $: z.literal("stop_job"), device: z.string().brand<"DeviceName">(), job: z.string() }),
 ] as const;
 type Act = z.infer<(typeof ACTS)[number]>;
 
@@ -151,12 +152,13 @@ const POSTED = z.discriminatedUnion("$", [
 ]) satisfies z.ZodType<Exclude<Says, { $: "open" | "zoom" }> | Posts>;
 type Posted = Exclude<z.infer<typeof POSTED>, Act>;
 
-const JOB = z.object({ id: z.string(), mon: z.string().brand<"MonId">(), command: z.string(), since: z.number(), tag: z.string().optional(), submon: z.string().brand<"SubmonId">().optional(), task_index: z.number().optional() });
+const JOB_END = { mon: z.string().brand<"MonId">(), text: z.string(), tag: z.string().optional(), ok: z.boolean(), cut: z.boolean().optional(), submon: z.string().brand<"SubmonId">().optional() };
+const JOB = z.object({ id: z.string(), request: z.string(), mon: z.string().brand<"MonId">(), command: z.string(), since: z.number(), tag: z.string().optional(), submon: z.string().brand<"SubmonId">().optional(), task_index: z.number().optional() });
 const FROM_DEVICE = z.discriminatedUnion("$", [
   z.object({ $: z.literal("servers"), mcp: z.unknown() }),
   z.object({ $: z.literal("running"), jobs: z.array(JOB) }),
-  z.object({ $: z.literal("done"), mon: z.string().brand<"MonId">(), text: z.string(), tag: z.string().optional(), ok: z.boolean().optional(), submon: z.string().brand<"SubmonId">().optional() }),
-  z.object({ $: z.literal("out"), request: z.string(), out: z.unknown().transform(Wire.out) }),
+  z.object({ $: z.literal("done"), ...JOB_END }),
+  z.object({ $: z.literal("out"), request: z.string(), out: z.unknown().transform(Wire.out), job: z.object(JOB_END).optional() }),
   z.object({ $: z.literal("spent"), pids: z.string(), pid: z.int(), mon: z.string().brand<"MonId">(), submon: z.string().brand<"SubmonId">().optional(), cpu: z.number().nonnegative(), ms: z.number() }),
 ]) satisfies z.ZodType<Wired>;
 type FromDevice = z.infer<typeof FROM_DEVICE>;
@@ -406,6 +408,7 @@ function port(chat: Chat): Port {
         used(chat, tokens);
       }
     },
+    cut    : (text) => after_write(chat, () => noted(chat, text)),
     unsaved: (why) => unsaved(chat, why),
   };
 }
@@ -553,7 +556,7 @@ async function ended(chat: Chat, end: End): Promise<boolean> {
   chat.gone = chat.gone.filter((at) => now - at < GONE_IN);
   if (!end.ok && end.failure.$ === "gone" && !halt.signal.aborted && chat.gone.length < GONE) {
     chat.gone.push(now);
-    const note: Pending = { kind: "note", text: Prompts.prompt("restarted"), images: [] };
+    const note: Pending = { kind: "note", text: Prompts.prompt(end.failure.restarted ? "restarted" : "turn-died"), images: [] };
     if (archived(chat)) {
       held(chat, note);
     } else {
@@ -1541,6 +1544,10 @@ function set_state(chat: Chat, id: string, act: Act): Answer | Promise<Answer> {
       unschedule({ mem: chat.mem, timed: () => timed(chat) }, act.id);
       return {};
     }
+    case "stop_job": {
+      const why = Tools.stop_job(tools, chat.id, act.device, act.job);
+      return why === null ? {} : { error: why };
+    }
     case "conversation": {
       const mem = chat.mem;
       if ((mem.conversation !== null) === act.on) {
@@ -1562,12 +1569,10 @@ function set_state(chat: Chat, id: string, act: Act): Answer | Promise<Answer> {
   }
 }
 
-function job_done(chat: Chat, id: string, done: Extract<FromDevice, { $: "done" }>): Answer | Promise<Answer> {
+function job_done(chat: Chat, id: string, done: JobEnd): Answer | Promise<Answer> {
   if (done.tag !== undefined) {
-    if (Owner.act_get(id) === null) {
-      Owner.act_put(id, {});
-      hooks.ran(chat, done.tag, done.ok === true ? "ok" : "failed", done.text);
-    }
+    Owner.act_put(id, {});
+    hooks.ran(chat, done.tag, done.cut === true ? "cut" : done.ok ? "ok" : "failed", done.text);
     return {};
   }
   if (done.submon !== undefined && tools.hub.taken(done.submon, { key: id, text: done.text })) {
@@ -1798,6 +1803,7 @@ function keep_picks(): void {
 }
 
 export function offer_all(): void {
+  Tools.keep(tools);
   chats.forEach((chat) => offer(chat));
 }
 
@@ -1960,6 +1966,19 @@ function device_heard(sock: Http.Sock, link: Http.Device, device: DeviceName, go
   void answer(sock, id, () => device_act(link, device, id, act));
 }
 
+function job_told(id: string, job: JobEnd): Answer | Promise<Answer> {
+  if (Team.gone().includes(job.mon)) {
+    return {};
+  }
+  const chat = chats.get(job.mon) ?? first();
+  return once(chat, id, () => job_done(chat, id, job)).then((out) => {
+    if (out.error === undefined) {
+      Tools.settled(tools, (c) => end_id(c.id) === id);
+    }
+    return out;
+  });
+}
+
 function device_act(link: Http.Device, device: DeviceName, id: string, act: FromDevice): Answer | Promise<Answer> {
   switch (act.$) {
     case "servers": {
@@ -1979,14 +1998,17 @@ function device_act(link: Http.Device, device: DeviceName, id: string, act: From
       return {};
     }
     case "done": {
-      const chat = chats.get(act.mon) ?? first();
-      return once(chat, id, () => job_done(chat, id, act));
+      return job_told(id, act);
     }
     case "out": {
-      return once(first(), id, () => {
-        Tools.done(tools, device, act.request, act.out);
-        return {};
-      });
+      const { request, out, job } = act;
+      if (Tools.done(tools, device, request, out)) {
+        if (job !== undefined) {
+          Owner.act_put(id, {});
+        }
+        return Disk.synced().then(() => ({}));
+      }
+      return job === undefined ? {} : job_told(id, job);
     }
     case "spent": {
       hooks.spent(act);
