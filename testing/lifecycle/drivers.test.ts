@@ -212,10 +212,13 @@ test.concurrent("claude-code, native: a run that goes on after a cut that stoppe
       const kept = fs.globSync(path.join(home, ".claude", "projects", "*", "*.jsonl")).map((f) => fs.readFileSync(f, "utf8")).join("");
       return kept.split('"content":"Command running in background').length > left.length;
     });
-    // (a gate's own sleeps end by themselves)
-    const all = procs().filter((p) => !p.cmd.startsWith("sleep "));
+    const all = procs();
     const under = (pid: number | undefined): number[] => all.filter((p) => p.ppid === pid).flatMap((p) => [p.pid, ...under(p.pid)]);
-    under(all.find((p) => p.cmd.endsWith("hold " + dir))?.pid).forEach(kill);
+    for (const pid of under(all.find((p) => p.cmd.endsWith("hold " + dir))?.pid)) {
+      try {
+        kill(pid);
+      } catch {} // (a gate's own sleep, ended by itself)
+    }
   }, dir));
   const sdk = cut.flatMap((e) => (e.k === "began" ? [e.sdk] : []))[0];
 
