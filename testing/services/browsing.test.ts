@@ -3274,7 +3274,9 @@ for (const [what, y, first] of [
   ["the label of a closed component's field", 0.87, CLOSED("<label style=display:block;height:100px;padding-top:60px>Card<input></label>", "made.onclick = () => " + TO_FRAME)],
   ["the words beside a closed component's field in a label", 0.87, OPEN("<label style=display:block;height:100px>Card<my-field style=display:block></my-field></label>", "field = root.querySelector('my-field').attachShadow({ mode: 'closed' }); field.innerHTML = '<input>'; made.onclick = () => { field.firstChild.focus(); " + TO_FRAME + "; }")],
   ["the box around a closed component in a closed component", 0.87, CLOSED("<div style=height:100px;padding-top:60px><div tabindex=-1 style=height:30px></div></div>", "field = root.querySelector('[tabindex]').attachShadow({ mode: 'closed' }); field.innerHTML = '<input>'; made.onclick = () => { field.firstChild.focus(); " + TO_FRAME + "; }")],
-  ["a field that can be written in only once it has the focus", 0.95, CLOSED("<input readonly style=width:100%;height:100px>", "root.firstChild.onfocus = () => { root.firstChild.readOnly = false; " + TO_FRAME + "; }")],
+  ["a field that can be written in only once it has the focus", 0.95, CLOSED("<input readonly style=width:100%;height:100px>", "root.firstChild.onfocus = () => { root.firstChild.readOnly = false; " + TO_FRAME_ITSELF + "; }")],
+  ["the box around a field, which gives the focus on at once", 0.87, OPEN(BOXED, "root.querySelector('input').onfocus = () => " + TO_FRAME_ITSELF + "; root.firstChild.onclick = () => root.querySelector('input').focus()")],
+  ["the box around a closed component's field, which goes away", 0.87, CLOSED(BOXED, "root.firstChild.onclick = () => { root.querySelector('input').focus(); root.innerHTML = 'Wait'; " + TO_FRAME + "; }")],
   ["a drawn text box", 0.95, OPEN("<div role=textbox tabindex=0 style=height:100px>Write</div>", "made.onclick = () => " + TO_FRAME)],
 ] as const) {
   test.concurrent("the letters the user types go nowhere, and the card says so, as another site's frame takes the focus after a tap on " + what, async () => {
@@ -3293,6 +3295,7 @@ for (const [what, first] of [
   ["the label of a meter", OPEN("<label style=display:block;height:100px>Pay<meter></meter></label>", "made.onclick = () => " + TO_FRAME)],
   ["a read-only field", OPEN("<input readonly value=Bank style=width:100%;height:100px>", "made.onclick = () => " + TO_FRAME)],
   ["a part of a rich text that is not for words", OPEN("<div contenteditable><div contenteditable=false style=height:100px>Pay</div></div>", "made.onclick = () => " + TO_FRAME)],
+  ["a choice beside a field in a closed component", CLOSED("<input style=height:20px><div role=radio tabindex=0 style=height:80px>Card</div>", "made.onclick = () => " + TO_FRAME)],
   ["a component that takes the focus itself", OPEN("Pay", "made.tabIndex = 0; made.onclick = () => " + TO_FRAME)],
   ["a box that first opens a closed dialog without a field", OPEN("Pay", "shop = document.body.appendChild(document.createElement('my-dialog')); root = shop.attachShadow({ mode: 'closed' }); root.innerHTML = '<button>Close</button>'; made.onclick = () => { root.firstChild.focus(); setTimeout(() => " + TO_FRAME + ", 30); }")],
   ["a closed component without a field that takes the focus itself", CLOSED("<div style=height:100px>Pay</div>", "made.tabIndex = 0; made.onclick = () => " + TO_FRAME)],
@@ -3306,12 +3309,18 @@ for (const [what, first] of [
   }, 40000);
 }
 
-test.concurrent("the keys the user presses reach another site's page that has no field and gets the focus long after a tap on a button", async () => {
+test.concurrent("the keys the user presses reach another site's page that has no field and gets the focus long after a tap on a button, and then the page's own field", async () => {
   await using page = await typing_beside("globalThis.play ??= document.body.appendChild(document.createElement('button')); play.style = 'position:fixed;left:0;bottom:0;margin:0;width:100%;height:100px'; play.onclick = () => setTimeout(() => " + TO_FRAME_ITSELF + ", 2000); true");
   page.b.input({ $: "tap", x: 0.5, y: 0.95, run: "tapped" });
   await page.has_focus("iframe");
   page.types("41");
   await until("the keys in the frame", async () => await page.in_page("/hears", "heard.filter(([kind]) => kind === 'keydown').map(([, key]) => key).join('')") === "41");
+  await page.in_page("/pays", "card.focus()");
+  await page.has_focus("#card");
+  const n = page.b.n();
+  await until("a picture of it", () => page.b.n() > n);
+  page.types("23");
+  await until("the letters in the field", async () => (await page.holds()).card === "23");
 }, 40000);
 
 test.concurrent("the letters the user types in a closed component's field go nowhere else, and the card says so, though a frame in the same component takes the focus", async () => {

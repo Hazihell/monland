@@ -4,7 +4,7 @@ type Target = { targetId: string; type: string; title: string; url: string; open
 
 export type Cookie = { name: string; value: string; domain: string; path: string; expires: number; httpOnly: boolean; secure: boolean; session: boolean; sameSite?: string; partitionKey?: unknown };
 
-export type Described = { backendNodeId: number; frameId?: string; localName: string; attributes?: string[]; children?: Described[]; shadowRoots?: Described[]; shadowRootType?: string };
+export type Described = { backendNodeId: number; frameId?: string; children?: Described[]; shadowRoots?: Described[]; shadowRootType?: string };
 
 type Results = {
   "DOM.getFrameOwner": { backendNodeId: number };

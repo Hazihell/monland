@@ -50,6 +50,7 @@ export type World = {
   tapped_on: (node: Node) => Tapped;
   passed_field: () => boolean;
   passed: (k: number) => Element | undefined;
+  holds_field: (root: ShadowRoot) => boolean;
   aim: (key: string) => boolean;
   origin: () => string;
   typed_in: (by: Who, only: boolean) => Focus | null;
@@ -217,7 +218,7 @@ function injected(put_in: typeof put): World {
   let focused_at = came_at;
   let focused: Element | null = null;
   let passed_field = false;
-  let passed: Element[] = [];
+  let passed = new Set<Element>();
 
   let still_caret: { on: Document; sheet: CSSStyleSheet } | null = null;
 
@@ -356,11 +357,12 @@ function injected(put_in: typeof put): World {
   const is_component = (el: Element): boolean => el.localName.includes("-");
   // only these may have a closed root, which no script can ask for
   const may_hide_root = (el: Element): boolean => el.shadowRoot === null && (is_component(el) || el.matches("article,aside,blockquote,body,div,footer,h1,h2,h3,h4,h5,h6,header,main,nav,p,section,span"));
-  const passes = (): void => {
-    const el = active();
-    if (el !== null && is_tappable(el)) {
+  const listened_in = new WeakSet<Element>();
+  const passes = (event: Event): void => {
+    const el = event.currentTarget === window ? active() : event.composedPath()[0];
+    if (event.target instanceof Element && el instanceof Element && !listened_in.has(el) && is_tappable(el)) {
       passed_field ||= is_for_words(el);
-      passed.push(el);
+      passed.add(el);
     }
   };
   const kind_alone = (el: Element): Tapped | null => {
@@ -912,14 +914,21 @@ function injected(put_in: typeof put): World {
     },
 
     tapped_on: (node) => {
-      [passed_field, passed] = [false, []];
-      addEventListener("focusin", passes, true);
+      [passed_field, passed] = [false, new Set()];
+      // by the time of a focusin the page may have moved the focus on
+      addEventListener("focus", passes, true);
+      for (let root = node.getRootNode(); root instanceof ShadowRoot; root = root.host.getRootNode()) {
+        listened_in.add(root.host);
+        root.addEventListener("focus", passes, true);
+      }
       return kind_at(node instanceof Element ? node : node.parentElement);
     },
 
-    passed_field: () => passed_field || passed.some(is_for_words),
+    passed_field: () => passed_field || [...passed].some(is_for_words),
 
-    passed: (k) => passed.filter(may_hide_root)[k],
+    passed: (k) => [...passed].filter(may_hide_root)[k],
+
+    holds_field: (root) => all("*", root).some((el) => is_for_words(el) && is_tappable(el)),
 
     aim: (key) => {
       const el = field_of(key);

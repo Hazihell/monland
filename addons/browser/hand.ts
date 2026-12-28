@@ -895,7 +895,8 @@ export class Hand {
     if (pressed === null || kind === "button" || into === null || into.frame === pressed.frame || !(await strays(pressed.frame, into))) {
       return false;
     }
-    return kind === "field" || await passed_field(pressed.frame).catch(() => false);
+    const { tab } = this.owner;
+    return kind === "field" || await passed_field(pressed.frame).catch(() => tab !== null && frames_of(tab).includes(pressed.frame));
   }
 
   private user_is_at(into: Focused | null, run: string | null | undefined): void {
@@ -1026,7 +1027,7 @@ export class Hand {
     const hears = into !== null ? [into.frame] : tab !== null && await this.pressed?.kind === "field" ? frames_of(tab) : [];
     this.pressed = into === null ? this.pressed : null;
     // a form that is sent may give the focus to any frame, as a button may
-    this.user_is_at(into, into?.sends === true && input.$ === "key" && input.key === "Enter" ? null : input.run);
+    into?.bare !== true && this.user_is_at(into, into?.sends === true && input.$ === "key" && input.key === "Enter" ? null : input.run);
     const letters = input.$ === "text" ? Array.from(input.text) : [];
     if (letters.length > 1 && field?.may_move_on === true) {
       for (const text of letters) {
@@ -1073,11 +1074,14 @@ export class Hand {
       }
       return true;
     }
-    if (Array.from(input.text).length === 1) {
-      await press(to, input.text);
+    const letters = Array.from(input.text);
+    if (letters.length === 1 || into?.bare === true) {
+      for (const letter of letters) {
+        await press(to, letter);
+      }
       return hears.length === 0 || (await Promise.all(hears.map(async (frame) => await inside(frame, "heard_key").catch(() => true)))).includes(true);
     }
-    return into === null || into.bare ? into !== null || hears.length === 0 : await inside(into.frame, "type_in", into.key.slice(key_in(into.frame, "").length), input.text).catch(() => false);
+    return into === null ? hears.length === 0 : await inside(into.frame, "type_in", into.key.slice(key_in(into.frame, "").length), input.text).catch(() => false);
   }
 
   private draft(field: Placed | undefined, input: Extract<Input, { $: "text" | "key" }>): void {

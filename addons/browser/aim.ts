@@ -126,17 +126,11 @@ export async function pressed_on({ frame: { id, session }, base, at, at_on_page,
     return tapped;
   }
   const node = at_on_page === undefined ? node_at(session, into(base, at)) : node_on(session, at_on_page);
-  const { object: { objectId } } = await in_our_world(session, id, node.then((hit) => hit?.backendNodeId));
-  return (await send(session, "Runtime.callFunctionOn", { objectId, functionDeclaration: "function () { return " + WORLD + ".tapped_on(this); }", returnByValue: true })).result.value as Tapped;
+  return await asked_of(session, id, node.then((hit) => hit?.backendNodeId), "tapped_on");
 }
 
-const NO_WORDS = /^(hidden|button|submit|reset|image|radio|checkbox|file|range|color)$/;
-
-function holds_field({ localName, attributes = [], children = [], shadowRoots = [] }: Described): boolean {
-  const value = (name: string) => attributes[attributes.findIndex((x, k) => k % 2 === 0 && x === name) + 1];
-  const has = (name: string) => attributes.some((x, k) => k % 2 === 0 && x === name);
-  return localName === "textarea" || (localName === "input" && !(has("type") && NO_WORDS.test(value("type").toLowerCase()))) || (has("contenteditable") && value("contenteditable") !== "false") || (has("role") && /^(textbox|searchbox)$/.test(value("role")))
-    || [...children, ...shadowRoots].some(holds_field);
+function closed_in({ children = [], shadowRoots = [] }: Pick<Described, "children" | "shadowRoots">): Described[] {
+  return [...shadowRoots.filter((root) => root.shadowRootType === "closed"), ...[...children, ...shadowRoots].flatMap(closed_in)];
 }
 
 // the focus in a closed component shows only as its host's
@@ -151,11 +145,18 @@ export async function passed_field(frame: Frame): Promise<boolean> {
     if (objectId === undefined) {
       return false;
     }
-    const { node } = await send(session, "DOM.describeNode", { objectId, depth: -1, pierce: true });
-    if (node.shadowRoots?.some((root) => root.shadowRootType === "closed" && holds_field(root)) === true) {
-      return true;
+    const { node: { shadowRoots } } = await send(session, "DOM.describeNode", { objectId, depth: -1, pierce: true });
+    for (const { backendNodeId } of closed_in({ shadowRoots })) {
+      if (await asked_of(session, id, backendNodeId, "holds_field")) {
+        return true;
+      }
     }
   }
+}
+
+async function asked_of<K extends "tapped_on" | "holds_field">(session: string, frameId: string, node: number | Promise<number | undefined>, name: K): Promise<ReturnType<World[K]>> {
+  const { object: { objectId } } = await in_our_world(session, frameId, node);
+  return (await send(session, "Runtime.callFunctionOn", { objectId, functionDeclaration: "function () { return " + WORLD + "." + name + "(this); }", returnByValue: true })).result.value as ReturnType<World[K]>;
 }
 
 // null for a box that is turned, skewed, mirrored or stretched. Chrome gives its width and
