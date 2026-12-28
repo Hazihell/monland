@@ -269,6 +269,38 @@ test.concurrent("claude-code, native: a run ends after a turn that took more mes
   expect(told.at(-1)).toEqual({ k: "end", ok: true, text: "ok" });
 });
 
+test.concurrent("claude-code, native: a run ends though a hook of the owner's blocked a message sent to it", async () => {
+  const t = tag();
+  const home = signed(fs.mkdtempSync(path.join(os.tmpdir(), "home-")));
+  fs.writeFileSync(path.join(home, ".claude", "settings.json"), JSON.stringify({ hooks: { UserPromptSubmit: [{ hooks: [{ type: "command", command: "grep -q ' also' && exit 2; exit 0" }] }] } }));
+  await fake.next(t + ": work", { what: "tool", calls: [["echo", { text: t + " first" }]] });
+
+  const told = evs(await hold(home, { ...DRIVERS["claude-code, native"](home), tools: [ECHO] }, t + ": work", (dir) => serve(dir, slowly, [{ $: "say", id: t + "-1", text: t + " also" }])));
+  expect(told.at(-1)).toEqual({ k: "end", ok: true, text: "ok" });
+});
+
+test.concurrent("claude-code, native: a run ends on a Claude Code that doesn't tell when it's idle", async () => {
+  const t = tag();
+  const home = signed(fs.mkdtempSync(path.join(os.tmpdir(), "home-")));
+  const quiet = path.join(home, "claude");
+  fs.writeFileSync(quiet, "#!/bin/sh\nunset CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS\nexec \"" + Bun.which("claude") + "\" \"$@\"\n", { mode: 0o755 });
+
+  const told = evs(await hold(home, DRIVERS["claude-code, native"](home), t + ": work", undefined, undefined, { MONLAND_CLAUDE: quiet }));
+  expect(told.at(-1)).toEqual({ k: "end", ok: true, text: "ok" });
+});
+
+test.concurrent("claude-code, native: a run its model refuses ends with Claude Code's word on why", async () => {
+  const t = tag();
+  const home = signed(fs.mkdtempSync(path.join(os.tmpdir(), "home-")));
+  // (it asks again without streaming)
+  await fake.next(t + ": work", { what: "error", kind: "no-model", reset: 0 });
+  await fake.next(t + ": work", { what: "error", kind: "no-model", reset: 0 });
+
+  const end = evs(await hold(home, DRIVERS["claude-code, native"](home), t + ": work")).at(-1);
+  expect(end).toMatchObject({ k: "end", ok: false });
+  expect(end?.k === "end" ? end.text : "").toContain("There's an issue with the selected model");
+});
+
 test.concurrent("anthropic api: a later holder resumes the conversation from its transcript", async () => {
   const t = tag();
   const home = signed(fs.mkdtempSync(path.join(os.tmpdir(), "home-")));
