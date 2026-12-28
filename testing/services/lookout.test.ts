@@ -197,7 +197,7 @@ test.each(STARTS)("%p is refused", (command) => {
   expect(pc.read("calls")).toBe(before);
 });
 
-test.each(["crontab -l", "crontab -u ana -l", "at -c 4", "systemd-run --version", "systemd-run --user --version", "docker ps", "sudo systemctl --user show -p UnitPath", "sudo printf 'a  b'", "sudo --user"])("%p goes through", (command) => {
+test.each(["crontab -l", "crontab -u ana -l", "crontab -n x", "crontab -h", "at -h", "at -c 4", "systemd-run --version", "systemd-run --user --version", "docker ps", "sudo systemctl --user show -p UnitPath", "sudo printf 'a  b'", "sudo --user"])("%p goes through", (command) => {
   expect(run(command).said).not.toContain("Refused");
   expect(pc.read("calls").trim().split("\n").at(-1)).toBe(command.replace(/^sudo (?!--user$|printf)/, "").replaceAll("'", ""));
 });

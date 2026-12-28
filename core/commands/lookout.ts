@@ -12,8 +12,8 @@ const WIN = process.platform === "win32";
 
 const READS: Record<string, string> = {
   "systemd-run" : "for a; do case $a in -h|--help|--version) reads=1;; --user|--system) ;; *) break;; esac; done",
-  crontab       : "while getopts :u:T:x:lreinscV o; do case $o in l|r|T|V) reads=1;; esac; done",
-  at            : "while getopts :q:f:u:t:o:lrdcbmMkvV o; do case $o in l|r|d|c|V) reads=1;; esac; done",
+  crontab       : "while getopts :u:T:x:lreinscVh o; do case $o in l|r|T|V|h|n|c) reads=1;; esac; done",
+  at            : "while getopts :q:f:u:t:o:lrdcbmMkvVh o; do case $o in l|r|d|c|V|h) reads=1;; esac; done",
 };
 
 const INSTEAD = "Run the command itself instead, as a normal shell command: one that takes long becomes a background job, goes on while Monland restarts, and tells you its end. To start it at a set time or again and again, use a timer of Monland's schedule tool (without that tool, ask your mon for one).";
