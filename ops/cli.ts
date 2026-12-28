@@ -32,11 +32,9 @@ const REST = ARGS.filter((a) => !WEB.test(a) && !FLAGS.includes(a) && !HELPS.inc
 const FLAG = new Set(ARGS.filter((a) => FLAGS.includes(a)));
 
 // after the --env= given, which it reads
-const { BadSetting, DATA_DIR, ENV, MON_MARK, SUBMON_MARK, take, without_refusing } = await import("../lib/env.ts").catch((err: unknown) => fail(err_why(err)));
+const { BadSetting, DATA_DIR, ENV, MON_MARK, SUBMON_MARK, stop_refusing, take } = await import("../lib/env.ts").catch((err: unknown) => fail(err_why(err)));
 unset("MONLAND_SERVICE", "MONLAND_SUPERVISOR");
-if (process.env.PATH !== undefined) {
-  process.env.PATH = without_refusing(process.env.PATH);
-}
+stop_refusing(process.env);
 
 type Cmd = {
   use: string;

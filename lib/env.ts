@@ -81,8 +81,15 @@ export function take(name: string): string | undefined {
 
 export const REFUSING_DIR = "refused-commands";
 
-export function without_refusing(PATH: string): string {
-  return PATH.split(path.delimiter).filter((dir) => path.basename(dir) !== REFUSING_DIR).join(path.delimiter);
+export function stop_refusing(env: Record<string, string | undefined>): void {
+  if (env.PATH !== undefined) {
+    env.PATH = env.PATH.split(path.delimiter).filter((dir) => path.basename(dir) !== REFUSING_DIR).join(path.delimiter);
+  }
+  for (const name of Object.keys(env)) {
+    if (name.startsWith("BASH_FUNC_") && env[name]?.includes("/" + REFUSING_DIR + "/") === true) {
+      delete env[name];
+    }
+  }
 }
 
 export function environment(): Record<string, string | undefined> {

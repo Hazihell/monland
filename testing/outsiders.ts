@@ -3,7 +3,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 
 type Scope = "--user" | "--system";
-type Unit = { scope?: Scope; state?: string; enabled?: boolean; by?: string; link?: string; text?: string };
+type Unit = { scope?: Scope; state?: string; enabled?: boolean; by?: string; link?: string; text?: string; id?: string; drop_in?: string };
 
 const FAKES = {
   systemctl: `
@@ -19,10 +19,15 @@ esac`,
   "systemd-run": "",
   crontab: `
 case "$1" in
-  -l) cat "$HERE/crontab" ;;
+  -l) [ ! -f "$HERE/broken" ] && cat "$HERE/crontab" ;;
   -) cat > "$HERE/crontab.new"; mv "$HERE/crontab.new" "$HERE/crontab"; [ ! -d /var/spool/cron ] || rm -rf "$(mktemp -d -p /var/spool/cron)" ;;
 esac`,
   at: "",
+  sudo: `
+[ "$1" != -n ] || shift
+exec "$@"`,
+  "dpkg-query": `
+[ "$2" = /etc/cron.d/a-package ]`,
   docker: `
 case "$1" in
   ps) cat "$HERE/containers" ;;
@@ -43,13 +48,16 @@ export class Outsiders {
     }
   }
 
-  unit(name: string, { scope = "--user", state = "running", enabled = false, by = "", link, text = "" }: Unit = {}): void {
+  unit(name: string, { scope = "--user", state = "running", enabled = false, by = "", link, text = "", id = name, drop_in }: Unit = {}): void {
     const file = path.join(this.dir, scope, "config", name);
     if (!fs.existsSync(file) && !fs.lstatSync(file, { throwIfNoEntry: false })) {
       link === undefined ? fs.writeFileSync(file, text) : fs.symlinkSync(link, file);
     }
+    if (drop_in !== undefined) {
+      fs.writeFileSync(file + ".conf", drop_in);
+    }
     const [active, sub] = state === "running" && name.endsWith(".timer") ? ["active", "waiting"] : state === "running" ? ["active", "running"] : ["active", state];
-    fs.writeFileSync(path.join(this.dir, scope, "up", name), ["Id=" + name, "ActiveState=" + active, "SubState=" + sub, "UnitFileState=" + (enabled ? "enabled" : "static"), "TriggeredBy=" + by, "FragmentPath=" + file, "ControlGroup=", "InactiveExitTimestamp=Mon 2026-12-28 14:02:00 UTC"].join("\n") + "\n");
+    fs.writeFileSync(path.join(this.dir, scope, "up", name), ["Id=" + id, "Names=" + id + " " + name, "ActiveState=" + active, "SubState=" + sub, "UnitFileState=" + (enabled ? "enabled" : "static"), "TriggeredBy=" + by, "FragmentPath=" + file, "DropInPaths=" + (drop_in === undefined ? "" : file + ".conf"), "ControlGroup=", "InactiveExitTimestamp=Mon 2026-12-28 14:02:00 UTC"].join("\n") + "\n");
   }
 
   file(name: string): void {
@@ -61,14 +69,14 @@ export class Outsiders {
   }
 
   cron(...lines: string[]): void {
-    const { success } = Bun.spawnSync([path.join(this.bin, "crontab"), "-"], { stdin: Buffer.from(this.read("crontab") + lines.map((line) => line + "\n").join("")) });
+    const { success } = Bun.spawnSync([path.join(this.bin, "crontab"), "-"], { stdin: Buffer.from(this.read("crontab") + lines.map((line) => line + "\n").join(""), "latin1") });
     if (!success) {
       throw new Error("the fake crontab failed");
     }
   }
 
   read(name: string): string {
-    return fs.readFileSync(path.join(this.dir, name), "utf8");
+    return fs.readFileSync(path.join(this.dir, name), "latin1");
   }
 
   up(scope: Scope = "--user"): string[] {

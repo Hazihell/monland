@@ -21,21 +21,21 @@ const out = (t: string) => {
 };
 
 function command(t: string): string {
-  const calls = ["systemd-run --user " + t, "echo '* * * * * " + t + "' | crontab -", "crontab " + t, "at now " + t, "crontab -l " + t, pc.bin + "/at full " + t];
+  const calls = ["systemd-run --user " + t, "echo '* * * * * " + t + "' | crontab -", "crontab " + t, "at now " + t, "sudo -n -u root crontab " + t, "sudo crontab -l " + t, "crontab -l " + t, pc.bin + "/at full " + t];
   return "{ " + calls.map((call) => call + "; echo \"exit $?\"").join("; ") + "; echo over; } > " + path.join(OUT, t) + " 2>&1";
 }
 
 async function refused(t: string): Promise<void> {
   const told = await until("the command's end", () => out(t).endsWith("over\n") && out(t));
-  expect(told.match(/exit \d+/g)).toEqual(["exit 1", "exit 1", "exit 1", "exit 1", "exit 0", "exit 0"]);
-  expect(told.match(/Refused, nothing was started: what (\S+)/g)?.map((x) => x.split(" ").at(-1))).toEqual(["systemd-run", "crontab", "crontab", "at"]);
+  expect([...told.match(/exit \d+/g) ?? []]).toEqual([...Array<string>(5).fill("exit 1"), ...Array<string>(3).fill("exit 0")]);
+  expect(told.match(/Refused, nothing was started: what (\S+)/g)?.map((x) => x.split(" ").at(-1))).toEqual(["systemd-run", "crontab", "crontab", "at", "crontab"]);
   expect(told).toContain("background job");
   expect(told).toContain("schedule tool");
-  expect(pc.read("calls").split("\n").filter((call) => call.endsWith(t))).toEqual(["crontab -l " + t, "at full " + t]);
+  expect(pc.read("calls").split("\n").filter((call) => call.endsWith(t))).toEqual(["sudo crontab -l " + t, "crontab -l " + t, "crontab -l " + t, "at full " + t]);
   expect(pc.read("crontab")).not.toContain(t);
 }
 
-test.concurrent("a mon's and a timer's command that calls systemd-run, crontab or at starts nothing and reads what to use instead; one that only reads the crontab, or calls a tool by its full path, goes through", async () => {
+test.concurrent("a mon's and a timer's command that calls systemd-run, crontab or at, through sudo too, starts nothing and reads what to use instead; one that only reads the crontab, or calls a tool by its full path, goes through", async () => {
   const k = await Monland.up();
   await k.device("box");
   const [call, run] = [tag(), tag()];
