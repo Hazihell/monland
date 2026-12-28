@@ -1,41 +1,44 @@
 import type { AddonId } from "../../protocol/addon.ts";
 import { useMonland } from "./monland.ts";
-import { DOUBLE_CLICK, same } from "./settled.ts";
+import { DOUBLE_CLICK, DOUBLE_PLACE, same } from "./settled.ts";
 
 const CONTROL = "button, a, input, select, textarea, label, summary, [role=button], [role=link], [role=checkbox], [role=radio], [role=switch], [role=tab], [role=option], [role^=menuitem]";
 const SPOTS = [[0.5, 0.5], [0.05, 0.1], [0.95, 0.1], [0.05, 0.9], [0.95, 0.9]];
 const UNCOVERED = SPOTS.map(() => false);
+const SAYING = ["aria-label", "title", "alt", "src"];
 
 type Stood = { at: DOMRect; covered: boolean[]; from: number };
 
 type Word = { text: string; from: number; quick: number };
 
-type Control = { box: Element; stood: Stood[]; own: Word[]; near: Word[]; pressed: { at: number; call: string | null } | null };
+type Control = { box: Element; spot: string; stood: Stood[]; own: Word[]; near: Word[]; pressed: { at: number; call: string | null } | null };
 
 type Press = { on: AddonId | null; early: boolean; high: boolean; before: string | null; control: Control };
 
 const BOXES = new Map<EventTarget, AddonId>();
 let controls = new Map<Element, Control>();
 let parts = new Map<Element, Word[] | null>();
-let last_press = 0;
+let last_press = -Infinity;
+// whether what changes now, the user does by typing or ticking
+let by_hand = false;
 let due = false;
 const REST_PER_LOOK = 5;
 let next = 0;
 
-const changes = new MutationObserver(look_soon);
+const watch = new MutationObserver(look_soon);
 // a button shown as its row is hovered, or moved by an animation, changes nothing in the document
 const MOVES = 250;
 let moves: ReturnType<typeof setInterval> | undefined;
 
 export function own(el: Element, addon: AddonId): () => void {
   BOXES.set(el, addon);
-  changes.observe(document, { subtree: true, childList: true, characterData: true, attributes: true });
+  watch.observe(document, { subtree: true, childList: true, characterData: true, attributes: true });
   moves ??= setInterval(look_soon, MOVES);
   look_soon();
   return () => {
     BOXES.delete(el);
     if (BOXES.size === 0) {
-      changes.disconnect();
+      watch.disconnect();
       clearInterval(moves);
       moves = undefined;
       controls = new Map();
@@ -63,15 +66,16 @@ function watched(): Element[] {
 function look(): void {
   due = false;
   const now = performance.now();
-  const gone = new Map([...controls].flatMap(([el, c]) => (el.isConnected ? [] : [[spot_of(el, c.stood[c.stood.length - 1].at), c]])));
+  const gone = new Map([...controls].flatMap(([el, c]) => (el.isConnected ? [] : [[c.spot, c]])));
   const read: typeof parts = new Map();
   const seen: typeof controls = new Map();
   for (const box of watched()) {
     for (const el of controls_in(box)) {
       const at = place_of(el);
-      const redrawn = gone.size === 0 ? undefined : gone.get(spot_of(el, at));
+      const spot = spot_of(el, at);
+      const redrawn = gone.size === 0 ? undefined : gone.get(spot);
       const was = controls.get(el) ?? (redrawn?.box === box ? redrawn : undefined);
-      seen.set(el, { box, stood: stands(el, at, now, was?.stood ?? []), own: reads([own_words(el)], now, was?.own), near: near_words(el, box, now, read, was?.near), pressed: was?.pressed ?? null });
+      seen.set(el, { box, spot, stood: stands(el, at, now, was?.stood ?? []), own: reads(words_in(el), now, was?.own), near: near_words(el, box, now, read, was?.near), pressed: was?.pressed ?? null });
     }
   }
   [controls, parts] = [seen, read];
@@ -83,15 +87,15 @@ function controls_in(root: Element | ShadowRoot): Element[] {
   return [...root.querySelectorAll(CONTROL), ...[...root.querySelectorAll("*")].flatMap(({ shadowRoot }) => (shadowRoot === null ? [] : controls_in(shadowRoot)))];
 }
 
-function spot_of(el: Element, at: DOMRect): string {
-  return [el.tagName, ...[at.left, at.top, at.right, at.bottom].map(Math.round)].join();
+function spot_of(el: Element, at = place_of(el)): string {
+  return [el.tagName, Math.round(at.left), Math.round(at.top)].join();
 }
 
 // what has display: contents has no place of its own
 function place_of(el: Element): DOMRect {
   const at = el.getBoundingClientRect();
   if (at.width > 0 || at.height > 0) {
-    return at;
+    return el.checkVisibility({ visibilityProperty: true }) ? at : new DOMRect();
   }
   const inside = document.createRange();
   inside.selectNodeContents(el);
@@ -111,23 +115,18 @@ function stands(el: Element, at: DOMRect, now: number, was: Stood[]): Stood[] {
   return all.length === 1 ? all : all.slice(Math.max(0, all.findLastIndex(({ from }) => from <= now - DOUBLE_CLICK)));
 }
 
-function own_words(el: Element): string {
-  return [el.getAttribute("aria-label"), el instanceof HTMLInputElement && ["submit", "button"].includes(el.type) ? el.value : null, el.textContent].join(" ");
-}
-
-// those of the nearest part around it that says more than buttons do, which tell what it is for
+// of the nearest part around it that says more than buttons do, or of all there is: what tells what it is for
 function near_words(el: Element, box: Element, now: number, read: typeof parts, was: Word[] | undefined): Word[] {
-  for (let at: Element | null = el; at !== null && at !== box;) {
-    at = at.parentElement ?? host_of(at);
-    if (at !== null && !read.has(at)) {
-      read.set(at, [...at.childNodes].some(says) ? reads(texts_in(at), now, parts.get(at) ?? was) : null);
+  let at: Element = el;
+  let words: Word[] | null = null;
+  while (words === null && at !== box) {
+    at = at.parentElement ?? host_of(at) ?? box;
+    if (!read.has(at)) {
+      read.set(at, at === box || [...at.childNodes].some(says) ? reads(words_in(at), now, parts.get(at) ?? was) : null);
     }
-    const words = at === null ? null : read.get(at) ?? null;
-    if (words !== null) {
-      return words;
-    }
+    words = read.get(at) ?? null;
   }
-  return [];
+  return words ?? [];
 }
 
 function host_of(el: Element): Element | null {
@@ -139,16 +138,20 @@ function says(node: Node): boolean {
   return node instanceof Element ? !node.matches(CONTROL) && [...node.childNodes].some(says) : node instanceof Text && node.data.trim() !== "";
 }
 
-function texts_in(el: Element): string[] {
-  const all: string[] = [];
-  const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-  while (walk.nextNode() !== null) {
-    all.push(walk.currentNode.textContent ?? "");
+function words_in(el: Element): string[] {
+  const all: Array<string | null> = [];
+  const walk = document.createTreeWalker(el, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
+  for (let node: Node | null = el; node !== null; node = walk.nextNode()) {
+    if (node instanceof Element) {
+      all.push(...SAYING.map((name) => (node instanceof Element ? node.getAttribute(name) : null)), node instanceof HTMLInputElement || node instanceof HTMLTextAreaElement || node instanceof HTMLSelectElement ? node.value : null);
+    } else {
+      all.push(node.textContent);
+    }
   }
-  return all;
+  return all.flatMap((x) => (x === null ? [] : x.split(/\s+/))).filter((x) => x !== "");
 }
 
-// words that change again and again, such as a clock's, are told from those that rested
+// words that change again and again by themselves, such as a clock's, are told from those that rested
 const REST = 3000;
 const RUNNING = 3;
 
@@ -158,8 +161,10 @@ function reads(texts: string[], now: number, was: Word[] | undefined): Word[] {
     if (last?.text === text) {
       return last;
     }
-    const rested = last === undefined || now - last.from >= REST;
-    return { text, from: now, quick: rested ? 0 : last.quick + (last_press < last.from ? 1 : 0) };
+    if (last === undefined || (!by_hand && now - last.from >= REST)) {
+      return { text, from: now, quick: 0 };
+    }
+    return by_hand ? { ...last, text } : { text, from: now, quick: last.quick + (now - last_press < REST ? 0 : 1) };
   });
 }
 
@@ -170,12 +175,41 @@ function steady(ev: MouseEvent, { stood, own, near }: Control): boolean {
     const under_finger = same(at, now.at) || (ev.clientX >= at.left && ev.clientX <= at.right && ev.clientY >= at.top && ev.clientY <= at.bottom);
     return (by_key || under_finger) && covered.every((was, n) => !was || now.covered[n] || (!by_key && n !== nearest(ev, at)));
   };
-  return stood.every(fits) && [...own, ...near].every(({ from, quick }) => quick >= RUNNING || ev.timeStamp - from >= DOUBLE_CLICK);
+  return !doubles(ev) && stood.every(fits) && [...own, ...near].every(({ from, quick }) => quick >= RUNNING || ev.timeStamp - from >= DOUBLE_CLICK);
 }
 
 function nearest({ clientX, clientY }: MouseEvent, at: DOMRect): number {
   const far = SPOTS.map(([x, y]) => Math.hypot(at.left + x * at.width - clientX, at.top + y * at.height - clientY));
   return far.indexOf(Math.min(...far));
+}
+
+type Down = { el: Element; spot: string; x: number; y: number; at: number };
+let downs: Down[] = [];
+
+window.addEventListener("pointerdown", (ev) => {
+  const el = ev.composedPath()[0];
+  if (ev.isTrusted && el instanceof Element) {
+    downs = [...downs.filter(({ at }) => ev.timeStamp - at < DOUBLE_CLICK), { el, spot: spot_of(el), x: ev.clientX, y: ev.clientY, at: ev.timeStamp }];
+  }
+}, true);
+
+// whether what the user pressed at this spot just before has gone from it
+function doubles(ev: MouseEvent): boolean {
+  const own = ev.composedPath().map((el) => (el instanceof Element ? spot_of(el) : ""));
+  return ev.detail > 0 && downs.some(({ el, spot, x, y, at }) => {
+    const there = document.elementFromPoint(x, y);
+    return ev.timeStamp - at < DOUBLE_CLICK && Math.hypot(x - ev.clientX, y - ev.clientY) <= DOUBLE_PLACE && !own.includes(spot) && !el.contains(there) && there?.contains(el) !== true;
+  });
+}
+
+window.addEventListener("input", (ev) => ev.isTrusted && changes_by_hand(), true);
+
+function changes_by_hand(): void {
+  by_hand = true;
+  setTimeout(() => {
+    look();
+    by_hand = false;
+  });
 }
 
 let press: Press | null = null;
@@ -184,15 +218,19 @@ let label: HTMLLabelElement | null = null;
 // The browser marks the events of its user, and this hears each before any
 // piece's code, being here before it.
 window.addEventListener("click", (ev) => {
-  // a press on a label clicks what it is for too
-  if (!ev.isTrusted || (label !== null && label.control === ev.composedPath()[0])) {
+  if (!ev.isTrusted) {
     return;
   }
-  press = pressed(ev);
-  label = ev.composedPath().find((el) => el instanceof HTMLLabelElement) ?? null;
-  setTimeout(() => {
-    [press, label] = [null, null];
-  });
+  const [el] = ev.composedPath();
+  // a press on a label clicks what it is for too
+  if (label === null || label.control !== el) {
+    press = pressed(ev);
+    label = ev.composedPath().find((x) => x instanceof HTMLLabelElement) ?? null;
+    setTimeout(() => {
+      [press, label] = [null, null];
+    });
+  }
+  el instanceof HTMLInputElement && changes_by_hand();
 }, true);
 
 function pressed(ev: MouseEvent): Press | null {
