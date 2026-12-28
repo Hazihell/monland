@@ -637,6 +637,25 @@ for (const width of [390, 1440]) {
     await row("Chapter 25").getByText("Spec, 1 line", { exact: true }).waitFor();
     await k.kill();
   });
+
+  test.concurrent("from what needs the owner, a link to an item that waits too, and back to it, show it in the whole list, at " + width + " px", async () => {
+    const { k, page, row, meant } = await linked(width);
+    const list = "/m/" + k.mon + "/todo";
+    await k.api("POST", "/api/mons/" + k.mon + "/todo", { action: "update", items: [{ id: 3, text: "Like [the 25th](" + list + "#25)", state: "waiting" }, { id: 25, state: "waiting" }, { id: 26, text: "Like [the first](" + list + "#1)" }] });
+    const needs = page.getByRole("button", { name: /^Needs you/ });
+    await page.goto(k.url + list);
+    await needs.click();
+    await row("Chapter 1").waitFor({ state: "detached" });
+    await page.getByRole("link", { name: "the 25th" }).click();
+    await meant("Chapter 25", "Chapter 24");
+    await page.getByRole("link", { name: "the first" }).click();
+    await meant("Chapter 1", "Chapter 2");
+    await needs.click();
+    await row("Chapter 1").waitFor({ state: "detached" });
+    await page.goBack();
+    await meant("Chapter 25", "Chapter 24");
+    await k.kill();
+  });
 }
 
 test.concurrent("the address of a todo item leads to it before the server's own list has come, while the app still waits for it", async () => {
