@@ -41,7 +41,7 @@ const COMPUTERS = /^(app-.*@|dbus-|session-.*\.scope$|snap\.|(libpod|podman|crun
 const COMPUTERS_DIR = /\/generator|^\/run\/systemd\/(system|user)/;
 const COMPUTERS_FILE = /^\/(usr\/(?!local\/)|lib\/|nix\/|snap\/|dev\/null$)/;
 
-const UNIT_FILE = /^[\w:.\\@-]+\.(service|timer|scope)$/;
+const UNIT_FILE = /^[\w:.\\@-]+\.(service|timer|scope|path|socket)$/;
 
 const CRON_SPOOLS = ["/var/spool/cron", "/var/spool/cron/crontabs", "/var/at/tabs"];
 const AT_SPOOLS = ["/var/spool/at", "/var/spool/cron/atjobs", "/var/at/jobs"];
@@ -118,7 +118,7 @@ export namespace Lookout {
   }
 
   async function look(is_theirs: Theirs): Promise<Found[]> {
-    const all = await Promise.all([units("user", is_theirs), units("system", is_theirs), crontab(), cron_files(), at_jobs(), containers()]);
+    const all = await Promise.all([units("user", is_theirs), units("system", is_theirs), crontab([]), ...(AS_ROOT.length > 0 ? [crontab(AS_ROOT)] : []), cron_files(), at_jobs(), containers()]);
     const by_id = new Map(all.flat().map((f) => [f.id, f]));
     return [...by_id.values()].filter((f) => !is_theirs(f.id, f.installed)).sort((a, b) => (a.since ?? 0) - (b.since ?? 0));
   }
@@ -378,10 +378,12 @@ async function when_changed(paths: string[], read: () => Promise<Found[] | null>
   return got ?? [];
 }
 
-async function crontab(): Promise<Found[]> {
-  return await when_changed(CRON_SPOOLS, async () => {
-    const got = await said(["crontab", "-l"]);
-    return got.ok ? cron_lines(got.bytes, "", stop_in_crontab) : got.err.includes("no crontab for") ? [] : null;
+async function crontab(as: string[]): Promise<Found[]> {
+  const whose = as.length > 0 ? "root's " : "";
+  return await when_changed([whose + "crontab", ...CRON_SPOOLS], async () => {
+    const got = await said([...as, "crontab", "-l"]);
+    // (without a passwordless sudo root's isn't asked for again until it changes)
+    return got.ok ? cron_lines(got.bytes, whose, (line) => stop_in_crontab(as, line)) : as.length > 0 || got.err.includes("no crontab for") ? [] : null;
   });
 }
 
@@ -390,13 +392,13 @@ function cron_lines(text: string, file: string, stop: (line: string) => Promise<
   return lines.map((line) => ({ id: "cron " + file + shown(line), kind: "cron", name: shown(line).trim(), since: null, installed: null, stop: () => stop(line) }));
 }
 
-async function stop_in_crontab(line: string): Promise<string | null> {
-  const got = await said(["crontab", "-l"]);
+async function stop_in_crontab(as: string[], line: string): Promise<string | null> {
+  const got = await said([...as, "crontab", "-l"]);
   if (!got.ok) {
     return got.err;
   }
   const text = without(line, got.bytes);
-  return text === null ? GONE : await done(["crontab", "-"], text);
+  return text === null ? GONE : await done([...as, "crontab", "-"], text);
 }
 
 function without(line: string, text: string): string | null {
