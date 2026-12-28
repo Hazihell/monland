@@ -285,6 +285,15 @@ test("bash in POSIX mode, or one that prints what it runs, says nothing new", ()
   expect(run("bash -xc 'echo hi'").said).toBe("hi\n+ echo hi\n");
 });
 
+test("bash of another user, who can't read the data folder, says nothing new", () => {
+  const env = refusing(process.env);
+  const login = path.join((env.PATH ?? "").split(":")[0], ".login");
+  fs.chmodSync(login, 0);
+  const { stdout, stderr } = Bun.spawnSync(["unshare", "-U", "bash", "-c", "echo $?"], { env, stdout: "pipe", stderr: "pipe" });
+  fs.chmodSync(login, 0o600);
+  expect([stdout.toString(), stderr.toString()]).toEqual(["0\n", ""]);
+});
+
 test("a script that sets its PATH on purpose gets that PATH", () => {
   const theirs = pc.bin + ":/usr/bin:/bin";
   expect(run("PATH='" + theirs + "' bash -c 'echo $PATH'").said).toBe(theirs + "\n");
