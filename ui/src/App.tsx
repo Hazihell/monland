@@ -385,7 +385,25 @@ function same(text: string): unknown {
   return value;
 }
 
-export const router = createRouter({ parseSearch: parseSearchWith(same), stringifySearch: stringifySearchWith(JSON.stringify, same), routeTree: root.addChildren([home, chat, fresh, edit, look, running, todo, item, submon, memory, tree, claimed, settings, its, waiting]), defaultViewTransition: TURNS && { types: turn } });
+const search_read = parseSearchWith(same);
+const search_text = stringifySearchWith(JSON.stringify, same);
+const WRITTEN = new Map<string, string>();
+
+// an addon is given what follows the ? as its link has it, such as ?all or
+// ?at=/3, which the router would write anew as ?all= and ?at=%2F3
+function parseSearch(written: string): Record<string, unknown> {
+  const search = search_read(written);
+  const text = search_text(search);
+  text !== "" && WRITTEN.set(text, written);
+  return search;
+}
+
+function stringifySearch(search: Record<string, unknown>): string {
+  const text = search_text(search);
+  return WRITTEN.get(text) ?? text;
+}
+
+export const router = createRouter({ parseSearch, stringifySearch, routeTree: root.addChildren([home, chat, fresh, edit, look, running, todo, item, submon, memory, tree, claimed, settings, its, waiting]), defaultViewTransition: TURNS && { types: turn } });
 
 declare module "@tanstack/react-router" {
   interface Register {
