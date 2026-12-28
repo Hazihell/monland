@@ -828,6 +828,12 @@ export namespace Tools {
     const device = command_on(tools, who, asked);
     if (device !== null) {
       stop_command(tools, device, asked.id, "owner");
+      const kept = tools.kept.get(asked.id);
+      if (kept?.tracked === false) {
+        tools.kept.delete(asked.id);
+        kept.settled = true;
+        kept.end({ text: "Stopped.", fail: true });
+      }
     }
   }
 

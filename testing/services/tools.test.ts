@@ -99,3 +99,17 @@ test("a command sent to a device since signed out is told once as no more heard 
   expect(told.map((text) => text.replace(/j\d+/, "J"))).toEqual(["[Job J] box: no word on it: the device was signed out"]);
   expect(link("l2", "here")).toEqual([]);
 });
+
+test("a command the user stops before its device is back isn't sent to it once it is", async () => {
+  const { tools } = seat("stopped");
+  const asked = { id: "c1", name: "shell", args: {} };
+  const out = Tools.adopt(tools, mon_id("stopped"), asked, { as: "mon" });
+  Tools.stop_kept(tools, mon_id("stopped"), asked);
+  const sent: unknown[] = [];
+  const send = (msg: { $?: string; request?: { name: string } }) => sent.push([msg.$, msg.request?.name]);
+  Tools.attach(tools, { link_id: "l1", host: "box", login: "here" as LoginHash }, { send, live: () => true, work: "", scratch: "", shell: "sh" }, new Set(["here" as LoginHash]));
+
+  expect(sent).toContainEqual(["stop", undefined]);
+  expect(sent).not.toContainEqual(["request", "shell"]);
+  expect(await out).toEqual({ text: "Stopped.", fail: true });
+});
