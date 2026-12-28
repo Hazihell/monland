@@ -6,9 +6,9 @@
 // the background. Monland's tools (Launch.tools) are an MCP server in it,
 // each call run by the holder (io.call); every other call runs as its own
 // settings say, never waiting on a permission prompt. A usage limit
-// is waited out (Limit), then the turn it cut goes on. It runs on the
-// account's folder, with the owner's own settings and instructions for
-// Claude Code (ClaudeSub.home).
+// is waited out (Limit), and a lost connection (Reach), then the turn it
+// cut goes on. It runs on the account's folder, with the owner's own
+// settings and instructions for Claude Code (ClaudeSub.home).
 
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -24,6 +24,7 @@ import { get, list, rec, str } from "../../lib/json.ts";
 import { quoted } from "../../lib/shell.ts";
 import { Limit } from "./limit.ts";
 import { Loop } from "./loop.ts";
+import { Reach } from "./reach.ts";
 import type { Spec } from "../../protocol/model.ts";
 import { Prompts } from "../team/team.ts";
 import { MCP, TOOL_USE, Wire, type Ev } from "../../protocol/hold.ts";
@@ -54,7 +55,7 @@ const HOUR = { type: "ephemeral", ttl: "1h" };
 type Limits = { info: SDKRateLimitInfo | null; hit: boolean; over: boolean; cut: "over" | "steer" | null };
 
 // the messages Claude Code reads (feed)
-type Feed = { put: (content: object[]) => void; pause: () => void; done: (id: string) => void; busy: () => boolean; read: () => AsyncGenerator<SDKUserMessage> };
+type Feed = { put: (content: object[]) => void; pause: (on: boolean) => void; done: (id: string) => void; busy: () => boolean; read: () => AsyncGenerator<SDKUserMessage> };
 
 export namespace Code {
 
@@ -92,12 +93,15 @@ export namespace Code {
     // one, and a resumed session sends its first message again
     const ttl = c.first.some((b) => b.mark) ? { CLAUDE_CODE_PROMPT_CACHE_TTL: "1h" } : {};
     const watch: Limits = { info: null, hit: false, over: false, cut: null };
-    const limit = Limit.make(Loop.asked(job, "claude-sub"), Loop.limits(io), new AbortController().signal);
+    const limit = Limit.make(Loop.asked(job, "claude-sub"), Loop.waits(io), new AbortController().signal);
     let id = c.resume;
     let tasks = 0;
     let idle = true;
     let closed = false;
     const asked: { id: string; window?: number } = { id: "" };
+    // what it says of a request that failed, told once its result tells the
+    // turn doesn't go on
+    const failed: Ev[] = [];
     let end: End = { ok: false, text: "Claude Code ended before its turn did." };
     let opening = first;
     const box = feed(io.inbox, (text) => {
@@ -147,14 +151,35 @@ export namespace Code {
       if (msg.type === "rate_limit_event") {
         ClaudeSub.note(msg.rate_limit_info, limit.ask);
       }
-      told_of(msg).forEach(io.emit);
+      if (ClaudeSub.unanswered(msg)) {
+        if (msg.type !== "result") {
+          void Reach.watch(limit);
+          continue;
+        }
+        box.pause(true);
+        if (await Reach.goes_on(limit, true)) {
+          failed.length = 0;
+          msg.user_message_uuids?.forEach(box.done);
+          box.put(Anthropic.content([labeled(Prompts.prompt("reconnected"))], []));
+          continue;
+        }
+        box.pause(false);
+      }
+      if (msg.type === "assistant" && msg.error === undefined) {
+        limit.cuts = 0;
+      }
+      if (msg.type === "assistant" && msg.error !== undefined) {
+        failed.push(...told_of(msg));
+        continue;
+      }
+      [...(msg.type === "result" ? failed.splice(0) : []), ...told_of(msg)].forEach(io.emit);
       used_of(msg, asked).forEach(io.emit);
       if (msg.type === "result") {
         end = outcome(msg);
         msg.user_message_uuids?.forEach(box.done);
         const cut = limited(watch, end.ok);
         if (cut !== undefined) {
-          box.pause();
+          box.pause(true);
           limit.n += 1;
           void Limit.hit(limit, cut.until, true, end.text, cut.extra).then(() => box.put(Anthropic.content([go_on()], [])));
           continue;
@@ -276,7 +301,7 @@ export namespace Code {
 
   // the messages Claude Code reads, as they come: the driver's own (put),
   // and the holder's (from, each as first makes it a message) unless a
-  // limit paused them, till the holder's inbox closes; a put of the
+  // wait paused them, till the holder's inbox closes; a put of the
   // driver's goes on with them. done: Claude Code is through with a message
   // (its uuid). busy: paused, or not through with some
   function feed(from: Io["inbox"], first: (text: string) => object[]): Feed {
@@ -317,7 +342,10 @@ export namespace Code {
         paused = false;
         wake();
       },
-      pause : () => void (paused = true),
+      pause : (on) => {
+        paused = on;
+        wake();
+      },
       done  : (id) => void open.delete(id),
       busy  : () => paused || open.size > 0,
       read,

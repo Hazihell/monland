@@ -30,8 +30,9 @@ export type Waiting = { since: number } & (
   | ({ $: "put"; addon: AddonId; noted: boolean; stamp: string; to?: string } & Pick<Waits, "key" | "text" | "needs" | "options" | "done">)
 );
 
-// what a submon waits on: a usage limit's reset
-export type Limited = "limit" | null;
+// what a submon waits on: a usage limit's reset, or the connection to its
+// AI service
+export type Limited = "limit" | "offline" | null;
 
 // a submon as the app lists it: task, its first run's message; model
 // ("": its account's default) and effort ("": the model's), as names a
@@ -91,6 +92,7 @@ type Turning = {
 
 type ByRun = {
   limit     : Parked | null;
+  offline   : Vendor | null;
   queue     : Queued[];
   sent      : number[];
 };

@@ -30,6 +30,7 @@ import { err_why } from "../../lib/err.ts";
 import { get, list, parse, str } from "../../lib/json.ts";
 import { Limit } from "./limit.ts";
 import { Loop } from "./loop.ts";
+import { Reach } from "./reach.ts";
 import { Prompts } from "../team/team.ts";
 import { MCP_PREFIX, MCP, Wire, type Ev } from "../../protocol/hold.ts";
 import { ENV, environment } from "../../lib/env.ts";
@@ -81,7 +82,12 @@ const LIMITS = z.object({ primary: WINDOW, secondary: WINDOW }).nullish().catch(
 
 type Limits = z.infer<typeof LIMITS>;
 
-const TURN = z.object({ status: TEXT, error: z.object({ codexErrorInfo: TEXT, message: TEXT }).nullish().catch(null) }).catch({});
+// a request's failure is named with the HTTP status it got (null: none)
+const WHY = z.union([z.string(), z.record(z.string(), z.object({ httpStatusCode: z.number().nullable() }))]).nullish().catch(undefined);
+
+const ERROR = z.object({ codexErrorInfo: WHY, message: TEXT }).nullish().catch(null);
+
+const TURN = z.object({ status: TEXT, error: ERROR }).catch({});
 
 const OTHER = z.object({ method: z.literal("other") });
 
@@ -90,6 +96,7 @@ const NOTICE = z.discriminatedUnion("method", [
   z.object({ method: z.enum(["item/started", "item/completed"]), params: z.object({ threadId: TEXT, item: ITEM }) }),
   z.object({ method: z.literal("item/commandExecution/outputDelta"), params: z.object({ threadId: TEXT, itemId: PIECE, delta: PIECE }) }),
   z.object({ method: z.literal("thread/tokenUsage/updated"), params: z.object({ threadId: TEXT, tokenUsage: z.object({ last: z.object({ inputTokens: z.number() }), modelContextWindow: COUNT }) }) }),
+  z.object({ method: z.literal("error"), params: z.object({ threadId: TEXT, error: ERROR }) }),
   z.object({ method: z.literal("turn/completed"), params: z.object({ threadId: TEXT, turn: TURN }) }),
   OTHER,
 ]).catch({ method: "other" });
@@ -146,8 +153,9 @@ type Signin = { given: string };
 type Answering = { job: Launch; io: Io; signin: Signin; note: (item: string | null, text: string) => void };
 
 // how a turn ended: done (its last reply), cut by a usage limit (when it
-// resets, if told), or failed (why)
-type Turn = { done: string } | { limit: number | null } | { failed: string };
+// resets, if told), or failed (why; cut: its request got no answer, or
+// lost it midway)
+type Turn = { done: string } | { limit: number | null } | { failed: string; cut?: boolean };
 
 export namespace Codex {
 
@@ -174,7 +182,7 @@ export namespace Codex {
       stderr : fs.openSync(path.join(job.dir, "codex.log"), "a"),
     });
     const signin: Signin = { given: "" };
-    const limit = Limit.make(Loop.asked(job, "openai-sub"), Loop.limits(io), new AbortController().signal);
+    const limit = Limit.make(Loop.asked(job, "openai-sub"), Loop.waits(io), new AbortController().signal);
     let window = 0;
     // the latest word on its usage limits
     let limits: Limits = null;
@@ -252,6 +260,13 @@ export namespace Codex {
           }
           return;
         }
+        case "error": {
+          // it asks again by itself, some times
+          if (unanswered(told.params.error?.codexErrorInfo)) {
+            void Reach.watch(limit);
+          }
+          return;
+        }
         case "turn/completed": {
           const t = turn;
           turn = null;
@@ -315,6 +330,10 @@ export namespace Codex {
         at.early.splice(0).forEach(steer);
         const got = await Promise.race([done, server.gone.then((why): Turn => ({ failed: why }))]);
         await Promise.all([...steering]);
+        if ("failed" in got && got.cut === true && await Reach.goes_on(limit, true)) {
+          texts = [labeled(Prompts.prompt("reconnected")), ...queue.splice(0)];
+          continue;
+        }
         if ("failed" in got) {
           io.emit({ k: "turn", ok: false, text: got.failed });
           return { ok: false, text: got.failed };
@@ -328,6 +347,7 @@ export namespace Codex {
           continue;
         }
         limit.n = 0;
+        limit.cuts = 0;
         io.emit({ k: "turn", ok: true, text: got.done });
         if (queue.length === 0) {
           io.inbox.close();
@@ -619,7 +639,11 @@ export namespace Codex {
     if (turn.error?.codexErrorInfo === "usageLimitExceeded") {
       return { limit: reset(limits) };
     }
-    return { failed: turn.status === "interrupted" ? "Codex's turn was interrupted." : turn.error?.message ?? "Codex's turn failed." };
+    return { failed: turn.status === "interrupted" ? "Codex's turn was interrupted." : turn.error?.message ?? "Codex's turn failed.", cut: unanswered(turn.error?.codexErrorInfo) };
+  }
+
+  function unanswered(why: z.infer<typeof WHY>): boolean {
+    return typeof why === "object" && why !== null && Object.values(why).some((x) => x.httpStatusCode === null);
   }
 
   // when the usage limit that was reached resets (ms since 1970), as its

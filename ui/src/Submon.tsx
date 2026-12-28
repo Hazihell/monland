@@ -138,6 +138,7 @@ function Entry({ t, result, media, id }: { t: Told; result: { text: string; erro
     : ev.k === "compacted" ? <Remark>Its context was compacted.</Remark>
     : ev.k === "turn" ? <Alert variant="destructive"><AlertDescription className="text-base">Its turn failed: {ev.text}</AlertDescription></Alert>
     : ev.k === "limit" ? <Remark>Hit a usage limit: it goes on by itself at {clock(ev.until)}.</Remark>
+    : ev.k === "offline" ? <Remark>{ev.on ? "Lost the connection to its AI service: it goes on by itself once it's back." : "The connection is back."}</Remark>
     : ev.k === "setup" ? <Setup ok={ev.ok} text={ev.text} />
     : ev.k === "end" ? <Alert variant="destructive"><AlertDescription className="text-base">{ev.text}</AlertDescription></Alert>
     : null;
@@ -261,7 +262,7 @@ function Archive({ id, name, done }: { id: string; name: string; done: () => voi
 // the log and what goes with it: the messages sent, in the order things
 // came; its media under the entry that names it, the rest at the end
 function Log({ d, log, id, live, earlier }: { d: SubmonDetail; log: Told[]; id: string; live: boolean; earlier: () => void }): ReactNode {
-  const working = live && d.limited !== "limit";
+  const working = live && d.limited === null;
   const results = new Map(log.flatMap((t) => (t.ev.k === "result" ? [[t.ev.id, { text: t.ev.text, error: t.ev.error }] as const] : [])));
   const placed = new Map<number, string[]>();
   const rest = d.media.filter((m) => {

@@ -87,7 +87,7 @@ export function asked(m: MonRow): boolean {
 
 // what the mon of the chat held does now, as its avatar shows it
 function mood(): Mood {
-  if (View.view_offline(v) || v.limit !== null) {
+  if (View.view_offline(v) || v.limit !== null || v.offline !== null) {
     return "sleeping";
   }
   if (v.team.some((m) => m.id === v.mon && asked(m))) {
@@ -112,7 +112,7 @@ export function mood_of(m: MonRow, s: { mon: string; loaded: boolean; mood: Mood
 type SubmonMood = "sleeping" | "working" | "error" | "done";
 
 export function submon_mood(w: SubmonRow): SubmonMood | null {
-  return w.limited === "limit" ? "sleeping"
+  return w.limited !== null ? "sleeping"
     : w.status === "running" ? "working"
     : w.status === "failed" ? "error"
     : w.status === "done" && w.untold ? "done"
@@ -121,7 +121,7 @@ export function submon_mood(w: SubmonRow): SubmonMood | null {
 
 const SUBMON_SAID: Record<SubmonMood, [string, string]> = {
   working  : ["working", "working"],
-  sleeping : ["waits on a usage limit", "wait on a usage limit"],
+  sleeping : ["waits to go on", "wait to go on"],
   done     : ["done", "done"],
   error    : ["failed", "failed"],
 };

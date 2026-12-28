@@ -893,7 +893,9 @@ export namespace Memory {
   }
 
   function heard(mem: Memory, own: boolean, ev: Event, told: { again: Again | null }): void {
-    const failed = ev.$ === "Again" && ev.again !== null ? { ...ev.again, why: ev.again.limit ? ev.again.why : Models.why(ev.again.why, AskAI.falls(summary_run(mem)), mem.share().account) } : null;
+    const tells = ev.$ === "Again" || ev.$ === "Offline";
+    const failed = ev.$ === "Offline" && ev.vendor !== null ? { why: "no connection to " + ev.vendor, until: null, limit: false }
+      : ev.$ === "Again" && ev.again !== null ? { ...ev.again, why: ev.again.limit ? ev.again.why : Models.why(ev.again.why, AskAI.falls(summary_run(mem)), mem.share().account) } : null;
     if (failed !== null) {
       const now = Date.now();
       const line = (own ? "summary: " : "summary (import): ") + failed.why.slice(0, 300).replace(/\.$/, "");
@@ -904,9 +906,9 @@ export namespace Memory {
       }
     }
     const answered = AskAI.answers(ev);
-    const asks = ev.$ === "Again" && failed === null && mem.again === told.again;
+    const asks = tells && failed === null && mem.again === told.again;
     const again = failed ?? (asks || answered ? null : mem.again);
-    if (ev.$ === "Again") {
+    if (tells) {
       told.again = failed;
     }
     if (own && again !== mem.again) {

@@ -60,13 +60,16 @@ export namespace Loop {
     };
   }
 
-  // what a usage limit's wait tells the server: a long one till the
+  // what a wait tells the server: a usage limit's, a long one till the
   // reset it told (Limit.hit; a short one is the service being busy, one
-  // with no reset told is tried again now and then)
-  export function limits(io: Io): (ev: Event) => void {
+  // with no reset told is tried again now and then), or the connection's
+  export function waits(io: Io): (ev: Event) => void {
     return (ev) => {
       if (ev.$ === "Limit" && ev.limit !== null && ev.limit.known) {
         io.emit({ k: "limit", until: ev.limit.until, extra: ev.limit.extra });
+      }
+      if (ev.$ === "Offline") {
+        io.emit({ k: "offline", on: ev.vendor !== null });
       }
     };
   }
@@ -79,7 +82,7 @@ export namespace Loop {
         return { ok: false, text: "no API key: set " + api.key.toUpperCase() + "_API_KEY" };
       }
       const abort = new AbortController();
-      const on = limits(io);
+      const on = waits(io);
       const run = { ask, on, abort, acted: false, limit: Limit.make(ask, on, abort.signal) };
       const c = job.context;
       const id = c.resume === "" ? crypto.randomUUID() : c.resume;
