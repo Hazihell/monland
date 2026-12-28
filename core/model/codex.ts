@@ -14,7 +14,7 @@
 // does come is refused, as no one here answers it. The ChatGPT sign-in stays Monland's own (ChatGPT): Codex is handed its access
 // token and asks for a fresh one when the backend refuses it, so it never
 // holds or refreshes the refresh token. A usage limit is waited out (Limit),
-// then the run goes on with a new turn.
+// and a lost connection (Reach), then the run goes on with a new turn.
 
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -261,7 +261,6 @@ export namespace Codex {
           return;
         }
         case "error": {
-          // it asks again by itself, some times
           if (unanswered(told.params.error?.codexErrorInfo)) {
             void Reach.watch(limit);
           }
@@ -330,7 +329,7 @@ export namespace Codex {
         at.early.splice(0).forEach(steer);
         const got = await Promise.race([done, server.gone.then((why): Turn => ({ failed: why }))]);
         await Promise.all([...steering]);
-        if ("failed" in got && got.cut === true && await Reach.goes_on(limit, true)) {
+        if ("failed" in got && got.cut === true && await Reach.waited_out(limit, true)) {
           texts = [labeled(Prompts.prompt("reconnected")), ...queue.splice(0)];
           continue;
         }

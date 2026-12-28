@@ -1,9 +1,8 @@
 // Reach
 // =====
-// A call that got no answer, or lost one midway, while its AI service can't
-// be reached waits for the connection and goes on by itself. Whether it's
-// the connection is the service's to tell: any answer of its host is one,
-// so a refused key, a bad request or a busy service never waits here.
+// A call whose answer never came, or was lost midway, waits until its AI
+// service can be reached, then goes on by itself. Any answer of the
+// service's host counts, a refusal too.
 
 import type { Vendor } from "../../lib/pick.ts";
 import { err_code } from "../../lib/err.ts";
@@ -23,20 +22,19 @@ const SERVICE: Record<Vendor, string> = {
 const EVERY  = 5e3;
 const ANSWER = 10e3;
 
-// how many calls in a row may lose their connection to a service that can
-// be reached
+// how many times in a row a turn cut with its service in reach goes on
 const CUTS = 3;
 
-// a certificate refused: a host answered, and waiting won't change it
+// the codes of a refused certificate: a host did answer
 const CERTIFICATE = /CERT|SIGNATURE/;
 
 export namespace Reach {
 
-  // up: the service could be reached all along; back: the call waited till
-  // it could; fall: it can't, but a fallback's can
+  // up: the service can be reached; back: it couldn't, and the call waited
+  // till it could; fall: only a fallback's can
   export async function wait(l: Limit, acted: boolean): Promise<"up" | "back" | "fall"> {
     const { vendor, fallback, falls } = l.ask;
-    if (l.out === null && await reached(vendor, l.signal)) {
+    if (l.reconnecting === null && await reached(vendor, l.signal)) {
       return "up";
     }
     const others = fallback === true && !acted ? [...new Set(falls.map((f) => f.vendor))].filter((v) => v !== vendor) : [];
@@ -47,21 +45,18 @@ export namespace Reach {
     return "back";
   }
 
-  // the wait told as it begins and ends, one at a time for a call
   export function watch(l: Limit): Promise<void> {
-    l.out ??= waited(l).finally(() => (l.out = null));
-    return l.out;
+    l.reconnecting ??= until_reached(l).finally(() => (l.reconnecting = null));
+    return l.reconnecting;
   }
 
-  // whether a turn a provider's own program gave up on, having asked again
-  // itself, is to go on
-  export async function goes_on(l: Limit, acted: boolean): Promise<boolean> {
+  export async function waited_out(l: Limit, acted: boolean): Promise<boolean> {
     const got = await wait(l, acted);
     l.cuts = got === "up" ? l.cuts + 1 : 0;
     return got !== "fall" && l.cuts <= CUTS;
   }
 
-  async function waited(l: Limit): Promise<void> {
+  async function until_reached(l: Limit): Promise<void> {
     if (await reached(l.ask.vendor, l.signal) || l.signal.aborted) {
       return;
     }

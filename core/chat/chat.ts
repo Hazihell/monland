@@ -172,9 +172,9 @@ const PICTURED   = 20;
 const SLASH_WAIT = 10e3;
 
 // the message of a call that only asks whether an account's usage limit
-// is gone (ask_limit), and how long it may take
+// is gone (ask_limit)
 const PROBE      = "Reply with ok.";
-const PROBED     = 60e3;
+const PROBE_WAIT = 60e3;
 
 const HELLO_LINE = "reply: hello: Monland, one endless chat kept in a memory tree, recent days in more detail; build anything for years; recalls the past (ad2cat.py); a chatbot with a memory system; monland device on the user's computers.";
 
@@ -2145,14 +2145,14 @@ export function moved(chat: Chat): void {
 
 // a call as small as can be on the account a chat waits on, so the service
 // tells whether its usage limit is gone: if it got through, the chat's
-// wait (nap) ends; one the service can't be reached for is dropped
+// wait (nap) ends
 function ask_limit(chat: Chat, vendor: Vendor, nap: AbortController): void {
   const run = AskAI.falls(run_now(chat)).find((r) => r.vendor === vendor);
   if (run === undefined) {
     return;
   }
   const call = AskAI.ask({ ...run, falls: [], system: PROBE, blocks: [{ text: PROBE, mark: false }], searches: 0, server: "", no_wait: true, ...account(chat.id), who: "probe" }, () => {});
-  const late = setTimeout(() => call.stop(), PROBED);
+  const late = setTimeout(() => call.stop(), PROBE_WAIT);
   void call.done.then((end) => {
     clearTimeout(late);
     if (end.ok) {

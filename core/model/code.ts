@@ -99,9 +99,7 @@ export namespace Code {
     let idle = true;
     let closed = false;
     const asked: { id: string; window?: number } = { id: "" };
-    // what it says of a request that failed, told once its result tells the
-    // turn doesn't go on
-    const failed: Ev[] = [];
+    const held_errors: Ev[] = [];
     let end: End = { ok: false, text: "Claude Code ended before its turn did." };
     let opening = first;
     const box = feed(io.inbox, (text) => {
@@ -157,8 +155,8 @@ export namespace Code {
           continue;
         }
         box.pause(true);
-        if (await Reach.goes_on(limit, true)) {
-          failed.length = 0;
+        if (await Reach.waited_out(limit, true)) {
+          held_errors.length = 0;
           msg.user_message_uuids?.forEach(box.done);
           box.put(Anthropic.content([labeled(Prompts.prompt("reconnected"))], []));
           continue;
@@ -169,10 +167,10 @@ export namespace Code {
         limit.cuts = 0;
       }
       if (msg.type === "assistant" && msg.error !== undefined) {
-        failed.push(...told_of(msg));
+        held_errors.push(...told_of(msg));
         continue;
       }
-      [...(msg.type === "result" ? failed.splice(0) : []), ...told_of(msg)].forEach(io.emit);
+      [...(msg.type === "result" ? held_errors.splice(0) : []), ...told_of(msg)].forEach(io.emit);
       used_of(msg, asked).forEach(io.emit);
       if (msg.type === "result") {
         end = outcome(msg);

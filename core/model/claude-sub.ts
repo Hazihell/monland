@@ -595,7 +595,7 @@ export namespace ClaudeSub {
           code = null;
         }
         if (got.$ === "cut") {
-          if (!await Reach.goes_on(limit, acted.v)) {
+          if (!await Reach.waited_out(limit, acted.v)) {
             return got.end;
           }
           lead = [Prompts.prompt("reconnected")];
@@ -657,8 +657,8 @@ export namespace ClaudeSub {
     return !whole && (hit || over || info?.status === "rejected");
   }
 
-  // whether Claude Code's request got no answer, or lost it midway: one it
-  // tries again, or its last
+  // Claude Code gives no HTTP status for a request that got no answer, or
+  // lost it midway
   export function unanswered(msg: SDKMessage): boolean {
     if (msg.type === "result") {
       return msg.subtype === "success" && msg.is_error && msg.terminal_reason === "api_error" && typeof msg.api_error_status !== "number";

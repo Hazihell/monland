@@ -7,16 +7,16 @@ import type { Limits } from "../../protocol/hold.ts";
 import { limit_note } from "../../lib/time.ts";
 import { backoff } from "../../lib/wait.ts";
 
-// n: the limits it met in a row; out: its wait for the connection (Reach);
-// cuts: the connections it lost in a row
+// n: the limits it met in a row; reconnecting: its wait for the connection
+// (Reach); cuts: the times in a row it was cut with its service in reach
 export type Limit = {
   ask    : Ask;
   on     : (ev: Event) => void;
   signal : AbortSignal;
   n      : number;
   poke   : () => void;
-  out    : Promise<void> | null;
   cuts   : number;
+  reconnecting : Promise<void> | null;
 };
 
 export type Off = { why: string; say: string; limit: Limited };
@@ -70,7 +70,7 @@ export const LIFTED = new Set<(key: string) => void>();
 export namespace Limit {
 
   export function make(ask: Ask, on: (ev: Event) => void, signal: AbortSignal): Limit {
-    return { ask, on, signal, n: ask.limits ?? 0, poke: () => {}, out: null, cuts: 0 };
+    return { ask, on, signal, n: ask.limits ?? 0, poke: () => {}, cuts: 0, reconnecting: null };
   }
 
   // extra: what stopped it was extra usage, not a refusal

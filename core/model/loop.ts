@@ -7,7 +7,7 @@
 // the conversation is kept in a transcript in the holder's folder, which
 // a later holder resumes by its id. The messages that come in go in
 // before the next request, and those still waiting when a turn ends start
-// another. A usage limit is waited out (Api.step).
+// another. A usage limit and a lost connection are waited out (Api.step).
 
 import * as fs from "node:fs";
 import * as path from "node:path";

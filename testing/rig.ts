@@ -149,10 +149,8 @@ export function claude_at(file: string, version: string): string {
   return file;
 }
 
-// what a server and all it starts reach the vendors' hosts (those named)
-// over: a hosts file and an address of their own, so their connection alone
-// can be lost, as a computer's that leaves its network (no name found, no
-// route, what was open gone)
+// a server's own route to the vendors' hosts named, so its connection alone
+// can be cut
 class Line {
   private readonly file: string;
   private readonly at: string;

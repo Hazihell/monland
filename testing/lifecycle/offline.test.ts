@@ -8,17 +8,16 @@ afterAll(down);
 
 const CLAUDE = ["api.anthropic.com"];
 const OPENAI = ["api.openai.com"];
+const PAST_RETRIES = 10e3;
 const CHATGPT = ["chatgpt.com", "auth.openai.com"];
 
-// a Claude Code that gives up on a request at its second try, not its
-// tenth, minutes later
+// Claude Code's own retries take minutes
 function claude_soon_done(): string {
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "claude-")), "claude");
   fs.writeFileSync(file, "#!/bin/sh\nCLAUDE_CODE_MAX_RETRIES=1 exec " + claude_at(file + "-code", "7-1") + " \"$@\"\n", { mode: 0o755 });
   return file;
 }
 
-// a command that adds a line to file each time it's run, then waits at gate t
 function counted(file: string, t: string): string {
   return "echo ran >> " + file + "; " + gate(t);
 }
@@ -32,8 +31,6 @@ async function since(k: Monland, first: string): Promise<Array<{ kind: string; t
   return all.slice(all.findIndex((m) => m.text.startsWith(first)));
 }
 
-// a mon's turn whose connection is lost while its command runs, once it
-// waits for it
 async function lost(k: Monland, t: string): Promise<{ ran: string }> {
   const box = await k.device("box");
   const ran = path.join(box.home, "ran");
@@ -62,8 +59,7 @@ for (const [name, vendor, more, hosts] of CHATS) {
     await k.start();
     await k.login();
     await until("it still to wait", async () => (await k.state()).offline === vendor);
-    // (longer than Claude Code itself asks again for)
-    await Bun.sleep(10e3);
+    await Bun.sleep(PAST_RETRIES);
     expect(await k.state()).toMatchObject({ busy: true, offline: vendor });
 
     k.line?.back();
@@ -146,7 +142,7 @@ for (const [name, via, picked, hosts] of SUBMONS) {
     await k.kill();
     await k.start();
     await k.login();
-    await Bun.sleep(10e3);
+    await Bun.sleep(PAST_RETRIES);
     expect(await s.page()).toMatchObject({ status: "running", limited: "offline" });
 
     k.line?.back();

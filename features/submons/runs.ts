@@ -112,7 +112,7 @@ const LEAD = 60e3;
 // what a run tells once its model has begun to answer
 const ANSWERED = new Set<Ev["k"]>(["text", "tool", "turn", "limit", "end"]);
 
-// what a run tells once a wait of its is over
+// what a run tells once its wait is over
 const GOES_ON = new Set<Ev["k"]>(["began", "text", "tool", "result", "turn", "compacted", "end"]);
 
 // a stop doesn't wait for the unit to end, which takes up to its

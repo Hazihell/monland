@@ -191,7 +191,7 @@ export namespace MonTurn {
       const { t, call } = doing(port, kept, on, calls_of(kept.holder.dir), true);
       DOING.set(kept.holder.id, t);
       port.begin(kept.from);
-      offline_told(kept).forEach(on);
+      last_offline(kept).forEach(on);
       for (const c of t.calls.values()) {
         if (c.out === null && kept.stopped) {
           Tools.stop_kept(port.tools, port.id, c.asked);
@@ -205,9 +205,7 @@ export namespace MonTurn {
     return { made, stopped: kept.stopped };
   }
 
-  // the latest word on its connection, which its holder doesn't tell again
-  // once acked
-  function offline_told({ holder }: Kept): Event[] {
+  function last_offline({ holder }: Kept): Event[] {
     return Hold.told(holder.dir).flatMap(({ ev }) => (ev.k === "event" && ev.ev.$ === "Offline" ? [ev.ev] : [])).slice(-1);
   }
 

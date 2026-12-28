@@ -42,7 +42,7 @@ export type Steer = { pending: () => boolean; take: () => Promise<Said[]>; taken
 
 export type Parked = { until: number; known: boolean; vendor: Vendor; extra?: boolean };
 
-// until: null, once the connection is back
+// until: when it's asked again (null: once the connection is back)
 export type Again = { why: string; until: number | null; limit: boolean };
 
 // key: a held call's (MonTurn), what the memory message it makes is known
@@ -100,8 +100,8 @@ export type Entry = { kind: Kind; text: string; of?: string };
 // open: a server tool call it made runs only with the next request (a client
 // call beside it came first), so only tool results may follow it; container:
 // where its code ran, for the next request of the turn to run on; used: its
-// input tokens read from the cache, written to it and neither; cut: no
-// answer came, or not all of it
+// input tokens read from the cache, written to it and neither; stop's cut:
+// no answer came, or only part of it
 export type Step = {
   out        : unknown[];
   uses       : Use[];
