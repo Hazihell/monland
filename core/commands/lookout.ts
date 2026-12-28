@@ -154,9 +154,9 @@ export function refusing(env: Record<string, string | undefined>): Record<string
   here.forEach(([tool, text]) => write_changed(path.join(dir, tool), text, 0o700));
   const login = path.join(dir, ".login");
   write_changed(login, after_profile(quoted(dir)), 0o600);
-  // (bash expands what BASH_ENV holds; another user, as in root's su, may not read the file)
+  // (bash expands what BASH_ENV holds. Another user, or a snap's bash, may not open the file)
   const file = quoted(login);
-  return { ...own, PATH: dir + path.delimiter + own.PATH, BASH_ENV: own.BASH_ENV || "$({ [ ! -r " + file + " ] || echo " + file + "; } 2>/dev/null)" };
+  return { ...own, PATH: dir + path.delimiter + own.PATH, BASH_ENV: own.BASH_ENV || "$({ : < " + file + " && echo " + file + " || :; } 2>&-)" };
 }
 
 // a login shell's profile may set PATH anew, and bash reads this after it;
