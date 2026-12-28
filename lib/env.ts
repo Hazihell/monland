@@ -1,4 +1,5 @@
 import * as os from "node:os";
+import * as path from "node:path";
 import { z } from "zod";
 
 // key: the setting's name in config.json, or its variable's; the message
@@ -76,6 +77,14 @@ export function take(name: string): string | undefined {
   const value = process.env[name];
   delete process.env[name];
   return value;
+}
+
+// the folder of what a command is refused (core/commands/lookout.ts), first in
+// its PATH; a Monland started by another one's command goes without it
+export const REFUSING = "refused-commands";
+
+export function without_refusing(PATH: string): string {
+  return PATH.split(path.delimiter).filter((dir) => path.basename(dir) !== REFUSING).join(path.delimiter);
 }
 
 export function environment(): Record<string, string | undefined> {

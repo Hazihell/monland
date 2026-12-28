@@ -30,7 +30,12 @@ esac`,
 for (const [name, script] of Object.entries(SCRIPTS)) {
   fs.writeFileSync(path.join(BIN, name), "#!/bin/sh\ncd " + BIN + script + "\n", { mode: 0o755 });
 }
-process.env.PATH = BIN + ":" + process.env.PATH;
+// first in PATH, as where Monland is started by a command of another one, is
+// that one's refusal, which isn't for Monland itself
+const REFUSING = path.join(BIN, "refused-commands");
+fs.mkdirSync(REFUSING);
+fs.writeFileSync(path.join(REFUSING, "systemd-run"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+process.env.PATH = REFUSING + ":" + BIN + ":" + process.env.PATH;
 
 afterAll(down);
 

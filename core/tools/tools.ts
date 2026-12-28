@@ -14,7 +14,7 @@ import { parse, str, text_of } from "../../lib/json.ts";
 import { until } from "../../lib/wait.ts";
 import { delivery_relayed, delivery_text } from "../../lib/delivery.ts";
 import { MCP_PREFIX } from "../../protocol/hold.ts";
-import { type At, BY, type By as StoppedBy, type Going } from "../../protocol/command.ts";
+import { type At, BY, type By as StoppedBy, type Going, type OutsideAsk } from "../../protocol/command.ts";
 import { Disk } from "../disk/disk.ts";
 import { read_json, write_whole } from "../write/write.ts";
 import { DATA_DIR } from "../../lib/env.ts";
@@ -122,6 +122,8 @@ const STOPS = z.array(z.tuple([z.string(), z.object({ device: z.string().brand<"
 const GRACE = 3 * PING;
 
 const LOOKED = 1500;
+// how long what runs outside Monland may take to stop there
+const STOPPED = 65e3;
 const AGAIN = 30e3;
 
 const LOOK = 3000;
@@ -631,7 +633,7 @@ export namespace Tools {
   const LOOKS = new Map<string, (got: Seen | null) => void>();
   const SILENT = new WeakSet<Link>();
 
-  export async function look_at(tools: Tools, device: DeviceName, open: ({ id: string } & At) | null): Promise<Seen | null> {
+  export async function look_at(tools: Tools, device: DeviceName, open: ({ id: string } & At) | null, outside?: OutsideAsk): Promise<Seen | null> {
     const link = [...tools.devices.get(device)?.links.values() ?? []].findLast((l) => l.live() && !SILENT.has(l));
     if (link === undefined) {
       return null;
@@ -639,8 +641,8 @@ export namespace Tools {
     const id = crypto.randomUUID();
     const got = await new Promise<Seen | null>((ok) => {
       LOOKS.set(id, ok);
-      setTimeout(() => ok(null), LOOKED).unref();
-      link.send({ $: "look", id, open });
+      setTimeout(() => ok(null), outside === undefined || outside.$ === "list" ? LOOKED : STOPPED).unref();
+      link.send({ $: "look", id, open, outside });
     });
     LOOKS.delete(id);
     if (got === null && link.live()) {

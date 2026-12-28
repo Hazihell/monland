@@ -13,6 +13,7 @@ import { cgroup_remove, end_all, group_pids, process_runs, words_of } from "../.
 import { until } from "../../lib/wait.ts";
 import { folder_of } from "./within.ts";
 import { type At, type By, type Command, END, type End, from_keeper, type FromKeeper, type Part, RECORD, type Start, type ToKeeper } from "../../protocol/command.ts";
+export { Lookout, refusing } from "./lookout.ts";
 export { SHOWN, stopped_by, within, type Within } from "./within.ts";
 
 type Asked = Omit<Command, "state" | "since" | "unit">;

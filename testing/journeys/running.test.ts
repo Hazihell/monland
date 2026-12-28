@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { chromium, type Browser, type BrowserContextOptions, type Page } from "playwright-core";
-import type { EndedRow, Reading, RunningPage, RunningRow } from "../../protocol/command.ts";
+import type { EndedRow, OutsideRow, Reading, RunningPage, RunningRow } from "../../protocol/command.ts";
 import { mon_id } from "../ids.ts";
 import { chat, fake, gate, Monland, tag, until, waiting } from "../rig.ts";
 
@@ -85,7 +85,7 @@ function rows(ki: string, ola: string) {
 const ended = ({ use: _, last: __, ...row }: RunningRow, how: EndedRow["how"], at = Date.now()): EndedRow => ({ ...row, at, how });
 
 async function listed(page: Page, first: Partial<RunningPage>): Promise<{ page: RunningPage; asked: number }> {
-  const its = { page: { pc: PC, shares: null, running: [], ended: [], ...first }, asked: 0 };
+  const its = { page: { pc: PC, shares: null, running: [], outside: [], ended: [], ...first }, asked: 0 };
   await page.route("**/api/running?*", (route) => {
     its.asked++;
     return route.fulfill({ json: its.page });
@@ -150,6 +150,49 @@ test.concurrent("a command of a deleted mon is listed too; red is only what fail
   }
   await k.kill();
 });
+
+for (const [size, as] of [["phone", PHONE], ["wide screen", DESK]] as const) {
+  test.concurrent("on a " + size + " what was started outside Monland is asked about in red: It's mine and Stop each ask first and send that one, and Stop says why it couldn't", async () => {
+    const k = await Monland.up();
+    const since = new Date().setHours(11, 2, 0, 0);
+    const [timer, web]: OutsideRow[] = [
+      { id: "user nightly-sync.timer", kind: "timer", name: "nightly-sync.timer", since, device: "" },
+      { id: "container web", kind: "container", name: "web", since, device: "laptop" },
+    ];
+    let its = { page: {} as RunningPage, asked: 0 };
+    const page = await open(k, { ...as, timezoneId: "UTC" }, "/pc", async (p) => (its = await listed(p, { outside: [timer, web] })));
+    const sent: unknown[] = [];
+    await page.route("**/api/outside", (route) => {
+      sent.push(route.request().postDataJSON());
+      its.page = { ...its.page, outside: [web] };
+      return sent.length === 1 ? route.fulfill({ json: {} }) : route.fulfill({ status: 409, json: { error: "It no longer runs." } });
+    });
+    const group = page.locator("section", { has: page.getByRole("heading", { name: "Started outside Monland" }) });
+    const row = (name: string) => group.getByRole("button", { name: new RegExp("^" + name) });
+    await row("web").waitFor();
+    expect(words(await row("nightly-sync.timer").innerText())).toBe("nightly-sync.timer since 11:02 ·Is this yours?");
+    expect(words(await row("web").innerText())).toBe("web container ·since 11:02 ·on laptop ·Is this yours?");
+    expect(await group.locator(".text-destructive svg").count()).toBe(2);
+    expect(await page.getByText("Nothing runs right now.").count()).toBe(0);
+    expect(await sideways(page)).toBe(0);
+
+    await row("nightly-sync.timer").click();
+    const asked = page.getByRole("alertdialog");
+    await asked.getByRole("button", { name: "Not mine" }).click();
+    await asked.waitFor({ state: "detached" });
+    expect(sent).toEqual([]);
+    await row("nightly-sync.timer").click();
+    await asked.getByRole("button", { name: "It's mine" }).click();
+    await row("nightly-sync.timer").waitFor({ state: "detached" });
+    await asked.waitFor({ state: "detached" });
+    await until("presses taken", async () => !(await row("web").evaluate((el) => getComputedStyle(el).pointerEvents === "none")));
+    await group.getByRole("button", { name: "Stop web" }).click();
+    await asked.getByRole("button", { name: "Stop" }).click();
+    await page.getByText("It no longer runs.").waitFor();
+    expect(sent).toEqual([{ device: "", id: "user nightly-sync.timer", do: "mine" }, { device: "laptop", id: "container web", do: "stop" }]);
+    await k.kill();
+  }, 60000);
+}
 
 test.concurrent("a command's output wraps on a phone, follows its end until the owner scrolls up, and is searched to its first line; it's asked for only while its page is in sight", async () => {
   const k = await Monland.up();

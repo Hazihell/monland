@@ -1,9 +1,9 @@
 import * as fs from "node:fs";
 import { z } from "zod";
-import { Commands, SHOWN, stopped_by, type Use as Used } from "../commands/commands.ts";
+import { Commands, Lookout, SHOWN, stopped_by, type Use as Used } from "../commands/commands.ts";
 import * as config from "../config/config.ts";
 import { Disk } from "../disk/disk.ts";
-import type { Route } from "../http/http.ts";
+import { body, posted, type Route } from "../http/http.ts";
 import { command as program, PIDS } from "../service/service.ts";
 import { Tools } from "../tools/tools.ts";
 import { computer, type Meter } from "../usage/usage.ts";
@@ -14,7 +14,7 @@ import { plain } from "../../lib/plain.ts";
 import { VERSION } from "../../lib/version.ts";
 import type { Use } from "../../protocol/addon.ts";
 import type { Answer, Api } from "../../protocol/app.ts";
-import { type At, type EndedRow, type Going, type Opened, type Passed, RAN, type Ran, type RunningRow } from "../../protocol/command.ts";
+import { type At, type EndedRow, type Going, type Opened, type OutsideAsk, type OutsideRow, type OutsideSaid, type Passed, RAN, type Ran, type RunningRow } from "../../protocol/command.ts";
 
 type Hooks = { tools: Tools; meter: Meter; submon: (id: SubmonId) => string | undefined; tell: (id: SubmonId, message: { key: string; text: string }) => void; recounted: () => void };
 
@@ -25,11 +25,14 @@ const STARTS = 1000;
 const COUNTED = 1000;
 
 const ENDED = z.object({ device: z.string(), ran: Disk.json(RAN) });
+const OUT = z.object({ device: z.string(), id: z.string(), do: z.enum(["stop", "mine"]) });
 const START = z.object({ at: z.number(), build: z.string() });
 
 let on: Hooks | null = null;
 const figures = computer("/", DATA_DIR);
 const KNOWN = new Map<DeviceName, RunningRow[]>();
+// the devices on the server's own computer, which the server looks at itself
+const HERE = new Set<DeviceName>();
 let counts = new Map<MonId, number>();
 
 export namespace Running {
@@ -42,6 +45,7 @@ export namespace Running {
     db.query("insert into starts (at, build) values (?, ?)").run(Date.now(), build());
     db.query("delete from starts where rowid <= (select max(rowid) from starts) - ?").run(STARTS);
     Commands.boot_within({ changed: ends_kept, ended: () => {} });
+    Lookout.boot();
     limit();
     setInterval(recount, COUNTED).unref();
   }
@@ -101,9 +105,9 @@ export namespace Running {
         const q = new URL(req.url).searchParams;
         const mon = q.get("mon");
         const mine = (row: { mon: string }) => mon === null || row.mon === mon;
-        const [pc, shares, running] = await Promise.all([figures(), mon === null ? on?.meter.shares() ?? null : null, going()]);
+        const [pc, shares, running, outside] = await Promise.all([figures(), mon === null ? on?.meter.shares() ?? null : null, going(), mon === null ? outsides() : []]);
         const ended = Disk.readable(opened().query("select device, ran from ended_commands where at >= ? order by at desc").all(Number(q.get("since") ?? 0)), (x) => shown(ENDED.parse(x))).filter(mine);
-        return Response.json({ pc: shares === null ? pc : { ...pc, cpu: shares.cpu }, shares, running: running.filter(mine), ended } satisfies Api["/api/running"]);
+        return Response.json({ pc: shares === null ? pc : { ...pc, cpu: shares.cpu }, shares, running: running.filter(mine), outside, ended } satisfies Api["/api/running"]);
       },
     },
     {
@@ -126,6 +130,10 @@ export namespace Running {
         return Response.json((why === null ? {} : { error: why }) satisfies Answer, { status: why === null ? 200 : 409 });
       },
     },
+    posted(/^\/api\/outside$/, body(OUT), async ({ device, id, do: $ }) => {
+      const why = await done_outside(device, { $, id });
+      return Response.json((why === null ? {} : { error: why }) satisfies Answer, { status: why === null ? 200 : 409 });
+    }, () => new Response("a POST", { status: 405 })),
   ];
 
   function opened() {
@@ -165,6 +173,7 @@ export namespace Running {
   async function asked(tools: Tools, device: DeviceName): Promise<RunningRow[]> {
     const got = await Tools.look_at(tools, device, null);
     if (got !== null) {
+      got.pids === PIDS ? HERE.add(device) : HERE.delete(device);
       const rows = got.running.map((c) => row_of(c, here(device, got.pids)));
       KNOWN.set(device, rows);
       return rows;
@@ -174,6 +183,26 @@ export namespace Running {
     const away = !Tools.links(tools, device);
     const still = away ? known : known.filter((row) => sent.some((c) => c.id === row.id));
     return [...still, ...sent.filter((c) => !still.some((row) => row.id === c.id)).map((c) => row_of({ ...c, ...NONE }, device))].map((row) => ({ ...row, use: null, ...(away ? { away } : {}) }));
+  }
+
+  async function outsides(): Promise<OutsideRow[]> {
+    const names = on === null ? [] : Tools.names(on.tools).filter((name) => !HERE.has(name));
+    const all = await Promise.all(["", ...names].map(async (device) => (await outside_on(device, { $: "list" }))?.rows.map((row) => ({ ...row, device })) ?? []));
+    return all.flat();
+  }
+
+  async function outside_on(device: string, ask: OutsideAsk): Promise<OutsideSaid | null> {
+    if (device === "") {
+      return await Lookout.answer(ask);
+    }
+    const name = on === null ? undefined : Tools.names(on.tools).find((x) => x === device);
+    const got = on === null || name === undefined ? null : await Tools.look_at(on.tools, name, null, ask);
+    return got === null || got.pids === PIDS ? null : got.outside ?? null;
+  }
+
+  async function done_outside(device: string, ask: OutsideAsk): Promise<string | null> {
+    const got = await outside_on(device, ask);
+    return got === null ? "The device " + device + " doesn't answer, so nothing was done." : got.why;
   }
 
   const NONE: Omit<Used, "id"> = { cpu: 0, memory: 0, last: "" };

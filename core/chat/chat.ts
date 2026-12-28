@@ -25,7 +25,7 @@ import { tag_read } from "../../lib/timer-stored.ts";
 import { MonTurn, type Port } from "./mon-turn.ts";
 import { SEARCHES, tool_def, Tools, type MonTools, type Ran } from "../tools/tools.ts";
 import { ACTIVE, type Answer, type Api, type Client as Says, type FromDevice as Wired, IDLE, type JobEnd, type Live, type MonRow, type Part, type Posted as Posts, type Queued, type Server as Out, type Spent, type SubmonRow, SUMMARIES, type Sums, type TodoItem, type Meter, type Wait, type Waiting } from "../../protocol/app.ts";
-import { GOING, OPENED, RAN } from "../../protocol/command.ts";
+import { GOING, OPENED, OUTSIDE_SAID, RAN } from "../../protocol/command.ts";
 import { IMAGES } from "../../lib/media.ts";
 import { limit_note } from "../../lib/time.ts";
 import { live_land, live_push } from "../../lib/live.ts";
@@ -161,7 +161,7 @@ const FROM_DEVICE = z.discriminatedUnion("$", [
   z.object({ $: z.literal("done"), ...JOB_END }),
   z.object({ $: z.literal("out"), request: z.string(), out: z.unknown().transform(Wire.out), job: z.object(JOB_END).optional() }),
   z.object({ $: z.literal("ran"), ran: RAN }),
-  z.object({ $: z.literal("seen"), look: z.string(), pids: z.string(), running: z.array(GOING), opened: OPENED.nullable() }),
+  z.object({ $: z.literal("seen"), look: z.string(), pids: z.string(), running: z.array(GOING), opened: OPENED.nullable(), outside: OUTSIDE_SAID.optional() }),
   z.object({ $: z.literal("spent"), pids: z.string(), pid: z.int(), mon: z.string().brand<"MonId">(), submon: z.string().brand<"SubmonId">().optional(), cpu: z.number().nonnegative(), ms: z.number() }),
 ]) satisfies z.ZodType<Wired>;
 type FromDevice = z.infer<typeof FROM_DEVICE>;
