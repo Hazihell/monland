@@ -225,7 +225,8 @@ async function hear(event: Event): Promise<void> {
       framed(targetId, sessionId, parentFrameId);
       void cdp.send("Page.getFrameTree", {}, sessionId).then(({ frameTree }) => {
         const each = ({ frame, childFrames }: Tree): void => {
-          FRAMES.get(frame.id)?.session === sessionId || framed(frame.id, sessionId, frame.parentId);
+          // what Chrome told of a frame meanwhile is newer than this
+          FRAMES.has(frame.id) || framed(frame.id, sessionId, frame.parentId);
           childFrames?.forEach(each);
         };
         each(frameTree);
@@ -558,7 +559,7 @@ async function ran(owner: Owner, args: string[]): Promise<string> {
   const p = Bun.spawn([AGENT, "--pin-tab", "--session", owner.name, ...args], { env, stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: STEP_MS, windowsHide: true });
   const [out, err] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()]);
   if (await p.exited !== 0) {
-    throw new Error(err.replace(/^\s*✗ ?/, "").trim() || "it took over " + STEP_MS / 1e3 + " s");
+    throw new Error(err.replace(/^\s*✗ ?(CDP error \([\w.]+\): )?/, "").trim() || "it took over " + STEP_MS / 1e3 + " s");
   }
   return out;
 }
@@ -599,10 +600,6 @@ async function in_page(frame: Frame, node: string, functionDeclaration: string):
   const { node: { backendNodeId } } = await send(frame.session, "DOM.describeNode", { objectId });
   const { object } = await send(frame.session, "DOM.resolveNode", { backendNodeId });
   return value_of(await send(frame.session, "Runtime.callFunctionOn", { objectId: object.objectId, functionDeclaration, returnByValue: true }));
-}
-
-export async function has_react_text(frame: Frame): Promise<boolean> {
-  return await in_page(frame, "document", "function () { return [...this.querySelectorAll('input, textarea')].some((el) => el._valueTracker && el.value !== ''); }") === true;
 }
 
 // React holds an input event for no change where the value is the last one a script wrote
@@ -682,9 +679,11 @@ async function scanned(frame: Frame): Promise<Awaited<ReturnType<World["scan"]>>
   return await marked_typed(frame, scan) ? await scanned(frame) : scan;
 }
 
-export async function mon_types(tab: Tab): Promise<{ frame: Frame; key: string } | null> {
-  const all = await Promise.all(frames_of(tab).map(async (frame) => ({ frame, into: await inside(frame, "typed_in", "mon").catch(() => null) })));
-  return all.flatMap(({ frame, into }) => (into === null ? [] : [{ frame, key: into.key }]))[0] ?? null;
+// only: no key goes to anything but what has the focus now
+export async function mon_types(tab: Tab, only = false): Promise<{ frame: Frame; key: string } | null> {
+  const all = await Promise.all(frames_of(tab).map(async (frame) => ({ frame, into: await inside(frame, "typed_in", "mon", only).catch(() => null) })));
+  // a closed component keeps from us that what has the focus in it is another page
+  return all.flatMap(({ frame, into }) => (into === null ? [] : [{ frame, key: into.key }])).at(-1) ?? null;
 }
 
 export async function look(tab: Tab): Promise<Look | null> {

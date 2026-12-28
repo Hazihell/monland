@@ -1,7 +1,12 @@
+import type { Evaluated } from "./cdp.ts";
+import { put } from "./world.ts";
+
 type Told = { id?: number; method?: string; sessionId?: string; result?: { targetInfos?: Array<{ targetId: string }> }; params?: { sessionId?: string; targetInfo?: { targetId: string } } };
-type Line = { name: string; chrome: WebSocket; late: Map<string, string>; frames: Map<string, string> };
+type Asked = { id: number; method: string; params: { objectId?: string; text?: string }; sessionId?: string };
+type Line = { name: string; chrome: WebSocket; late: Map<string, string>; frames: Map<string, string>; on: Asked | null; puts: Set<number> };
 
 const BIGGEST = 2 ** 28;
+const LOST = "it takes no text or didn't keep the focus, so nothing was typed. What it held may be gone.";
 
 // agent-browser listens, for as long as it runs, in the first page Chrome
 // names, whoever's it is: each one is told of its own mon's tabs only
@@ -20,7 +25,7 @@ export class Gate {
         }
         const chrome = new WebSocket(chrome_url);
         await new Promise((done) => (chrome.onopen = chrome.onerror = done));
-        return server.upgrade(req, { data: { name, chrome, late: new Map(), frames: new Map() } }) ? undefined : new Response(null, { status: 400 });
+        return server.upgrade(req, { data: { name, chrome, late: new Map(), frames: new Map(), on: null, puts: new Set() } }) ? undefined : new Response(null, { status: 400 });
       },
       websocket: {
         maxPayloadLength: BIGGEST, backpressureLimit: BIGGEST, idleTimeout: 0,
@@ -29,7 +34,7 @@ export class Gate {
           line.data.chrome.onmessage = ({ data }) => this.tell(line, String(data));
           line.data.chrome.onclose = () => line.close();
         },
-        message: (line, text) => line.data.chrome.send(text),
+        message: (line, text) => this.ask(line, String(text)),
         close: (line) => {
           this.lines.delete(line);
           // whoever leaves a tab takes what Chrome was told of its passkeys along, others' too
@@ -44,8 +49,35 @@ export class Gate {
     return "ws://127.0.0.1:" + this.server.port + "/" + this.secret + "/" + name;
   }
 
+  // agent-browser empties a field, then has Chrome type into whatever has the focus:
+  // the text is put in that field instead
+  private ask(line: Bun.ServerWebSocket<Line>, text: string): void {
+    const { chrome, puts } = line.data;
+    if (text.includes('"Runtime.callFunctionOn"') || text.includes('"Input.insertText"')) {
+      const parsed: unknown = JSON.parse(text);
+      const asked = parsed as Asked;
+      if (asked.method === "Runtime.callFunctionOn" && asked.params.objectId !== undefined) {
+        line.data.on = asked;
+      }
+      if (asked.method === "Input.insertText") {
+        const { sessionId, params: { objectId } } = line.data.on ?? asked;
+        puts.add(asked.id);
+        text = JSON.stringify({ id: asked.id, sessionId, method: "Runtime.callFunctionOn", params: { objectId, functionDeclaration: "function (text) { return (" + put.toString() + ")(this, text, true); }", arguments: [{ value: asked.params.text }], returnByValue: true } });
+      }
+    }
+    chrome.send(text);
+  }
+
   private tell(line: Bun.ServerWebSocket<Line>, text: string): void {
-    const { name, late, frames } = line.data;
+    const { name, late, frames, puts } = line.data;
+    if (puts.size > 0) {
+      const parsed: unknown = JSON.parse(text);
+      const { id, sessionId, result } = parsed as { id?: number; sessionId?: string; result?: Evaluated };
+      if (id !== undefined && puts.delete(id)) {
+        line.send(JSON.stringify({ id, sessionId, ...(["typed", "unsure"].includes(String(result?.result.value)) ? { result: {} } : { error: { code: -32000, message: LOST } }) }));
+        return;
+      }
+    }
     if (text.includes('"targetInfo') || text.includes('"Target.detachedFromTarget"')) {
       const parsed: unknown = JSON.parse(text);
       const said = parsed as Told;

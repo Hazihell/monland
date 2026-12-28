@@ -3,7 +3,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { chromium, type Browser, type Locator, type Page } from "playwright-core";
 import { get, text_of } from "../../lib/json.ts";
-import { click_after, intro_stays, message_stays } from "../press.ts";
+import { click_after, intro_stays, message_stays, server_held } from "../press.ts";
 import { chat, fake, gate, ROOT, said, SUB, tag, Monland, repo, until, waiting } from "../rig.ts";
 import { hold_frames, off_end, path_of } from "../scroll.ts";
 import { replies } from "../reply.ts";
@@ -586,7 +586,6 @@ for (const width of [390, 1440]) {
     ["edits an item", 25, "edit"],
     ["edits an item, the linked one not in the browser's list yet,", 33, "edit"],
     ["types a new item, by keyboard alone,", 25, "add"],
-    ["looks at what needs them", 25, "needs"],
   ] as const) {
     test.concurrent("in a list a link opened the page stays, with what was typed, as the server's list comes with a spec on the linked item, once the owner " + how + " at " + width + " px", async () => {
       const { k, page, row } = await linked(width);
@@ -607,27 +606,56 @@ for (const width of [390, 1440]) {
       if (act === "edit") {
         await row("Chapter 24").getByText("Chapter 24", { exact: true }).click();
         await field.fill("In new words");
-      } else if (act === "add") {
+      } else {
         await until("the field reached", async () => {
           await page.keyboard.press("Tab");
           return field.evaluate((el) => el === document.activeElement);
         });
         await page.keyboard.type("In new words");
-      } else {
-        await page.getByRole("button", { name: /^Needs you/ }).click();
       }
       come.resolve(undefined);
-      if (act === "needs") {
-        await page.getByRole("button", { name: /^Needs you ?2/ }).waitFor();
-        await page.getByRole("button", { name: "All", exact: true }).click();
-      }
       await row("Chapter " + id).getByText("Spec, 1 line", { exact: true }).waitFor({ state: "attached", timeout: 5000 });
-      if (act !== "needs") {
-        expect(await field.inputValue()).toBe("In new words");
-      }
+      expect(await field.inputValue()).toBe("In new words");
       await k.kill();
     });
   }
+
+  test.concurrent("in a list a link opened the page stays as the owner looks at what needs them, though the server's list, with a spec on the linked item, is drawn right after the press, at " + width + " px", async () => {
+    const { k, page, row } = await linked(width);
+    const list = "/m/" + k.mon + "/todo";
+    await page.goto(k.url + list);
+    await row("Chapter 1").waitFor();
+    await page.goto("about:blank");
+    await k.api("POST", "/api/mons/" + k.mon + "/todo", { action: "update", items: [{ id: 25, spec: { lines: ["It is dry."] } }] });
+    const { heard, drawn_with } = await server_held(page);
+    await page.goto(k.url + list + "#25");
+    await row("Chapter 24").waitFor();
+    await heard("It is dry.");
+    await drawn_with(page.getByRole("button", { name: /^Needs you/ }));
+    await page.getByRole("button", { name: /^Needs you ?2/ }).waitFor();
+    await page.getByRole("button", { name: "All", exact: true }).click();
+    await row("Chapter 25").getByText("Spec, 1 line", { exact: true }).waitFor();
+    await k.kill();
+  });
+
+  test.concurrent("from what needs the owner, a link to an item that waits too, and back to it, show it in the whole list, at " + width + " px", async () => {
+    const { k, page, row, meant } = await linked(width);
+    const list = "/m/" + k.mon + "/todo";
+    await k.api("POST", "/api/mons/" + k.mon + "/todo", { action: "update", items: [{ id: 3, text: "Like [the 25th](" + list + "#25)", state: "waiting" }, { id: 25, state: "waiting" }, { id: 26, text: "Like [the first](" + list + "#1)" }] });
+    const needs = page.getByRole("button", { name: /^Needs you/ });
+    await page.goto(k.url + list);
+    await needs.click();
+    await row("Chapter 1").waitFor({ state: "detached" });
+    await page.getByRole("link", { name: "the 25th" }).click();
+    await meant("Chapter 25", "Chapter 24");
+    await page.getByRole("link", { name: "the first" }).click();
+    await meant("Chapter 1", "Chapter 2");
+    await needs.click();
+    await row("Chapter 1").waitFor({ state: "detached" });
+    await page.goBack();
+    await meant("Chapter 25", "Chapter 24");
+    await k.kill();
+  });
 }
 
 test.concurrent("the address of a todo item leads to it before the server's own list has come, while the app still waits for it", async () => {
@@ -2180,6 +2208,7 @@ test.concurrent("a reader the chat's end comes to isn't taken to it if it was on
   await from(600);
   await page.setViewportSize({ width: 412, height: 900 });
   await until("met", async () => await off() === 0);
+  await drawn(page);
   // as a fling goes on once the finger is off
   await view.evaluate((el) => el.scrollBy(0, -300));
   await Bun.sleep(500);

@@ -1,5 +1,5 @@
 import { press, select_all } from "./keys.ts";
-import { frames_of, has, look, mon_types, placed, send, type Look, type Owner, type Placed, type Tab } from "./tabs.ts";
+import { frames_of, has, inside, look, mon_types, placed, send, type Frame, type Look, type Owner, type Placed, type Tab } from "./tabs.ts";
 import type { Point } from "./world.ts";
 
 const POINT = /^\s*(\d+)\s*,\s*(\d+)\s*$/;
@@ -42,33 +42,45 @@ export async function click(owner: Owner, tab: Tab, to: Point): Promise<void> {
   await Promise.all([down, mouse("mouseReleased", to)]);
 }
 
-async function focus(tab: Tab, writes: boolean): Promise<{ session: string | undefined; field: Placed | undefined }> {
-  const into = await mon_types(tab);
+async function heard(frame: Frame): Promise<boolean> {
+  return await inside(frame, "heard_key").catch(() => true);
+}
+
+async function focus(tab: Tab, writes: boolean): Promise<{ frame: Frame | undefined; field: Placed | undefined }> {
+  const into = await mon_types(tab, true);
   const field = (await look(tab))?.fields.find((f) => f.focused);
   if (writes && field?.secret === true) {
     throw new Error("needs_user: that field is for a password or a code, which are the user's to type. Call hand_over, or sign_in for a saved password.");
   }
-  return { session: into?.frame.session, field };
+  return { frame: into?.frame, field };
 }
 
 export async function key(tab: Tab, name: string): Promise<void> {
-  const { session = tab.session } = await focus(tab, WRITES.test(name));
-  await press(session, name === "Space" ? " " : name, HELD_MS);
+  const { frame } = await focus(tab, WRITES.test(name));
+  await press(frame?.session ?? tab.session, name === "Space" ? " " : name, HELD_MS);
+  if (frame !== undefined && !(await heard(frame))) {
+    throw new Error("Not pressed: something else on the page took the focus.");
+  }
 }
 
 export async function write(tab: Tab, text: string): Promise<void> {
-  const { session, field } = await focus(tab, true);
-  if (session === undefined) {
+  const { frame, field } = await focus(tab, true);
+  if (frame === undefined) {
     throw new Error("nothing there takes text");
   }
+  const { session } = frame;
   if (field !== undefined && field.value !== "") {
     await select_all(session);
     text === "" && await press(session, "Backspace", HELD_MS);
   }
   const signs = Array.from(text);
   const each = Math.min(KEY_MS, TYPES_MS / signs.length / 2);
-  for (const sign of signs) {
-    await press(session, sign === "\n" ? "Shift+Enter" : sign, each);
+  for (const [k, sign] of signs.entries()) {
+    const here = (await mon_types(tab, true))?.frame === frame;
+    here && await press(session, sign === "\n" ? "Shift+Enter" : sign, each);
+    if (!here || !(await heard(frame))) {
+      throw new Error("Only " + JSON.stringify(signs.slice(0, k).join("")) + " was typed there: something else on the page took the focus.");
+    }
     await Bun.sleep(each);
   }
 }

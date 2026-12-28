@@ -131,7 +131,8 @@ function useNamed(): [Named, Dispatch<SetStateAction<Named>>] {
     const id = state.__TSR_key === returned ? "" : hash;
     return { id, arrivals: id === "" ? 0 : 1, met: false, back: false };
   });
-  useEffect(() => router.subscribe("onLoad", ({ toLocation: { hash, state }, pathChanged, hrefChanged }) => pathChanged || setNamed((was) => (hash === "" ? { ...was, id: "" } : { id: hash, arrivals: was.arrivals + 1, met: false, back: hrefChanged && state.__TSR_key === returned }))), [router]);
+  useEffect(() => router.subscribe("onBeforeLoad", ({ pathChanged }) => pathChanged || setNamed((was) => ({ ...was, id: "" }))), [router]);
+  useEffect(() => router.subscribe("onLoad", ({ toLocation: { hash, state }, pathChanged, hrefChanged }) => pathChanged || hash === "" || setNamed((was) => ({ id: hash, arrivals: was.arrivals + 1, met: false, back: hrefChanged && state.__TSR_key === returned }))), [router]);
   return [named, setNamed];
 }
 
