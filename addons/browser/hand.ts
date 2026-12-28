@@ -66,6 +66,17 @@ const AGAIN = "The page was opened again, so what was typed before is gone.";
 
 const TITLES: Record<Kind, string> = { "sign-in": "Sign in to ", code: "Enter the code for ", captcha: "Prove you're a person to ", approval: "Approve the sign-in to " };
 
+type Site = Pick<Focused, "frame" | "origin">;
+
+// two sandboxed frames both say "null", and the page itself may go on to another site, as a sign-in does
+function other_site(from: Site, to: Site): boolean {
+  return to.frame.id === from.frame.id ? to.frame.parent !== null && to.origin !== from.origin : to.origin !== from.origin || to.origin === "null";
+}
+
+async function strays(from: Frame, to: Site): Promise<boolean> {
+  return other_site({ frame: from, origin: await inside(from, "origin").catch(() => "") }, to);
+}
+
 function secret_of(f: Placed): Secret {
   return !f.secret ? null : f.fill === "one-time-code" ? "code" : "password";
 }
@@ -190,6 +201,7 @@ export class Hand {
   private run: Run = { id: undefined, lost: false };
   private missed = false;
   private user_at: Focused | null = null;
+  private known_run: string | null | undefined;
   private known_at = 0;
   private readonly field_by_run = new Map<string, string>();
   private run_seen: string | undefined;
@@ -732,7 +744,7 @@ export class Hand {
           const { from } = this.drag;
           this.drag = null;
           await this.lets_go();
-          !(await this.press_missed(input)) && from !== undefined && await this.field_in_focus() === null && await this.put_in(from);
+          !(await this.press_missed(input)) && from !== undefined && await this.field_in_focus() === null && await this.put_in(from, this.run.id);
         }
       }
       return;
@@ -795,9 +807,10 @@ export class Hand {
         return;
       }
       const named = into?.key === input.spot ? undefined : (await look(tab))?.fields.find((f) => f.key === input.spot && has(f.rect, at));
-      const landed = into !== null && (into.key === input.spot || ((input.spot === undefined || named !== undefined) && into.since >= since) || (input.spot === undefined && has(into.rect, at)));
-      landed && this.user_is_at(into);
-      const reached = landed || (named !== undefined && await this.put_in(named.key));
+      const landed = into !== null && (into.key === input.spot || ((input.spot === undefined || (named !== undefined && !(await strays(named.frame, into)))) && into.since >= since) || (input.spot === undefined && has(into.rect, at)));
+      // nobody types on in a button, which may give the focus to any frame
+      landed && this.user_is_at(into, into.inert ? null : input.run);
+      const reached = landed || (named !== undefined && await this.put_in(named.key, input.run));
       this.run = { id: input.run, lost: reached ? !this.asked_so(drawn) : input.spot !== undefined };
     }
   }
@@ -850,7 +863,7 @@ export class Hand {
       const into = await inside(frame, "typed_in", "user", true).catch(() => null);
       return into === null ? null : { ...into, key: key_in(frame, into.key), frame };
     }));
-    const into = all.find((x) => x !== null) ?? null;
+    const into = all.findLast((x) => x !== null) ?? null;
     if (into === null || tab === null || into.frame === top_of(tab)) {
       return into;
     }
@@ -858,9 +871,9 @@ export class Hand {
     return { ...into, rect: { ...into.rect, x: into.rect.x + x, y: into.rect.y + y } };
   }
 
-  private user_is_at(into: Focused | null): void {
+  private user_is_at(into: Focused | null, run: string | null | undefined): void {
     if (into !== null) {
-      [this.user_at, this.known_at] = [into, Date.now()];
+      [this.user_at, this.known_at, this.known_run] = [into, Date.now(), run];
     }
   }
 
@@ -869,13 +882,17 @@ export class Hand {
     return into?.field === true ? into : null;
   }
 
-  private async put_in(spot: string): Promise<boolean> {
+  private async put_in(spot: string, run: string | undefined): Promise<boolean> {
     const { tab } = this.owner;
     const frame = tab === null ? undefined : frames_of(tab).find((f) => spot.startsWith(key_in(f, "")));
     if (frame === undefined || !(await inside(frame, "aim", spot.slice(key_in(frame, "").length)).catch(() => false))) {
       return false;
     }
-    this.user_is_at(await this.focus());
+    const into = await this.focus();
+    if (into !== null && await strays(frame, into)) {
+      return false;
+    }
+    this.user_is_at(into, run);
     return true;
   }
 
@@ -900,7 +917,7 @@ export class Hand {
       this.leave_run();
       const left_in = id === undefined ? undefined : this.field_by_run.get(id);
       const to = left_in ?? spot;
-      this.run = { id, lost: to === undefined ? this.missed && await this.focus() !== null : ((left_in === undefined && this.came_after(to, n)) || !(await this.put_in(to)) || !this.asked_so(this.picture(n))) };
+      this.run = { id, lost: to === undefined ? this.missed && await this.focus() !== null : ((left_in === undefined && this.came_after(to, n)) || !(await this.put_in(to, id)) || !this.asked_so(this.picture(n))) };
       this.missed &&= to === undefined || this.run.lost;
     }
     return !this.run.lost;
@@ -946,6 +963,10 @@ export class Hand {
     if (into.key === user_at?.key && into.since === user_at.since) {
       return true;
     }
+    // whoever goes on typing may not see that another site's frame took the focus
+    if (user_at !== null && other_site(user_at, into) && input.run === this.known_run) {
+      return false;
+    }
     if (!leaves_secret && (into.key === input.spot || this.answers(into.since))) {
       return true;
     }
@@ -970,7 +991,7 @@ export class Hand {
       this.run.lost = true;
       return;
     }
-    this.user_is_at(into);
+    this.user_is_at(into, input.run);
     const letters = input.$ === "text" ? Array.from(input.text) : [];
     if (letters.length > 1 && field?.may_move_on === true) {
       for (const text of letters) {
@@ -993,7 +1014,9 @@ export class Hand {
       return;
     }
     const fills = field?.may_move_on === true || (into !== null && into.room > 0 && letters.length >= into.room);
-    this.user_is_at(fills && letters.length > 0 ? await this.page_moves(field?.key) : input.$ === "key" && input.key.endsWith("Tab") ? await this.focus() : null);
+    const now = fills && letters.length > 0 ? await this.page_moves(field?.key) : input.$ === "key" && input.key.endsWith("Tab") ? await this.focus() : null;
+    const handed_on = fills && into !== null && now !== null && other_site(into, now);
+    this.user_is_at(handed_on ? null : now, input.run);
   }
 
   private async page_moves(from: string | undefined): Promise<Focused | null> {

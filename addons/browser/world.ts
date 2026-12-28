@@ -22,7 +22,7 @@ type Scan = {
   marked: Rect | null; moved_at: number; asks: string[]; reloaded: boolean;
 };
 
-export type Focus = { key: string; since: number; asks_since: number; rect: Rect; room: number; field: boolean; inert: boolean };
+export type Focus = { key: string; origin: string; since: number; asks_since: number; rect: Rect; room: number; field: boolean; inert: boolean };
 
 type Cover = { el: Element; whole: boolean };
 
@@ -46,6 +46,7 @@ export type World = {
   center: (ask: string) => void;
   grip: (node: Node, in_captcha: boolean) => { drags: boolean; ground: number };
   aim: (key: string) => boolean;
+  origin: () => string;
   typed_in: (by: Who, only: boolean) => Focus | null;
   type_in: (key: string, text: string) => boolean;
   will_fill: (text: string) => void;
@@ -69,13 +70,19 @@ declare const TextUpdateEvent: new (kind: "textupdate", init: { text: string; up
 
 // text sent to Chrome goes to whatever has the focus by then, another site's frame too:
 // this names the field, and nothing can come between the look at the focus and the text
-export function put(el: HTMLElement, text: string, instead: boolean): "typed" | "unsure" | "lost" {
-  const root = el.getRootNode() as Document;
+export function put(named: HTMLElement, text: string, instead: boolean): "typed" | "unsure" | "lost" {
+  const root = named.getRootNode() as Document;
+  instead && named.focus();
+  // a box may give the focus to the field in it, or hold the one that had it before
+  if (instead && root.activeElement !== named && named.contains(root.activeElement)) {
+    (root.activeElement as HTMLElement).blur();
+    named.focus();
+  }
+  const el = named.contains(root.activeElement) ? root.activeElement as HTMLElement : named;
   const focused = () => root.activeElement === el;
   // eslint-disable-next-line @typescript-eslint/no-deprecated -- nothing newer edits a field as typing does
   const edits = (command: string, given?: string) => document.execCommand(command, false, given);
   const plain = el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement;
-  instead && el.focus();
   if (!focused()) {
     return "lost";
   }
@@ -83,23 +90,27 @@ export function put(el: HTMLElement, text: string, instead: boolean): "typed" | 
   // sends it this event alone
   const { editContext: drawn } = el as { editContext?: EditContext | null };
   if (drawn) {
-    const [from, to] = instead ? [0, drawn.text.length] : [drawn.selectionStart, drawn.selectionEnd].toSorted((a, b) => a - b);
-    const end = from + text.length;
-    drawn.updateText(from, to, text);
-    drawn.updateSelection(end, end);
-    drawn.dispatchEvent(new TextUpdateEvent("textupdate", { text, updateRangeStart: from, updateRangeEnd: to, selectionStart: end, selectionEnd: end }));
+    const writes = (from: number, to: number) => {
+      const end = from + text.length;
+      drawn.updateText(from, to, text);
+      drawn.updateSelection(end, end);
+      drawn.dispatchEvent(new TextUpdateEvent("textupdate", { text, updateRangeStart: from, updateRangeEnd: to, selectionStart: end, selectionEnd: end }));
+    };
+    const [from, to] = [drawn.selectionStart, drawn.selectionEnd].toSorted((a, b) => a - b);
+    // Monaco takes no text for more than what is selected in it
+    (!instead || from !== to) && writes(from, to);
+    instead && writes(0, drawn.text.length);
     return "typed";
   }
-  // a command edits where the caret is, which stays in the field before when a box that
-  // takes no text gets the focus; a component's own field has it at the component's place
-  const caret = root.getSelection();
   const editable = plain || el.isContentEditable;
-  if (!editable && !el.contains(caret?.anchorNode ?? null) && caret?.anchorNode?.childNodes[caret.anchorOffset] !== el) {
+  instead && plain && el.select();
+  // a command edits where the caret is, which stays in the field before when a box that
+  // takes no text gets the focus; an input's and a component's is at its place
+  const caret = root.getSelection();
+  if (!(editable && el.contains(caret?.anchorNode ?? null)) && caret?.anchorNode?.childNodes[caret.anchorOffset] !== el) {
     return "lost";
   }
-  if (instead && plain) {
-    el.select();
-  } else if (instead && (!editable || el.textContent !== "")) {
+  if (instead && !plain && (!editable || el.textContent !== "")) {
     edits("selectAll");
   }
   const before = new InputEvent("beforeinput", { inputType: "insertText", data: text, bubbles: true, cancelable: true, composed: true });
@@ -108,14 +119,14 @@ export function put(el: HTMLElement, text: string, instead: boolean): "typed" | 
   const as_text = document.createEvent("TextEvent");
   as_text.initTextEvent("textInput", true, true, window, text);
   /* eslint-enable @typescript-eslint/no-deprecated */
-  if (text !== "" && [before, as_text].some((event) => focused() && !el.dispatchEvent(event))) {
+  if (text !== "" && [before, as_text].some((event) => !el.dispatchEvent(event))) {
     return "typed";
   }
   if (!focused()) {
     return "lost";
   }
   // Trix writes what it heard of by itself, and the command then says that it did nothing
-  return edits("insertText", text) ? "typed" : editable ? "unsure" : "lost";
+  return edits("insertText", text) ? "typed" : el.isContentEditable ? "unsure" : "lost";
 }
 
 function injected(put_in: typeof put): World {
@@ -874,6 +885,8 @@ function injected(put_in: typeof put): World {
       return reached && document.hasFocus();
     },
 
+    origin: () => self.origin,
+
     typed_in: (by, only) => {
       keys_before = keys_down();
       keeps_keys();
@@ -889,7 +902,7 @@ function injected(put_in: typeof put): World {
       const field = el.matches(FIELD);
       // one that can't have the focus itself has a closed component in it that does
       const inert = !field && !el.localName.includes("-") && (el.hasAttribute("tabindex") || (el instanceof HTMLElement && el.tabIndex >= 0));
-      return { key: key_of(el), since: focused_at, asks_since: asks_since(el), rect: rect(el.getBoundingClientRect()), room: el instanceof HTMLInputElement ? el.maxLength - el.value.length : -1, field, inert };
+      return { key: key_of(el), origin: self.origin, since: focused_at, asks_since: asks_since(el), rect: rect(el.getBoundingClientRect()), room: el instanceof HTMLInputElement ? el.maxLength - el.value.length : -1, field, inert };
     },
 
     type_in: (key, text) => {

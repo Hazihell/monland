@@ -682,7 +682,8 @@ async function scanned(frame: Frame): Promise<Awaited<ReturnType<World["scan"]>>
 // only: no key goes to anything but what has the focus now
 export async function mon_types(tab: Tab, only = false): Promise<{ frame: Frame; key: string } | null> {
   const all = await Promise.all(frames_of(tab).map(async (frame) => ({ frame, into: await inside(frame, "typed_in", "mon", only).catch(() => null) })));
-  return all.flatMap(({ frame, into }) => (into === null ? [] : [{ frame, key: into.key }]))[0] ?? null;
+  // a closed component keeps from us that what has the focus in it is another page
+  return all.flatMap(({ frame, into }) => (into === null ? [] : [{ frame, key: into.key }])).at(-1) ?? null;
 }
 
 export async function look(tab: Tab): Promise<Look | null> {
