@@ -1,32 +1,24 @@
-import { DesktopIcon, GearSixIcon, ListChecksIcon, PaintBrushIcon, PlayIcon, TreeStructureIcon, BrainIcon } from "@phosphor-icons/react";
-import { Link, type LinkProps, Navigate, useNavigate, useRouter, useSearch } from "@tanstack/react-router";
+import { DesktopIcon, GearSixIcon, PaintBrushIcon, PlayIcon, TreeStructureIcon, BrainIcon } from "@phosphor-icons/react";
+import { Link, type LinkProps } from "@tanstack/react-router";
 import { cn } from "cn";
-import { type Dispatch, type SetStateAction, useEffect, useState, type ReactNode } from "react";
-import { Asked, useWaiting } from "./Asked.tsx";
-import type { Needs } from "./Back.tsx";
-import { Blank } from "./Blank.tsx";
-import { Dots } from "./Dots.tsx";
+import { useEffect, type ReactNode } from "react";
 import { Hint } from "./Hint.tsx";
 import {
-  Badge, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut, Item,
-  Progress, Separator, Spinner, ToggleGroup, ToggleGroupItem,
+  DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut, Item, Progress, Separator,
 } from "./kit/kit.ts";
 import { figures } from "../../lib/figures.ts";
 import * as View from "./view.ts";
-import type { Waiting } from "../../protocol/app.ts";
 import { useMonland } from "./monland.ts";
-import { MenuPieces, PanelParts, PanelPieces } from "./Pieces.tsx";
+import { MenuPieces, PanelParts, PanelPieces, TopPieces } from "./Pieces.tsx";
 import { RunList } from "./Running.tsx";
 import { useComputer } from "./running.ts";
-import { useSettled } from "./settled.ts";
-import { paged, todo_left, TodoList, useTodo } from "./Todo.tsx";
 import { submon_live } from "./Submons.tsx";
 
 // everything about one mon past its chat: what goes on for it, its memory,
 // its settings; a menu dropped from its face on a phone, a column beside the
 // chat on a screen wide enough
 
-export function useHeld(mon: string): boolean {
+function useHeld(mon: string): boolean {
   return useMonland((s) => s.mon === mon && s.loaded);
 }
 
@@ -39,74 +31,6 @@ export function useGoing(mon: string): number {
 
 export function useContext(mon: string): number | null {
   return useMonland((s) => (s.mon === mon && s.talk?.meter ? View.conversation_percent(s.talk.meter) : null));
-}
-
-export function Loading(): ReactNode {
-  return <Spinner className="mx-5.5 my-2 text-muted-foreground" />;
-}
-
-export function Todos({ mon, beside = false }: { mon: string; beside?: boolean }): ReactNode {
-  const held = useHeld(mon);
-  const waiting = useWaiting(mon);
-  const needs = useSearch({ strict: false, select: (s: Needs) => s.needs === 1 });
-  const navigate = useNavigate();
-  const asked = (needs || !beside) && waiting.some((w) => w.$ !== "todo");
-  return (
-    <>
-      <ToggleGroup spacing={1} className="px-5.5 pt-1 pb-2" aria-label="Show" value={[needs ? "needs" : "all"]} onValueChange={([to]) => to !== undefined && void navigate({ to: ".", search: (s) => ({ ...s, needs: to === "needs" ? 1 : undefined }), replace: true })}>
-        <ToggleGroupItem value="all">All</ToggleGroupItem>
-        <ToggleGroupItem value="needs">Needs you<Badge variant="secondary" className="tabular-nums">{waiting.length}</Badge></ToggleGroupItem>
-      </ToggleGroup>
-      {asked ? <div className="grid grid-cols-1 gap-2 px-5.5 pt-1 pb-3"><Asked mon={mon} waiting={waiting} /></div> : null}
-      {needs && waiting.length === 0 ? <Blank>Nothing waits on you.</Blank> : held ? null : <Loading />}
-      {held ? <HeldTodos key={mon} mon={mon} needs={needs} waiting={waiting} /> : null}
-    </>
-  );
-}
-
-// back: the page went back to it within the list, which then stays
-type Named = { id: string; arrivals: number; met: boolean; back: boolean };
-
-// the place in the history the browser last went back or forward to: a list
-// opened at it again is no new arrival
-let returned: string | undefined;
-window.addEventListener("popstate", (ev: PopStateEvent) => {
-  returned = (ev.state as { __TSR_key?: string } | null)?.__TSR_key;
-}, true);
-
-// a link to where the page is already leaves the address as it was, but loads
-// it again
-function useNamed(): [Named, Dispatch<SetStateAction<Named>>] {
-  const router = useRouter();
-  const [named, setNamed] = useState<Named>(() => {
-    const { hash, state } = router.state.location;
-    const id = state.__TSR_key === returned ? "" : hash;
-    return { id, arrivals: id === "" ? 0 : 1, met: false, back: false };
-  });
-  useEffect(() => router.subscribe("onBeforeLoad", ({ pathChanged }) => pathChanged || setNamed((was) => ({ ...was, id: "" }))), [router]);
-  useEffect(() => router.subscribe("onLoad", ({ toLocation: { hash, state }, pathChanged, hrefChanged }) => pathChanged || hash === "" || setNamed((was) => ({ id: hash, arrivals: was.arrivals + 1, met: false, back: hrefChanged && state.__TSR_key === returned }))), [router]);
-  return [named, setNamed];
-}
-
-function HeldTodos({ mon, needs, waiting }: { mon: string; needs: boolean; waiting: Waiting[] }): ReactNode {
-  const [items, send] = useTodo(useMonland((s) => s.todo), "/api/mons/:id/todo", mon);
-  const [{ id, arrivals, met, back }, setNamed] = useNamed();
-  // an item answered leaves at once, and the next moves under the finger
-  const settled = useSettled([...waiting.map((w) => w.since), ...items.filter((i) => i.state === "waiting").map((i) => i.id)].join(" "));
-  const landed = useSettled(arrivals + " " + met);
-  const current = useMonland((s) => s.greeted || s.offline);
-  const named = items.find((i) => String(i.id) === id);
-  if (named !== undefined && paged(named) && !back) {
-    return <Navigate to="/m/$mon/todo/$item" params={{ mon, item: id }} replace />;
-  }
-  // till the server's list has come this can be an older one, without the
-  // spec the item got since
-  if (met && current && id !== "") {
-    setNamed({ id: "", arrivals, met, back });
-  }
-  // the owner is at something in the list: the page stays
-  const stay = () => setNamed((was) => (was.id === "" ? was : { ...was, id: "" }));
-  return <div onClickCapture={stay} onFocusCapture={stay} className={(needs && !settled) || (arrivals > 0 && !landed) ? "pointer-events-none" : undefined}><TodoList items={items} send={send} mon={mon} needs={needs} named={met ? undefined : named?.id} met={() => setNamed((was) => ({ ...was, met: true }))} /></div>;
 }
 
 export function Heading({ className, children }: { className?: string; children: ReactNode }): ReactNode {
@@ -218,13 +142,10 @@ function MenuPlace({ icon, end = null, children, ...to }: { icon: ReactNode; end
 export function Menu({ mon }: { mon: string }): ReactNode {
   const going = useGoing(mon);
   const full = useContext(mon);
-  const left = useMonland((s) => (s.mon === mon && s.loaded ? todo_left(s.todo) : 0));
-  const waiting = useWaiting(mon);
-  const open = left - waiting.filter((w) => w.$ === "todo").length;
   return (
     <DropdownMenuContent align="center" sideOffset={24} className="w-70 max-w-(--available-width)">
       <MenuPlace to="/m/$mon/running" params={{ mon }} icon={<PlayIcon className="size-5" />} end={going > 0 ? going + " at work" : null}>Running</MenuPlace>
-      <MenuPlace to="/m/$mon/todo" params={{ mon }} icon={<ListChecksIcon className="size-5" />} end={waiting.length + left === 0 ? null : <Dots parts={[waiting.length === 0 ? "" : waiting.length + " waiting", open <= 0 ? "" : open + " open"]} />}>Todo</MenuPlace>
+      <TopPieces mon={mon} />
       <MenuPlace to="/m/$mon/memory" params={{ mon }} icon={<BrainIcon className="size-5" />} end={full === null ? null : full + "%"}>Memory</MenuPlace>
       <MenuPlace to="/m/$mon/tree" params={{ mon }} icon={<TreeStructureIcon className="size-5" />}>Tree</MenuPlace>
       <DropdownMenuSeparator />
@@ -240,8 +161,8 @@ export function Menu({ mon }: { mon: string }): ReactNode {
 }
 
 // a wide screen's column beside the chat: its places, what runs for the
-// mon, then its todo list, which grows down with nothing under it. What
-// runs and the todo come with the chat, so only the chat says it loads
+// mon, then the addons' own parts. What runs and what they show come with the
+// chat, so only the chat says it loads
 export function Panel({ mon }: { mon: string }): ReactNode {
   const held = useHeld(mon);
   return (
@@ -251,9 +172,7 @@ export function Panel({ mon }: { mon: string }): ReactNode {
       <Context mon={mon} />
       <Heading>Running</Heading>
       {held ? <RunList mon={mon} /> : <div className="h-12" />}
-      <Heading>Todo</Heading>
-      {held ? <Todos mon={mon} beside /> : null}
-      <PanelParts mon={mon} />
+      <PanelParts mon={mon} held={held} />
     </aside>
   );
 }

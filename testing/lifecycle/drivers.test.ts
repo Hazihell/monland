@@ -5,7 +5,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import * as config from "../../core/config/config.ts";
 import type { Launch } from "../../core/model/model.ts";
-import type { Spec } from "../../protocol/model.ts";
+import type { ToolShape } from "../../protocol/model.ts";
 import { Setup } from "../../core/workspace/workspace.ts";
 import type { Ev, Told } from "../../protocol/hold.ts";
 import { account_signed, connect, fake, flags_asked, gate, hold, kill, procs, repo, signed, tag, tell, until, waiting } from "../rig.ts";
@@ -30,7 +30,7 @@ function base(home: string, provider: string, kind: "plan" | "key", model: strin
 const evs = (told: Told[]): Ev[] => told.map((x) => x.ev);
 
 // one of Monland's tools, which the server runs for the holder
-const ECHO: Spec = { name: "echo", info: "Say text back.", schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] } };
+const ECHO: ToolShape = { name: "echo", info: "Say text back.", schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] } };
 
 for (const [name, of] of Object.entries(DRIVERS)) {
   test.concurrent(name + ": a tool call of Monland's runs through the holder, its result goes back to the model in the same turn", async () => {
@@ -379,14 +379,15 @@ test.concurrent("claude-code, native: Claude Code's tools that act past its hold
   expect(told.find((e) => e.k === "result")).toMatchObject({ error: true });
 });
 
-test.concurrent("claude-code, native: Claude Code's own todo and task tools don't run, even with the owner's settings turning them on: its list is Monland's", async () => {
+test.concurrent("claude-code, native: the tools an addon stands in for don't run, even with the owner's settings turning them on, and its own list does when none does", async () => {
   const t = tag();
   const home = signed(fs.mkdtempSync(path.join(os.tmpdir(), "home-")));
   fs.writeFileSync(path.join(home, ".claude", "settings.json"), JSON.stringify({ env: { CLAUDE_CODE_ENABLE_TODO_TOOLS: "1" } }));
-  await fake.next(t + ": work", { what: "tool", calls: [["TaskCreate", { subject: "Count the " + t + " herons", description: "All of them." }], ["TodoWrite", { todos: [{ content: "Count the " + t + " herons", status: "pending", activeForm: "Counting" }] }]] });
-
-  const told = evs(await hold(home, DRIVERS["claude-code, native"](home), t + ": work"));
-  expect(told.filter((e) => e.k === "result").map((e) => e.k === "result" && e.error)).toEqual([true, true]);
+  const both = async (say: string, dropped: string[]) => {
+    await fake.next(t + say, { what: "tool", calls: [["TaskCreate", { subject: "Count the " + t + " herons", description: "All of them." }]] });
+    return evs(await hold(home, { ...DRIVERS["claude-code, native"](home), dropped }, t + say)).filter((e) => e.k === "result").map((e) => e.k === "result" && e.error);
+  };
+  expect([await both(": work", ["TaskCreate"]), await both(": more", [])]).toEqual([[true], [false]]);
 });
 
 test.concurrent.each(["auto", "dontAsk"])("claude-code, native: the owner's own permission mode (%s) doesn't reach it: a command Claude Code asks about runs", async (mode) => {

@@ -1,5 +1,5 @@
 import { CaretRightIcon } from "@phosphor-icons/react";
-import { Link, Navigate, RouterContextProvider, useLocation, useRouter } from "@tanstack/react-router";
+import { Link, Navigate, RouterContextProvider, useLocation, useRouter, useSearch } from "@tanstack/react-router";
 import * as Cva from "class-variance-authority";
 import * as Cn from "cn";
 import * as React from "react";
@@ -13,7 +13,8 @@ import * as Md from "../../lib/md.ts";
 import { base_of, PATH } from "../../lib/places.ts";
 import type { AddonId, AddonRow, Piece, Place, Put, SHARED } from "../../protocol/addon.ts";
 import { api, failure, posting } from "./api.ts";
-import { Back, needs_of } from "./Back.tsx";
+import { Asked, useWaiting } from "./Asked.tsx";
+import { Back, needs_of, type Needs } from "./Back.tsx";
 import { Blank } from "./Blank.tsx";
 import { DropdownMenuItem, DropdownMenuSeparator, Item, Separator, Spinner } from "./kit/kit.ts";
 import { Blocks, PROSE } from "./Markdown.tsx";
@@ -22,17 +23,26 @@ import { useHold } from "./Pages.tsx";
 import { Heading } from "./Panel.tsx";
 import { meant, own, press_taken } from "./press.ts";
 import { ref_add } from "./refs.ts";
+import { Covers } from "./settled.ts";
+import { viewer_open } from "./Viewer.tsx";
 import { Words } from "./Waiting.tsx";
 
 type Api = {
   mon      : { id: string; name: string };
   call     : (name: string, input?: Record<string, unknown>) => Promise<string>;
   open     : (to: { mon: string; submon?: string }) => void;
-  go       : (path: string, how?: { replace?: boolean }) => void;
-  add      : (link: { path: string; label: string; answer?: string }) => void;
+  go       : (path: string, how?: { replace?: boolean; back?: boolean }) => void;
+  add      : (link: { path: string; label: string; name?: string; answer?: string }) => void;
+  view     : (picture: HTMLImageElement) => void;
+  note     : (text: string) => void;
   Markdown : ComponentType<{ text: string; line?: boolean }>;
+  Waits    : ComponentType;
 };
-type Part = ComponentType<{ monland: Api; state: unknown; path: string; submon?: string }>;
+// no: which time in a row the page is arrived at; back: this time by the
+// browser's back or forward; fresh: the state is no older copy that a newer
+// one is still to follow
+type Visit = { no: number; back: boolean; fresh: boolean };
+type Part = ComponentType<{ monland: Api; state: unknown; path: string; waits: number; submon?: string; visit?: Visit }>;
 type Module = { css: string } & Partial<Record<(typeof EXPORT)[Place], Part>>;
 
 type Name = (typeof SHARED)[number];
@@ -49,14 +59,16 @@ globalThis.$monland = async (names, addon) => {
 };
 
 // what a piece pops up is drawn at the end of the page, where its styles
-// don't reach unless it stands in a box of the piece's
+// don't reach unless it stands in a box of the piece's. A dialog lies over the
+// app's own questions; one kept mounted is there while closed too
 function popping(module: Record<string, unknown>, addon: AddonId): Record<string, unknown> {
   return Object.fromEntries(Object.entries(module).map(([name, part]) => {
     if (typeof part !== "object" || part === null || !("Portal" in part)) {
       return [name, part];
     }
-    const Portal = part.Portal as ComponentType<{ container?: HTMLElement }>;
-    return [name, { ...part, Portal: (props: object) => createElement(Portal, { container: box_of(addon), ...props }) }];
+    const Portal = part.Portal as ComponentType<{ container?: HTMLElement; children?: ReactNode }>;
+    const dialog = "Backdrop" in part && "Title" in part;
+    return [name, { ...part, Portal: ({ children, ...props }: { keepMounted?: boolean; children?: ReactNode }) => createElement(Portal, { container: box_of(addon), ...props }, dialog && props.keepMounted !== true ? <Covers /> : null, children) }];
   }));
 }
 
@@ -105,7 +117,7 @@ const NONE: Piece[] = [];
 
 export function usePieces(place: Place): Piece[] {
   const all = useMonland((s) => s.pieces);
-  const pieces = useMemo(() => (all.length === 0 ? NONE : all.filter((piece) => piece.places.includes(place))), [all, place]);
+  const pieces = useMemo(() => (all.length === 0 ? NONE : all.filter((piece) => piece.places.includes(place)).sort((a, b) => Number(b.top === true) - Number(a.top === true))), [all, place]);
   useEffect(() => pieces.forEach(load), [pieces]);
   return pieces;
 }
@@ -117,7 +129,7 @@ function is_id(kind: keyof typeof IDS, x: unknown): boolean {
   return typeof x === "string" && IDS[kind].test(x);
 }
 
-const EXPORT = { menu: "Menu", page: "Page", head: "Head", panel: "Panel", submon: "Submon", card: "Card", settings: "Settings" } as const;
+const EXPORT = { menu: "Menu", page: "Page", head: "Head", lead: "Lead", foot: "Foot", panel: "Panel", submon: "Submon", card: "Card", settings: "Settings" } as const;
 
 const EARLY = "What you pressed had only just come there or changed, so nothing was done. Press it again.";
 const AWAY = "You were writing somewhere else, so nothing was done. Click or tap the question first, or press Tab.";
@@ -126,9 +138,34 @@ function Markdown({ text, line = false }: { text: string; line?: boolean }): Rea
   return line ? <Words text={text} /> : <div className={PROSE}><Blocks x={Md.md_parse(text)} /></div>;
 }
 
-type Drawing = { piece: Piece; place: Place; mon: string; path?: string; submon?: { id: string; state: unknown }; className?: string; wait?: ReactNode; fallback?: ReactNode; frame?: (drawn: ReactNode) => ReactNode };
+// what waits on the user in this mon but the addon's own
+function Others({ mon, addon }: { mon: string; addon: AddonId }): ReactNode {
+  const others = useWaiting(mon).filter((w) => w.$ !== "put" || w.addon !== addon);
+  return others.length === 0 ? null : <div className="grid grid-cols-1 gap-2"><Asked mon={mon} waiting={others} /></div>;
+}
 
-export function Drawn({ piece, place, mon, path = "", submon, className, wait = null, fallback = null, frame = (drawn) => drawn }: Drawing): ReactNode {
+export const NEEDS = "?needs=1";
+
+// the place in the history the browser last went back or forward to: a page
+// opened at it again is no new arrival
+let returned: string | undefined;
+window.addEventListener("popstate", (ev: PopStateEvent) => {
+  returned = (ev.state as { __TSR_key?: string } | null)?.__TSR_key;
+}, true);
+
+// a link to where the page is already leaves the address as it was, but loads
+// it again
+function useVisit(): Visit {
+  const router = useRouter();
+  const [visit, setVisit] = useState(() => ({ no: 1, back: router.state.location.state.__TSR_key === returned }));
+  useEffect(() => router.subscribe("onLoad", ({ toLocation: { state }, pathChanged, hrefChanged }) => pathChanged || setVisit(({ no }) => ({ no: no + 1, back: hrefChanged && state.__TSR_key === returned }))), [router]);
+  const fresh = useMonland((s) => s.greeted || s.offline);
+  return { ...visit, fresh };
+}
+
+type Drawing = { piece: Piece; place: Place; mon: string; path?: string; visit?: Visit; submon?: { id: string; state: unknown }; className?: string; wait?: ReactNode; fallback?: ReactNode; frame?: (drawn: ReactNode) => ReactNode };
+
+export function Drawn({ piece, place, mon, path = "", visit, submon, className, wait = null, fallback = null, frame = (drawn) => drawn }: Drawing): ReactNode {
   const loaded = useLoaded((s) => s[piece.addon]);
   const [crashed, setCrashed] = useState<typeof loaded>(undefined);
   const name = useMonland((s) => s.team.find((m) => m.id === mon)?.name ?? "");
@@ -140,18 +177,32 @@ export function Drawn({ piece, place, mon, path = "", submon, className, wait = 
   const base = place === "settings" ? "/settings/addon/" + addon : page;
   const led = submon?.id;
   const router = useRouter();
-  const monland = useMemo((): Api => ({ mon: { id: mon, name }, Markdown, open: ({ mon: of, submon: its }) => {
+  const waits = useWaiting(mon).length;
+  const Waits = useMemo(() => () => <Others mon={mon} addon={addon} />, [mon, addon]);
+  const beside = place === "panel" && piece.needs === true;
+  const monland = useMemo((): Api => ({ mon: { id: mon, name }, Markdown, Waits, view: viewer_open, note, open: ({ mon: of, submon: its }) => {
     if (!is_id("mon", of) || (its !== undefined && !is_id("submon", its))) {
       throw new Error("open takes the ids of a mon and of a submon of its.");
     }
     void (its === undefined ? router.navigate({ to: "/m/$mon", params: { mon: of } }) : router.navigate({ to: "/m/$mon/s/$submon", params: { mon: of, submon: its } }));
-  }, go: (to, how = {}) => void router.navigate({ href: base + checked(to), replace: how.replace === true }), add: ({ path: to, label, answer }) => {
-    ref_add(mon, { to: page + checked(to), text: label }, answer);
+  }, go: (to, how = {}) => {
+    if (beside && how.replace === true && (to === "" || to === NEEDS)) {
+      void router.navigate({ to: ".", search: (s) => ({ ...s, needs: to === "" ? undefined : 1 }), replace: true });
+      return;
+    }
+    if (how.back === true && router.history.canGoBack()) {
+      router.history.back();
+      return;
+    }
+    void router.navigate({ href: base + checked(to), replace: how.replace === true || how.back === true });
+  }, add: ({ path: to, label, name: its, answer }) => {
+    ref_add(mon, { to: page + checked(to), text: label, name: its }, answer);
     void router.navigate({ to: "/m/$mon", params: { mon }, search: needs_of });
   }, call: async (what: unknown, input = {}) => {
     const called = String(what);
     const press = press_taken(addon);
-    if (press !== null && presses.split(" ").includes(called) && !meant(press, JSON.stringify([called, input]))) {
+    const asks = presses.split(" ").includes(called);
+    if (asks && press !== null && !meant(press, JSON.stringify([called, input]))) {
       const why = press.away ? AWAY : EARLY;
       note(why, press.high);
       throw new Error(why);
@@ -159,10 +210,11 @@ export function Drawn({ piece, place, mon, path = "", submon, className, wait = 
     const [, , kind, id] = at.split("/");
     const got = await api(kind === "previews" ? "/api/previews/:id/call" : "/api/addons/:id/call", { id, init: posting({ mon, name: called, input, submon: led, pressed: press !== null }) });
     if (!got.ok) {
+      asks && note(failure(got));
       throw new Error(failure(got));
     }
     return got.data.text;
-  } }), [at, base, page, addon, presses, mon, name, led, router]);
+  } }), [at, base, page, addon, presses, mon, name, led, router, beside, Waits]);
   if (loaded === undefined) {
     return wait;
   }
@@ -172,7 +224,7 @@ export function Drawn({ piece, place, mon, path = "", submon, className, wait = 
       console.error("The addon " + piece.addon + "'s " + EXPORT[place] + " crashed:", err);
       place === "menu" && forget(piece.addon);
       setCrashed(loaded);
-    }}><RouterContextProvider router={router}><Part monland={monland} state={submon === undefined ? put : submon.state} path={path} submon={led} /></RouterContextProvider></Apart>,
+    }}><RouterContextProvider router={router}><Part monland={monland} state={submon === undefined ? put : submon.state} path={path} waits={waits} submon={led} visit={visit} /></RouterContextProvider></Apart>,
   );
 }
 
@@ -247,8 +299,19 @@ function Held({ addon, list }: { addon: AddonId; list: List }): ReactNode {
 const MENU_ROW = "px-3 py-2.5 [--row-gap:--spacing(3.5)] [&_svg]:text-act-ink";
 const PANEL_ROW = "py-2.5 ps-5.5 pe-4 [--row-gap:--spacing(4.5)] [&_svg]:text-act-ink";
 
+const TOP_ROW = "flex items-center px-3 py-2 text-base pointer-coarse:min-h-11 *:grow [--row-gap:--spacing(3.5)] [&_svg]:text-act-ink";
+
+// among the app's own places, as one of them
+export function TopPieces({ mon }: { mon: string }): ReactNode {
+  return usePieces("menu").filter((piece) => piece.top).map((piece) => (
+    <Drawn key={piece.addon} piece={piece} place="menu" mon={mon} wait={<Held addon={piece.addon} list="menu" />} frame={(drawn) => (
+      <Row piece={piece} list="menu" divider={null} className={TOP_ROW} link={(label) => <DropdownMenuItem className="absolute inset-0" label={piece.name} aria-labelledby={label} render={<Link to={base_of(piece, mon)} replace />} />}>{drawn}</Row>
+    )} />
+  ));
+}
+
 export function MenuPieces({ mon }: { mon: string }): ReactNode {
-  return usePieces("menu").map((piece) => (
+  return usePieces("menu").filter((piece) => !piece.top).map((piece) => (
     <Drawn key={piece.addon} piece={piece} place="menu" mon={mon} wait={<Held addon={piece.addon} list="menu" />} frame={(drawn) => (
       <Row piece={piece} list="menu" divider={<DropdownMenuSeparator />} className={MENU_ROW} link={(label) => <DropdownMenuItem className="absolute inset-0" label={piece.name} aria-labelledby={label} render={<Link to={base_of(piece, mon)} replace />} />}>{drawn}</Row>
     )} />
@@ -265,11 +328,12 @@ export function PanelPieces({ mon }: { mon: string }): ReactNode {
 
 const STOPPED = "This part stopped working. Open it again to try once more.";
 
-export function PanelParts({ mon }: { mon: string }): ReactNode {
+export function PanelParts({ mon, held }: { mon: string; held: boolean }): ReactNode {
+  const needs = useSearch({ strict: false, select: (s: Needs) => s.needs === 1 });
   return usePieces("panel").map((piece) => (
     <section key={piece.addon} aria-label={piece.name}>
-      <Heading>{piece.places.includes("page") ? <Link to={base_of(piece, mon)} className="inline-flex items-center gap-1.5">{piece.name}<CaretRightIcon weight="bold" className="size-4 text-muted-foreground" /></Link> : piece.name}</Heading>
-      <Drawn piece={piece} place="panel" mon={mon} fallback={<Blank>{STOPPED}</Blank>} />
+      <Heading>{piece.places.includes("page") && !piece.top ? <Link to={base_of(piece, mon)} className="inline-flex items-center gap-1.5">{piece.name}<CaretRightIcon weight="bold" className="size-4 text-muted-foreground" /></Link> : piece.name}</Heading>
+      {held ? <Drawn piece={piece} place="panel" mon={mon} path={needs && piece.needs ? NEEDS : ""} fallback={<Blank>{STOPPED}</Blank>} /> : null}
     </section>
   ));
 }
@@ -282,7 +346,8 @@ export function page_at(pieces: Piece[], mon: string, pathname: string): { piece
   for (const piece of pieces) {
     const base = [base_of(piece, mon), base_of({ ...piece, address: null }, mon)].find((b) => pathname === b || pathname.startsWith(b + "/"));
     if (base !== undefined && piece.places.includes("page")) {
-      return { piece, rest: pathname.slice(base.length) };
+      const rest = pathname.slice(base.length);
+      return { piece, rest: rest === "/" ? "" : rest };
     }
   }
   return null;
@@ -295,7 +360,6 @@ export function AddonPage({ mon }: { mon: string }): ReactNode {
   const known = useMonland((s) => s.team.some((m) => m.id === mon));
   const held = useMonland((s) => s.mon === mon && s.loaded);
   useHold(mon);
-  const loading = <Spinner className="mx-auto mt-10 text-muted-foreground" />;
   if (told && at === null && pathname === "/m/" + mon + "/addon/this-pc") {
     return <Navigate to="/pc" replace />;
   }
@@ -306,18 +370,25 @@ export function AddonPage({ mon }: { mon: string }): ReactNode {
     const [, , , first, id] = pathname.split("/");
     return <Bare to={"/m/" + mon} title={told ? "Addon" : ""}>{told ? <Absent place="page" its={(x) => (first === "addon" ? x.id === id : x.app?.address === first)} none={first === "addon" && id !== undefined ? "There is no addon " + id + " here." : "There is no such page here."} /> : null}</Bare>;
   }
-  const { piece, rest } = at;
+  return <Opened key={pathname} {...at} mon={mon} pathname={pathname} after={searchStr + (hash === "" ? "" : "#" + hash)} held={held} />;
+}
+
+function Opened({ piece, rest, mon, pathname, after, held }: { piece: Piece; rest: string; mon: string; pathname: string; after: string; held: boolean }): ReactNode {
+  const visit = useVisit();
+  const loading = <Spinner className="mx-auto mt-10 text-muted-foreground" />;
   const title = <h1>{piece.name}</h1>;
-  const drawn = { piece, mon, path: rest + searchStr + (hash === "" ? "" : "#" + hash) };
+  const drawn = { piece, mon, path: rest + after };
   return (
-    <section key={pathname} className="page">
+    <section className="page">
       <header className="head">
         {rest === "" ? <Back to={"/m/" + mon} label="Back to the chat" /> : <Back to={pathname.slice(0, pathname.length - rest.length)} label="Back" />}
         {piece.places.includes("head") ? held ? <Drawn {...drawn} place="head" className="flex min-w-0 flex-1 items-center gap-2" fallback={title} /> : null : title}
       </header>
+      {held && piece.places.includes("lead") ? <Drawn {...drawn} place="lead" className="mx-(--gut) px-5.5" /> : null}
       <div className="scroll">
-        {held ? <Drawn {...drawn} place="page" className="px-5.5 pt-1" wait={loading} fallback={<Blank>{"This page of " + piece.name + " stopped working. Open it again to try once more, or turn " + piece.name + " off in Settings."}</Blank>} /> : loading}
+        {held ? <Drawn {...drawn} place="page" visit={visit} className="px-5.5 pt-1" wait={loading} fallback={<Blank>{"This page of " + piece.name + " stopped working. Open it again to try once more, or turn " + piece.name + " off in Settings."}</Blank>} /> : loading}
       </div>
+      {held && piece.places.includes("foot") ? <Drawn {...drawn} place="foot" className="mx-(--gut) px-5.5" /> : null}
     </section>
   );
 }

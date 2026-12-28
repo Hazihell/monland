@@ -1,0 +1,124 @@
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { draft_of, Edit } from "./Edit.tsx";
+import { Icon, ICONS } from "./icons.tsx";
+import type { File as ItemFile } from "./item.ts";
+import { Blank, Button, Hint } from "./kit.tsx";
+import { said, Tick, ToChat } from "./Rows.tsx";
+import { useOpened, useOpening, type Piece } from "./shared.ts";
+import { SpecPart, type Say } from "./SpecPart.tsx";
+
+type At = { piece: Piece; id: number };
+
+const PICTURE = /\.(png|jpeg|gif|webp|svg)$/;
+const PLAYED = /\.(mp4|webm|mov|mp3|m4a|aac|ogg|opus|wav|weba|html)$/;
+
+const SIZES = new Map<string, Promise<string>>();
+
+async function size_ask(url: string): Promise<string> {
+  const res = await fetch(url, { headers: { range: "bytes=0-0" } }).catch(() => null);
+  res?.body?.cancel().catch(() => {});
+  const total = /\/(\d+)$/.exec(res?.headers.get("content-range") ?? "")?.[1] ?? (res?.ok === true ? res.headers.get("content-length") : null);
+  if (total == null) {
+    return "";
+  }
+  const units = ["B", "KB", "MB", "GB"];
+  const k = Math.min(units.length - 1, Math.max(0, Math.floor(Math.log(Math.max(Number(total), 1)) / Math.log(1024))));
+  const n = Number(total) / 1024 ** k;
+  return (k === 0 ? total : n >= 100 ? n.toFixed(0) : n.toFixed(1)) + " " + units[k];
+}
+
+function useSize(url: string): string {
+  const [text, setText] = useState("");
+  useEffect(() => {
+    const got = SIZES.get(url) ?? size_ask(url);
+    SIZES.set(url, got);
+    void got.then(setText);
+  }, [url]);
+  return text;
+}
+
+const OPENS = "absolute inset-0 z-10 outline-none";
+
+function File({ file, view }: { file: ItemFile; view: Piece["monland"]["view"] }): ReactNode {
+  const img = useRef<HTMLImageElement>(null);
+  const size = useSize(file.url);
+  const picture = PICTURE.test(file.url);
+  return (
+    <div className="relative flex w-full max-w-full min-w-40 shrink-0 items-center gap-2 rounded-3xl border border-border bg-card p-2 text-sm text-card-foreground transition-colors focus-within:ring-1 focus-within:ring-ring/30 hover:bg-muted/50 sm:w-auto">
+      <div className="relative flex aspect-square w-10 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-muted text-foreground">{picture ? <img ref={img} data-picture src={file.url} alt={file.name} className="aspect-square w-full object-cover" /> : <Icon d={ICONS.PAPER} />}</div>
+      <div className="max-w-full min-w-0 flex-1 leading-tight">
+        <span className="block max-w-full min-w-0 truncate font-medium">{file.name}</span>
+        <span className="mt-0.5 block min-h-lh max-w-full min-w-0 truncate text-xs text-muted-foreground">{size}</span>
+      </div>
+      {picture
+        ? <button type="button" className={OPENS} aria-label={"Open " + file.name} onClick={() => img.current !== null && view(img.current)} />
+        : <a className={OPENS} aria-label={"Open " + file.name} href={file.url} {...(PLAYED.test(file.url) ? { target: "_blank", rel: "noopener" } : { download: file.name })} />}
+    </div>
+  );
+}
+
+const TOP = "todo-top";
+
+export function ItemPage({ piece, id }: At): ReactNode {
+  const { monland } = piece;
+  const opened = useOpened(piece, id);
+  const { shown, item, read, send, set } = opened;
+  useOpening(piece, id, opened);
+  const say: Say = (what, yes) => monland.call("answer", { item: id, id: what, yes }).then(() => {}, () => {});
+  if (shown === undefined) {
+    return <Blank>This item is gone.</Blank>;
+  }
+  return (
+    <>
+      <div id={TOP} className="-ms-3 -mt-1 flex scroll-mt-20 items-start"><Tick item={shown} send={send} /><h1 className="min-w-0 flex-1 pt-1.5 text-2xl/8 font-extrabold tracking-[-0.025em] wrap-anywhere"><monland.Markdown line text={shown.text} /></h1></div>
+      {item?.note === undefined ? null : <div className="mt-1 text-pretty wrap-anywhere"><monland.Markdown text={item.note} /></div>}
+      {item?.files === undefined ? null : <div className="mt-3.5 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">{item.files.map((f) => <File key={f.url + f.name} file={f} view={monland.view} />)}</div>}
+      {item?.spec === undefined || read === null ? null : <SpecPart monland={monland} spec={item.spec} say={say} over={item.state === "done"} read={read} setRead={(what) => set({ read: what })} />}
+    </>
+  );
+}
+
+export function ItemHead({ piece, id }: At): ReactNode {
+  const { monland } = piece;
+  const { shown, items, send, editing, set } = useOpened(piece, id);
+  const [draft, setDraft] = useState({ id, text: "", topic: "" });
+  return (
+    <>
+      <span className="flex-1" />
+      {shown === undefined ? null : (
+        <>
+          <Hint text="Edit the text"><Button variant="outline" size="icon-lg" className="text-muted-foreground" aria-label="Edit the text" onClick={() => { setDraft(draft_of(shown)); set({ editing: true }); }}><Icon d={ICONS.PENCIL} className="size-5" /></Button></Hint>
+          <ToChat monland={monland} item={shown} variant="outline" />
+        </>
+      )}
+      <Edit open={editing} draft={draft} set={setDraft} items={items} send={send} close={() => set({ editing: false })} removed={() => monland.go("", { back: true })} />
+    </>
+  );
+}
+
+// the yes is to what the page shows: with no page there is nothing to approve
+export function ItemFoot({ piece, id }: At): ReactNode {
+  const { monland } = piece;
+  const { item, read, set } = useOpened(piece, id);
+  const [busy, setBusy] = useState(false);
+  if (item?.spec?.$ !== "asked" || item.state === "done" || read === null) {
+    return null;
+  }
+  const { spec } = item;
+  const fresh = !read.has(spec.id);
+  const approve = () => {
+    setBusy(true);
+    void monland.call("answer", { item: id, id: spec.id, yes: true }).catch(() => {}).then(() => setBusy(false));
+  };
+  return (
+    <footer className="-mx-5.5 border-t border-border px-5.5 pt-3 pb-1.5">
+      <p className="pb-2.5 text-sm text-pretty text-muted-foreground">{fresh ? "The spec changed while you had it open." : "After your yes, no line changes without a new yes from you."}</p>
+      <div className="grid grid-cols-2 gap-2">
+        <Button variant="outline" className="h-11" onClick={() => monland.add(said(item))}>Ask for a change</Button>
+        {fresh
+          ? <Button className="h-11" data-press={"read " + spec.id} onClick={() => { set({ read: spec.id }); document.getElementById(TOP)?.scrollIntoView({ block: "start" }); }}>Read it again</Button>
+          : <Button className="h-11 data-disabled:opacity-50" data-press={"approve " + spec.id} disabled={busy} focusableWhenDisabled onClick={approve}>Approve</Button>}
+      </div>
+    </footer>
+  );
+}

@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { z } from "zod";
-import type { Block, Out, Spec } from "../../protocol/model.ts";
+import type { Block, Out, ToolShape } from "../../protocol/model.ts";
 import * as config from "../config/config.ts";
 import { type Bg, type BgJob, type DeviceRequest, PING, type Seen, type Slash } from "../../protocol/app.ts";
 import { DeviceTools, type Skill, Mcp, NAME_MOST, type Lease, type Servers } from "../devices/devices.ts";
@@ -180,7 +180,7 @@ function without_zod_extras(schema: Record<string, unknown>): void {
     delete schema.maximum;
   }
   delete schema.propertyNames;
-  // moved last only to keep the specs' bytes, and so the prompt cache, as before
+  // moved last only to keep the schemas' bytes, and so the prompt cache, as before
   if (schema.minItems !== undefined) {
     const { minItems } = schema;
     delete schema.minItems;
@@ -283,7 +283,7 @@ export namespace Tools {
     return { text: text + "\n", mark: false };
   }
 
-  async function listing(tools: Tools, who: MonId, prefix: string): Promise<{ all: Spec[]; notes: string[]; count: () => void }> {
+  async function listing(tools: Tools, who: MonId, prefix: string): Promise<{ all: ToolShape[]; notes: string[]; count: () => void }> {
     const all = await Mcp.list(tools.mcp, lease_of(tools, who));
     const short = shortened(tools, who, all.filter((t) => t.name.length > NAME_MOST - prefix.length).map((t) => t.name), prefix);
     const heard = Mcp.unheard(tools.mcp, off(tools), who);
@@ -317,7 +317,7 @@ export namespace Tools {
 
   // the same for every mon of the same settings, so one cached copy
   // serves them all
-  function list(tools: Tools, by: By["as"], has: readonly Need[]): Spec[] {
+  function list(tools: Tools, by: By["as"], has: readonly Need[]): ToolShape[] {
     return [...(tools.defs.get(by)?.values() ?? [])].filter((def) => fits(def, has)).map((def) => ({ name: def.name, info: def.info, schema: schema_of(def.input) }));
   }
 
@@ -329,7 +329,7 @@ export namespace Tools {
     return tools.mons.get(who)?.manages() === true ? [...MON_HAS, "manage"] : MON_HAS;
   }
 
-  export function listed(tools: Tools, who: MonId): Spec[] {
+  export function listed(tools: Tools, who: MonId): ToolShape[] {
     return list(tools, "mon", mine(tools, who));
   }
 
@@ -386,14 +386,14 @@ export namespace Tools {
   // the memory tools on who's memory, the devices' tools, the skill tool,
   // the message tool, a lead's own tools, and the devices' MCP tools as
   // last listed (write false: none that edits a file)
-  export function kit(tools: Tools, who: MonId, as: { memory: boolean; mcp: boolean; write: boolean; devices: boolean; skills: boolean; message: boolean; lead: boolean }): Spec[] {
+  export function kit(tools: Tools, who: MonId, as: { memory: boolean; mcp: boolean; write: boolean; devices: boolean; skills: boolean; message: boolean; lead: boolean }): ToolShape[] {
     const servers = !as.mcp ? [] : [...lease_of(tools, who).values()].sort((a, b) => Mcp.by_name(a.conf.name, b.conf.name));
     const mcp = servers.flatMap((s) => Mcp.kept(s) ?? []);
     const has = (["memory", "devices", "skills", "write", "message", "lead", "mcp"] as const).filter((need) => as[need]);
     return [...list(tools, "submon", has), ...mcp.filter((t) => t.name.length <= NAME_MOST - MCP_PREFIX.length)];
   }
 
-  export async function turn_kit(tools: Tools, who: MonId): Promise<{ kit: Spec[]; notes: Record<string, { notes: string[]; count: () => void }> }> {
+  export async function turn_kit(tools: Tools, who: MonId): Promise<{ kit: ToolShape[]; notes: Record<string, { notes: string[]; count: () => void }> }> {
     const [api, code] = await Promise.all(["", MCP_PREFIX].map((prefix) => listing(tools, who, prefix)));
     return { kit: [...listed(tools, who), ...api.all], notes: { "": api, [MCP_PREFIX]: code } };
   }

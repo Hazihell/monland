@@ -1,4 +1,4 @@
-export const RESERVED = ["edit", "look", "running", "todo", "memory", "tree", "addon", "s"];
+export const RESERVED = ["edit", "look", "running", "memory", "tree", "addon", "s"];
 
 // what follows a page's address: "/3", "?all=1", "#5"; no step out of it, as
 // a browser reads one

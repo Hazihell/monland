@@ -1,8 +1,9 @@
 import * as fs from "node:fs";
-import type { FromAddon, ToAddon } from "../../protocol/addon.ts";
+import type { FromAddon, Old, ToAddon } from "../../protocol/addon.ts";
 
 type Sighting = { id: number; bird: string; kept: boolean; unsure?: true };
 type Call = Extract<ToAddon, { $: "call" }>;
+type To = Pick<Call, "id" | "mon" | "submon">;
 
 const FILE = "sightings.json";
 const ALL = new Map<string, Sighting[]>(fs.existsSync(FILE) ? read(JSON.parse(fs.readFileSync(FILE, "utf8"))) : []);
@@ -23,11 +24,18 @@ function send(msg: FromAddon): void {
   process.stdout.write(JSON.stringify(msg) + "\n");
 }
 
-function change({ id, mon, submon }: Call, now: Sighting[]): void {
+function change({ id, mon, submon }: To, now: Sighting[]): void {
   ALL.set(submon ?? mon, now);
   fs.writeFileSync(FILE, JSON.stringify([...ALL]));
-  const waits = now.filter((s) => !s.kept).map((s) => ({ key: String(s.id), text: "Keep the **" + s.bird + "**?", note: "It was " + s.bird + ", *" + (s.unsure === true ? "perhaps" : "surely") + "*.", needs: "Waiting for your yes", options: ["Which " + s.bird + "?"], path: "/" + s.id, done: "keep" }));
+  const waits = now.filter((s) => !s.kept).map((s) => ({ key: String(s.id), text: "Keep the **" + s.bird + "**?", note: "It was " + s.bird + ", *" + (s.unsure === true ? "perhaps" : "surely") + "*.", needs: "Waiting for your yes", about: now.length + " seen in all", name: "Sighting " + s.id, open: "Look at it", options: ["Which " + s.bird + "?"], path: "/" + s.id, done: "keep" }));
   send({ $: "put", id, mon, submon, state: now, waits: submon === undefined ? waits : undefined, text: "Birds seen: " + now.map((s) => s.id + " " + s.bird + (s.kept ? ", kept" : "")).join("; ") });
+}
+
+function adopt(old: Old[]): void {
+  fs.appendFileSync("adopted", JSON.stringify(old) + "\n");
+  for (const { mon, submon, row } of old.filter((x) => !ALL.has(x.submon ?? x.mon))) {
+    change({ id: crypto.randomUUID(), mon, submon }, String(row.birds).split(" ").map((bird, n) => ({ id: n + 1, bird, kept: false })));
+  }
 }
 
 function called(call: Call): { text: string; say?: string; fail?: true } {
@@ -63,6 +71,7 @@ for await (const line of console) {
   switch (msg.$) {
     case "hello":
       fs.appendFileSync("starts", process.pid + "\n");
+      adopt(msg.old ?? []);
       send({ $: "ready" });
       break;
     case "call":

@@ -677,7 +677,7 @@ export class Browser {
 
   async types(label: string, text: string): Promise<void> {
     await this.sees_the_cut();
-    const { x, y, w, h, key } = this.spot(label);
+    const { x, y, w, h, key } = await until("the field " + label, () => this.spot(label));
     const n = this.n();
     this.input({ $: "tap", x: x + w / 2, y: y + h / 2, spot: key });
     await until("the focus in " + label, () => {

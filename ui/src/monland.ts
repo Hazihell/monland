@@ -6,7 +6,7 @@ import type { StoredTimer } from "../../lib/timer.ts";
 import { until } from "../../lib/wait.ts";
 import * as View from "./view.ts";
 import { api } from "./api.ts";
-import { ACTIVE, type Answer, IDLE, type MonRow, type McpSwitch, type Progress, RETRY, type Server, type SubmonRow, type Slash, type Conversation, type TodoItem as Item, type Waiting, WIRE } from "../../protocol/app.ts";
+import { ACTIVE, type Answer, IDLE, type MonRow, type McpSwitch, type Progress, RETRY, type Server, type SubmonRow, type Slash, type Conversation, type Waiting, WIRE } from "../../protocol/app.ts";
 import type { Piece, Put, ShownCard } from "../../protocol/addon.ts";
 import type { Mood } from "./Avatar.tsx";
 import { push_clear, push_keep } from "./push.ts";
@@ -30,7 +30,6 @@ type Monland = {
   stoppable : boolean;
   mood      : Mood;
   timers    : StoredTimer[];
-  todo      : Item[];
   cards     : ShownCard[];
   pieces    : Piece[];
   puts      : Put[];
@@ -74,7 +73,7 @@ const LOCALE = { told: false };
 // the chat on screen, counted read by the server while the window has focus
 const SEEN = { mon: null as string | null, at: 0, on: false, ws: null as WebSocket | null };
 
-export const useMonland = create<Monland>(() => ({ signed: "unknown", mon: v.mon, loaded: false, greeted: false, offline: false, team: [], rows: [], tail: [], stoppable: false, mood: "idle", timers: [], todo: [], cards: [], pieces: [], puts: [], talk: null, knobs: [], mcp: [], skills: [], hearing: false, importing: null, banner: null, faded: 0, covers: 0, intro: localStorage.getItem(INTRO) === null && !new URLSearchParams(location.search).has("skip"), welcome: false }));
+export const useMonland = create<Monland>(() => ({ signed: "unknown", mon: v.mon, loaded: false, greeted: false, offline: false, team: [], rows: [], tail: [], stoppable: false, mood: "idle", timers: [], cards: [], pieces: [], puts: [], talk: null, knobs: [], mcp: [], skills: [], hearing: false, importing: null, banner: null, faded: 0, covers: 0, intro: localStorage.getItem(INTRO) === null && !new URLSearchParams(location.search).has("skip"), welcome: false }));
 
 let due = false;
 // a piece of a reply streaming in changes only the tail: the chat's rows
@@ -177,7 +176,6 @@ function paint(): void {
     stoppable : View.view_stoppable(v),
     mood      : mood(),
     timers    : v.timers,
-    todo      : v.todo,
     cards     : v.cards,
     pieces    : v.pieces ?? [],
     puts      : v.puts,

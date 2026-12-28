@@ -1,410 +1,241 @@
-import "../home.ts";
-import { expect, setSystemTime, test } from "bun:test";
+import { afterAll, expect, test } from "bun:test";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import type { Subprocess } from "bun";
 import { z } from "zod";
-import { Disk } from "../../core/disk/disk.ts";
-import { Team } from "../../core/team/team.ts";
-import { Todo } from "../../features/todo/todo.ts";
+import { ROOT } from "../rig.ts";
 
-Team.open();
+const THINGS = z.array(z.record(z.string(), z.unknown()));
+const SAID = z.discriminatedUnion("$", [
+  z.object({ $: z.literal("ready") }),
+  z.object({ $: z.literal("put"), mon: z.string(), submon: z.string().optional(), state: z.object({ items: THINGS }).nullable(), text: z.string(), waits: THINGS.optional() }),
+  z.object({ $: z.literal("result"), id: z.string(), out: z.object({ text: z.string(), fail: z.boolean(), say: z.string().optional() }) }),
+]);
+type Said = z.infer<typeof SAID>;
+type Put = Extract<Said, { $: "put" }>;
+type Out = Extract<Said, { $: "result" }>["out"];
+type Row = { mon: string; submon?: string; row: { whose: string; items: string; next: number } };
 
-function asked(body: unknown): Exclude<ReturnType<typeof Todo.asked>, string> {
-  const change = Todo.asked(body, false);
-  if (typeof change === "string") {
-    throw new Error(change);
+const UP = new Set<Subprocess>();
+afterAll(() => UP.forEach((p) => p.kill(9)));
+
+const folder = () => fs.mkdtempSync(path.join(os.tmpdir(), "todo-"));
+
+class Program {
+  private said: Said[] = [];
+  private heard = 0;
+  private wake = Promise.withResolvers<undefined>();
+  private calls = 0;
+  private p;
+
+  constructor(dir: string) {
+    this.p = Bun.spawn(["bun", path.join(ROOT, "addons/todo/main.ts")], { cwd: dir, stdin: "pipe", stdout: "pipe", stderr: "ignore" });
+    UP.add(this.p);
+    void this.listen();
   }
-  return change;
+
+  private async listen(): Promise<void> {
+    let rest = "";
+    for await (const some of this.p.stdout.pipeThrough(new TextDecoderStream())) {
+      const lines = (rest + some).split("\n");
+      rest = lines.pop() ?? "";
+      this.said.push(...lines.filter(Boolean).map((line) => SAID.parse(JSON.parse(line))));
+      this.wake.resolve(undefined);
+      this.wake = Promise.withResolvers();
+    }
+  }
+
+  tell(msg: object): void {
+    void this.p.stdin.write(JSON.stringify(msg) + "\n");
+    void this.p.stdin.flush();
+  }
+
+  private async hears(fits: (x: Said) => boolean): Promise<Said> {
+    for (;;) {
+      const at = this.said.findIndex((x, k) => k >= this.heard && fits(x));
+      if (at >= 0) {
+        this.heard = at + 1;
+        return this.said[at];
+      }
+      await this.wake.promise;
+    }
+  }
+
+  async start(mons: object[], old?: Row[]): Promise<this> {
+    this.tell({ $: "hello", protocol: 1, data: ".", settings: {}, saved: [], user: { languages: [], zone: "UTC" }, old });
+    await this.hears((x) => x.$ === "ready");
+    this.tell({ $: "mons", mons });
+    return this;
+  }
+
+  async call(tool: string, input: object, whose: { mon: string; submon?: string } = { mon: "ann" }, folders: string[] = []): Promise<Out> {
+    const id = "c" + ++this.calls;
+    this.tell({ $: "call", id, tool, input, ...whose, folders });
+    const got = await this.hears((x) => x.$ === "result" && x.id === id);
+    return got.$ === "result" ? got.out : { text: "", fail: true };
+  }
+
+  async put(id: string): Promise<Put | undefined> {
+    this.tell({ $: "call", id: "settled", tool: "whole", input: { id: 0 }, mon: "nobody", folders: [] });
+    await this.hears((x) => x.$ === "result" && x.id === "settled");
+    return this.said.findLast((x): x is Put => x.$ === "put" && (x.submon ?? x.mon) === id);
+  }
+
+  ended(): Promise<number> {
+    return this.p.exited;
+  }
+
+  kill(): Promise<number> {
+    this.p.kill(9);
+    return this.p.exited;
+  }
 }
 
-const plan = (whose: string) => Todo.tool(whose, { action: "add", items: [{ text: "Write the  parser\n" }, { text: "Test it", topic: "parser" }, { text: "Ship it", state: "doing" }] });
+const mon = (id: string, submons: string[] = [], archived = false) => ({ id, name: id[0].toUpperCase() + id.slice(1), archived, submons: submons.map((s) => ({ id: s, name: s, runs: true })) });
+const row = (whose: string, items: object[], next: number, more: { submon?: string } = {}): Row => ({ mon: more.submon === undefined ? whose : "ann", ...more, row: { whose, items: JSON.stringify(items), next } });
 
-test("items added get the next ids, open unless given a state, on one line, and the answer is the whole list", () => {
-  expect(plan("m1")).toEqual({ text: "Your todo list, as id|state|text:\n1|open|Write the parser\n2|open|[parser] Test it\n3|doing|Ship it", fail: false });
-  expect(Todo.tool("m1", { action: "add", items: [{ text: "Tell the user" }] }).text).toEndWith("\n4|open|Tell the user");
+const SPEC = { $: "approved", at: 10, lines: [{ n: 1, text: "Open works.", result: { is: "done", proof: "It did.", at: 30 } }], not: "speed", asks: [{ id: "a1", since: 40, why: "Shorter.", n: 1, now: "It opens." }], past: [{ at: 20, n: 1, was: "Open.", now: "Open works." }] };
+const ITEMS = [
+  { id: 2, text: "Sign in", state: "doing", topic: "phone", note: "Free.", files: [{ name: "Plan", url: "/media/00000000000000a1.png" }], spec: SPEC, due: "2027-01-01" },
+  { id: 5, text: "Which name?", state: "waiting", topic: null, since: 7, options: ["Ann", "Bo"] },
+  { id: 9, text: "Rest", state: "done", topic: null },
+];
+const read = (dir: string, name: string) => z.object({ items: z.unknown(), next: z.number() }).parse(JSON.parse(fs.readFileSync(path.join(dir, name), "utf8")));
+
+test("every list of the old table comes over as it was, with what a later version wrote beside its fields, and the next id goes on from it", async () => {
+  const dir = folder();
+  const p = await new Program(dir).start([mon("ann", ["5ab"])], [row("ann", ITEMS, 12), row("5ab", [{ id: 1, text: "Read", state: "open", topic: null }], 2, { submon: "5ab" })]);
+  expect((await p.put("ann"))?.state?.items).toEqual([{ ...ITEMS[0], state: "waiting", since: 40 }, ITEMS[1], ITEMS[2]]);
+  expect((await p.put("5ab"))?.text).toContain("1|open|Read");
+  expect(read(dir, "mon-ann.json").items).toEqual(ITEMS);
+  expect((await p.call("list", { action: "add", items: [{ text: "Next" }] })).text).toEndWith("\n12|open|Next");
 });
 
-test("an update changes only the fields given, and a topic of \"\" clears it", () => {
-  plan("m2");
-  expect(Todo.tool("m2", { action: "update", items: [{ id: 1, state: "done" }, { id: 2, topic: "", text: "Test it well" }] }).text).toBe("Your todo list, as id|state|text:\n1|done|Write the parser\n2|open|Test it well\n3|doing|Ship it");
+test("started again with the same rows, as after a crash halfway, it doubles nothing and keeps what changed since", async () => {
+  const dir = folder();
+  const rows = [row("ann", ITEMS, 12), row("bo", [{ id: 1, text: "Dig", state: "open", topic: null }], 2)];
+  const first = await new Program(dir).start([mon("ann"), mon("bo")], rows);
+  await first.call("list", { action: "update", items: [{ id: 5, state: "done" }] });
+  await first.kill();
+  fs.rmSync(path.join(dir, "mon-bo.json"));
+  fs.writeFileSync(path.join(dir, "mon-bo.json.new"), "{\"mon\":\"bo\",\"it");
+  const again = await new Program(dir).start([mon("ann"), mon("bo")], rows);
+  expect((await again.call("list", { action: "show" })).text).toContain("5|done|Which name?");
+  expect((await again.call("list", { action: "show" }, { mon: "bo" })).text).toBe("Your todo list, as id|state|text:\n1|open|Dig");
+  expect(fs.readdirSync(dir).filter((name) => name.startsWith("aside"))).toEqual([]);
 });
 
-test("move puts an item at a position, 1 the top; remove takes items out, and no later item gets the id of one removed", () => {
-  plan("m3");
-  expect(Todo.tool("m3", { action: "move", id: 3, to: 1 }).text).toBe("Your todo list, as id|state|text:\n3|doing|Ship it\n1|open|Write the parser\n2|open|[parser] Test it");
-  expect(Todo.tool("m3", { action: "remove", ids: [1, 3] }).text).toBe("Your todo list, as id|state|text:\n2|open|[parser] Test it");
-  expect(Todo.tool("m3", { action: "add", items: [{ text: "Next" }] }).text).toEndWith("\n4|open|Next");
-  expect(Todo.tool("m3", { action: "remove", ids: [2, 4] }).text).toBe("Your todo list is empty.");
-  expect(Todo.tool("m3", { action: "add", items: [{ text: "Later" }] }).text).toBe("Your todo list, as id|state|text:\n5|open|Later");
+test("a row an earlier version changed since takes the list's place, and the list it takes it from is laid aside when it had changed too", async () => {
+  const dir = folder();
+  const first = await new Program(dir).start([mon("ann"), mon("bo")], [row("ann", ITEMS, 12), row("bo", [{ id: 1, text: "Dig", state: "open", topic: null }], 2)]);
+  await first.call("list", { action: "add", items: [{ text: "Only here" }] });
+  await first.kill();
+  const back = await new Program(dir).start([mon("ann"), mon("bo")], [row("ann", [ITEMS[1]], 13), row("bo", [{ id: 1, text: "Dig", state: "done", topic: null }], 2)]);
+  expect((await back.call("list", { action: "show" })).text).toBe("Your todo list, as id|state|text:\n5|waiting|Which name?");
+  expect((await back.call("list", { action: "show" }, { mon: "bo" })).text).toContain("1|done|Dig");
+  const aside = fs.readdirSync(dir).filter((name) => name.startsWith("aside"));
+  expect(aside).toEqual([expect.stringMatching(/^aside-\d+-mon-ann\.json$/) as string]);
+  expect(JSON.stringify(read(dir, aside[0]).items)).toContain("Only here");
 });
 
-test("show answers the list as it is, changing nothing", () => {
-  plan("m8");
-  Todo.tool("m8", { action: "update", items: [{ id: 2, state: "done" }] });
-  expect(Todo.tool("m8", { action: "show" })).toEqual({ text: "Your todo list, as id|state|text:\n1|open|Write the parser\n2|done|[parser] Test it\n3|doing|Ship it", fail: false });
-  expect(Todo.tool("m9", { action: "show" })).toEqual({ text: "Your todo list is empty.", fail: false });
-  expect(Todo.tool("m8", { action: "add", items: [{ text: "Next" }] }).text).toEndWith("\n4|open|Next");
+test("a list this version can't read is shown to no one and takes no change, and is kept as it was for one that can", async () => {
+  const dir = folder();
+  const later = [{ id: 1, text: "Dig", state: "blocked", topic: null }];
+  const p = await new Program(dir).start([mon("ann")], [row("ann", later, 2)]);
+  const kept = fs.readFileSync(path.join(dir, "mon-ann.json"), "utf8");
+  expect(await p.put("ann")).toBeUndefined();
+  expect(await p.call("list", { action: "add", items: [{ text: "More" }] })).toEqual({ text: "A later version of Monland wrote this todo list and this one can't read it, so it can't be shown or changed.", fail: true });
+  await p.kill();
+  const again = await new Program(dir).start([mon("ann")]);
+  expect((await again.call("list", { action: "show" })).fail).toBe(true);
+  expect(fs.readFileSync(path.join(dir, "mon-ann.json"), "utf8")).toBe(kept);
+  expect(kept).toContain("blocked");
 });
 
-test("a change refused says why and changes nothing", () => {
-  plan("m4");
-  const before = Todo.items("m4");
-  expect(Todo.tool("m4", { action: "add", items: [{ text: "Fine" }, { text: "  " }] })).toEqual({ text: "An item needs its text.", fail: true });
-  expect(Todo.tool("m4", { action: "add", items: [{ text: "x".repeat(501) }] })).toEqual({ text: "An item is one line of at most 500 characters: shorten it, or split it.", fail: true });
-  expect(Todo.tool("m4", { action: "update", items: Array.from({ length: 101 }, () => ({ id: 1, state: "done" })) })).toEqual({ text: "At most 100 items a call.", fail: true });
-  expect(Todo.tool("m4", { action: "remove", ids: Array.from({ length: 101 }, () => 1) })).toEqual({ text: "At most 100 items a call.", fail: true });
-  expect(Todo.tool("m4", { action: "add", items: [{ text: "Fine", topic: "t".repeat(41) }] })).toEqual({ text: "A topic has at most 40 characters.", fail: true });
-  expect(Todo.tool("m4", { action: "update", items: [{ id: 1, state: "done" }, { id: 9, state: "done" }] })).toEqual({ text: "No item 9.", fail: true });
-  expect(Todo.tool("m4", { action: "move", id: 1, to: 4 })).toEqual({ text: "to is a position from 1 to 3.", fail: true });
-  expect(Todo.tool("m4", { action: "remove", ids: [9] })).toEqual({ text: "No item 9.", fail: true });
-  expect(Todo.tool("m4", { action: "add" })).toEqual({ text: "add takes items, each with its text.", fail: true });
-  expect(Todo.items("m4")).toEqual(before);
+test("on a full disk a change is refused and the list stays whole, and lists that don't fit come over once there is room", async () => {
+  const dir = folder();
+  expect(Bun.spawnSync(["mount", "-t", "tmpfs", "-o", "size=256k", "tmpfs", dir]).exitCode).toBe(0);
+  const fill = path.join(dir, "other");
+  const full = (left: number) => {
+    const { bavail, bsize } = fs.statfsSync(dir);
+    fs.writeFileSync(fill, Buffer.alloc(bavail * bsize - left));
+  };
+  const many = Array.from({ length: 30 }, (_, k) => ({ id: k + 1, text: "Item " + (k + 1), state: "open", topic: null, note: "n".repeat(1500) }));
+  const first = await new Program(dir).start([mon("ann")], [row("ann", many, 31)]);
+  await first.put("ann");
+  full(8192);
+  expect((await first.call("list", { action: "add", items: [{ text: "One more" }] })).fail).toBe(true);
+  expect(read(dir, "mon-ann.json").items).toEqual(many);
+  await first.kill();
+
+  const rows = [row("ann", many, 31), row("bo", many, 31)];
+  const cut = new Program(dir);
+  cut.tell({ $: "hello", protocol: 1, data: ".", settings: {}, saved: [], user: { languages: [], zone: "UTC" }, old: rows });
+  expect(await cut.ended()).not.toBe(0);
+  fs.rmSync(fill);
+  await new Program(dir).start([mon("ann"), mon("bo")], rows);
+  expect([read(dir, "mon-ann.json").items, read(dir, "mon-bo.json").items]).toEqual([many, many]);
 });
 
-test("a list keeps at most 100 items, each up to 500 characters, whatever their bytes", () => {
-  expect(Todo.tool("m5", { action: "add", items: [{ text: "語".repeat(500) }] }).fail).toBe(false);
-  Todo.tool("m5", { action: "add", items: Array.from({ length: 98 }, (_, k) => ({ text: "Item " + k })) });
-  expect(Todo.tool("m5", { action: "add", items: [{ text: "One" }, { text: "Two" }] })).toEqual({ text: "The list keeps at most 100 items: remove done ones first.", fail: true });
-  expect(Todo.tool("m5", { action: "add", items: [{ text: "One" }] }).fail).toBe(false);
+test("a mon and a submon each have their own list, and a submon's keeps only a plan's fields", async () => {
+  const p = await new Program(folder()).start([mon("ann", ["5ab"])]);
+  await p.call("list", { action: "add", items: [{ text: "Mine" }] });
+  await p.call("steps", { action: "add", items: [{ text: "Its own", note: "Left out.", spec: { lines: ["No."] } }] }, { mon: "ann", submon: "5ab" });
+  expect((await p.put("ann"))?.state?.items.map((i) => i.text)).toEqual(["Mine"]);
+  expect((await p.put("5ab"))?.state?.items).toEqual([{ id: 1, text: "Its own", state: "open", topic: null }]);
+  expect(await p.put("5ab")).not.toHaveProperty("waits");
 });
 
-test("the context's block holds the open and doing items, none done, and nothing once none is left", () => {
-  plan("m6");
-  Todo.tool("m6", { action: "update", items: [{ id: 1, state: "done" }] });
-  expect(Todo.block("m6").text).toBe("Your todo list's open, doing and waiting items, as id|state|text, done ones left out (the todo tool changes it):\n2|open|[parser] Test it\n3|doing|Ship it\n\n");
-  Todo.tool("m6", { action: "update", items: [{ id: 2, state: "done" }, { id: 3, state: "done" }] });
-  expect(Todo.block("m6").text).toBe("");
+test("what the mon is told changes only with what it says: a note, a file or an answer's option leaves it word for word", async () => {
+  const p = await new Program(folder()).start([mon("ann")]);
+  await p.call("list", { action: "add", items: [{ text: "Which name?", state: "waiting", options: ["Ann"] }, { text: "Dig", topic: "garden" }] });
+  const before = (await p.put("ann"))?.text;
+  expect(before).toBe("Your todo list's open, doing and waiting items, as id|state|text, done ones left out (the tool todo__list changes it):\n1|waiting|Which name?\n2|open|[garden] Dig");
+  await p.call("list", { action: "update", items: [{ id: 1, note: "Ask Bo too.", options: ["Ann", "Bo"] }] });
+  expect((await p.put("ann"))?.text).toBe(before);
 });
 
-test("each mon and each submon has a list of its own, and a dropped one is gone", () => {
-  plan("m7");
-  Todo.tool("s7", { action: "add", items: [{ text: "Its own" }] });
-  expect(Todo.items("m7").map((i) => i.text)).toEqual(["Write the parser", "Test it", "Ship it"]);
-  expect(Todo.items("s7")).toEqual([{ id: 1, text: "Its own", state: "open", topic: null }]);
-  Todo.drop("s7");
-  expect(Todo.items("s7")).toEqual([]);
-  expect(Todo.items("m7")).toHaveLength(3);
-});
-
-test("an item waiting on the user says since when, from the moment it turned waiting until it stops", () => {
-  setSystemTime(new Date("2026-03-01T10:00:00Z"));
-  Todo.tool("w1", { action: "add", items: [{ text: "Approve the release", state: "waiting" }, { text: "Pick a name" }] });
-  setSystemTime(new Date("2026-03-01T11:00:00Z"));
-  Todo.tool("w1", { action: "update", items: [{ id: 1, text: "Approve the release, v2" }, { id: 2, state: "waiting" }] });
-  expect(Todo.items("w1")).toEqual([
-    { id: 1, text: "Approve the release, v2", state: "waiting", topic: null, since: Date.parse("2026-03-01T10:00:00Z") },
-    { id: 2, text: "Pick a name", state: "waiting", topic: null, since: Date.parse("2026-03-01T11:00:00Z") },
+test("what waits on the user is put with what it asks: a question with its answers and a Done, a spec with no Done to press unread", async () => {
+  const p = await new Program(folder()).start([mon("ann")]);
+  await p.call("list", { action: "add", items: [{ text: "Which name?", state: "waiting", note: "For the boat.", options: ["Ann"] }, { text: "Sign in", spec: { lines: ["Open works.", "Close works."] } }, { text: "Dig" }] });
+  const waits = (await p.put("ann"))?.waits;
+  expect(waits).toEqual([
+    { key: "1", name: "Todo 1", text: "Which name?", since: expect.any(Number), note: "For the boat.", options: ["Ann"], path: "#1", open: null, done: "done" },
+    { key: "2", name: "Todo 2", text: "Sign in", since: expect.any(Number), needs: "Spec, 2 lines", path: "/2", open: "Read and approve" },
   ]);
-  Todo.tool("w1", { action: "update", items: [{ id: 1, state: "open" }] });
-  setSystemTime();
-  expect(Todo.items("w1")[0]).toEqual({ id: 1, text: "Approve the release, v2", state: "open", topic: null });
+  const no = { text: "This changed as you pressed Done, so nothing was done: read it again.", fail: true };
+  expect(await p.call("done", { key: "1", text: "Which colour?", note: "For the boat." })).toEqual(no);
+  expect(await p.call("done", { key: "1", text: "Which name?" })).toEqual(no);
+  await p.call("done", { key: "1", text: "Which name?", note: "For the boat." });
+  expect((await p.put("ann"))?.waits?.map((w) => w.key)).toEqual(["2"]);
 });
 
-test("a note is optional, at most 2000 characters, \"\" or null clears it, and only show gives it back, under a waiting item", () => {
-  expect(Todo.tool("w2", { action: "add", items: [{ text: "Answer the question", state: "waiting" }] }).fail).toBe(false);
-  expect(Todo.tool("w2", { action: "add", items: [{ text: "Too long", state: "waiting", note: "x".repeat(2001) }] })).toEqual({ text: "A note has at most 2000 characters.", fail: true });
-  const added = Todo.tool("w2", { action: "add", items: [{ text: "Merge PR 18", state: "waiting", note: "  Tests pass.\n\n- one\n- two\n" }, { text: "Later", note: "Not now." }] });
-  expect(added.text).toBe("Your todo list, as id|state|text:\n1|waiting|Answer the question\n2|waiting|Merge PR 18\n3|open|Later");
-  expect(Todo.tool("w2", { action: "add", items: [{ text: "Long", note: "y".repeat(2000) }] }).fail).toBe(false);
-  expect(Todo.block("w2").text).toBe("Your todo list's open, doing and waiting items, as id|state|text, done ones left out (the todo tool changes it):\n1|waiting|Answer the question\n2|waiting|Merge PR 18\n3|open|Later\n4|open|Long\n\n");
-  expect(Todo.tool("w2", { action: "show" }).text).toBe("Your todo list, as id|state|text:\n1|waiting|Answer the question\n2|waiting|Merge PR 18\n  Tests pass.\n\n  - one\n  - two\n3|open|Later\n4|open|Long");
-  Todo.tool("w2", { action: "update", items: [{ id: 2, note: "" }] });
-  expect(Todo.tool("w2", { action: "show" }).text).toBe("Your todo list, as id|state|text:\n1|waiting|Answer the question\n2|waiting|Merge PR 18\n3|open|Later\n4|open|Long");
-  Todo.tool("w2", { action: "update", items: [{ id: 2, note: "Tests pass." }] });
-  Todo.tool("w2", asked({ action: "update", items: [{ id: 2, note: null }] }));
-  expect(Todo.tool("w2", { action: "show" }).text).toBe("Your todo list, as id|state|text:\n1|waiting|Answer the question\n2|waiting|Merge PR 18\n3|open|Later\n4|open|Long");
-});
-
-test("a submon's list takes no waiting items, and says why", () => {
-  const refused = "todo didn't run: its input doesn't match its schema.\n✖ A submon's list has no waiting items: a submon reports what needs the user, and its mon lists that.\n  → at items[0].state";
-  expect(Todo.asked({ action: "add", items: [{ text: "Ask", state: "waiting" }] }, true)).toBe(refused);
-  expect(Todo.asked({ action: "update", items: [{ id: 1, state: "waiting" }] }, true)).toBe(refused);
-  expect(Todo.asked({ action: "update", items: [{ id: 1, state: "waiting" }] }, false)).toEqual({ action: "update", items: [{ id: 1, state: "waiting" }] });
-});
-
-test("a waiting item takes up to 4 answers of one line, at most 80 characters each, [] or null clears them, and they go once it stops waiting", () => {
-  expect(Todo.tool("o1", { action: "add", items: [{ text: "Which database?", state: "waiting", options: ["  Postgres\n", "SQLite", "y".repeat(80)] }, { text: "Ship it" }] }).fail).toBe(false);
-  expect(Todo.items("o1")[0]).toMatchObject({ options: ["Postgres", "SQLite", "y".repeat(80)] });
-  Todo.tool("o1", { action: "update", items: [{ id: 1, options: [] }] });
-  expect(Todo.items("o1")[0]).not.toHaveProperty("options");
-  Todo.tool("o1", { action: "update", items: [{ id: 1, options: ["SQLite"] }] });
-  Todo.tool("o1", asked({ action: "update", items: [{ id: 1, options: null }] }));
-  expect(Todo.items("o1")[0]).not.toHaveProperty("options");
-  Todo.tool("o1", { action: "update", items: [{ id: 1, options: ["Postgres"] }] });
-  Todo.tool("o1", { action: "update", items: [{ id: 1, state: "open" }] });
-  expect(Todo.items("o1")[0]).toEqual({ id: 1, text: "Which database?", state: "open", topic: null });
-  Todo.tool("o1", { action: "update", items: [{ id: 1, state: "waiting" }] });
-  expect(Todo.items("o1")[0]).not.toHaveProperty("options");
-});
-
-test("answers that break the limits, or for an item that won't be waiting, are refused and change nothing", () => {
-  Todo.tool("o2", { action: "add", items: [{ text: "Which database?", state: "waiting", options: ["Postgres"] }, { text: "Ship it" }] });
-  const before = Todo.items("o2");
-  const limits = { text: "options are at most 4 answers, each one line of at most 80 characters.", fail: true };
-  expect(Todo.tool("o2", { action: "update", items: [{ id: 1, options: ["a", "b", "c", "d", "e"] }] })).toEqual(limits);
-  expect(Todo.tool("o2", { action: "update", items: [{ id: 1, options: ["y".repeat(81)] }] })).toEqual(limits);
-  expect(Todo.tool("o2", { action: "update", items: [{ id: 1, options: ["Postgres", " \n "] }] })).toEqual(limits);
-  const waiting = { text: "Options are for a waiting item.", fail: true };
-  expect(Todo.tool("o2", { action: "update", items: [{ id: 2, options: ["Now"] }] })).toEqual(waiting);
-  expect(Todo.tool("o2", { action: "update", items: [{ id: 1, state: "done", options: ["Postgres"] }] })).toEqual(waiting);
-  expect(Todo.tool("o2", { action: "add", items: [{ text: "Pick one", options: ["A", "B"] }] })).toEqual(waiting);
-  expect(Todo.items("o2")).toEqual(before);
-});
-
-test("a list with an item in a state this version doesn't know shows as empty and takes no change, so a later version finds it as it left it", () => {
-  plan("m-later");
-  const kept = () => Disk.open().query("select items, next from todos where whose = 'm-later'").get();
-  Disk.open().run("update todos set items = json_set(items, '$[0].state', 'blocked') where whose = 'm-later'");
-  const was = kept();
-
-  expect(Todo.items("m-later")).toEqual([]);
-  expect(Todo.change("m-later", { action: "add", items: [{ text: "Ship it" }] })).toBe("A later version of Monland wrote this todo list and this one can't read it, so it can't be shown or changed.");
-  expect(kept()).toEqual(was);
-});
-
-test("a change keeps what a later version wrote beside an item's fields", () => {
-  plan("m-more");
-  Disk.open().run("update todos set items = json_set(items, '$[0].due', '2027-01-01') where whose = 'm-more'");
-  Todo.tool("m-more", { action: "update", items: [{ id: 1, state: "done" }] });
-  expect(Todo.items("m-more")[0]).toEqual({ id: 1, text: "Write the parser", state: "done", topic: null, due: "2027-01-01" } as ReturnType<typeof Todo.items>[number]);
-});
-
-type Item = ReturnType<typeof Todo.items>[number];
-type Approved = Extract<NonNullable<Item["spec"]>, { $: "approved" }>;
-
-const item = (whose: string, id = 1) => Todo.items(whose).find((i) => i.id === id);
-
-const calls = (whose: string, body: object) => Todo.tool(whose, asked(body));
-
-const refused = (whose: string, body: object) => {
-  const before = Todo.items(whose);
-  const out = calls(whose, body);
-  expect(out.fail).toBe(true);
-  expect(Todo.items(whose)).toEqual(before);
-  return out.text;
-};
-
-const waits = (whose: string, id = 1) => {
-  const spec = item(whose, id)?.spec;
-  return spec?.$ === "asked" ? spec.id : "no spec waits";
-};
-
-const approved = (whose: string, id = 1): Approved => {
-  const spec = item(whose, id)?.spec;
-  if (spec?.$ !== "approved") {
-    throw new Error("its spec isn't approved");
-  }
-  return spec;
-};
-
-const says = (whose: string, id: string, yes: boolean, on = 1) => Todo.answer(whose, { item: on, id, yes });
-
-const LINES = ["Open fills the screen.", "Close returns to the chat.", "Done hands the page back."];
-
-const texts = (whose: string) => approved(whose).lines.map((l) => l.n + " " + l.text);
-
-function agreed(whose: string): void {
-  calls(whose, { action: "add", items: [{ text: "Sign in on the phone", state: "doing", spec: { lines: LINES } }] });
-  says(whose, waits(whose), true);
-}
-
-const YES = "The user approved this spec, so its lines change only by their yes: ask for each change with asks.";
-
-test("a new spec waits for the user: its item is told as waiting till their yes, then as what it was, and the yes is told as theirs", () => {
-  setSystemTime(new Date("2026-03-01T10:00:00Z"));
-  const added = calls("p1", { action: "add", items: [{ text: "Sign in on the phone", state: "doing", spec: { lines: ["Open  fills the screen.\n", LINES[1]], not: "speed" } }] });
-  expect(added).toEqual({ text: "Your todo list, as id|state|text:\n1|waiting|Sign in on the phone (spec: 0 of 2 done)", fail: false });
-  expect(item("p1")).toMatchObject({ state: "waiting", since: Date.parse("2026-03-01T10:00:00Z"), spec: { $: "asked", lines: [{ n: 1, text: LINES[0] }, { n: 2, text: LINES[1] }], not: "speed" } });
-
-  const out = says("p1", waits("p1"), true);
-  setSystemTime();
-  expect(typeof out === "string" ? out : out.said).toBe("I approve the spec, go ahead: [Todo 1: Sign in on the phone](/m/p1/todo#1)");
-  expect(item("p1")).toEqual({ id: 1, text: "Sign in on the phone", state: "doing", topic: null, spec: { $: "approved", at: Date.parse("2026-03-01T10:00:00Z"), lines: [{ n: 1, text: LINES[0] }, { n: 2, text: LINES[1] }], not: "speed", asks: [], past: [] } });
-});
-
-test("an item its mon set waiting for the yes stops waiting with it, one with a question of its own waits on, and one ticked meanwhile is open again", () => {
-  calls("p2", { action: "add", items: [{ text: "Sign in", state: "waiting", spec: { lines: LINES } }, { text: "Which name?", state: "waiting", options: ["Ann", "Bo"], spec: { lines: LINES } }, { text: "Sign out", spec: { lines: LINES } }] });
-  calls("p2", { action: "update", items: [{ id: 3, state: "done" }] });
-  [1, 2, 3].forEach((id) => says("p2", waits("p2", id), true, id));
-  expect(item("p2", 1)?.state).toBe("open");
-  expect(item("p2", 1)).not.toHaveProperty("since");
-  expect(item("p2", 2)).toMatchObject({ state: "waiting", options: ["Ann", "Bo"] });
-  expect(item("p2", 3)?.state).toBe("open");
-});
-
-test("an answer to a changed line leaves what its item waits on the user for", () => {
-  agreed("p4");
-  calls("p4", { action: "update", items: [{ id: 1, state: "waiting", note: "Which name?", asks: [{ line: 1, text: "Open works.", why: "Shorter." }] }] });
-  says("p4", approved("p4").asks[0].id, true);
-  expect(item("p4")).toMatchObject({ state: "waiting", note: "Which name?" });
-});
-
-test("the context carries a spec's count and none of its lines, and show with an item's id gives it whole", () => {
-  agreed("p3");
-  calls("p3", { action: "update", items: [{ id: 1, note: "For the phone.", results: [{ line: 1, result: "done", proof: "It did." }, { line: 2, result: "different", proof: "It closed\nthe chat too." }], asks: [{ line: 3, text: null, why: "Close does it." }, { text: "Back closes it.", why: "It was left out." }] }] });
-  expect(Todo.block("p3").text).toBe("Your todo list's open, doing and waiting items, as id|state|text, done ones left out (the todo tool changes it):\n1|waiting|Sign in on the phone (spec: 1 of 3 done)\n\n");
-  expect(calls("p3", { action: "show", id: 1 }).text).toBe(`1|waiting|Sign in on the phone (spec: 1 of 3 done)
-For the phone.
-spec, approved by the user, as line|result|text:
-1|done|Open fills the screen.
-  proof: It did.
-2|different|Close returns to the chat.
-  proof: It closed
-  the chat too.
-3|unchecked|Done hands the page back.
-  asked of the user, no yes yet: take it out (why: Close does it.)
-new line
-  asked of the user, no yes yet: Back closes it. (why: It was left out.)`);
-  expect(calls("p3", { action: "show", id: 2 })).toEqual({ text: "No item 2.", fail: true });
-});
-
-test("no field a mon sends approves its spec, and no action of its tool is a yes", () => {
-  const sly = { $: "approved", at: 1, approved: true, yes: true, asks: [], past: [], lines: LINES };
-  calls("b1", { action: "add", items: [{ text: "Sign in", spec: sly, approved: true, yes: true, at: 1 }], yes: true });
-  calls("b1", { action: "update", items: [{ id: 1, spec: sly, state: "doing" }] });
-  calls("b1", { action: "update", items: [{ id: 1, state: "open" }] });
-  expect(item("b1")).toMatchObject({ state: "waiting", spec: { $: "asked" } });
-  for (const action of ["answer", "approve", "yes"]) {
-    expect(Todo.asked({ action, item: 1, id: waits("b1"), yes: true }, false)).toBeString();
-  }
-});
-
-test("an approved line stays as it is through every action of a mon's: written over, taken off and put back, in one call or two, its item removed", () => {
-  agreed("b2");
-  const spec = approved("b2");
-  const other = { lines: ["Something else."] };
-  expect(refused("b2", { action: "update", items: [{ id: 1, spec: other }] })).toBe(YES);
-  expect(refused("b2", { action: "update", items: [{ id: 1, spec: null }] })).toBe(YES);
-  expect(refused("b2", { action: "update", items: [{ id: 1, spec: null }, { id: 1, spec: other }] })).toBe(YES);
-  expect(refused("b2", { action: "update", items: [{ id: 1, asks: [], spec: other }] })).toBe(YES);
-  expect(refused("b2", { action: "remove", ids: [1] })).toBe("The user approved the spec of item 1, so only they remove it, in the app: set it done instead.");
-  calls("b2", { action: "update", items: [{ id: 1, state: "done", text: "Sign in" }] });
-  expect(refused("b2", { action: "remove", ids: [1] })).toContain("only they remove it");
-  calls("b2", { action: "update", items: [{ id: 1, asks: [{ line: 1, text: "Something else.", why: "Easier." }], results: [{ line: 2, result: "done", proof: "It did." }] }] });
-  expect(texts("b2")).toEqual(["1 " + LINES[0], "2 " + LINES[1], "3 " + LINES[2]]);
-  expect(approved("b2")).toMatchObject({ at: spec.at, past: [] });
-});
-
-test("a spec taken off before the yes, or removed with its item by the user, comes back only as one that waits, and an old yes is not to it", () => {
-  calls("b3", { action: "add", items: [{ text: "Sign in", spec: { lines: LINES } }] });
-  const first = waits("b3");
-  calls("b3", { action: "update", items: [{ id: 1, spec: null }, { id: 1, spec: { lines: LINES } }] });
-  expect(waits("b3")).not.toBe(first);
-  expect(says("b3", first, true)).toBe("The spec changed since you read it: read it again.");
-  expect(says("b3", waits("b3"), true)).not.toBeString();
-
-  Todo.change("b3", asked({ action: "remove", ids: [1] }), "owner");
-  calls("b3", { action: "add", items: [{ text: "Sign in", spec: { lines: LINES } }] });
-  expect(item("b3", 2)).toMatchObject({ state: "waiting", spec: { $: "asked" } });
-  expect(says("b3", first, true, 1)).toBe("Item 1 has no spec any more.");
-});
-
-test("a yes is to what the user read: to a spec or a change its mon wrote anew meanwhile, or to another item's, it does nothing", () => {
-  calls("b4", { action: "add", items: [{ text: "Sign in", spec: { lines: LINES } }, { text: "Sign out", spec: { lines: LINES } }] });
-  const read = waits("b4");
-  calls("b4", { action: "update", items: [{ id: 1, spec: { lines: [...LINES, "It costs 5 euro."] } }] });
-  expect(says("b4", read, true)).toBe("The spec changed since you read it: read it again.");
-  expect(says("b4", waits("b4"), true, 2)).toBe("The spec changed since you read it: read it again.");
-  expect(waits("b4")).not.toBe(read);
-
-  says("b4", waits("b4"), true);
-  const ask = (text: string) => {
-    calls("b4", { action: "update", items: [{ id: 1, asks: [{ line: 1, text, why: "Clearer." }] }] });
-    return approved("b4").asks[0].id;
+test("an answer goes to the mon as the user's words, and one to an archived mon is refused with what to do", async () => {
+  const p = await new Program(folder()).start([mon("ann"), mon("bo", [], true)]);
+  const asked = async (who: string) => {
+    await p.call("list", { action: "add", items: [{ text: "Sign in", spec: { lines: ["Open works."] } }] }, { mon: who });
+    const spec = (await p.put(who))?.state?.items[0].spec as { id: string };
+    return p.call("answer", { item: 1, id: spec.id, yes: true }, { mon: who });
   };
-  const harmless = ask("Open fills the whole screen.");
-  expect(ask("Open fills the whole screen.")).toBe(harmless);
-  ask("Open does nothing.");
-  expect(says("b4", harmless, true)).toBe("This change isn't asked for any more.");
-  expect(texts("b4")[0]).toBe("1 " + LINES[0]);
+  expect(await asked("ann")).toEqual({ text: "", fail: false, say: "I approve the spec, go ahead: [Todo 1: Sign in](/m/ann/todo#1)" });
+  expect(await asked("bo")).toEqual({ text: "Bo is archived: restore it in Settings to answer it.", fail: true });
 });
 
-test("a yes to a spec does nothing once its mon wrote its item's text, note or files anew; its state, or the user's own edit, leaves the yes good", () => {
-  calls("b5", { action: "add", items: [{ text: "Sign in", note: "Free.", spec: { lines: LINES } }] });
-  for (const anew of [{ text: "Sign in and pay" }, { note: "It costs 5 euro." }]) {
-    const read = waits("b5");
-    calls("b5", { action: "update", items: [{ id: 1, ...anew }] });
-    expect(says("b5", read, true)).toBe("The spec changed since you read it: read it again.");
-  }
-  const read = waits("b5");
-  calls("b5", { action: "update", items: [{ id: 1, state: "doing", text: "Sign in and pay" }] });
-  Todo.change("b5", asked({ action: "update", items: [{ id: 1, text: "Pay" }] }), "owner");
-  expect(says("b5", read, true)).not.toBeString();
+test("the user's own edit changes an item's words, topic and state, and nothing else of it", async () => {
+  const p = await new Program(folder()).start([mon("ann")], [row("ann", ITEMS, 12)]);
+  expect((await p.call("change", { action: "update", items: [{ id: 2, text: "Sign in again", note: "", spec: null, files: null }] })).fail).toBe(false);
+  expect((await p.put("ann"))?.state?.items[0]).toEqual({ ...ITEMS[0], text: "Sign in again", state: "waiting", since: 40 });
 });
 
-test("a spec's lines lose what a reader can't see, and keep what joins an emoji", () => {
-  calls("b6", { action: "add", items: [{ text: "Sign in", spec: { lines: ["It is\u200b fr\u202eee\u2066.\u0000", "A family \u{1f468}\u200d\u{1f469} \u2764\ufe0f."] } }] });
-  expect(item("b6")?.spec?.lines.map((l) => l.text)).toEqual(["It is free.", "A family \u{1f468}\u200d\u{1f469} \u2764\ufe0f."]);
-});
-
-test("a change to a line holds the old wording till the yes, which keeps the version before and drops the line's result; a no keeps the line", () => {
-  setSystemTime(new Date("2026-03-01T10:00:00Z"));
-  agreed("c1");
-  calls("c1", { action: "update", items: [{ id: 1, results: [{ line: 1, result: "done", proof: "It did." }, { line: 2, result: "done", proof: "It did too." }], asks: [{ line: 1, text: "Open fills the window.", why: "Tablets." }, { line: 2, text: "Close closes.", why: "Shorter." }] }] });
-  expect(texts("c1")[0]).toBe("1 " + LINES[0]);
-  expect(item("c1")?.state).toBe("waiting");
-  const [one, two] = approved("c1").asks;
-
-  setSystemTime(new Date("2026-03-01T12:00:00Z"));
-  const yes = says("c1", one.id, true);
-  expect(typeof yes === "string" ? yes : yes.said).toBe("Yes, change line 1 of [Todo 1: Sign in on the phone](/m/c1/todo#1) to: Open fills the window.");
-  expect(item("c1")?.state).toBe("waiting");
-  const no = says("c1", two.id, false);
-  setSystemTime();
-  expect(typeof no === "string" ? no : no.said).toBe("No, keep line 2 as it is: [Todo 1: Sign in on the phone](/m/c1/todo#1)");
-  expect(item("c1")?.state).toBe("doing");
-  const now = approved("c1");
-  expect(now.lines.map((l) => [l.text, l.result?.is])).toEqual([["Open fills the window.", undefined], [LINES[1], "done"], [LINES[2], undefined]]);
-  expect(now).toMatchObject({ at: Date.parse("2026-03-01T10:00:00Z"), asks: [], past: [{ at: Date.parse("2026-03-01T12:00:00Z"), n: 1, was: LINES[0], now: "Open fills the window." }] });
-  expect(says("c1", one.id, true)).toBe("This change isn't asked for any more.");
-});
-
-test("a line is added and taken out only by a yes too, and no later line gets the number of one taken out", () => {
-  agreed("c2");
-  const yes = (asks: object[]) => {
-    calls("c2", { action: "update", items: [{ id: 1, asks }] });
-    const before = texts("c2");
-    const out = says("c2", approved("c2").asks[0].id, true);
-    return [before.length, typeof out === "string" ? out : out.said];
-  };
-  expect(yes([{ line: 3, text: null, why: "Not needed." }])).toEqual([3, "Yes, take line 3 out: [Todo 1: Sign in on the phone](/m/c2/todo#1)"]);
-  expect(yes([{ text: "Back closes it.", why: "Left out." }])).toEqual([2, "Yes, add line 4 to [Todo 1: Sign in on the phone](/m/c2/todo#1): Back closes it."]);
-  expect(texts("c2")).toEqual(["1 " + LINES[0], "2 " + LINES[1], "4 Back closes it."]);
-});
-
-test("a change asked for on an item that is done brings it back, waiting on the user", () => {
-  agreed("c3");
-  calls("c3", { action: "update", items: [{ id: 1, state: "done" }] });
-  calls("c3", { action: "update", items: [{ id: 1, asks: [{ line: 1, text: "Open works.", why: "Shorter." }] }] });
-  expect(item("c3")?.state).toBe("waiting");
-  Todo.change("c3", asked({ action: "update", items: [{ id: 1, state: "done" }] }), "owner");
-  expect(item("c3")?.state).toBe("done");
-});
-
-test("what a spec, a change, a result or a file lacks is said, and nothing changes", () => {
-  calls("e1", { action: "add", items: [{ text: "Sign in" }] });
-  const on = (what: object) => refused("e1", { action: "update", items: [{ id: 1, ...what }] });
-  expect(on({ spec: { lines: [] } })).toBe("A spec has 1 to 60 lines.");
-  expect(on({ spec: { lines: ["One.", " "] } })).toBe("A spec's line needs its text.");
-  expect(on({ spec: { lines: ["x".repeat(501)] } })).toBe("A spec's line has at most 500 characters.");
-  expect(on({ asks: [{ line: 1, text: "x", why: "y" }] })).toBe("This item has no spec: give it one with spec.");
-  expect(on({ files: [{ name: "a.md", url: "https://example.com/a.md" }] })).toBe("A file's url is its /media/ link in the media store: https://example.com/a.md isn't there.");
-  calls("e1", { action: "update", items: [{ id: 1, spec: { lines: LINES } }] });
-  expect(on({ results: [{ line: 1, result: "done", proof: "It did." }] })).toBe("This spec waits for the user's yes: until then change it with spec, and record results after it.");
-  says("e1", waits("e1"), true);
-  expect(on({ results: [{ line: 1, result: "done", proof: " " }] })).toBe("A result needs its proof in words, at most 1000 characters.");
-  expect(on({ results: [{ line: 9, result: "done", proof: "It did." }] })).toBe("The spec has no line 9.");
-  expect(on({ results: [{ line: 1, result: "done", proof: "It did.", picture: "/media/ki/0123456789abcdef.png" }] })).toBe("A result's picture is the /media/ link of an image in the media store.");
-  expect(on({ asks: [{ line: 1, why: "y" }] })).toBe("A change to a line needs its new text, or null to take the line out.");
-  expect(on({ asks: [{ line: 1, text: "x", why: "" }] })).toBe("A change to a line says why, in at most 500 characters.");
-  expect(on({ asks: [{ line: 1, text: LINES[0], why: "y" }] })).toBe("Line 1 already says that.");
-  expect(on({ asks: [1, 1].map((line) => ({ line, text: "x", why: "y" })) })).toBe("Line 1 is asked for twice.");
-  expect(on({ asks: ["y", "z"].map((why) => ({ text: "Back closes it.", why })) })).toBe("The same new line is asked for twice.");
-  expect(on({ asks: [1, 2, 3].map((line) => ({ line, text: null, why: "y" })) })).toBe("A spec keeps at least one line.");
-});
-
-const STORED = z.array(z.object({ items: Disk.json(z.array(z.object({ state: z.string(), since: z.number().optional() }))) }));
-
-test("a list with specs keeps each item in a state the version before specs knows, so that one still reads it", () => {
-  calls("u1", { action: "add", items: [{ text: "Sign in", spec: { lines: LINES } }, { text: "Sign out", state: "doing", spec: { lines: LINES } }, { text: "Rest", state: "waiting" }] });
-  const [{ items }] = STORED.parse(Disk.open().query("select items from todos where whose = 'u1'").all());
-  expect(items.map((i) => [i.state, typeof i.since])).toEqual([["open", "undefined"], ["doing", "undefined"], ["waiting", "number"]]);
+test("a list too heavy to send whole leaves out what the heaviest items hold, which the page then asks for", async () => {
+  const p = await new Program(folder()).start([mon("ann")]);
+  const lines = Array.from({ length: 60 }, (_, k) => k + " " + "語".repeat(490));
+  await p.call("list", { action: "add", items: [{ text: "Light", note: "Kept." }, ...[1, 2, 3].map((k) => ({ text: "Heavy " + k, spec: { lines } }))] });
+  const items = (await p.put("ann"))?.state?.items ?? [];
+  expect(items[0]).toMatchObject({ text: "Light", note: "Kept." });
+  const left = items.filter((i) => i.less !== undefined);
+  expect(left[0]).toMatchObject({ state: "waiting", less: { stand: { says: "60 lines", asks: "line" } } });
+  expect(new TextEncoder().encode(JSON.stringify(items)).length).toBeLessThan(256 * 2 ** 10);
+  expect(JSON.parse((await p.call("whole", { id: left[0].id })).text)).toMatchObject({ spec: { $: "asked", lines: lines.map((text, k) => ({ n: k + 1, text })) } });
 });

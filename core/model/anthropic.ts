@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { Ask, Block, Emit, Entry, Img, Item, Step, Spec, Use, VendorApi } from "../../protocol/model.ts";
+import type { Ask, Block, Emit, Entry, Img, Item, Step, ToolShape, Use, VendorApi } from "../../protocol/model.ts";
 import * as config from "../config/config.ts";
 import { get, parse, text_of } from "../../lib/json.ts";
 import type { Model } from "../../lib/pick.ts";
@@ -132,7 +132,7 @@ export namespace Anthropic {
     return out;
   }
 
-  function body(ask: Ask, items: Item[], tools: Spec[], max: number): unknown {
+  function body(ask: Ask, items: Item[], tools: ToolShape[], max: number): unknown {
     const defs: object[] = tools.map((t) => ({ name: t.name, description: t.info, input_schema: t.schema, eager_input_streaming: true }));
     if (ask.searches > 0) {
       // (pages read, not asked for: a call pause_turn left open needs its tool)

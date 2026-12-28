@@ -12,7 +12,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { z } from "zod";
-import type { Ask, Event, Item, Out, Spec, Step, Use, VendorApi } from "../../protocol/model.ts";
+import type { Ask, Event, Item, Out, ToolShape, Step, Use, VendorApi } from "../../protocol/model.ts";
 import { Api } from "./api.ts";
 import type { Vendor } from "../../lib/pick.ts";
 import * as config from "../config/config.ts";
@@ -184,7 +184,7 @@ export namespace Loop {
   }
 
   // a tool call run by the holder (Api.use)
-  async function called(io: Io, tools: Spec[], use: Use): Promise<Out> {
+  async function called(io: Io, tools: ToolShape[], use: Use): Promise<Out> {
     if (!tools.some((t) => t.name === use.name)) {
       return { text: "No tool " + use.name + ".", fail: true };
     }

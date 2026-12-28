@@ -1,6 +1,7 @@
 import { md_flat } from "./md.ts";
 
-export type Ref = { id: number; label: string } | { to: string; label: string };
+// name: what the page it leads to calls it, such as "Bird 2"
+export type Ref = { to: string; label: string; name?: string };
 
 const LABEL = 60;
 
@@ -9,6 +10,6 @@ export function ref_label(text: string): string {
   return plain.length > LABEL ? plain.slice(0, LABEL - 1).trimEnd() + "…" : plain;
 }
 
-export function ref_md(mon: string, r: Ref): string {
-  return "to" in r ? "[" + (r.label === "" ? r.to : r.label) + "](" + r.to + ")" : "[Todo " + r.id + (r.label === "" ? "" : ": " + r.label) + "](/m/" + mon + "/todo#" + r.id + ")";
+export function ref_md({ to, label, name }: Ref): string {
+  return "[" + ([name, label].filter((part) => part !== undefined && part !== "").join(": ") || to) + "](" + to + ")";
 }

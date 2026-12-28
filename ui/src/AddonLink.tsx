@@ -1,5 +1,6 @@
 import { PuzzlePieceIcon } from "@phosphor-icons/react";
 import { Link, useRouter, type LinkComponentProps } from "@tanstack/react-router";
+import { cn } from "cn";
 import { useEffect, type ReactNode } from "react";
 import { MON_ID } from "../../lib/ids.ts";
 import type { Piece } from "../../protocol/addon.ts";
@@ -18,6 +19,14 @@ function useAt(to: string): At | null {
   return at === null ? null : { piece: at.piece, mon, path: at.rest + more };
 }
 
+export function AddonIcon({ icon, bold = false, className }: { icon: string | undefined; bold?: boolean; className?: string }): ReactNode {
+  return icon === undefined ? <PuzzlePieceIcon weight={bold ? "bold" : "regular"} className={className} /> : <svg viewBox="0 0 256 256" fill="currentColor" aria-hidden className={cn("size-4", className)} {...(bold ? { stroke: "currentColor", strokeWidth: 8 } : {})}><path d={icon} /></svg>;
+}
+
+export function LinkIcon({ to, className }: { to: string; className?: string }): ReactNode {
+  return <AddonIcon icon={useAt(to)?.piece.icon} className={className} />;
+}
+
 export function To({ to, ...props }: { to: string } & Omit<LinkComponentProps, "to" | "search" | "hash">): ReactNode {
   const { pathname, search, hash } = new URL(to, location.origin);
   const router = useRouter();
@@ -25,7 +34,8 @@ export function To({ to, ...props }: { to: string } & Omit<LinkComponentProps, "
 }
 
 export function AddonLink({ to, away, children }: { to: string; away: ReactNode; children: ReactNode }): ReactNode {
-  return useAt(to) === null ? away : <Badge variant="secondary" className="h-auto max-w-full shrink py-1 align-middle no-underline" render={<To to={to} />}><PuzzlePieceIcon className="shrink-0" /><span className="truncate">{children}</span></Badge>;
+  const at = useAt(to);
+  return at === null ? away : <Badge variant="secondary" className="h-auto max-w-full shrink py-1 align-middle no-underline" render={<To to={to} />}><AddonIcon icon={at.piece.icon} className="shrink-0" /><span className="truncate">{children}</span></Badge>;
 }
 
 export function LinkCard({ to, children }: { to: string; children: ReactNode }): ReactNode {

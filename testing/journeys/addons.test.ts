@@ -8,6 +8,7 @@ import { commit, example, kept, pids } from "../addons.ts";
 import { click_after, double_press_lasts, drawn_late, intro_stays, message_stays, press_once_gone, rests, type Spot } from "../press.ts";
 import { chat, fake, Monland, ROOT, said, tag, until } from "../rig.ts";
 import { off_end, path_of } from "../scroll.ts";
+import { app_call } from "../todo.ts";
 
 let browser: Browser;
 
@@ -670,7 +671,7 @@ test.concurrent("the tap that skips the first visit's intro gives no yes to the 
 
 test.concurrent("a second press on Save in the todo page's editor, one as it goes once a slow save is done, or one just after it has gone gives no yes to the question under it", async () => {
   const { k, page, press, answers, last, yes_counts } = await four_asked(390);
-  await k.api("POST", "/api/mons/" + k.mon + "/todo", { action: "add", items: [{ text: "Buy milk" }] });
+  await app_call(k, "change", { action: "add", items: [{ text: "Buy milk" }] });
   await page.goto(k.url + "/m/" + k.mon + "/todo");
   const save = page.getByRole("button", { name: "Save" });
   const save_over_yes = async () => {
@@ -692,7 +693,7 @@ test.concurrent("a second press on Save in the todo page's editor, one as it goe
   await awake(last);
   expect(answers.sent).toBe(0);
 
-  await page.route("**/api/mons/*/todo", async (route) => {
+  await page.route("**/api/addons/todo/call", async (route) => {
     await Bun.sleep(1000);
     await route.continue();
   });

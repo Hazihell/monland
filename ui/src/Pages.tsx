@@ -21,7 +21,7 @@ import { Minis, type Mini } from "./Minis.tsx";
 import { Commands } from "./Running.tsx";
 import { useComputer } from "./running.ts";
 import { submon_seed } from "./Submons.tsx";
-import { Context, Heading, Todos, useContext, useGoing } from "./Panel.tsx";
+import { Context, Heading, useContext, useGoing } from "./Panel.tsx";
 
 // what makes a count's badge, keyed by the count, pop in once it changed in
 // sight: not as a page first draws it, nor as the same badge starts counting
@@ -146,21 +146,6 @@ export function Running({ mon }: { mon: string }): ReactNode {
         </>
       )}
     />
-  );
-}
-
-export function Todo({ mon }: { mon: string }): ReactNode {
-  const name = useMonland((s) => s.team.find((m) => m.id === mon)?.name ?? "");
-  useHold(mon);
-  return (
-    <section className="page">
-      <header className="head">
-        <Back to={"/m/" + mon} label="Back to the chat" />
-        <h1>Todo</h1>
-      </header>
-      {name === "" ? null : <Lede>{name} keeps its plan here, and what you leave for later.</Lede>}
-      <div className="scroll"><Todos mon={mon} /></div>
-    </section>
   );
 }
 

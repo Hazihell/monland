@@ -13,6 +13,7 @@ import { Hold } from "../core/holders/holders.ts";
 import { delivery_text } from "../lib/delivery.ts";
 import { RECORD } from "../protocol/command.ts";
 import { VERSION } from "../protocol/hold.ts";
+import type { Put } from "../protocol/addon.ts";
 import type { MonRow, State, SubmonRow } from "../protocol/app.ts";
 import { get } from "../lib/json.ts";
 import { sweep } from "../lib/proc.ts";
@@ -59,7 +60,7 @@ type Page = {
   status: string; limited: string | null; until: number | null; worktree: string; archived: boolean; timers: Array<{ id: string; at: string }>;
   task: string; model: string; effort: string; meter: { tokens: number; window: number } | null;
   runs: Array<{ n: number; message: string; status: string; attempts: number; why: string; result: string }>;
-  messages: Array<{ id: string; heard: number }>; todo: Array<{ id: number; text: string; state: string; topic: string | null }>; log: Told[];
+  messages: Array<{ id: string; heard: number }>; puts: Put[]; log: Told[];
 };
 
 export async function until<T>(what: string, f: () => T | null | undefined | false | Promise<T | null | undefined | false>, ms = 20000): Promise<T> {

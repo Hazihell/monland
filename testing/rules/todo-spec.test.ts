@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
-import { Diff } from "../../lib/diff.ts";
-import { spec_versions } from "../../lib/spec.ts";
+import { spec_versions } from "../../addons/todo/item.ts";
+import { words } from "../../addons/todo/words.ts";
 
 test("each yes leaves the version before it as it was, with its dates and what changed, newest first", () => {
   const spec = {
@@ -17,12 +17,12 @@ test("each yes leaves the version before it as it was, with its dates and what c
 });
 
 test("the new words of a line are marked, and the ones it lost, not the spaces around them", () => {
-  const { was, now } = Diff.words("Text goes only into the field the user tapped, also when switching fields.", "Text goes only into the field the user tapped or the page moved the cursor to, also when switching fields.");
-  expect(was).toEqual([{ text: "Text goes only into the field the user tapped, also when switching fields.", own: false }]);
+  const { was, now } = words("Text goes only into the field the user tapped, also when switching fields.", "Text goes only into the field the user tapped or the page moved the cursor to, also when switching fields.");
+  expect(was).toEqual([{ text: "Text goes only into the field the user tapped, also when switching fields.", differs: false }]);
   expect(now).toEqual([
-    { text: "Text goes only into the field the user tapped ", own: false },
-    { text: "or the page moved the cursor to", own: true },
-    { text: ", also when switching fields.", own: false },
+    { text: "Text goes only into the field the user tapped ", differs: false },
+    { text: "or the page moved the cursor to", differs: true },
+    { text: ", also when switching fields.", differs: false },
   ]);
-  expect(Diff.words("It never opens by itself.", "It opens by itself.").was).toEqual([{ text: "It ", own: false }, { text: "never", own: true }, { text: " opens by itself.", own: false }]);
+  expect(words("It never opens by itself.", "It opens by itself.").was).toEqual([{ text: "It ", differs: false }, { text: "never", differs: true }, { text: " opens by itself.", differs: false }]);
 });
