@@ -3119,6 +3119,7 @@ for (const [when, does, holds] of [
 test.concurrent("the letters the user types in a frame of no origin go nowhere else, and the card says so, though another such frame takes the focus", async () => {
   await using page = await typing_beside("globalThis.loaded ??= (['one', 'two'].forEach((id) => { const f = document.createElement('iframe'); f.id = id; f.src = 'data:text/html,<input id=x aria-label=' + id + '><script>onmessage=()=>x.focus()<\\/script>'; f.onload = () => loaded++; document.body.append(f); }), 0); loaded === 2");
   page.taps("one");
+  await until("the tap done", () => page.b.live().run === "tapped");
   await page.has_focus("#one");
   await page.in_page("/pays", "frames[2].postMessage(1, '*')");
   await page.has_focus("#two");
@@ -3240,6 +3241,7 @@ const CLOSED = MADE("made.attachShadow({ mode: 'closed' })");
 const OPEN = MADE("made");
 const FIELD = "<input style=width:100%;height:100px>";
 const BOXED = "<div style=height:100px;padding-top:60px><input style=width:100%;height:30px></div>";
+const LOCKS = (field: string) => field + ".onfocus = () => { " + field + ".readOnly = false; }; " + field + ".onblur = () => { " + field + ".readOnly = true; }";
 const HAIR_THIN = "<input id=thin aria-hidden=true style=position:absolute;height:1px;padding:0;border:0;margin:0;opacity:0>";
 
 for (const ms of [0, 5, 10, 20, 50, 100]) {
@@ -3277,6 +3279,10 @@ for (const [what, y, first] of [
   ["a field that can be written in only once it has the focus", 0.95, CLOSED("<input readonly style=width:100%;height:100px>", "root.firstChild.onfocus = () => { root.firstChild.readOnly = false; " + TO_FRAME_ITSELF + "; }")],
   ["the box around a field, which gives the focus on at once", 0.87, OPEN(BOXED, "root.querySelector('input').onfocus = () => " + TO_FRAME_ITSELF + "; root.firstChild.onclick = () => root.querySelector('input').focus()")],
   ["the box around a closed component's field, which goes away", 0.87, CLOSED(BOXED, "root.firstChild.onclick = () => { root.querySelector('input').focus(); root.innerHTML = 'Wait'; " + TO_FRAME + "; }")],
+  ["a password field that can be written in only while it has the focus", 0.95, OPEN("<input type=password readonly style=width:100%;height:100px>", LOCKS("root.firstChild") + "; made.onclick = () => " + TO_FRAME)],
+  ["the box around a closed component's field that can be written in only while it has the focus", 0.87, CLOSED("<div style=height:100px;padding-top:60px><input readonly style=width:100%;height:30px></div>", LOCKS("root.querySelector('input')") + "; root.firstChild.onclick = () => { root.querySelector('input').focus(); " + TO_FRAME + "; }")],
+  ["the box around a field that is hair-thin until it has the focus", 0.95, OPEN("<div style=height:100px>Find<input style=width:0;padding:0;border:0></div>", "field = root.querySelector('input'); field.onfocus = () => (field.style.width = '200px'); field.onblur = () => (field.style.width = 0); made.onclick = () => { field.focus(); " + TO_FRAME + "; }")],
+  ["a box that gives the focus to another closed component's field and hides it", 0.95, OPEN("<my-field></my-field>", "field = root.firstChild.attachShadow({ mode: 'closed' }); field.innerHTML = '<input readonly>'; made.onclick = () => { field.firstChild.focus(); field.firstChild.style.display = 'none'; " + TO_FRAME + "; }")],
   ["a drawn text box", 0.95, OPEN("<div role=textbox tabindex=0 style=height:100px>Write</div>", "made.onclick = () => " + TO_FRAME)],
 ] as const) {
   test.concurrent("the letters the user types go nowhere, and the card says so, as another site's frame takes the focus after a tap on " + what, async () => {
@@ -3296,6 +3302,8 @@ for (const [what, first] of [
   ["a read-only field", OPEN("<input readonly value=Bank style=width:100%;height:100px>", "made.onclick = () => " + TO_FRAME)],
   ["a part of a rich text that is not for words", OPEN("<div contenteditable><div contenteditable=false style=height:100px>Pay</div></div>", "made.onclick = () => " + TO_FRAME)],
   ["a choice beside a field in a closed component", CLOSED("<input style=height:20px><div role=radio tabindex=0 style=height:80px>Card</div>", "made.onclick = () => " + TO_FRAME)],
+  ["a box beside a field that the page tells of a focus it never got", CLOSED("<input style=height:20px><div style=height:80px>Pay</div>", "made.onclick = () => { root.firstChild.dispatchEvent(new Event('focus')); " + TO_FRAME + "; }")],
+  ["a box that hands it on by another closed component's hair-thin field", OPEN("<my-field>Pay</my-field>", "field = root.firstChild.attachShadow({ mode: 'closed' }); field.innerHTML = '<input style=height:1px;padding:0;border:0>'; made.onclick = () => { field.firstChild.focus(); " + TO_FRAME + "; }")],
   ["a component that takes the focus itself", OPEN("Pay", "made.tabIndex = 0; made.onclick = () => " + TO_FRAME)],
   ["a box that first opens a closed dialog without a field", OPEN("Pay", "shop = document.body.appendChild(document.createElement('my-dialog')); root = shop.attachShadow({ mode: 'closed' }); root.innerHTML = '<button>Close</button>'; made.onclick = () => { root.firstChild.focus(); setTimeout(() => " + TO_FRAME + ", 30); }")],
   ["a closed component without a field that takes the focus itself", CLOSED("<div style=height:100px>Pay</div>", "made.tabIndex = 0; made.onclick = () => " + TO_FRAME)],
@@ -3321,6 +3329,19 @@ test.concurrent("the keys the user presses reach another site's page that has no
   await until("a picture of it", () => page.b.n() > n);
   page.types("23");
   await until("the letters in the field", async () => (await page.holds()).card === "23");
+}, 40000);
+
+test.concurrent("the keys the user presses in another site's page that has no field go nowhere else, and the card says so, though a third site's frame takes the focus", async () => {
+  await using page = await typing_beside("globalThis.play ??= (() => { const made = document.body.appendChild(document.createElement('button')); made.style = 'position:fixed;left:0;bottom:0;margin:0;width:100%;height:100px'; made.onclick = () => " + TO_FRAME_ITSELF + "; const third = document.body.appendChild(document.createElement('iframe')); third.id = 'third'; third.onload = () => (made.up = true); third.src = 'data:text/html,<script>onkeydown=()=>parent.postMessage(1,\"*\")</script>'; made.keys = 0; onmessage = () => made.keys++; return made; })(); play.up === true");
+  page.b.input({ $: "tap", x: 0.5, y: 0.95, run: "tapped" });
+  await page.has_focus("iframe");
+  page.types("4");
+  await until("the key in the frame", async () => String(await page.in_page("/hears", "heard")).includes("4"));
+  await page.in_page("/pays", "document.querySelector('#third').focus()");
+  await page.has_focus("#third");
+  page.types("123");
+  await page.b.says_nowhere();
+  expect(await page.in_page("/pays", "play.keys")).toBe(0);
 }, 40000);
 
 test.concurrent("the letters the user types in a closed component's field go nowhere else, and the card says so, though a frame in the same component takes the focus", async () => {

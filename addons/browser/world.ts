@@ -218,7 +218,7 @@ function injected(put_in: typeof put): World {
   let focused_at = came_at;
   let focused: Element | null = null;
   let passed_field = false;
-  let passed = new Set<Element>();
+  let [came, passed] = [new Set<Element>(), new Set<Element>()];
 
   let still_caret: { on: Document; sheet: CSSStyleSheet } | null = null;
 
@@ -359,8 +359,12 @@ function injected(put_in: typeof put): World {
   const may_hide_root = (el: Element): boolean => el.shadowRoot === null && (is_component(el) || el.matches("article,aside,blockquote,body,div,footer,h1,h2,h3,h4,h5,h6,header,main,nav,p,section,span"));
   const listened_in = new WeakSet<Element>();
   const passes = (event: Event): void => {
-    const el = event.currentTarget === window ? active() : event.composedPath()[0];
-    if (event.target instanceof Element && el instanceof Element && !listened_in.has(el) && is_tappable(el)) {
+    const el = event.composedPath()[0];
+    if (!event.isTrusted || !(el instanceof Element) || listened_in.has(el)) {
+      return;
+    }
+    event.type !== "blur" && came.add(el);
+    if (came.has(el) && is_tappable(el)) {
       passed_field ||= is_for_words(el);
       passed.add(el);
     }
@@ -914,12 +918,15 @@ function injected(put_in: typeof put): World {
     },
 
     tapped_on: (node) => {
-      [passed_field, passed] = [false, new Set()];
-      // by the time of a focusin the page may have moved the focus on
-      addEventListener("focus", passes, true);
-      for (let root = node.getRootNode(); root instanceof ShadowRoot; root = root.host.getRootNode()) {
-        listened_in.add(root.host);
-        root.addEventListener("focus", passes, true);
+      [passed_field, came, passed] = [false, new Set(), new Set()];
+      // by the time of a focusin the page may have moved the focus on, and it may let a
+      // field be written in only while it has the focus
+      for (const kind of ["focus", "focusin", "blur"]) {
+        addEventListener(kind, passes, true);
+        for (let root = node.getRootNode(); root instanceof ShadowRoot; root = root.host.getRootNode()) {
+          listened_in.add(root.host);
+          root.addEventListener(kind, passes, true);
+        }
       }
       return kind_at(node instanceof Element ? node : node.parentElement);
     },
@@ -928,7 +935,7 @@ function injected(put_in: typeof put): World {
 
     passed: (k) => [...passed].filter(may_hide_root)[k],
 
-    holds_field: (root) => all("*", root).some((el) => is_for_words(el) && is_tappable(el)),
+    holds_field: (root) => all("*", root).some((el) => (is_written_in(el) || is_for_words(el)) && (is_tappable(el) || el.getClientRects().length === 0)),
 
     aim: (key) => {
       const el = field_of(key);
