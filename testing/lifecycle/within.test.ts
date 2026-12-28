@@ -1,7 +1,7 @@
 import { afterAll, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import type { CommandPage, RunningPage } from "../../protocol/command.ts";
+import { END, RECORD, type CommandPage, type RunningPage } from "../../protocol/command.ts";
 import { down, fake, gate, last_before_submon_commands, Monland, procs, repo, ROOT, tag, until, waiting, type Submon } from "../rig.ts";
 
 afterAll(down);
@@ -203,11 +203,15 @@ test.concurrent("a quick command is only in its chat; two at once each keep thei
   const wait = "until [ -f " + t + " ]; do sleep 0.05; done";
   await fake.next(t + ": work", { what: "tool", calls: [["Bash", { command: "echo quick", description: "Quick " + t }], ["Bash", { command: wait + " # short", description: "Short " + t }], ["Bash", { command: wait + " # short, and more", description: "Long " + t }]] });
   const s = await k.work("submon", "worker-" + t, t + ": work", repo());
-  // Claude Code runs the calls it can't tell to only read one after another
   await row(k, "Short " + t);
   s.open(t);
   await s.status("done");
-  expect(kept(k)).toHaveLength(1);
+  const took = kept(k).map((dir): [string | undefined, number] => {
+    const { since, at } = END.parse(JSON.parse(read(path.join(dir, "end.json"))));
+    return [RECORD.parse(JSON.parse(read(path.join(dir, "command.json")))).name, at - since];
+  });
+  expect(took.map(([name]) => name)).toContain("Short " + t);
+  expect(took.filter(([, ms]) => ms < 2000)).toEqual([]);
   expect(read(seen)).toMatch(/"hook_event_name":"PreToolUse"[^\n]*\n\n?$/);
 }, 60e3);
 
