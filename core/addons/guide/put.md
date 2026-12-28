@@ -58,6 +58,6 @@ Its `addon.json` has the tool `log`, and an `app` with the places `page` and `ca
   - needs: what is asked of the user, as a line that stands out: "Waiting for your yes".
   - path: a path of your page. It gives the wait an Open button and Add to chat.
   - options: up to 4 answers; each goes to the chat box with the link, so they need a path.
-  - done: an app call of yours, for a Done button. It gets `{ key }`, and counts as the user's press. It runs only for the very words and note the user saw, so not once you put others. Put the waits again without it: the page shows it crossed out until the user leaves. Else it stays, to be pressed again. Leave it out for what should be read on your page first.
+  - done: an app call of yours, for a Done button. It gets `{ key }`, and counts as the user's press. It runs only for the words and the note the page has as it is pressed, so not once you put others. Put the waits again without it: the page shows it crossed out until the user leaves. Else it stays, to be pressed again. Leave it out for what should be read on your page first.
 
 `mons` is each mon, as `{ id, name, archived, submons: [{ id, name, runs }] }`, the submons archived left out. `start`'s `mons` runs once at the start, and each time a mon or a submon comes, goes, gets another name, or starts or ends its work; of two changes within a moment only the last is told. Drop what you keep for one that is gone from it.

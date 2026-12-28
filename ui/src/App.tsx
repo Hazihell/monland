@@ -54,8 +54,12 @@ function Wait(): ReactNode {
   return <div className="relative flex-1"><Spinner className="absolute inset-x-0 top-[calc(var(--head-top)+6.75rem)] mx-auto text-muted-foreground" /></div>;
 }
 
-function Note(): null {
+function Note(): ReactNode {
   const banner = useMonland((s) => s.banner);
+  const [low, setLow] = useState(false);
+  if (banner !== null && banner.low !== low) {
+    setLow(banner.low);
+  }
   useEffect(() => {
     if (banner === null) {
       toast.close("note");
@@ -64,7 +68,7 @@ function Note(): null {
     const stale = banner.$ === "stale";
     toast.add({ id: "note", title: <span className="font-sans wrap-anywhere">{banner.text}</span>, timeout: stale ? 0 : NOTE, actionProps: stale ? { children: "Reload", onClick: () => location.reload() } : undefined, onClose: noted, onRemove: faded });
   }, [banner]);
-  return null;
+  return <Toaster className={cn("inset-x-5.5 max-w-(--line) *:data-[slot=toast]:inset-x-0 *:data-[slot=toast]:mx-auto *:data-[slot=toast]:w-fit *:data-[slot=toast]:max-w-full **:data-[slot=toast-content]:py-2 **:data-[slot=toast-content]:pe-2 md:inset-x-8 md:in-[:has(.split:not(.tucked))]:left-[calc(var(--list)+2rem)] md:in-[:has(.paned)]:right-96", low ? "top-auto bottom-6 *:data-[slot=toast]:top-auto *:data-[slot=toast]:bottom-0" : "top-[calc(var(--head-top)+5.625rem)]")} />;
 }
 
 // the first open of this browser: what Monland is, in two scenes, gone at a tap
@@ -204,7 +208,6 @@ function Shell(): ReactNode {
         <Viewer />
         <Intro />
       </div>
-      <Toaster className="inset-x-5.5 top-[calc(var(--head-top)+5.625rem)] max-w-(--line) *:data-[slot=toast]:inset-x-0 *:data-[slot=toast]:mx-auto *:data-[slot=toast]:w-fit *:data-[slot=toast]:max-w-full **:data-[slot=toast-content]:py-2 **:data-[slot=toast-content]:pe-2 md:inset-x-8 md:in-[:has(.split:not(.tucked))]:left-[calc(var(--list)+2rem)] md:in-[:has(.paned)]:right-96" />
       <Note />
     </TooltipProvider>
   );

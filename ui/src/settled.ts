@@ -143,14 +143,10 @@ function doubles(p: Press, ev: Pressing): boolean {
   return p.on !== pressed_on(ev.target) && ev.timeStamp - p.at < DOUBLE_CLICK && (p.place === null || place === null || Math.hypot(p.place.x - place.x, p.place.y - place.y) <= DOUBLE_PLACE);
 }
 
-export function uncovered(ev: Pick<Event, "timeStamp">): boolean {
-  return ev.timeStamp - uncovered_at >= DOUBLE_CLICK;
-}
-
 // for what answers or sends something: false also for a press meant for what
 // has just gone from over the app
 export function counts(ev: Pressing): boolean {
-  return uncovered(ev) && !presses.some((p) => doubles(p, ev));
+  return ev.timeStamp - uncovered_at >= DOUBLE_CLICK && !presses.some((p) => doubles(p, ev));
 }
 
 // for what only opens something, which the user may close and open again at once,

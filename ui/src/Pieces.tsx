@@ -20,7 +20,7 @@ import { Blocks, PROSE } from "./Markdown.tsx";
 import { note, useMonland } from "./monland.ts";
 import { useHold } from "./Pages.tsx";
 import { Heading } from "./Panel.tsx";
-import { answered_unless_early, own, press_taken } from "./press.ts";
+import { meant, own, press_taken } from "./press.ts";
 import { ref_add } from "./refs.ts";
 import { Words } from "./Waiting.tsx";
 
@@ -135,7 +135,7 @@ export function Drawn({ piece, place, mon, path = "", submon, className, wait = 
   const at = piece.src.replace(/\/piece\/.*/, "");
   const { addon } = piece;
   const page = base_of(piece, mon);
-  const presses = piece.press.join(" ");
+  const presses = (piece.press ?? []).join(" ");
   const base = place === "settings" ? "/settings/addon/" + addon : page;
   const led = submon?.id;
   const router = useRouter();
@@ -147,16 +147,15 @@ export function Drawn({ piece, place, mon, path = "", submon, className, wait = 
   }, go: (to, how = {}) => void router.navigate({ href: base + checked(to), replace: how.replace === true }), add: ({ path: to, label, answer }) => {
     ref_add(mon, { to: page + checked(to), text: label }, answer);
     void router.navigate({ to: "/m/$mon", params: { mon }, search: needs_of });
-  }, call: async (what, input = {}) => {
+  }, call: async (what: unknown, input = {}) => {
+    const called = String(what);
     const press = press_taken(addon);
-    const answered = press === null || !presses.split(" ").includes(what) ? () => {} : answered_unless_early(press, JSON.stringify([what, input]));
-    if (answered === null) {
-      note(EARLY);
+    if (press !== null && presses.split(" ").includes(called) && !meant(press, JSON.stringify([called, input]))) {
+      note(EARLY, press.high);
       throw new Error(EARLY);
     }
     const [, , kind, id] = at.split("/");
-    const got = await api(kind === "previews" ? "/api/previews/:id/call" : "/api/addons/:id/call", { id, init: posting({ mon, name: what, input, submon: led, pressed: press !== null }) });
-    answered();
+    const got = await api(kind === "previews" ? "/api/previews/:id/call" : "/api/addons/:id/call", { id, init: posting({ mon, name: called, input, submon: led, pressed: press !== null }) });
     if (!got.ok) {
       throw new Error(failure(got));
     }

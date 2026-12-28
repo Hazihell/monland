@@ -339,6 +339,12 @@ test.concurrent("with the server away the app still opens an addon's page, as it
   await page.goto(k.url + "/m/" + k.mon + "/addon/lake");
   await page.getByRole("heading", { name: "Example" }).waitFor();
   await water.waitFor();
+
+  // the copy an older Monland kept says nothing of calls for a press
+  await page.addInitScript(() => localStorage.setItem("monland.team", (localStorage.getItem("monland.team") ?? "").replaceAll(/,"press":\[[^\]]*\]/g, "")));
+  await page.reload();
+  await page.getByRole("heading", { name: "Example" }).waitFor();
+  await water.waitFor();
 });
 
 test.concurrent("with the server away an addon turned off while another mon was open has no row under the mon last seen with it", async () => {

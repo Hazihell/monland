@@ -195,7 +195,7 @@ test.concurrent.each(SCREENS)("on %s what an addon puts for the user stands in W
   await until("awake for its new words", () => eagle.getByRole("button", { name: "Done" }).isEnabled());
 
   await eagle.getByRole("link", { name: "Open" }).click();
-  await page.waitForURL("**/m/" + k.mon + "/sightings/2");
+  await page.getByText("eagle, new").waitFor();
   await page.goBack();
   await eagle.waitFor();
   expect(await heron.count()).toBe(0);

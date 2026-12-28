@@ -21,6 +21,7 @@ const EARLY = "What you pressed had only just come there or changed, so nothing 
 const MAIN = `
 const send = (m) => process.stdout.write(JSON.stringify(m) + "\\n");
 let left = [];
+let slow = () => {};
 for await (const line of console) {
   const m = JSON.parse(line);
   if (m.$ === "hello") send({ $: "ready" });
@@ -29,11 +30,45 @@ for await (const line of console) {
   else if (m.$ === "call") {
     left = m.tool === "ask" ? m.input.left : left.filter((x) => x !== m.input.what || x.startsWith("Stay"));
     send({ $: "put", id: "p", mon: m.mon, state: left });
-    send({ $: "result", id: m.id, out: { text: "ok", fail: false, ...(m.tool === "ask" ? {} : { say: "Approved " + m.input.what }) } });
+    const answer = () => send({ $: "result", id: m.id, out: { text: "ok", fail: false, ...(m.tool === "ask" ? {} : { say: "Approved " + m.input.what }) } });
+    if (m.input.what === "Slow") slow = answer;
+    else { answer(); slow(); }
   }
 }`;
 
 const PAGE = `import { useEffect, useState } from "react";
+class Shadowed extends HTMLElement {
+  connectedCallback() {
+    this.attachShadow({ mode: "open" }).innerHTML = "<button>Approve</button>";
+  }
+}
+customElements.get("x-shadowed") ?? customElements.define("x-shadowed", Shadowed);
+const GONE = <div style={{ height: 2000 }} />;
+function Shape({ of, all, approve, call }) {
+  const [n, setN] = useState(0);
+  useEffect(() => {
+    const ticks = of === "clock" ? setInterval(() => setN((n) => n + 1), 50) : 0;
+    return () => clearInterval(ticks);
+  }, []);
+  const [one] = all;
+  const ok = () => approve(one);
+  const form = (its) => <form onSubmit={(ev) => { ev.preventDefault(); ok(); }}>{one} <input aria-label="Field" onChange={() => setN(1)} /><p style={{ height: 40 * n }} />{its}</form>;
+  switch (of) {
+    case "one": return <div key={one}><p>{one}</p><div><button onClick={ok}>Approve</button></div></div>;
+    case "same": return <div><p>{one}</p><div><button onClick={ok}>Approve</button> <button>Not now</button></div></div>;
+    case "words": return <button style={{ width: 250 }} onClick={ok}>Approve {one}</button>;
+    case "submit": return <input key={one} type="submit" value={"Approve " + one} style={{ width: 250 }} onClick={ok} />;
+    case "clock": return <p>{one}, asked {n} s ago <button onClick={ok}>Approve {n}</button></p>;
+    case "below": return form(<>{GONE}<button>Approve</button></>);
+    case "hidden": return form(<button style={{ display: "none" }}>Approve</button>);
+    case "contents": return all.map((x) => <label key={x} style={{ display: "contents" }}><input type="checkbox" onChange={() => approve(x)} /><b style={{ display: "block", height: 60 }}>{x}</b></label>);
+    case "shadow": return <div onClick={ok}>{one} <x-shadowed /></div>;
+    case "hover": return <div className="group" style={{ height: 60 }}>{one} <button className="hidden group-hover:block" onClick={ok}>Approve</button></div>;
+    case "half": return <div style={{ position: "relative", height: 40 }}>{one}<button style={{ position: "absolute", inset: 0 }} onClick={ok}>Approve</button>{n === 0 ? <div style={{ position: "absolute", inset: "0 55% 0 0", zIndex: 1, background: "gray" }} aria-label="Cover" onClick={() => setN(1)} /> : null}</div>;
+    case "next": return <><button onClick={() => { setN(n + 1); approve(["Slow", "Quick"][n]); }}>Approve</button></>;
+    case "object": return <button onClick={() => void call(new String("ok"), { what: one }).catch(() => {})}>Approve {one}</button>;
+  }
+}
 export function Page({ monland, state, path }) {
   const [n, setN] = useState(0);
   const [open, setOpen] = useState(true);
@@ -46,6 +81,7 @@ export function Page({ monland, state, path }) {
   const key = { "/by-place": (x, i) => i, "/anew": (x) => x + n }[path] ?? ((x) => x);
   const list = <ul>{(state ?? []).map((x, i) => <li key={key(x, i)} style={{ height: 60 }}><button style={{ height: 40 }} onClick={() => approve(x)}>Approve</button> {x}</li>)}</ul>;
   if (path === "/under") return <>{list}{open ? <div style={{ position: "fixed", inset: 0, zIndex: 9 }} onClick={() => setOpen(false)}>Cover</div> : null}</>;
+  if (path.startsWith("/a/")) return <Shape of={path.slice(3)} all={state ?? []} approve={approve} call={monland.call} />;
   if (path === "/div") return <div onClick={() => monland.call("ok", { what: "Apples" }).catch((e) => setN(e.message))}>No button {n}</div>;
   return <>{list}<p>Drawn</p></>;
 }`;
@@ -65,8 +101,9 @@ async function asks(as: BrowserContextOptions, path: string, ...left: string[]):
   const page = await ctx.newPage();
   page.setDefaultTimeout(15000);
   await page.goto(k.url + "/m/" + k.mon + "/asks" + path);
-  await page.getByText(path === "/div" ? "No button" : left[0]).waitFor();
-  const at = path === "/div" ? null : await page.getByRole("button", { name: "Approve" }).first().boundingBox();
+  const button = page.getByRole("button", { name: "Approve" }).first();
+  await (path === "/div" ? page.getByText("No button") : left.length > 0 ? page.getByText(left[0]).first() : button).waitFor({ state: "attached" });
+  const at = await button.count() === 0 ? null : await button.boundingBox();
   const press = async (n = 0) => {
     const { x, y } = { x: (at?.x ?? 0) + 8, y: (at?.y ?? 0) + 8 + 60 * n };
     await (as.hasTouch === true ? page.touchscreen.tap(x, y) : page.mouse.click(x, y));
@@ -147,6 +184,130 @@ test.concurrent("a press on what is no button is not the user's word", async () 
   await rests(page);
   await page.getByText("No button").click();
   await page.getByText("No button Only the user's own press runs ok").waitFor();
+  expect(await approved()).toEqual([]);
+  await k.kill();
+});
+
+test.concurrent.each(SCREENS.flatMap(([on, as]) => [["the one question on the page", "one"], ["words beside a button that stays", "same"], ["a button's own words", "words"], ["the words of a form's own button", "submit"]].map(([what, of]) => [on, what, of, as] as const)))("on %s, a press as %s just changed is refused, and the reason leaves the button free to be pressed again", async (_, __, of, as) => {
+  const { k, page, ask, press, approved, refused } = await asks(as, "/a/" + of, "5 euros");
+  await rests(page);
+  const over = await double_press_lasts(page);
+  await ask("5000 euros");
+  await page.getByText("5000 euros").or(page.getByRole("button", { name: "5000 euros" })).first().waitFor();
+  await press();
+  await refused();
+  await over();
+  expect(await approved()).toEqual([]);
+  await press();
+  await until("it is approved", async () => (await approved()).length === 1);
+  expect(await approved()).toEqual(["Approved 5000 euros"]);
+  await k.kill();
+});
+
+test.concurrent.each(SCREENS)("on %s a press is refused where a button lay under something that just went, the rest of it in sight", async (_, as) => {
+  const { k, page, press, approved, refused } = await asks(as, "/a/half", "Apples");
+  await rests(page);
+  const over = await double_press_lasts(page);
+  await press();
+  await page.getByLabel("Cover").waitFor({ state: "detached" });
+  await press();
+  await refused();
+  await over();
+  expect(await approved()).toEqual([]);
+  await k.kill();
+});
+
+test.concurrent.each(SCREENS)("on %s a press is refused on a label with no box of its own that just slid under the finger", async (_, as) => {
+  const { k, page, ask, approved, refused } = await asks(as, "/a/contents", "Apples", "Pears");
+  await rests(page);
+  const over = await double_press_lasts(page);
+  const { x, y } = await page.getByText("Apples").boundingBox() ?? { x: 0, y: 0 };
+  await ask("Pears");
+  await page.getByText("Apples").waitFor({ state: "detached" });
+  await (as.hasTouch === true ? page.touchscreen.tap(x + 8, y + 8) : page.mouse.click(x + 8, y + 8));
+  await refused();
+  await over();
+  expect(await approved()).toEqual([]);
+  await k.kill();
+});
+
+test.concurrent("one question after the other, each gone as it is approved, does not make a change by itself pass for a clock's", async () => {
+  const { k, page, ask, press, approved, refused } = await asks(SCREENS[1][1], "/a/same", "1 euro", "2 euros", "3 euros", "4 euros", "5 euros");
+  await rests(page);
+  for (const next of ["2 euros", "3 euros", "4 euros", "5 euros"]) {
+    await press();
+    await page.getByText(next).waitFor();
+    await rests(page);
+  }
+  const over = await double_press_lasts(page);
+  await ask("5000 euros");
+  await page.getByText("5000 euros").waitFor();
+  await press();
+  await refused();
+  await over();
+  expect(await approved()).toHaveLength(4);
+  await k.kill();
+});
+
+const ENTER = async (page: Page) => {
+  await page.getByLabel("Field").press("a");
+  await page.getByLabel("Field").press("Enter");
+};
+
+test.concurrent.each(SCREENS.flatMap(([on, as]) => ([
+  ["a button beside a clock, with one in its own words", "clock", async (page) => {
+    await page.waitForFunction(() => /asked [4-9]\d/.test(document.body.innerText));
+    await page.getByRole("button", { name: "Approve" }).click();
+  }],
+  ["Enter in a form whose button is out of sight", "below", ENTER],
+  ["Enter in a form whose button is hidden", "hidden", ENTER],
+  ["a label with no box of its own", "contents", (page) => page.getByText("Apples").click()],
+  ["a button in a shadow root", "shadow", (page) => page.getByRole("button", { name: "Approve" }).click()],
+] as Array<[string, string, ((page: Page) => Promise<void>) | null]>).map(([what, of, how]) => [on, what, of, how, as] as const)))("on %s, %s takes the user's press at once", async (_, __, of, how, as) => {
+  const { k, page, press, approved } = await asks(as, "/a/" + of, "Apples");
+  await rests(page);
+  await (how === null ? press() : how(page));
+  await until("it is approved", async () => (await approved()).length === 1);
+  await k.kill();
+});
+
+test.concurrent("a button shown as its row is hovered takes the user's press once it has stood there", async () => {
+  const { k, page, approved } = await asks(SCREENS[1][1], "/a/hover", "Apples");
+  await page.getByText("Apples").hover();
+  await page.getByRole("button", { name: "Approve" }).waitFor();
+  await Bun.sleep(1500);
+  await page.getByRole("button", { name: "Approve" }).click();
+  await until("it is approved", async () => (await approved()).length === 1);
+  await k.kill();
+});
+
+test.concurrent("a second press at once is refused when its call has another input, and later runs though the first call still does", async () => {
+  const { k, page, press, approved, refused } = await asks(SCREENS[1][1], "/a/next");
+  await rests(page);
+  const over = await double_press_lasts(page);
+  await press();
+  await press();
+  await refused();
+  await over();
+  expect(await approved()).toEqual([]);
+  await page.reload();
+  await rests(page);
+  await press();
+  await rests(page);
+  await press();
+  await until("both approved", async () => (await approved()).length === 2);
+  await k.kill();
+});
+
+test.concurrent("a call named by what only reads as its name is refused by the same rule", async () => {
+  const { k, page, ask, press, approved, refused } = await asks(SCREENS[1][1], "/a/object", "Apples");
+  await rests(page);
+  const over = await double_press_lasts(page);
+  await ask("Pears");
+  await page.getByText("Pears").waitFor();
+  await press();
+  await refused();
+  await over();
   expect(await approved()).toEqual([]);
   await k.kill();
 });

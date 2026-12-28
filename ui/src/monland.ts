@@ -12,7 +12,7 @@ import type { Mood } from "./Avatar.tsx";
 import { push_clear, push_keep } from "./push.ts";
 
 // a note goes by itself; stale stays, with a button that loads the page again
-type Banner = { $: "note" | "stale"; text: string };
+type Banner = { $: "note" | "stale"; text: string; low: boolean };
 
 // what the screen draws: taken from the view at most once a frame, so a
 // reply streaming in costs one render a frame however many pieces come;
@@ -158,8 +158,8 @@ function draw(rows = true): void {
   requestAnimationFrame(paint);
 }
 
-function said(text: string): Banner {
-  return { $: useMonland.getState().banner?.$ ?? "note", text };
+function said(text: string, low = false): Banner {
+  return { $: useMonland.getState().banner?.$ ?? "note", text, low };
 }
 
 function paint(): void {
@@ -217,7 +217,7 @@ function hear(msg: Server): void {
       renew_due(msg.build);
     }
     if (!RENEW.due || !renew_free()) {
-      useMonland.setState({ banner: old ? { $: "stale", text: OLDER } : { $: "note", text: msg.text } });
+      useMonland.setState({ banner: old ? { $: "stale", text: OLDER, low: false } : { $: "note", text: msg.text, low: false } });
     }
     draw();
     return;
@@ -574,8 +574,9 @@ export function wake(): void {
   v.wake();
 }
 
-export function note(text: string): void {
-  useMonland.setState({ banner: said(text) });
+// low: at the foot of the screen, for what is about a thing at its top
+export function note(text: string, low = false): void {
+  useMonland.setState({ banner: said(text, low) });
 }
 
 export function noted(): void {
