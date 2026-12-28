@@ -21,7 +21,7 @@ const PHONE: BrowserContextOptions = { viewport: { width: 390, height: 844 }, de
 const DESK: BrowserContextOptions = { viewport: { width: 1440, height: 900 }, isMobile: false };
 
 async function phone(k: Monland, mon = k.mon, more: BrowserContextOptions = {}): Promise<Page> {
-  const ctx = await browser.newContext({ ...PHONE, ...more });
+  const ctx = await k.context(browser, { ...PHONE, ...more });
   await ctx.addCookies([{ name: "monland", value: k.cookie.slice("monland=".length), url: k.url }]);
   await ctx.addInitScript(() => ["monland.intro", "monland.welcomed"].forEach((x) => localStorage.setItem(x, "1")));
   const page = await ctx.newPage();
@@ -136,7 +136,7 @@ test.concurrent("a user on a phone opens the line of what the mon browses, takes
 
 test.concurrent("the built program's browser works for two mons at once, and an open card is the same on two screens and there again after a restart", async () => {
   const [k, site, t] = [await Monland.up(), pages(), tag()];
-  await k.kill();
+  await k.crash();
   k.built = built(path.join(ROOT, "addons/browser"));
   await k.start();
   await up(k);
@@ -156,7 +156,7 @@ test.concurrent("the built program's browser works for two mons at once, and an 
   await type(screens[1], "Email", "before a restart");
   const before = await sent;
 
-  await k.kill();
+  await k.crash();
   await k.start();
   const [card] = screens;
   await card.getByText("The page was opened again, so what was typed before is gone.").waitFor();
@@ -230,7 +230,7 @@ test.concurrent("a page is told the languages and time zone of the device the us
   await until("the second device", () => kept().includes("de-CH"));
   await last.close();
   const again = other.waitForEvent("websocket", { predicate: async (ws) => await ws.waitForEvent("framereceived").then(() => true, () => false), timeout: 30000 });
-  await k.kill();
+  await k.crash();
   await k.start();
   await again;
   expect(kept()).toContain("de-CH");
@@ -319,7 +319,7 @@ test.concurrent.each(["sheet", "show"] as const)("a page on a phone (%s) as Monl
   await page.setViewportSize({ width: 390, height: 460 });
   await Bun.sleep(500);
 
-  await k.kill("SIGTERM");
+  await k.crash("SIGTERM");
   await k.start();
   // the keyboard goes with the field it was open for
   await until("no field", () => page.evaluate(() => !(document.activeElement instanceof HTMLInputElement)));
@@ -490,7 +490,7 @@ test.concurrent("a page on a phone's whole screen has the phone's width again af
   await until("the phone's width", () => widths().at(-1) === "size 390");
   through = false;
   const before = widths().length;
-  await k.kill();
+  await k.crash();
   await k.start();
   await until("the page again", () => widths().length > before);
   await Bun.sleep(1500);

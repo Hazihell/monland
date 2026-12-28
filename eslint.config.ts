@@ -241,6 +241,11 @@ export default defineConfig(
     ignores: ["lib/env.ts", "ops/cli.ts"],
     rules: { "no-restricted-properties": ["error", { object: "process", property: "env", message: "The environment is read in lib/env.ts." }] },
   },
+  {
+    files: ["testing/**/*.ts"],
+    ignores: ["testing/rig.ts"],
+    rules: { "no-restricted-properties": ["error", { property: "newContext", message: "The rig's context() opens it, and closes it as the test ends." }] },
+  },
   { files: ["**/*.js", "ui/src/*.css"], extends: [tseslint.configs.disableTypeChecked] },
   { files: ["ui/src/*.css"], languageOptions: { parser: css_text } },
   { files: ["ui/src/*.{ts,tsx,css}"], rules: { "no-restricted-syntax": ["error", ...CASTS, ...HAND_MADE], "local/tokens": "error" } },

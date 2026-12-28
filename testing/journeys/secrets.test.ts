@@ -22,7 +22,7 @@ for (const [name, as] of Object.entries(SCREENS)) {
   test.concurrent("what the user types on a mon's secrets card reaches the mon as the paths of files, and is nowhere else, on a " + name, async () => {
     const [k, t] = [await Monland.up(), tag()];
     const typed = { VPN_PSK: "gr3en/heron+'7", VPN_PASSWORD: "hunter2hunter2" };
-    const ctx = await browser.newContext(as);
+    const ctx = await k.context(browser, as);
     await ctx.addCookies([{ name: "monland", value: k.cookie.slice("monland=".length), url: k.url }]);
     await ctx.addInitScript(() => ["monland.intro", "monland.welcomed"].forEach((x) => localStorage.setItem(x, "1")));
     const page = await ctx.newPage();

@@ -220,7 +220,7 @@ export class Monland {
     return (await fetch(this.url + "/").catch(() => null))?.status === 200;
   }
 
-  async context(browser: Browser, options: BrowserContextOptions): Promise<BrowserContext> {
+  async context(browser: Browser, options?: BrowserContextOptions): Promise<BrowserContext> {
     const ctx = await browser.newContext(options);
     this.opened.push(ctx);
     return ctx;

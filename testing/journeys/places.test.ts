@@ -20,7 +20,7 @@ afterAll(async () => {
 const SCREENS: Array<[string, BrowserContextOptions]> = [["a phone", { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }], ["a wide screen", { viewport: { width: 1440, height: 900 } }]];
 
 async function open(k: Monland, at: string, as: BrowserContextOptions): Promise<Page> {
-  const ctx = await browser.newContext(as);
+  const ctx = await k.context(browser, as);
   await ctx.addCookies([{ name: "monland", value: k.cookie.slice("monland=".length), url: k.url }]);
   await ctx.addInitScript(() => ["monland.intro", "monland.welcomed"].forEach((x) => localStorage.setItem(x, "1")));
   const page = await ctx.newPage();
@@ -328,7 +328,7 @@ test.concurrent.each(SCREENS)("on %s an addon whose process ended shows what it 
   await page.getByRole("button", { name: "Keep it", exact: true }).click();
   await page.getByText("heron, kept").waitFor();
 
-  await k.kill();
+  await k.crash();
   await k.start();
   await page.goto(k.url + "/m/" + k.mon + "/sightings/1");
   await page.getByText("heron, kept").waitFor();

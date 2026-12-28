@@ -116,7 +116,7 @@ async function asks(as: BrowserContextOptions, path: string, ...left: string[]):
   expect(await k.api("POST", "/api/addons", { url: example("asks", (m) => Object.assign(m, { tools: [], settings: [], app }), { "main.ts": MAIN, "app.tsx": PAGE }) })).toMatchObject({ status: 200 });
   const ask = async (...now: string[]) => expect(await k.api("POST", "/api/addons/asks/call", { mon: k.mon, name: "ask", input: { left: now } })).toMatchObject({ status: 200 });
   await ask(...left);
-  const ctx = await browser.newContext(as);
+  const ctx = await k.context(browser, as);
   await ctx.addCookies([{ name: "monland", value: k.cookie.slice("monland=".length), url: k.url }]);
   await ctx.addInitScript(() => ["monland.intro", "monland.welcomed"].forEach((x) => localStorage.setItem(x, "1")));
   const page = await ctx.newPage();
