@@ -116,6 +116,21 @@ test.concurrent("a server its command left running is listed till it ends, and S
   await until("the submon told", async () => await read_of("stopped by the user: (" + gate(left)) === 1);
 }, 60e3);
 
+test.concurrent("a server its command left running that ends by itself is listed as ended then", async () => {
+  const k = await Monland.up();
+  const [t, after] = [tag(), tag()];
+  await fake.next(t + ": work", { what: "tool", calls: [["Bash", { command: "(" + gate(t) + ") > /dev/null 2>&1 & echo up-" + t, description: "Start a server " + t }]] });
+  await fake.next("up-" + t, { what: "tool", calls: [["Bash", { command: gate(after), description: "Then wait" }]] });
+  const s = await k.work("submon", "worker-" + t, t + ": work", repo());
+  await until("its next command", () => waiting(after));
+  await row(k, t);
+  s.open(t);
+  const { how, at, since } = await gone(k, t);
+  expect([how, at - since > 2000]).toEqual([{ $: "exit", code: 0 }, true]);
+  s.open(after);
+  await s.status("done");
+}, 60e3);
+
 test.concurrent("a command in the background keeps its own name and text, also when a hook of the user's changed it, and the submon is told once that the user stopped it", async () => {
   for (const hooked of [false, true]) {
     const k = await Monland.up();

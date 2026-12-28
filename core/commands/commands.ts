@@ -434,7 +434,7 @@ export namespace Commands {
     if (group?.cgroup !== undefined) {
       cgroup_remove(group.cgroup);
     }
-    ended(c, left && c.stopped_by !== null ? { ...told, at: Date.now(), how } : told);
+    ended(c, left ? { ...told, at: Date.now(), how: c.stopped_by === null ? told.how : how } : told);
   }
 
   function settle(dir: string, end: End): End {
