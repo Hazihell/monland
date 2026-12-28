@@ -45,7 +45,7 @@ const UNIT_FILE = /^[\w:.\\@-]+\.(service|timer|scope)$/;
 
 const CRON_SPOOLS = ["/var/spool/cron", "/var/spool/cron/crontabs", "/var/at/tabs"];
 const AT_SPOOLS = ["/var/spool/at", "/var/spool/cron/atjobs", "/var/at/jobs"];
-const UNSEEN = 10e3;
+const READ_AGAIN = 10e3;
 
 const CRON_FILE = "/etc/crontab";
 const CRON_DIR = "/etc/cron.d";
@@ -191,17 +191,16 @@ function refusal(tool: string, look: string): string {
   ].join("\n");
 }
 
-type Said = { ok: boolean; out: string; err: string };
+type Said = { ok: boolean; out: string; bytes: string; err: string };
 
-// (out is a character a byte, as a crontab may hold any: shown() is its text)
 async function said(cmd: string[], ms = LOOK, input?: string): Promise<Said> {
   try {
     const proc = Bun.spawn(cmd, { env: { ...environment(), LC_ALL: "C" }, stdin: input === undefined ? "ignore" : Buffer.from(input, "latin1"), stdout: "pipe", stderr: "pipe", timeout: ms, windowsHide: true });
     const [out, err, code] = await Promise.all([new Response(proc.stdout).arrayBuffer(), new Response(proc.stderr).text(), proc.exited]);
     const why = proc.signalCode !== null ? "It hasn't ended after " + ms / 1000 + " s." : cmd[0] + " failed (" + code + ").";
-    return { ok: code === 0, out: Buffer.from(out).toString("latin1"), err: err.trim() || why };
+    return { ok: code === 0, out: Buffer.from(out).toString("utf8"), bytes: Buffer.from(out).toString("latin1"), err: err.trim() || why };
   } catch {
-    return { ok: false, out: "", err: cmd[0] + " isn't here." };
+    return { ok: false, out: "", bytes: "", err: cmd[0] + " isn't here." };
   }
 }
 
@@ -210,8 +209,8 @@ async function done(cmd: string[], input?: string): Promise<string | null> {
   return got.ok ? null : got.err;
 }
 
-function shown(out: string): string {
-  return Buffer.from(out, "latin1").toString("utf8");
+function shown(bytes: string): string {
+  return Buffer.from(bytes, "latin1").toString("utf8");
 }
 
 const AS_ROOT = process.getuid?.() === 0 ? [] : ["sudo", "-n"];
@@ -323,11 +322,10 @@ async function stop_unit(scope: Scope, { Id, UnitFileState, FragmentPath, DropIn
 
 const READ = new Map<string, { key: string; rows: Promise<Found[] | null> }>();
 
-// (cron logs every read of a crontab, so it's read only once its folder
-// changed; what can't be looked at counts as changed every 10 s)
+// (cron logs every read of a crontab)
 async function when_changed(paths: string[], read: () => Promise<Found[] | null>): Promise<Found[]> {
   const changed = paths.map((file) => tried(() => fs.statSync(file).ctimeMs) ?? "").join(" ").trim();
-  const key = changed || String(Math.floor(Date.now() / UNSEEN));
+  const key = changed || String(Math.floor(Date.now() / READ_AGAIN));
   const last = READ.get(paths[0]);
   const rows = last?.key === key ? last.rows : read();
   READ.set(paths[0], { key, rows });
@@ -341,7 +339,7 @@ async function when_changed(paths: string[], read: () => Promise<Found[] | null>
 async function crontab(): Promise<Found[]> {
   return await when_changed(CRON_SPOOLS, async () => {
     const got = await said(["crontab", "-l"]);
-    return got.ok ? cron_lines(got.out, "", stop_in_crontab) : got.err.includes("no crontab for") ? [] : null;
+    return got.ok ? cron_lines(got.bytes, "", stop_in_crontab) : got.err.includes("no crontab for") ? [] : null;
   });
 }
 
@@ -355,7 +353,7 @@ async function stop_in_crontab(line: string): Promise<string | null> {
   if (!got.ok) {
     return got.err;
   }
-  const text = without(line, got.out);
+  const text = without(line, got.bytes);
   return text === null ? GONE : await done(["crontab", "-"], text);
 }
 
@@ -397,7 +395,7 @@ async function at_jobs(): Promise<Found[]> {
     const jobs = [...got.out.matchAll(/^(\d+)\t(.+):\d\d \d{4} [^=\s] \S+$/gm)];
     return await Promise.all(jobs.map(async ([, n, when]): Promise<Found> => {
       const text = (await said(["at", "-c", n])).out;
-      const command = shown(text).split(/^\}$/m).at(-1)?.split("\n").filter((line) => line !== "" && !line.includes("DELIMITER")).join("; ") ?? "";
+      const command = text.split(/^\}$/m).at(-1)?.split("\n").filter((line) => line !== "" && !line.includes("DELIMITER")).join("; ") ?? "";
       return { id: "at " + n, kind: "at", name: (command || "at job " + n) + ", " + when, since: null, installed: null, stop: () => done(["atrm", n]) };
     }));
   });

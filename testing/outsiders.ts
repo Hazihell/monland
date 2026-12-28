@@ -36,7 +36,7 @@ esac`,
 };
 
 export class Outsiders {
-  readonly dir = fs.mkdtempSync(path.join(os.tmpdir(), "outsiders-"));
+  readonly dir = fs.mkdtempSync(path.join(os.tmpdir(), "outsiders-josé-"));
   readonly bin = path.join(this.dir, "bin");
 
   constructor() {
