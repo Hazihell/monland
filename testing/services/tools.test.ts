@@ -74,6 +74,17 @@ test("a command whose device went away before it answered is asked about once th
   expect([link("l2", "another"), link("l3", "here")]).toEqual([[], ["c2"]]);
 });
 
+test("a command a server that noted none may have sent isn't called not started when its turn is over; one never noted by a server that notes them is", async () => {
+  const { tools } = seat("from-before");
+  const asked = { name: "shell", args: {} };
+  const before = Tools.adopt(tools, mon_id("from-before"), { ...asked, id: "c1" }, { as: "mon" });
+  const since = Tools.adopt(tools, mon_id("from-before"), { ...asked, id: "c2", noted: true }, { as: "mon" });
+
+  const jobs = ["c1", "c2"].map((id) => Tools.leave(tools, "box" as DeviceName, id));
+  expect(jobs.map((job) => job !== null)).toEqual([true, false]);
+  expect([await before, await since]).toEqual([{ text: "Its turn is over.", fail: true }, { text: "Stopped before it started.", fail: true }]);
+});
+
 test("a command sent to a device since signed out is told once as no more heard of, and no device is asked about it", () => {
   const { tools, told, link, call, leave } = seat("signed-out");
   link("l1", "here");

@@ -37,7 +37,7 @@ type Running = { link_id: string; request: DeviceRequest; out: Promise<Out>; end
 // call, kept till the call asks for it again: its device's request again once
 // the device is back (tracked), its result out; settled: its outcome told
 // unknown, its device not back in time
-type Kept = { device: DeviceName; request: DeviceRequest; out: Promise<Out>; end: (out: Out) => void; tracked: boolean; settled: boolean };
+type Kept = { device: DeviceName; request: DeviceRequest; noted: boolean; out: Promise<Out>; end: (out: Out) => void; tracked: boolean; settled: boolean };
 
 type Link = { send: (msg: object) => void; live: () => boolean; work: string; scratch: string | null; shell: string | null };
 
@@ -47,7 +47,8 @@ export type By = { as: "mon" } | { as: "script"; token: string; until: number } 
 
 const MON: By = { as: "mon" };
 
-export type Asked = { id: string; name: string; args: Record<string, unknown> };
+// noted: the server that ran it notes the commands it sends (Sent)
+export type Asked = { id: string; name: string; args: Record<string, unknown>; noted?: boolean };
 
 type Need = "memory" | "devices" | "skills" | "write" | "message" | "lead" | "manage" | "mcp";
 
@@ -424,19 +425,19 @@ export namespace Tools {
   // the device's request again, so the device neither stops it nor runs it
   // twice; a device not back in time leaves its outcome unknown. What it
   // did; null: no call of a device's tool
-  export function adopt(tools: Tools, who: MonId, { id, name, args }: Asked, by: By): Promise<Out> | null {
+  export function adopt(tools: Tools, who: MonId, { id, name, args, noted = false }: Asked, by: By): Promise<Out> | null {
     const at = tools.kept.has(id) ? null : at_device(tools, who, tools.defs.get(by.as)?.get(name), args, by);
     if (at === null) {
       return null;
     }
     const { device, request } = at;
     const { promise, resolve } = Promise.withResolvers<Out>();
-    const k: Kept = { device, request, out: promise, end: resolve, tracked: false, settled: false };
+    const k: Kept = { device, request, noted, out: promise, end: resolve, tracked: false, settled: false };
     tools.kept.set(id, k);
     setTimeout(() => {
       if (!k.tracked) {
         k.settled = true;
-        k.end({ text: never_sent(tools, request, id) ? "The device " + device + " wasn't back soon after the server restarted, so the command never started." : "The device " + device + " that ran this wasn't back soon after the server restarted" + (is_command(request) ? GOES_ON : ", so whether it ran is unknown: check before running it again."), fail: true });
+        k.end({ text: never_sent(tools, k, id) ? "The device " + device + " wasn't back soon after the server restarted, so the command never started." : "The device " + device + " that ran this wasn't back soon after the server restarted" + (is_command(request) ? GOES_ON : ", so whether it ran is unknown: check before running it again."), fail: true });
       }
     }, GRACE).unref();
     return promise;
@@ -459,7 +460,7 @@ export namespace Tools {
     }
     if (kept !== undefined) {
       kept.settled = true;
-      if (never_sent(tools, kept.request, id)) {
+      if (never_sent(tools, kept, id)) {
         run.end(NOT_STARTED);
         return null;
       }
@@ -752,8 +753,8 @@ export namespace Tools {
     return mem === null || mem.sent.some((c) => c.id === id) ? null : keep_sent(mem, [...mem.sent, { id, login: d.login, host: d.host }]);
   }
 
-  function never_sent(tools: Tools, request: DeviceRequest, id: string): boolean {
-    return sender(tools, request)?.sent.every((c) => c.id !== id) === true;
+  function never_sent(tools: Tools, { request, noted }: Kept, id: string): boolean {
+    return noted && sender(tools, request)?.sent.every((c) => c.id !== id) === true;
   }
 
   function sender(tools: Tools, request: DeviceRequest): Memory | null {

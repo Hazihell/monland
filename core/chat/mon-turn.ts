@@ -410,14 +410,14 @@ export namespace MonTurn {
     // a call that can't be noted isn't run, so a restart can't run it twice
     if (kept === undefined) {
       try {
-        fs.appendFileSync(path.join(t.rec.holder.dir, CALLS), JSON.stringify({ id, tool, input, of }) + "\n");
+        fs.appendFileSync(path.join(t.rec.holder.dir, CALLS), JSON.stringify({ id, tool, input, of, noted: true }) + "\n");
       } catch (err) {
         Holders.send(t.rec.holder.id, { $: "result", id, out: { text: "Not run: the call couldn't be noted (" + err_why(err) + ").", fail: true } });
         return;
       }
     }
     const stop = new AbortController();
-    const c = kept ?? { asked: { id, name: tool, args: input }, of, out: null, stop, left: false };
+    const c = kept ?? { asked: { id, name: tool, args: input, noted: true }, of, out: null, stop, left: false };
     c.stop = stop;
     t.calls.set(id, c);
     void Tools.held_call(tools, t.port.id, c.asked, kept !== undefined, stop.signal, { as: "mon" }).catch((err: unknown) => ({ text: err_why(err), fail: true })).then((out) => answered(t, c, out));
@@ -453,12 +453,12 @@ export namespace MonTurn {
   function calls_of(dir: string): Doing["calls"] {
     const heard = new Set(Hold.told(dir).map(({ ev }) => (ev.k === "event" ? result_of(ev.ev) : undefined)));
     const calls: Doing["calls"] = new Map();
-    for (const { id, tool, input, of, out } of lines(dir)) {
+    for (const { id, tool, input, of, noted, out } of lines(dir)) {
       const c = typeof id === "string" ? calls.get(id) : undefined;
       if (c !== undefined) {
         c.out = Wire.out(out);
       } else if (typeof id === "string" && typeof tool === "string") {
-        calls.set(id, { asked: { id, name: tool, args: rec(input) ? input : {} }, of: str(of), out: null, stop: null, left: false });
+        calls.set(id, { asked: { id, name: tool, args: rec(input) ? input : {}, noted: noted === true }, of: str(of), out: null, stop: null, left: false });
       }
     }
     return new Map([...calls].filter(([, c]) => c.of === undefined || !heard.has(c.of)));
