@@ -132,12 +132,14 @@ export function refusing(env: Record<string, string | undefined>): Record<string
   stop_refusing(own);
   const dir = path.join(DATA_DIR, REFUSING_DIR);
   const login = path.join(dir, ".login");
-  const refusals = Object.entries(READS).map(([tool, reads]) => [tool, refusal(tool, started(tool, reads))]);
-  if (Bun.which("sudo", { PATH: own.PATH }) !== null) {
-    refusals.push(["sudo", refusal("sudo", SUDO)]);
-  }
-  for (const [tool, text] of refusals) {
-    write_changed(path.join(dir, tool), text, 0o700);
+  const texts = { ...Object.fromEntries(Object.entries(READS).map(([tool, reads]) => [tool, refusal(tool, started(tool, reads), OWN)])), sudo: refusal("sudo", SUDO, "") };
+  for (const [tool, text] of Object.entries(texts)) {
+    const file = path.join(dir, tool);
+    if (Bun.which(tool, { PATH: own.PATH }) === null) {
+      fs.rmSync(file, { force: true });
+    } else {
+      write_changed(file, text, 0o700);
+    }
   }
   // (a login shell sets PATH anew, and bash reads this file after that)
   write_changed(login, "case :$PATH: in *:" + quoted(dir) + ":*) ;; *) PATH=" + quoted(dir) + ":$PATH;; esac\n", 0o600);
@@ -171,7 +173,10 @@ const SUDO = [
   "  esac",
 ].join("\n");
 
-function refusal(tool: string, look: string): string {
+// (a program of the user's own that has the tool's name)
+const OWN = "case $real in \"${HOME:-/none}\"/*|/usr/local/*) started=;; esac";
+
+function refusal(tool: string, look: string, own: string): string {
   return [
     "#!/bin/sh",
     "started=",
@@ -179,19 +184,24 @@ function refusal(tool: string, look: string): string {
     "  " + look,
     "}",
     "look \"$@\"",
+    "real=",
+    "dirs=$PATH:",
+    "while [ -z \"$real\" ] && [ -n \"$dirs\" ]; do",
+    "  dir=${dirs%%:*}",
+    "  dirs=${dirs#*:}",
+    "  case $dir in */" + REFUSING_DIR + ") continue;; esac",
+    "  [ -f \"$dir/" + tool + "\" ] && [ -x \"$dir/" + tool + "\" ] && real=$dir/" + tool,
+    "done",
+    "if [ -z \"$real\" ]; then",
+    "  echo '" + tool + ": not found' >&2",
+    "  exit 127",
+    "fi",
+    own,
     "if [ -n \"$started\" ]; then",
     "  echo \"Refused, nothing was started: what $started starts runs outside Monland, where no one sees it. \"" + quoted(INSTEAD) + " >&2",
     "  exit 1",
     "fi",
-    "dirs=$PATH:",
-    "while [ -n \"$dirs\" ]; do",
-    "  dir=${dirs%%:*}",
-    "  dirs=${dirs#*:}",
-    "  case $dir in */" + REFUSING_DIR + ") continue;; esac",
-    "  [ -x \"$dir/" + tool + "\" ] && exec \"$dir/" + tool + "\" \"$@\"",
-    "done",
-    "echo '" + tool + ": not found' >&2",
-    "exit 127",
+    "exec \"$real\" \"$@\"",
     "",
   ].join("\n");
 }

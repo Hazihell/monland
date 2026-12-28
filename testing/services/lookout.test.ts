@@ -211,3 +211,12 @@ test("$! of a script's sudo in the background is what it runs", () => {
 test("bash in POSIX mode says nothing new", () => {
   expect(run("bash --posix -c 'echo hi'").said).toBe("hi\n");
 });
+
+test("a program of the user's own named at runs, and where there is no at none is found", () => {
+  fs.writeFileSync(path.join(home, "bin/at"), "#!/bin/sh\necho \"mine $*\"\n", { mode: 0o755 });
+  expect(run("at now", { ...process.env, PATH: path.join(home, "bin") + ":" + process.env.PATH }).said).toBe("mine now\n");
+  const bare = path.join(DIR, "bare");
+  fs.mkdirSync(bare);
+  ["bash", "sh"].forEach((name) => fs.symlinkSync(Bun.which(name) ?? "", path.join(bare, name)));
+  expect(run("command -v at || echo none", { ...process.env, PATH: bare }).said).toBe("none\n");
+});
