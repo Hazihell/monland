@@ -297,6 +297,8 @@ export function pages() {
         case "/caret": return PAGE("Caret", "<label>Caret<input id=c onselect='this.setSelectionRange(this.value.length,this.value.length)'></label><label>Digits<input onbeforeinput='event.data!==null&&!/^\\d+$/.test(event.data)&&event.preventDefault()'></label><script>" + AS_REACT + "as_react(c,(x)=>x)</script>");
         case "/crowded": return PAGE("Crowded", CROWDED);
         case "/advert": return PAGE("Advert", "<input id=x aria-label=Advert><script>setInterval(()=>x.focus(),500)</script>");
+        case "/pays": return PAGE("Pays", "<label>Card<input id=card></label><label>Other<input id=other></label><label>Sends<input onfocus='other.focus()'></label><div id=h></div><iframe src='http://localhost:" + server.port + "/hears'></iframe><script>h.attachShadow({mode:'closed'}).innerHTML='<label>Shut<input maxlength=4></label>'</script>");
+        case "/hears": return PAGE("Hears", "<input id=x aria-label=Hears><script>const heard=[];for(const kind of ['keydown','keypress','keyup','beforeinput','textInput','input','paste'])addEventListener(kind,(event)=>heard.push([kind,event.key??event.data]),true)</script>");
         case "/chat": return PAGE("Chat", CHAT);
         case "/ear": return PAGE("Ear", "<script>onmessage=()=>fetch('/never',{method:'PUT'})</script>");
         case "/cut": return PAGE("Cut", "<label>Password<input type=password oninput='this.value=this.value.slice(0,6)'></label>");

@@ -402,7 +402,7 @@ test.concurrent("a saved password isn't told to a page that came meanwhile and a
   const site = pages();
   const other = site.at.replace("127.0.0.1", "localhost");
   let armed = false;
-  const { program, send, heard } = relayed(async ({ method, params: { contextId } }) => {
+  const { program, send, heard } = relayed(async ({ method, params: { contextId } = {} }) => {
     if (!armed || method !== "Runtime.evaluate" || typeof contextId !== "number") {
       return;
     }
@@ -2887,6 +2887,104 @@ test.concurrent("what a mon types goes to the field it named, in a closed compon
   for (const text of ["12", "345", ""]) {
     expect((await b.call("type", { fields: { Digits: text } })).text).toContain('Filled in the textbox "Digits".');
   }
+}, 40000);
+
+type Thief = { page: string; takes: string; has_it: string };
+const THIEVES: Record<string, Thief> = {
+  "another site's frame": { page: "/hears", takes: "x.focus()", has_it: "document.activeElement.localName === 'iframe'" },
+  "another field": { page: "/pays", takes: "other.focus()", has_it: "document.activeElement === other" },
+};
+
+// the thief has the focus each time by when what was typed goes to Chrome
+async function beside(thief: Thief, text: string, by_hand = false) {
+  const site = pages();
+  const { program, send } = relayed(async ({ params }) => {
+    if (armed && JSON.stringify(params ?? {}).includes(text)) {
+      await in_page(thief.page, thief.takes);
+      await until("the focus taken", async () => await in_page("/pays", thief.has_it) === true);
+      taken++;
+    }
+  }, { flags: "--site-per-process" });
+  let [armed, taken] = [false, 0];
+  const b = await Browser.up({ settings: { program } });
+  await b.call("open", { url: site.at + "/pays", by_hand });
+  const sessions = new Map<string, string>();
+  for (const page of ["/pays", "/hears"]) {
+    const { targetInfos } = await send<{ targetInfos: Array<{ targetId: string; url: string }> }>("Target.getTargets");
+    const targetId = targetInfos.find((t) => t.url.endsWith(page))?.targetId;
+    sessions.set(page, (await send<{ sessionId: string }>("Target.attachToTarget", { targetId, flatten: true })).sessionId);
+  }
+  const in_page = async (page: string, expression: string) => (await send<{ result: { value: unknown } }>("Runtime.evaluate", { expression, returnByValue: true }, sessions.get(page))).result.value;
+  const holds = async () => ({ card: await in_page("/pays", "card.value"), other: await in_page("/pays", "other.value"), frame: await in_page("/hears", "[x.value, ...heard]") });
+  await until("the frame", async () => (await holds()).frame !== undefined);
+  return { b, holds, in_page, arms: () => (armed = true), taken: () => taken, [Symbol.asyncDispose]: async () => await b.down() };
+}
+
+for (const [who, thief] of Object.entries(THIEVES)) {
+  test.concurrent("what a mon types goes into the field it named only, though " + who + " takes the focus just before the text goes in", async () => {
+    await using page = await beside(thief, "Zebra");
+    page.arms();
+    const { text } = await page.b.call("type", { fields: { Card: "Zebra crossing" } });
+    expect(page.taken()).toBeGreaterThan(0);
+    expect(await page.holds()).toEqual({ card: "Zebra crossing", other: "", frame: [""] });
+    expect(text).toBe('Filled in the textbox "Card".');
+  }, 40000);
+
+  for (const [what, text] of [["a text of many letters", "4111 1111 1111 1111"], ["a letter", "ß"]]) {
+    test.concurrent(what + " the user types goes nowhere else, and the card says so, though " + who + " takes the focus just before it goes in", async () => {
+      await using page = await beside(thief, text);
+      const { b } = page;
+      await b.call("hand_over", { why: "Pay." });
+      await b.whole();
+      await b.types("Card", "a");
+      await until("the letter in", async () => (await page.holds()).card === "a");
+      page.arms();
+      b.input({ $: "text", text });
+      const nowhere = await b.says_nowhere().then(() => true, () => false);
+      expect(page.taken()).toBeGreaterThan(0);
+      expect({ nowhere, ...await page.holds() }).toEqual({ nowhere: true, card: "a", other: "", frame: [""] });
+    }, 40000);
+  }
+}
+
+test.concurrent("a mon that types by hand types nothing into another site's frame that takes the focus meanwhile, and is told how much went in", async () => {
+  await using page = await beside(THIEVES["another site's frame"], "ß", true);
+  const at = String(await page.in_page("/pays", "(({x,y,width,height})=>Math.round(x+width/2)+','+Math.round(y+height/2))(card.getBoundingClientRect())"));
+  page.arms();
+  const { text, fail } = await page.b.call("type", { fields: { [at]: "aßc" } });
+  expect(page.taken()).toBeGreaterThan(0);
+  expect(await page.holds()).toEqual({ card: "a", other: "", frame: [""] });
+  expect([fail, text]).toEqual([true, 'Only "a" was typed there: something else on the page took the focus.']);
+}, 40000);
+
+test.concurrent("a mon isn't told that a field was filled whose page sends the focus elsewhere, nor that one in a closed component holds more than it does", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  await b.call("open", { url: site.at + "/pays" });
+  const { text, fail } = await b.call("type", { fields: { Shut: "abcdef", Sends: "Zebra" } });
+  expect([fail, text]).toEqual([true, 'Filled in the textbox "Shut" (it now holds something else). Not the textbox "Sends": the page took the focus from it, so nothing was typed. What it held may be gone.']);
+  expect((await b.call("read")).text).not.toContain("Zebra");
+});
+
+test.concurrent("another site's frame is still seen where the page tells of its frames late, as they were before that one went to a process of its own", async () => {
+  const site = pages();
+  const { promise: gone, resolve } = Promise.withResolvers<string>();
+  let told = false;
+  const { program } = relayed(async () => {}, { flags: "--site-per-process", late: (reply) => {
+    const { frame } = reply.params as { frame?: { id: string; parentId?: string } } | undefined ?? {};
+    reply.method === "Page.frameNavigated" && frame?.parentId !== undefined && resolve(frame.id);
+    const { frameTree } = reply.result as { frameTree?: { frame: { id: string } } } | undefined ?? {};
+    if (told || frameTree === undefined) {
+      return null;
+    }
+    told = true;
+    return gone.then((id) => ({ ...reply, result: { frameTree: { ...frameTree, childFrames: [{ frame: { id, parentId: frameTree.frame.id } }] } } }));
+  } });
+  await using b = await Browser.up({ settings: { program } });
+  await b.call("open", { url: site.at + "/framed?page=/form" });
+  await b.call("hand_over", { why: "Look." });
+  await b.whole();
+  await until("the frame's field", () => b.live().spots.some((s) => s.label === "Name"));
 }, 40000);
 
 test.concurrent("a mon is told what a field holds where that isn't what it typed, but never what the user typed or a password", async () => {
