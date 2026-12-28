@@ -881,7 +881,7 @@ export class Hand {
     const el = all.findLast((x) => x?.bare === false) ?? null;
     // a closed component keeps from its page that a frame in it has the focus
     const page = el?.field === true ? null : all.findLast((x) => x?.bare === true) ?? null;
-    const into = page !== null && last_at !== undefined && await strays(last_at, page) ? page : el;
+    const into = page !== null && last_at !== undefined && page.frame !== last_at && await strays(last_at, page) ? page : el;
     if (into === null || into.frame === top_of(tab)) {
       return into;
     }
