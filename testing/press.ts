@@ -1,4 +1,4 @@
-import type { BrowserContext, Page } from "playwright-core";
+import type { BrowserContext, Locator, Page } from "playwright-core";
 
 export type Spot = { x: number; y: number };
 
@@ -119,4 +119,46 @@ export async function intro_stays(ctx: BrowserContext): Promise<void> {
     const later = window.setTimeout.bind(window);
     Object.assign(window, { setTimeout: (run: () => void, ms?: number) => (ms !== undefined && ms >= 3000 ? 0 : later(run, ms)) });
   });
+}
+
+declare global {
+  var said_held: { has: (text: string) => boolean; draw: () => void };
+}
+
+// what the server says to the pages opened from now on is held. heard: till
+// something with this text is; drawn_with: presses this, and draws all that is
+// held before anything the press left for later runs
+export async function server_held(page: Page): Promise<{ heard: (text: string) => Promise<unknown>; drawn_with: (what: Locator) => Promise<void> }> {
+  await page.addInitScript(() => {
+    const held: Array<{ data: string; tell: () => void }> = [];
+    let open = false;
+    window.WebSocket = class extends WebSocket {
+      constructor(url: string | URL) {
+        super(url);
+        let hear: ((ev: MessageEvent<string>) => void) | null = null;
+        Object.defineProperty(this, "onmessage", { set: (to: typeof hear) => { hear = to; } });
+        this.addEventListener("message", (ev: MessageEvent<string>) => (open ? hear?.(ev) : held.push({ data: ev.data, tell: () => hear?.(ev) })));
+      }
+    };
+    globalThis.said_held = {
+      has: (text) => held.some(({ data }) => data.includes(text)),
+      draw: () => {
+        open = true;
+        const frame = window.requestAnimationFrame.bind(window);
+        window.requestAnimationFrame = (draw) => {
+          draw(performance.now());
+          return 0;
+        };
+        held.splice(0).forEach(({ tell }) => tell());
+        window.requestAnimationFrame = frame;
+      },
+    };
+  });
+  return {
+    heard: (text) => page.waitForFunction((text) => said_held.has(text), text),
+    drawn_with: (what) => what.evaluate((el: HTMLElement) => {
+      el.click();
+      said_held.draw();
+    }),
+  };
 }
