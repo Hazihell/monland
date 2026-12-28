@@ -26,14 +26,10 @@ import { submon_live } from "./Submons.tsx";
 // its settings; a menu dropped from its face on a phone, a column beside the
 // chat on a screen wide enough
 
-// the client holds one mon at a time: its timers and context are
-// known only while it is that one
 export function useHeld(mon: string): boolean {
   return useMonland((s) => s.mon === mon && s.loaded);
 }
 
-// how many things work for the mon now: its submons at work and the
-// commands that run for it; timers wait, so they don't count
 export function useGoing(mon: string): number {
   return useMonland((s) => {
     const mon_row = s.team.find((m) => m.id === mon);
@@ -181,8 +177,6 @@ function Places({ mon }: { mon: string }): ReactNode {
 const COLUMNS = [["temp", "Temp", " °C"], ["cpu", "CPU", "%"], ["memory", "RAM", "%"], ["disk", "Disk", "%"]] as const;
 const LAST = "monland.this-pc.columns";
 
-// the disk only once it is nearly full. The columns are those it last had till
-// the numbers come, so none moves another
 function ThisPcNow(): ReactNode {
   const now = useComputer();
   const all = now === null ? null : figures(now);

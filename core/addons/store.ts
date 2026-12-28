@@ -20,8 +20,8 @@ const DEV = "dev-";
 
 export const MONLAND = "monland";
 
-// came with an older version, which an undo starts again: its folder stays
-const GONE = "this-pc";
+// its folder stays, for an undo to the version it came with
+const RETIRED = "this-pc";
 
 const CLONE_MS = 120e3;
 const INSTALL_MS = 300e3;
@@ -103,7 +103,7 @@ export namespace Store {
         console.error("monland: the addon in " + dir + " is left out: its state.json can't be read");
         return [];
       }
-      if (name === GONE && state.url === MONLAND && state.dev === null) {
+      if (name === RETIRED && state.url === MONLAND && state.dev === null) {
         return [];
       }
       const own = state.url === MONLAND ? ours.find(({ id }) => id === name) : undefined;

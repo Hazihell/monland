@@ -25,7 +25,6 @@ type Open = (id: string) => LinkProps;
 const of_team: Open = (command) => ({ to: "/pc/$command", params: { command } });
 const of_mon = (mon: string): Open => (command) => ({ to: "/m/$mon/running/$command", params: { mon, command } });
 
-// on one line whatever it says: what has no room there isn't shown
 function Line({ children }: { children: ReactNode }): ReactNode {
   return <div className="h-lh overflow-hidden text-sm text-muted-foreground tabular-nums">{children}</div>;
 }
@@ -138,7 +137,6 @@ function TeamList({ page, rows, open, on, again }: { page: RunningPage; rows: Ro
   );
 }
 
-// a press meant for a row that has just moved does nothing
 function Still({ at, children }: { at: string[]; children: ReactNode }): ReactNode {
   const place = at.join(" ");
   const [first] = useState(place);
@@ -203,8 +201,6 @@ export function RunList({ mon }: { mon: string }): ReactNode {
   return <MonList mon={mon} held={useRunning(mon)} open={of_mon(mon)} on={undefined} />;
 }
 
-// the commands of a mon, or of the whole team (null), with the one picked:
-// beside the list where there is room, else in its place
 export function Commands({ mon, head }: { mon: string | null; head: ReactNode }): ReactNode {
   const id = useParams({ strict: false, select: (p) => p.command });
   const beside = useMedia(BESIDE);

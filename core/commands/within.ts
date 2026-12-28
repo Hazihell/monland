@@ -1,7 +1,4 @@
-// A command that a submon's own provider starts, in the submon's holder. The
-// provider waits for it and reads its output itself. It gets a folder, and so
-// is seen, once it ran SHOWN ms or left something running. run_within starts
-// with every such command, so this loads no zod and no env.ts.
+// starts with every shell command of a submon, so it loads no zod and no env.ts
 
 import * as fs from "node:fs";
 import * as net from "node:net";
@@ -11,22 +8,19 @@ import { cgroup_make, cgroup_remove, COMMAND_MARK, end_all, group_pids, process_
 import type { By, End, FromKeeper } from "../../protocol/command.ts";
 import { copied, exit_of, logged, STOP } from "./keeper.ts";
 
-// top: the folder theirs are made in
 type Whose = { top: string; mon: string; submon: string };
 
 type Call = { id: string; command: string; name?: string };
 
-// a command as it runs: file: where its output goes, unless it's added
 type Run = { cwd: string; since: number; group: () => Group | null; file?: string };
 
 type Watched = { add: (chunk: string) => void; stop: (by: By) => void; stopping: (by: By) => void; ended: (how: End["how"], all?: string) => Promise<End> };
 
-const SHOWN = 2000;
+export const SHOWN = 2000;
 
 const WHOSE = "commands.json";
 const CALLS = "calls";
 
-// its shell keeps the process id its starter knows
 const JOIN = "{ echo 0 > \"$0/cgroup.procs\"; } 2>/dev/null; exec \"$@\"";
 
 export function folder_of(id: string): string {
@@ -117,10 +111,9 @@ function watched({ top, ...whose }: Whose, call: Call, its: Run): Watched {
     fs.renameSync(path.join(at, "end.new"), path.join(at, "end.json"));
   };
 
-  // one that can't be kept runs all the same, unseen: what is printed here is
-  // the command's output
   let making: Promise<void> | null = null;
   const timer = setTimeout(() => {
+    // (not told: what is printed here is the command's output)
     making = make(null).catch(() => {});
   }, Math.max(0, its.since + SHOWN - Date.now()));
 
@@ -133,7 +126,6 @@ function watched({ top, ...whose }: Whose, call: Call, its: Run): Watched {
     stopping : (who) => {
       by ??= who;
     },
-    // all: its whole output, of which add may have missed the start
     ended    : async (how, all = "") => {
       const at = Date.now();
       clearTimeout(timer);
@@ -158,8 +150,6 @@ function watched({ top, ...whose }: Whose, call: Call, its: Run): Watched {
   };
 }
 
-// a command of a shell its provider starts itself. A run's holder makes the
-// program that does (through), and says of which call each command is (asked)
 export async function run_within(job: string, cwd: string, shell: string, line: string): Promise<never> {
   const x = parse(fs.readFileSync(path.join(job, WHOSE), "utf8"));
   const whose: Whose = { top: text_of(get(x, "top")), mon: text_of(get(x, "mon")), submon: text_of(get(x, "submon")) };
@@ -187,8 +177,6 @@ export async function run_within(job: string, cwd: string, shell: string, line: 
   process.exit(exit.code);
 }
 
-// the call a line of shell runs the command of, quoted or not, taken so no
-// other has it; the line itself where none is found
 function claimed(calls: string, line: string): Call {
   const bare = (text: string) => text.replace(/<\s*\/dev\/null|[\s'"\\]/g, "");
   const whole = bare(line);
@@ -207,10 +195,6 @@ function claimed(calls: string, line: string): Call {
 
 export type Within = ReturnType<typeof within>;
 
-// the commands of the run in the folder job, for its driver. through: its
-// provider starts each with a program, given the folder it's for, a shell and
-// the line that shell runs, once asked told of which call; over: those calls
-// have their results. began: its provider, the process under, starts it itself
 export function within(job: string, whose: Whose) {
   const calls = path.join(job, CALLS);
   fs.rmSync(calls, { recursive: true, force: true });

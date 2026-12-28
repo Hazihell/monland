@@ -6,7 +6,6 @@ import { useMonland } from "./monland.ts";
 
 const EVERY = 2000;
 
-// nudge: asked again at once as it changes
 export function usePoll(ask: () => Promise<void>, every: number | null, nudge?: unknown): void {
   useEffect(() => {
     let [over, asking] = [false, false];
@@ -70,11 +69,8 @@ export function ending({ how }: EndedRow): { said: string; bad: boolean } | null
 
 type Held = { page: RunningPage | null; rows: Row[]; why: string | null };
 
-// what each list last showed, drawn at once as it opens again
 const SHOWN = new Map<string, RunningPage>();
 
-// one that ends while the list is open stays where it is, so no row moves up
-// under a finger
 function kept(was: Row[], page: RunningPage): Row[] {
   const now = new Map<string, Row>([...page.ended, ...page.running].map((row) => [row.id, row]));
   const stay = was.flatMap((row): Row[] => {
@@ -84,7 +80,6 @@ function kept(was: Row[], page: RunningPage): Row[] {
   return [...stay, ...page.running.filter((row) => !was.some((x) => x.id === row.id))].sort((a, b) => a.since - b.since);
 }
 
-// the commands of a mon, or of the whole team (null)
 export function useRunning(mon: string | null): Held & { again: () => Promise<void> } {
   const key = mon ?? "";
   const [held, setHeld] = useState<Held & { asked: boolean }>(() => {

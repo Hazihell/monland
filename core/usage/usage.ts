@@ -18,17 +18,14 @@ export type Worker = Omit<Use, "cpu" | "memory"> & { units: Unit[] };
 
 type Id = Worker["mon"] | NonNullable<Worker["submon"]> | typeof MONLAND;
 
-// what Monland's own programs use, which is no mon's
 const MONLAND = "monland itself";
 
 // adopts: the first process of a namespace of its own (a sandbox's, a test
 // suite's), which waits for those in it whose parent ended before them
 type Proc = Stat & { whose: Id | null; memory: number; adopts: boolean };
 
-// ticks: the computer's whole CPU time; rest: the part of it at rest
 type Look = { at: number; ticks: number; rest: number; units: Map<string, Reading>; procs: Map<number, Proc> };
 
-// a program of Monland's own, by its command line
 const OWN = /(?:^|\/|\0)(?:monland|ops\/cli\.ts)(?:\.exe)?\0(?:serve|device|keep|within|hold)(?:\0|$)/;
 
 const SHARED_MS = 1000;
@@ -169,8 +166,6 @@ function used(then: Look, now: Look, workers: Worker[], commands: (id: Id) => nu
   });
 }
 
-// a submon's part is its mon's. What is counted by process may come to more
-// than the computer's own ticks tell
 function shared(uses: Use[], then: Look, now: Look, monland: number): Shares {
   const ticks = now.ticks - then.ticks;
   const mons = new Map<Use["mon"], { cpu: number; memory: number }>();

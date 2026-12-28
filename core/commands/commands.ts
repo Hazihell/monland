@@ -13,7 +13,7 @@ import { cgroup_remove, end_all, group_pids, process_runs, words_of } from "../.
 import { until } from "../../lib/wait.ts";
 import { folder_of } from "./within.ts";
 import { type At, type By, type Command, END, type End, from_keeper, type FromKeeper, type Part, RECORD, type Start, type ToKeeper } from "../../protocol/command.ts";
-export { stopped_by, within, type Within } from "./within.ts";
+export { SHOWN, stopped_by, within, type Within } from "./within.ts";
 
 type Asked = Omit<Command, "state" | "since" | "unit">;
 
@@ -23,9 +23,7 @@ export type Use = { id: string; cpu: number; memory: number; last: string };
 
 type Hooks = { changed: () => void; ended: (c: Command, end: End) => void };
 
-// the folders of a device's commands, and of those submons' own providers
-// start, on the server's computer: a device there would take the latter for
-// its own
+// (one folder for both, and a device on the server's computer would take the server's for its own)
 const DEVICE = path.join(DATA_DIR, "commands");
 export const WITHIN = path.join(DATA_DIR, "submon-commands");
 const WIN = process.platform === "win32";
@@ -89,7 +87,6 @@ export namespace Commands {
     }
   }
 
-  // the server's: those submons' own providers start, found as they are made
   export function boot_within(on: Hooks): void {
     top = WITHIN;
     fs.mkdirSync(top, { recursive: true, mode: 0o700 });
@@ -176,7 +173,7 @@ export namespace Commands {
       return;
     }
     c.stopped_by ??= by;
-    if (over(c)) {
+    if (shell_ended(c)) {
       end(c);
       return;
     }
@@ -201,7 +198,6 @@ export namespace Commands {
     return { text: out.text(), file };
   }
 
-  // what each that runs uses of the computer, and the last line it printed
   export async function uses(): Promise<Use[]> {
     if (was === null || Date.now() - was.at > RECENT) {
       was = measured();
@@ -233,8 +229,6 @@ export namespace Commands {
     return (lines.at(-1) ?? "").slice(0, LINE);
   }
 
-  // a part of its output, by its bytes: the one from a byte on, the one
-  // before a byte, or its last; null: none is kept
   export function part(id: string, { from, before }: At): Part | null {
     let fd: number | null = null;
     try {
@@ -255,7 +249,6 @@ export namespace Commands {
     }
   }
 
-  // the names of the programs it runs now, never their arguments
   export function programs(id: string): string[] {
     const c = ALL.get(id);
     if (c === undefined || c.end !== null) {
@@ -331,8 +324,7 @@ export namespace Commands {
     }
   }
 
-  // one with a group whose shell ended, though what it started may run on
-  function over(c: Kept): boolean {
+  function shell_ended(c: Kept): boolean {
     return c.record.group !== undefined && fs.existsSync(path.join(c.dir, "end.json"));
   }
 
@@ -398,13 +390,13 @@ export namespace Commands {
     }
     const { group } = c.record;
     if (group !== undefined) {
-      if (!over(c) && process_runs(group.keeper)) {
+      if (!shell_ended(c) && process_runs(group.keeper)) {
         return true;
       }
       if (group_pids(id, group).length === 0) {
         return false;
       }
-      if (!over(c)) {
+      if (!shell_ended(c)) {
         end(c);
       }
       return true;
@@ -427,7 +419,7 @@ export namespace Commands {
       return;
     }
     const { since, group } = c.record;
-    const left = over(c);
+    const left = shell_ended(c);
     const how: End["how"] = c.stopped_by !== null ? { $: "stopped", by: c.stopped_by } : { $: "cut", ...(since < Date.now() - os.uptime() * 1000 ? { restart: true } : {}) };
     const told = settle(c.dir, { since, at: Date.now(), how });
     if (group?.cgroup !== undefined) {
@@ -477,7 +469,6 @@ export namespace Commands {
       return;
     }
     const { days, gb } = limits;
-    // (a device may share its data folder with the server, and so the room)
     const kept = [DEVICE, WITHIN].flatMap((of) => folders(of).map((name) => path.join(of, name))).flatMap((dir) => {
       const [told, end, ...more] = ["told", "end.json", "out.log", "command.json", "."].map((file) => fs.statSync(path.join(dir, file), { throwIfNoEntry: false }));
       const size = [end, ...more].reduce((n, s) => n + Math.ceil((s?.size ?? 0) / BLOCK) * BLOCK, 0);
@@ -505,7 +496,6 @@ export namespace Commands {
 
 }
 
-// where the first whole character of some bytes starts, and the last ends
 function whole_from(bytes: Buffer): number {
   const at = bytes.subarray(0, 4).findIndex((b) => (b & 0xc0) !== 0x80);
   return Math.max(0, at);

@@ -45,7 +45,6 @@ const FROM_SERVER = z.discriminatedUnion("$", [
   z.object({ $: z.literal("note"), text: z.string() }),
 ]);
 
-// what is told till the server has it
 type Kept = Extract<FromDevice, { $: "out" | "done" | "ran" }> & { id: string };
 
 export async function signin(given: string | undefined): Promise<{ url: string; token: string; name: string; work: string }> {

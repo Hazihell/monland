@@ -130,8 +130,6 @@ export function useHold(mon: string): void {
   }, [mon]);
 }
 
-// what goes on for one mon without the owner: its submons, their commands
-// and its own, and its timers
 export function Running({ mon }: { mon: string }): ReactNode {
   const name = useMonland((s) => s.team.find((m) => m.id === mon)?.name ?? "");
   useHold(mon);

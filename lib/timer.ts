@@ -334,7 +334,6 @@ export function timer_when(t: Timer): string {
   return when + timer_runs(t);
 }
 
-// how often it comes, in words where its cron is a plain one
 export function timer_every({ cron, zone }: Timer): string {
   if (cron === null) {
     return "once";

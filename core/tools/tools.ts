@@ -121,7 +121,6 @@ const STOPS = z.array(z.tuple([z.string(), z.object({ device: z.string().brand<"
 
 const GRACE = 3 * PING;
 
-// how long a device has to say what it runs, and one that didn't isn't asked
 const LOOKED = 1500;
 const AGAIN = 30e3;
 
@@ -619,7 +618,6 @@ export namespace Tools {
     return live(tools.devices.get(device));
   }
 
-  // the commands a device was sent that no end is known of
   export function going(tools: Tools, device: DeviceName): Array<Omit<Going, "cpu" | "memory" | "last">> {
     const d = tools.devices.get(device);
     const calls = [...d?.requests ?? []].flatMap(([id, { since, request }]) => {
@@ -631,11 +629,8 @@ export namespace Tools {
   }
 
   const LOOKS = new Map<string, (got: Seen | null) => void>();
-  // the links that gave no answer: an older device's
   const SILENT = new WeakSet<Link>();
 
-  // what a device runs, and the command it is to open; null: it isn't linked,
-  // or doesn't answer
   export async function look_at(tools: Tools, device: DeviceName, open: ({ id: string } & At) | null): Promise<Seen | null> {
     const link = [...tools.devices.get(device)?.links.values() ?? []].findLast((l) => l.live() && !SILENT.has(l));
     if (link === undefined) {
@@ -659,7 +654,6 @@ export namespace Tools {
     LOOKS.get(got.look)?.(got);
   }
 
-  // a command stopped by the user; null: done, else why not
   export function stop(tools: Tools, device: DeviceName, id: string): string | null {
     if (!links(tools, device)) {
       return "The device " + device + " is offline, so it can't be stopped now.";

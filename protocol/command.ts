@@ -9,7 +9,7 @@ import { parse } from "../lib/json.ts";
 export const BY = z.enum(["owner", "mon"]);
 export type By = z.infer<typeof BY>;
 
-// cut: its keeper ended before it did; restart: with the computer
+// cut: its keeper ended before it did
 const HOW = z.discriminatedUnion("$", [
   z.object({ $: z.literal("exit"), code: z.number(), signal: z.string().optional() }),
   z.object({ $: z.literal("stopped"), by: BY }),
@@ -22,10 +22,7 @@ export const END = z.object({ since: z.number(), at: z.number(), how: HOW.catch(
 export type End = z.infer<typeof END>;
 
 // command.json; id: that of the request that asked for it; tag: what a run
-// timer started it with; task_index: which of its submon's tasks it is for;
-// name: what it does, in plain words; group: one a submon's own provider
-// started has no unit and no device, and is kept by a process (keeper) in the
-// submon's holder
+// timer started it with; task_index: which of its submon's tasks it is for
 export const RECORD = z.object({
   id: z.string(), mon: z.string().brand<"MonId">(), submon: z.string().brand<"SubmonId">().optional(), task_index: z.number().optional(), tag: z.string().optional(),
   name: z.string().optional(), command: z.string(), cwd: z.string(), device: z.string().brand<"DeviceName">(), since: z.number(), unit: z.string(),
@@ -91,8 +88,6 @@ export type Shares = { cpu: number; mons: Array<{ mon: Going["mon"]; cpu: number
 
 export type RunningPage = { pc: Reading; shares: Shares | null; running: RunningRow[]; ended: EndedRow[] };
 
-// what a page tells of a command's life besides its start and its end: the
-// server starting again while it ran, updated or not
 export type Passed = { at: number; updated: boolean };
 
 export type CommandPage = Opened & { row: RunningRow | EndedRow; passed: Passed[] };

@@ -163,7 +163,6 @@ export function logged(file: string): { add: (chunk: Uint8Array) => void; whole:
   return { add, whole: () => fd !== null };
 }
 
-// an output that ended, kept as logged keeps one
 export function copied(from: string, to: string): void {
   const { size } = fs.statSync(from);
   if (size <= MOST) {

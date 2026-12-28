@@ -36,8 +36,6 @@ export function lasted(ms: number): string {
 
 type Percents = { mons: Map<string, number>; monland: number; others: number };
 
-// whole percents that add up to the CPU's own: those rounded down the most get
-// the ones left
 export function percents({ cpu, mons, monland, others }: Shares): Percents {
   const exact = [...mons.map((m) => m.cpu), monland, others].map((x) => x * 100);
   const whole = exact.map(Math.floor);

@@ -176,7 +176,6 @@ export type FromDevice =
   | { $: "seen" } & Seen
   | { $: "spent" } & Spent;
 
-// a device's answer to a look: what it runs, and the command it was to open
 export type Seen = { look: string; pids: string; running: Going[]; opened: Opened | null };
 
 // a command's end as its mon hears it; tag: the run timer's that started it;

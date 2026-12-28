@@ -1,10 +1,6 @@
-// The commands of the whole team: those that run now, on this computer and on
-// the devices, asked of them only while someone looks, and those that ended,
-// which the server lists as long as their output is kept.
-
 import * as fs from "node:fs";
 import { z } from "zod";
-import { Commands, type Use as Used } from "../commands/commands.ts";
+import { Commands, SHOWN, type Use as Used } from "../commands/commands.ts";
 import * as config from "../config/config.ts";
 import { Disk } from "../disk/disk.ts";
 import type { Route } from "../http/http.ts";
@@ -21,9 +17,6 @@ import { type At, type EndedRow, type Going, type Opened, type Passed, RAN, type
 
 type Hooks = { tools: Tools; meter: Meter; submon: (id: SubmonId) => string | undefined; recounted: () => void };
 
-// one shorter is seen only in its chat
-const SHOWN = 2000;
-
 const NAME = 100;
 
 const STARTS = 1000;
@@ -35,7 +28,6 @@ const START = z.object({ at: z.number(), build: z.string() });
 
 let on: Hooks | null = null;
 const figures = computer("/", DATA_DIR);
-// what each device last told it runs, shown while it's away
 const KNOWN = new Map<DeviceName, RunningRow[]>();
 let counts = new Map<MonId, number>();
 
@@ -53,7 +45,6 @@ export namespace Running {
     setInterval(recount, COUNTED).unref();
   }
 
-  // how many commands run for a mon, its submons' and timers' too
   export function count(mon: MonId): number {
     return counts.get(mon) ?? 0;
   }
@@ -68,7 +59,6 @@ export namespace Running {
     same || on?.recounted();
   }
 
-  // as the server knows them, with no device asked
   function known(): Array<{ mon: MonId; since: number }> {
     const tools = on?.tools;
     const theirs = tools === undefined ? [] : Tools.names(tools).flatMap((device) => Tools.going(tools, device));
@@ -87,7 +77,6 @@ export namespace Running {
     }
   }
 
-  // one that ended on a device; here: the device is on this computer
   export function ended(ran: Ran, device: string): void {
     if (ran.at - ran.since >= SHOWN) {
       opened().query("insert or ignore into ended_commands (id, mon, at, device, ran) values (?, ?, ?, ?, ?)").run(ran.id, ran.mon, ran.at, device, JSON.stringify(ran));
@@ -98,7 +87,6 @@ export namespace Running {
     opened().query("delete from ended_commands where mon = ?").run(mon);
   }
 
-  // for addons: names and figures, never an output
   export async function uses(): Promise<Use[] | null> {
     const [uses, rows] = await Promise.all([on?.meter.uses() ?? null, going()]);
     return uses?.map((use) => ({ ...use, commands: rows.filter((r) => r.device === "" && r.mon === use.mon && r.submon === use.submon).map((r) => ({ name: r.name, ...(r.use ?? { cpu: 0, memory: 0 }) })) })) ?? null;
@@ -143,7 +131,6 @@ export namespace Running {
     return Disk.open();
   }
 
-  // changes with an update, not with a restart
   function build(): string {
     return VERSION + " " + fs.statSync(program().at(-1) ?? "").mtimeMs;
   }
@@ -171,8 +158,6 @@ export namespace Running {
     return Commands.list().filter((c) => c.state.$ === "running").map((c) => row_of({ ...c, ...(uses.get(c.id) ?? NONE) }, ""));
   }
 
-  // what the device tells now; one that doesn't answer has what it told last,
-  // and what the server knows it runs
   async function asked(tools: Tools, device: DeviceName): Promise<RunningRow[]> {
     const got = await Tools.look_at(tools, device, null);
     if (got !== null) {
@@ -222,7 +207,6 @@ export namespace Running {
     return { row, passed: passed(row.since, "at" in row ? row.at : Date.now()), part: got?.part ?? null, programs: got?.programs ?? [] };
   }
 
-  // (a row of this computer's doesn't say which of its devices runs it)
   async function opened_on(tools: Tools, devices: DeviceName[], id: string, at: At): Promise<Opened | null> {
     const all = await Promise.all(devices.map((device) => Tools.look_at(tools, device, { id, ...at })));
     return all.find((got) => got?.opened?.part != null)?.opened ?? null;

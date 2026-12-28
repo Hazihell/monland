@@ -29,7 +29,7 @@ const BLOCKS = z.array(z.object({ text: z.string(), mark: z.boolean() }));
 // and the task it's told again after each compaction, "" for none;
 // the folder the provider's own tools work in (null: none); write: false
 // denies its edit tools; Monland's tools, each run through io.call; the
-// web searches a request may make; whose: the submon it runs for
+// web searches a request may make
 export const LAUNCH = z.object({
   account : ACCOUNT,
   model   : z.string(),
@@ -52,8 +52,7 @@ export type Inbox = { pending: () => boolean; next: () => Promise<string | null>
 
 // emit: an event told to the server and logged; call: one of Monland's
 // tools (Launch.tools), run once; context: what the server adds to the
-// context now; commands: where the provider's own shell commands are told, so
-// they are kept and seen
+// context now
 export type Io = {
   emit    : (ev: Ev) => void;
   inbox   : Inbox;

@@ -18,10 +18,8 @@ import { StopCommand } from "./StopCommand.tsx";
 import { useNow } from "./Submons.tsx";
 
 const EVERY = 1000;
-// in bytes: of a long output only its end is held, and searched
 const HELD = 2 ** 20;
 const SEARCHED = 2 ** 21;
-// one that prints faster than it is asked is followed at its end
 const BEHIND = 2 ** 18;
 const FOUND = 1000;
 const END = 24;
@@ -84,7 +82,6 @@ function places(text: string, words: string): number[] {
 function Marked({ text, found, length, at }: { text: string; found: number[]; length: number; at: number }): ReactNode {
   const current = useRef<HTMLElement>(null);
   const place = found.at(at);
-  // (scrollIntoView gives a promise, which an effect can't)
   useEffect(() => {
     current.current?.scrollIntoView({ block: "center" });
   }, [place, length]);
@@ -125,7 +122,6 @@ export function Command({ id, back }: { id: string; back: string | null }): Reac
       const { part, ...rest } = got.data;
       setWhy(null);
       setTold(rest);
-      // the output kept at its end may have what was missed as it ran
       const far = part !== null && at_end && (part.size - part.to > BEHIND || (was_live && ran(rest.row)));
       setOutput((was) => (far ? { parts: [], kept: true } : added(was, part, at_end)));
       if (part === null || (!far && part.to >= part.size)) {
@@ -162,7 +158,6 @@ export function Command({ id, back }: { id: string; back: string | null }): Reac
   const at = found.length === 0 ? 0 : ((picked % found.length) + found.length) % found.length;
 
   const following = follow && words === null;
-  // earlier output comes in above what is read, which stays where it is
   const tall = useRef({ from, height: 0 });
   useLayoutEffect(() => {
     const el = box.current;

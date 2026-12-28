@@ -7,7 +7,6 @@ import * as path from "node:path";
 // they're found again
 export const UNIT_MARK = "MONLAND_HOLD";
 
-// a command's in a holder: its id, which all it starts carry
 export const COMMAND_MARK = "MONLAND_COMMAND";
 
 const PF_EXITING = 0x4;
@@ -68,7 +67,6 @@ export function birth_of(pid: number): string | null {
   return s === null || s.state === "Z" || (s.flags & PF_EXITING) !== 0 ? null : s.start + " " + BOOT;
 }
 
-// a process, told from a later one of its id
 export function process_name(pid: number): string {
   return pid + " " + birth_of(pid);
 }
@@ -99,8 +97,6 @@ function marked(name: string, mark = UNIT_MARK): number[] {
   return running_pids().filter((pid) => mark_of(pid, mark) === name);
 }
 
-// a command's processes in a holder: those in its cgroup, or, where it could
-// have none, those with its mark and all under its first one (root)
 export type Group = { root: string; cgroup?: string };
 
 export function group_pids(id: string, { root, cgroup }: Group): number[] {
@@ -130,7 +126,6 @@ export function tree(root: number): number[] {
   return all;
 }
 
-// a cgroup of that name in this process' own; null: none can be made here
 export function cgroup_make(name: string): string | null {
   const own = /^0::(.+)$/m.exec(read("/proc/self/cgroup") ?? "")?.[1];
   const dir = own === undefined ? null : cgroup_dir(own);

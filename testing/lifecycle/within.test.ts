@@ -14,7 +14,6 @@ const open = async (k: Monland, id: string) => (await k.api("GET", "/api/running
 
 const kept = (k: Monland) => fs.globSync(k.dir + "/submon-commands/*/command.json").map((file) => path.dirname(file));
 
-// a submon at work on one command
 async function working(k: Monland, t: string, command: string, more: object = {}): Promise<Submon> {
   await fake.next(t + ": work", { what: "tool", calls: [["Bash", { command, description: "Wait at the gate " + t, ...more }]] });
   return await k.work("submon", "worker-" + t, t + ": work", repo());
@@ -24,7 +23,6 @@ const row = (k: Monland, t: string) => until("it in the list", async () => (awai
 
 const gone = (k: Monland, t: string) => until("its end in the list", async () => (await list(k)).ended.find((r) => r.name.includes(t)), 15000);
 
-// what the submon was told its command did
 const results = (s: Submon) => s.logged().flatMap(({ ev }) => (ev.k === "result" ? [ev.text] : []));
 
 for (const signal of ["SIGTERM", "SIGKILL"] as const) {
