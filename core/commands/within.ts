@@ -21,9 +21,10 @@ export const SHOWN = 2000;
 const WHOSE = "commands.json";
 const CALLS = "calls";
 // of a call's file: it has its result, its command runs
-const OVER = ".over";
+const ANSWERED = ".answered";
 const RAN = ".ran";
 const UNCLAIMED = 10e3;
+const TOGETHER = 500;
 
 const JOIN = "{ echo 0 > \"$0/cgroup.procs\"; } 2>/dev/null; exec \"$@\"";
 
@@ -166,14 +167,20 @@ export async function run_within(job: string, cwd: string, shell: string, line: 
   const root = process_name(proc.pid);
   const file = fs.readlinkSync("/proc/self/fd/1");
   const its = watched(whose, call, { cwd, since, group: () => ({ root, cgroup }), file, waited });
+  const stopped = Promise.withResolvers<null>();
   for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) {
     process.on(signal, () => {
       its.stopping("mon");
       proc.kill(signal);
+      stopped.resolve(null);
     });
   }
   await proc.exited;
   const exit = exit_of(proc);
+  // a submon's stop signals all in its unit, the shell maybe before this
+  if (exit.signal === "SIGTERM") {
+    await Promise.race([stopped.promise, Bun.sleep(TOGETHER)]);
+  }
   const { said } = await its.ended(exit);
   if (said === true) {
     fs.writeSync(1, (/(^|\n)$/.test(text_in(file).slice(-1)) ? "" : "\n") + "(" + stopped_by("owner") + ")\n");
@@ -187,7 +194,7 @@ function claimed(calls: string, line: string): Call & { waited: () => boolean } 
   const whole = bare(line);
   const asked = fs.readdirSync(calls).filter((name) => !name.endsWith(RAN)).map((name) => {
     const x = parse(text_in(path.join(calls, name)));
-    return { at: name, id: path.basename(name, OVER), command: text_of(get(x, "command")), name: str(get(x, "name")) };
+    return { at: name, id: path.basename(name, ANSWERED), command: text_of(get(x, "command")), name: str(get(x, "name")) };
   });
   const fit = asked.filter(({ command }) => command !== "" && whole.includes(bare(command))).sort((a, b) => b.command.length - a.command.length);
   // (a hook of the user's may have changed the command)
@@ -202,7 +209,7 @@ function claimed(calls: string, line: string): Call & { waited: () => boolean } 
   } catch {
     return claimed(calls, line);
   }
-  return { ...call, waited: () => !at.endsWith(OVER) && fs.existsSync(ran) };
+  return { ...call, waited: () => !at.endsWith(ANSWERED) && fs.existsSync(ran) };
 }
 
 export type Within = ReturnType<typeof within>;
@@ -221,14 +228,16 @@ export function within(job: string, whose: Whose) {
       fs.writeFileSync(file(id), JSON.stringify(call), { mode: 0o600 });
     },
     // one in the background has its result before its shell starts
-    over    : (ids: string[]) => ids.map(file).forEach((at) => {
+    answered: (id: string) => {
+      const at = file(id);
       try {
-        fs.renameSync(at, at + OVER);
-        setTimeout(() => fs.rmSync(at + OVER, { force: true }), UNCLAIMED).unref();
+        fs.renameSync(at, at + ANSWERED);
+        setTimeout(() => fs.rmSync(at + ANSWERED, { force: true }), UNCLAIMED).unref();
       } catch {
         fs.rmSync(at + RAN, { force: true });
       }
-    }),
+    },
+    over    : (id: string) => ["", RAN].forEach((end) => fs.rmSync(file(id) + end, { force: true })),
     // mark: the variable its provider names the call by in the environment of all it runs
     began   : (call: Call, cwd: string, mark: string): Watched => watched(whose, call, { cwd, since: Date.now(), group: () => grouped(call.id, mark) }),
   };

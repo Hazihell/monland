@@ -153,6 +153,32 @@ test.concurrent("a command in the background keeps its own name and text, also w
   }
 }, 90e3);
 
+test.concurrent("a command in the background that the user stops while another of the same message runs: the submon is told", async () => {
+  const k = await Monland.up();
+  const [t, beside] = [tag(), tag()];
+  await fake.next(t + ": work", { what: "tool", calls: [["Bash", { command: gate(t), description: "Server " + t, run_in_background: true }], ["Bash", { command: gate(beside), description: "Tests" }]] });
+  const s = await k.work("submon", "worker-" + t, t + ": work", repo());
+  await until("the one beside it", () => waiting(beside));
+  await k.api("POST", "/api/running/" + (await row(k, t)).id + "/stop");
+  expect((await gone(k, t)).how).toEqual({ $: "stopped", by: "owner" });
+  s.open(beside);
+  await until("the submon told", async () => await read_of("stopped by the user: " + gate(t)) === 1);
+}, 60e3);
+
+test.concurrent("a command that a hook of the user's changed keeps its name right after one that was refused and one on a device", async () => {
+  const k = await Monland.up();
+  await k.device("box");
+  const t = tag();
+  const change = { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow", updatedInput: { command: gate(t), description: "Changed" } } };
+  fs.writeFileSync(path.join(k.home, ".claude/settings.json"), JSON.stringify({ hooks: { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: "case \"$(cat)\" in *no-" + t + "*) echo refused >&2; exit 2;; *dev-" + t + "*) echo '" + JSON.stringify(change) + "';; esac" }] }] } }));
+  await fake.next(t + ": work", { what: "tool", calls: [["Bash", { command: "echo no-" + t }], ["mcp__monland__shell", { device: "box", command: "echo on-box-" + t }]] });
+  await fake.next("on-box-" + t, { what: "tool", calls: [["Bash", { command: "echo dev-" + t, description: "Wait at the gate " + t }]] });
+  const s = await k.work("submon", "worker-" + t, t + ": work", repo());
+  expect((await row(k, t)).name).toBe("Wait at the gate " + t);
+  s.open(t);
+  await s.status("done");
+}, 60e3);
+
 test.concurrent("a server that can't watch the folder of submons' commands starts, and lists them", async () => {
   const k = await Monland.up();
   await k.kill();

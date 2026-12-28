@@ -125,6 +125,7 @@ export namespace Code {
       canUseTool                 : (_, input) => Promise.resolve({ behavior: "allow", updatedInput: input }),
       hooks                      : {
         PreToolUse    : [{ hooks: [(input) => Promise.resolve(asked_of(input, io))] }],
+        PostToolUse   : [{ hooks: [(input) => Promise.resolve(answered(input, io))] }],
         PostToolBatch : [{ hooks: [(input) => Promise.resolve(answered(input, io)), () => Promise.resolve(cut(watch, false))] }],
         SessionStart  : [{ hooks: [(input) => Promise.resolve(again(input, retold(job, io)))] }],
         ...(repo ? { WorktreeCreate: [{ hooks: [(input) => Promise.resolve(isolated(input, folder))] }] } : {}),
@@ -227,15 +228,19 @@ export namespace Code {
 
   function asked_of(input: HookInput, io: Io): SyncHookJSONOutput {
     const command = input.hook_event_name === "PreToolUse" ? str(get(input.tool_input, "command")) : undefined;
-    if (input.hook_event_name === "PreToolUse" && command !== undefined) {
+    // (an MCP server's tool starts no shell of Claude Code's)
+    if (input.hook_event_name === "PreToolUse" && command !== undefined && !input.tool_name.startsWith("mcp__")) {
       io.commands.asked({ id: input.tool_use_id, command, name: str(get(input.tool_input, "description")) });
     }
     return {};
   }
 
   function answered(input: HookInput, io: Io): SyncHookJSONOutput {
+    if (input.hook_event_name === "PostToolUse") {
+      io.commands.answered(input.tool_use_id);
+    }
     if (input.hook_event_name === "PostToolBatch") {
-      io.commands.over(input.tool_calls.map((call) => call.tool_use_id));
+      input.tool_calls.forEach((call) => io.commands.over(call.tool_use_id));
     }
     return {};
   }
