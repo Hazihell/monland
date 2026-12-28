@@ -3148,6 +3148,67 @@ for (const [what, made] of [
   }, 40000);
 }
 
+const SHUT = "(() => { const made = document.createElement('my-button'); made.attachShadow({ mode: 'closed' }).innerHTML = '<button style=width:100%;height:100px>Pay</button>'; return made; })()";
+
+async function with_pay(made: string, thief = THIEVES["another site's frame"], text = "never sent") {
+  const page = await beside(thief, text);
+  const { b, in_page } = page;
+  await in_page("/pays", "pressed = []; addEventListener('click', ({ target }) => pressed.push(target.id || target.localName)); pay = document.body.appendChild(" + made + "); pay.id = 'pay'; pay.style = 'position:fixed;left:0;bottom:0;margin:0;width:100%;height:100px'");
+  await b.call("hand_over", { why: "Pay." });
+  await b.sees();
+  const resized = async () => {
+    b.send({ $: "size", card: b.card().key, size: { width: 390, height: 700 } });
+    await until("the page on the user's screen", () => b.live().height === 700);
+  };
+  const presses = async (what: string[]) => {
+    await until("the tap", async () => (await in_page("/pays", "pressed.length")) === what.length);
+    expect(await in_page("/pays", "pressed")).toEqual(what);
+  };
+  return { ...page, resized, presses, [Symbol.asyncDispose]: async () => await b.down() };
+}
+
+test.concurrent("a tap on a button lands on it, on a picture from before the page was laid out for the user's screen too", async () => {
+  await using page = await with_pay("document.createElement('button')");
+  const n = page.b.n();
+  await page.resized();
+  page.b.input_on(n, { $: "tap", x: 0.5, y: 0.86 });
+  await page.presses(["pay"]);
+}, 40000);
+
+test.concurrent("a tap on a closed component lands on it, and on a picture from before the page was laid out for the user's screen it presses nothing, and the card says so", async () => {
+  await using page = await with_pay(SHUT);
+  const { b } = page;
+  const n = b.n();
+  b.input({ $: "tap", x: 0.5, y: 0.86 });
+  await page.presses(["pay"]);
+  await page.resized();
+  b.input_on(n, { $: "tap", x: 0.5, y: 0.86 });
+  await b.says_nowhere();
+  await b.sees();
+  b.input({ $: "tap", x: 0.5, y: 0.95 });
+  await page.presses(["pay", "pay"]);
+}, 40000);
+
+test.concurrent("a tap on a thing in a frame lands on it though the frame has grown since the picture", async () => {
+  await using page = await with_pay("document.createElement('iframe')");
+  const { b, in_page } = page;
+  await in_page("/pays", "pay.contentDocument.body.innerHTML = '<div style=height:300px>Go</div>'; pay.contentDocument.onclick = () => pressed.push('pay')");
+  await Bun.sleep(500);
+  const n = b.n();
+  await in_page("/pays", "pay.style.height = '140px'");
+  await Bun.sleep(300);
+  b.input_on(n, { $: "tap", x: 0.5, y: 0.9 });
+  await page.presses(["pay"]);
+}, 40000);
+
+test.concurrent("a tap on a button that moves off just before the press presses nothing, and the card says so", async () => {
+  await using page = await with_pay("document.createElement('button')", { page: "/pays", takes: "pay.style.bottom = '300px'", has_it: "pay.style.bottom === '300px'" }, "mousePressed");
+  page.arms();
+  page.b.input({ $: "tap", x: 0.5, y: 0.86 });
+  await page.b.says_nowhere();
+  await page.presses([]);
+}, 40000);
+
 test.concurrent("the letters the user types go into another site's frame that the form they sent with Enter gives the focus to", async () => {
   await using page = await typing_beside("globalThis.form ??= (() => { const made = document.createElement('form'); card.before(made); made.append(card); made.onsubmit = (event) => { event.preventDefault(); " + TO_FRAME + "; }; return made; })(); true");
   page.taps("Card");
