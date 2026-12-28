@@ -380,7 +380,9 @@ test.concurrent("a piece can open no address but a mon's chat and a submon's pag
     await page.getByRole("button", { name: "Go" }).first().click();
   }
   expect([await page.getByRole("button", { name: "refused" }).count(), page.url()]).toEqual([15, at]);
+  // the app goes on from there at once: no mon has that id
+  const there = page.waitForURL("**/m/m");
   await page.getByRole("button", { name: "Twice" }).click();
-  await page.waitForURL("**/m/m");
+  await there;
   await k.kill();
 });
