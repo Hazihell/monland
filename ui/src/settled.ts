@@ -43,7 +43,7 @@ export function Covers(): null {
 
 // the same, and nothing lies over the page or has just gone from it: the
 // intro, what Covers stands in, a message that changed, what a press outside own closes
-export function useSettledUncovered(place: string, own = ".page"): boolean {
+function useSettledUncovered(place: string, own: string): boolean {
   const told = useMonland((s) => s.banner?.text);
   const faded = useMonland((s) => s.faded);
   const covered = useMonland((s) => s.intro || s.covers > 0);

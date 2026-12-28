@@ -148,21 +148,22 @@ test.concurrent("the built program builds and serves the part in the app of an a
 
 test.concurrent("a server starts with the pieces it can build within a second, and without waiting for one that takes longer", async () => {
   const k = await Monland.up();
-  const ms = path.join(k.home, "ms");
-  fs.writeFileSync(ms, "0");
+  const held = path.join(k.home, "held");
   const slow = placed("slow", "import { slow } from './slow.ts' with { type: 'macro' };\nconst n = slow();\nexport const Menu = () => <p>{n}</p>;\n", ["menu"]);
-  fs.writeFileSync(path.join(slow, "slow.ts"), "export async function slow() { await Bun.sleep(Number(await Bun.file(" + JSON.stringify(ms) + ").text())); return 1; }\n");
+  fs.writeFileSync(path.join(slow, "slow.ts"), "export async function slow() { while (await Bun.file(" + JSON.stringify(held) + ").exists()) { await Bun.sleep(50); } return 1; }\n");
   commit(slow, () => {});
   for (const url of [placed("quick", "export const Menu = () => <p>Quick</p>;\n", ["menu"]), slow]) {
     expect(await k.api("POST", "/api/addons", { url })).toMatchObject({ status: 200 });
   }
   const pieces = async () => (await k.state()).pieces.map((piece): string => piece.addon).filter((id) => id === "quick" || id === "slow");
-  for (const [takes, there] of [["400", ["quick", "slow"]], ["3000", ["quick"]]] as const) {
-    fs.writeFileSync(ms, takes);
-    await k.kill();
-    await k.start();
-    expect(await pieces()).toEqual([...there]);
-  }
+  await k.kill();
+  await k.start();
+  expect(await pieces()).toEqual(["quick", "slow"]);
+  fs.writeFileSync(held, "");
+  await k.kill();
+  await k.start();
+  expect(await pieces()).toEqual(["quick"]);
+  fs.rmSync(held);
   await until("the slow one", async () => (await pieces()).includes("slow"));
 }, 60000);
 
@@ -281,7 +282,7 @@ test.concurrent("the This PC addon of a version that came with it leaves no row,
     fs.writeFileSync(path.join(dir, name), text);
   }
   await k.start();
-  expect((await rows(k)).map((x): string => x.id)).toEqual(["browser", "secrets"]);
-  expect((await k.state()).pieces).toEqual([]);
+  expect((await rows(k)).map((x): string => x.id)).toEqual(["browser", "secrets", "todo"]);
+  expect((await k.state()).pieces.map((x): string => x.addon)).toEqual(["todo"]);
   expect(Object.keys(files).map((name) => fs.readFileSync(path.join(dir, name), "utf8"))).toEqual(Object.values(files));
 });

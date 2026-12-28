@@ -219,7 +219,7 @@ export namespace Memory {
     mem.used_at = stored?.used_at ?? mem.count;
     open(mem, mem.view, stored);
     open(mem, mem.seen, stored?.seen ?? null);
-    roots(mem.count).flatMap((part) => todo(mem, part)).forEach((part) => ready(mem, part, true));
+    roots(mem.count).flatMap((part) => unmade(mem, part)).forEach((part) => ready(mem, part, true));
     fit(mem);
     save(mem);
     return mem;
@@ -786,13 +786,13 @@ export namespace Memory {
     mem.calls.forEach((sum, call) => sum.kind === "import" && call.stop());
   }
 
-  function todo(mem: Memory, part: Part): Part[] {
+  function unmade(mem: Memory, part: Part): Part[] {
     if (built(mem, part.l, part.i)) {
       return [];
     }
     const pair = halves(part);
     const here = pair.every((half) => built(mem, half.l, half.i)) ? [part] : [];
-    return [...here, ...pair.flatMap((half) => todo(mem, half))];
+    return [...here, ...pair.flatMap((half) => unmade(mem, half))];
   }
 
   function running(mem: Memory, side: number): number {

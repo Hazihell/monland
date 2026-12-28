@@ -34,7 +34,7 @@ beforeAll(async () => {
   COOKIE = /^monland=[^;]+/.exec(res?.headers.get("set-cookie") ?? "")?.[0] ?? "";
   const mem = Memory.load(DIR + "/mons/m", () => ({ system: "", own: "", searches: 0, server: "" }), () => {});
   TOOLS.mons.set(M, { mem, note: () => {}, report: (text) => HEARD.push(text), timed: () => {}, ran: () => {}, manages: () => true });
-  await Addons.boot(TOOLS, 8788, { uses: () => Promise.resolve(USES), says: () => Promise.resolve(null), leads: () => true, put: () => {} });
+  await Addons.boot(TOOLS, 8788, { uses: () => Promise.resolve(USES), says: () => Promise.resolve(null), file: (link) => (link === "/media/heron.png" ? "/files/heron.png" : null), leads: () => true, put: () => {}, whose: () => null });
 });
 
 afterAll(async () => {
@@ -149,7 +149,7 @@ test("a bad line is refused, answered when it has an id, and never quoted in the
   await call("bad__say", { line: "password hunter2", waits: false });
   await call("bad__say", { line: '{"$":"frame","card":"hunter2 hunter2"}', waits: false });
 
-  expect(await says("bad", { $: "launch", key: "hunter2" })).toMatchObject({ ok: false, why: "$: Invalid discriminator value. Expected 'ready' | 'pong' | 'notice' | 'result' | 'frame' | 'card' | 'uncard' | 'tell' | 'put' | 'ask' | 'save' | 'read' | 'forget' | 'usage'" });
+  expect(await says("bad", { $: "launch", key: "hunter2" })).toMatchObject({ ok: false, why: "$: Invalid discriminator value. Expected 'ready' | 'pong' | 'notice' | 'result' | 'frame' | 'card' | 'uncard' | 'tell' | 'put' | 'ask' | 'save' | 'read' | 'forget' | 'usage' | 'file'" });
   expect(await says("bad", { $: "tell", mon: "nobody", text: "hi" })).toMatchObject({ ok: false, why: "There is no mon nobody." });
   expect((await call("bad__say", { line: '{"$":"result","id":"CALL","out":"hunter2"}' })).text).toStartWith("The addon bad's answer was wrong: out: Invalid input");
   const log = (await call("addon", { action: "log", id: "bad" })).text;
@@ -162,6 +162,13 @@ test("a bad line is refused, answered when it has an id, and never quoted in the
 test("an addon that asks what the mons use is told each one's, whose it is with it", async () => {
   await installed("asker");
   expect(await says("asker", { $: "usage" })).toMatchObject({ ok: true, uses: USES });
+});
+
+test("an addon that asks for the file of a media link is told where it is, or that there is none", async () => {
+  await installed("finder");
+  expect(await says("finder", { $: "file", link: "/media/heron.png" })).toMatchObject({ ok: true, value: "/files/heron.png" });
+  const none = await says("finder", { $: "file", link: "/media/none.png" });
+  expect([none.ok, none.value]).toEqual([true, undefined]);
 });
 
 test("an addon of another protocol version is refused, at install and at an update, which leaves the one running", async () => {

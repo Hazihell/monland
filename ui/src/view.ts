@@ -26,7 +26,7 @@ export const OPENING = 1;
 const MOVED_AS = new RegExp("\\" + MOVED + "\\d+ s as job (\\w+), pid ", "g");
 
 // what the view holds of one mon's chat
-const CHAT = ["busy", "wait", "importing", "limit", "queue", "sent", "sums", "again", "timers", "todo", "conversation", "bg", "cards", "puts", "pick", "mcp", "skills", "parts", "turn", "nodes", "whole", "firsts", "open", "live", "thoughts", "asides"] as const;
+const CHAT = ["busy", "wait", "importing", "limit", "queue", "sent", "sums", "again", "timers", "conversation", "bg", "cards", "puts", "pick", "mcp", "skills", "parts", "turn", "nodes", "whole", "firsts", "open", "live", "thoughts", "asides"] as const;
 type Thought = { live: Live; began: number; ended: number | null };
 
 type Chat = { [K in (typeof CHAT)[number]]: View[K] };
@@ -169,7 +169,6 @@ export function view_new(mon: string): View {
     sums      : null,
     again     : null,
     timers    : [],
-    todo      : [],
     mcp       : [],
     skills    : [],
     conversation      : null,
@@ -360,8 +359,8 @@ export function view_copy(v: View, from: number): Server[] {
       nodes[id + "+" + n] = node;
     }
   }
-  const { busy, wait, sums, again, importing, limit, queue, sent, pick, vendors, hidden, profiles, listed, timers, todo, mcp, skills, conversation, bg, pieces, thinking } = v;
-  const state = { busy, wait, sums, again, importing, limit, queue, sent, pick, vendors, hidden, profiles, listed, timers, todo, mcp, skills, conversation, bg, cards: [], pieces: pieces ?? [], thinking };
+  const { busy, wait, sums, again, importing, limit, queue, sent, pick, vendors, hidden, profiles, listed, timers, mcp, skills, conversation, bg, pieces, thinking } = v;
+  const state = { busy, wait, sums, again, importing, limit, queue, sent, pick, vendors, hidden, profiles, listed, timers, mcp, skills, conversation, bg, cards: [], pieces: pieces ?? [], thinking };
   return [{ $: "state", mon: v.mon, ...state }, { $: "puts", puts: v.puts }, { $: "know", nodes, whole }, { $: "view", parts, turn: v.turn }, { $: "live", live: v.live }];
 }
 

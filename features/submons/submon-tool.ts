@@ -92,7 +92,7 @@ export namespace SubmonTool {
       write  : z.boolean().describe("false: a worktree at base on no branch, its edit tools denied, removed when its run ends: for reviews and research. Default true.").optional(),
       mcp    : z.boolean().describe("Whether it gets the devices' MCP tools; default true.").optional(),
       browser: z.boolean().describe("Whether it gets a headless browser of its own (when agent-browser is on this server's computer); default true.").optional(),
-      parts  : z.array(z.enum(PARTS)).describe("In place of memory, mcp and browser: every part of " + (lead ? "your mon's" : "your") + " context it starts with (view: " + (lead ? "its" : "your") + " view and memory tools; pins; devices: the devices and their tools; skills; mcp; browser). [] for a bare submon: only its brief, how to report, its todo list and its provider's own tools. Default: as memory, mcp and browser say, the rest all.").optional(),
+      parts  : z.array(z.enum(PARTS)).describe("In place of memory, mcp and browser: every part of " + (lead ? "your mon's" : "your") + " context it starts with (view: " + (lead ? "its" : "your") + " view and memory tools; pins; devices: the devices and their tools; skills; mcp; browser). [] for a bare submon: only its brief, how to report, the addon tools every submon has and its provider's own tools. Default: as memory, mcp and browser say, the rest all.").optional(),
       report : z.enum(["mon", "none"]).describe("none: nothing it does wakes you; read it for its result. Default mon: it reports to you.").optional(),
       ephemeral: z.boolean().describe("true: archived once its run is over, its folder and transcript removed, its record kept. Default false.").optional(),
     };

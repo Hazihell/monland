@@ -1,3 +1,4 @@
+import * as fs from "node:fs";
 import * as path from "node:path";
 import ts from "typescript";
 
@@ -58,10 +59,10 @@ function resolved(id: ts.Identifier): ts.Symbol | undefined {
 // run time from a checkout's root, `(await import(path.join(dir,
 // "core/x/x.ts"))) as { X: { f: … } }`, what its cast names
 function mark_loaded(call: ts.CallExpression, file: ts.SourceFile): void {
-  const [spec] = call.arguments;
+  const [given] = call.arguments;
   let up: ts.Node = call.parent;
-  if (ts.isStringLiteral(spec)) {
-    const mod = checker.getSymbolAtLocation(spec);
+  if (ts.isStringLiteral(given)) {
+    const mod = checker.getSymbolAtLocation(given);
     while (ts.isArrowFunction(up) || ts.isParenthesizedExpression(up)) {
       up = up.parent;
     }
@@ -72,7 +73,7 @@ function mark_loaded(call: ts.CallExpression, file: ts.SourceFile): void {
     }
     return;
   }
-  const named = literals(spec).find((text) => /\.tsx?$/.test(text));
+  const named = literals(given).find((text) => /\.tsx?$/.test(text));
   const source = named === undefined ? undefined : program.getSourceFile(path.resolve(ROOT, named));
   const mod = source === undefined ? undefined : checker.getSymbolAtLocation(source);
   while (ts.isAwaitExpression(up) || ts.isParenthesizedExpression(up)) {
@@ -134,4 +135,18 @@ const unused = [...exports.values()].filter((e) => !e.used).sort((a, b) => a.rel
 if (unused.length > 0) {
   console.error("Exported, but no other file uses it: unexport it (a namespace's helper stays inside it, called by its bare name).\n" + unused.map((e) => "  " + e.rel + ":" + e.line + " " + e.name).join("\n"));
 }
-process.exitCode = unused.length > 0 ? 1 : 0;
+
+// what an addon that ships with Monland does, the app knows only as what any
+// addon does: another may take its place
+const ADDONS_OWN = /(?<![mM]aps)[tT][oO][dD][oO]|(?<![A-Za-z])specs?(?![a-z])|Specs?(?![a-z])|SPEC/;
+const APP = ["core", "features", "lib", "ops", "prompts", "protocol", "ui"];
+
+const listed = Bun.spawnSync(["git", "ls-files", "-co", "--exclude-standard", "--", ...APP], { cwd: ROOT }).stdout.toString().split("\n");
+const named = listed.filter((rel) => rel !== "ops/seams.ts" && fs.statSync(path.join(ROOT, rel), { throwIfNoEntry: false })?.isFile() === true).flatMap((rel) => {
+  const lines = ADDONS_OWN.test(rel) ? [rel] : [];
+  return [...lines, ...fs.readFileSync(path.join(ROOT, rel), "utf8").split("\n").flatMap((line, n) => (ADDONS_OWN.test(line) ? [rel + ":" + (n + 1) + " " + line.trim().slice(0, 120)] : []))];
+});
+if (named.length > 0) {
+  console.error("The app names what is addons/todo's: a list, its items' states or a spec. Give the addon a door that is open to every addon.\n" + named.map((x) => "  " + x).join("\n"));
+}
+process.exitCode = unused.length + named.length > 0 ? 1 : 0;

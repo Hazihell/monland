@@ -6,12 +6,13 @@ import * as path from "node:path";
 import { z } from "zod";
 import { Addons } from "../../core/addons/addons.ts";
 import { Owner } from "../../core/auth/auth.ts";
+import { Disk } from "../../core/disk/disk.ts";
 import { Memory } from "../../core/memory/memory.ts";
 import { Team } from "../../core/team/team.ts";
 import { Tools } from "../../core/tools/tools.ts";
 import type { MonId, SubmonId } from "../../lib/ids.ts";
 import type { Out } from "../../protocol/model.ts";
-import { commit, example, pids, sightings } from "../addons.ts";
+import { commit, example, kept, pids, sightings } from "../addons.ts";
 import { mon_id } from "../ids.ts";
 import { until } from "../rig.ts";
 
@@ -19,7 +20,7 @@ const TOOLS = Tools.serve({ note: () => {}, change: () => {}, off: () => [], tas
 const LED = "0a1b2c3d" as SubmonId;
 const SAID: string[] = [];
 const SHOWN: unknown[][] = [];
-const HOME = { uses: () => Promise.resolve(null), says: (mon: MonId, text: string) => Promise.resolve(mon === "deaf" ? "it is archived." : SAID.push(text) > 0 ? null : ""), leads: (_: MonId, submon: SubmonId) => submon === LED, put: () => void SHOWN.push(Addons.puts(mon_id("m")).map((x) => x.state)) };
+const HOME = { uses: () => Promise.resolve(null), says: (mon: MonId, text: string) => Promise.resolve(mon === "deaf" ? "it is archived." : SAID.push(text) > 0 ? null : ""), file: () => null, leads: (_: MonId, submon: SubmonId) => submon === LED, put: () => void SHOWN.push(Addons.puts(mon_id("m")).map((x) => x.state)), whose: (id: string) => (id === "m" ? { mon: mon_id(id) } : id === LED ? { mon: mon_id("m"), submon: LED } : null) };
 
 let COOKIE = "";
 
@@ -80,7 +81,7 @@ test("an address another addon that is on has is refused, at an install, an upda
   expect(await addon("on", { id: "one" })).toMatchObject({ fail: false });
   commit(two, (m) => (m.app = { ...m.app, address: "lake" }));
   expect(await addon("update", { id: "two" })).toMatchObject({ fail: true, text: why("two", "one") });
-  expect(Addons.pieces().filter((p) => p.address !== null).map((p) => [p.addon, p.address])).toEqual([["one", "lake"], ["two", "pond"]] as never);
+  expect(Addons.pieces().filter((p) => ["one", "two"].includes(p.addon)).map((p) => [p.addon, p.address])).toEqual([["one", "lake"], ["two", "pond"]] as never);
   expect(await addon("dev", { folder: two })).toMatchObject({ fail: true, text: why("two", "one") });
   commit(two, (m) => (m.app = { ...m.app, address: "pond" }));
   expect(await addon("dev", { folder: two })).toMatchObject({ fail: false });
@@ -117,7 +118,7 @@ test("what an addon put stays as it was while its process is down and over a res
   expect(before).toEqual([
     "From the addon kept:\nBirds seen: 1 heron\n\n", "From the addon kept:\nBirds seen: 1 gull\n\n",
     [{ addon: "kept", state: [{ id: 1, bird: "heron", kept: false }] }], [{ addon: "kept", state: [{ id: 1, bird: "gull", kept: false }] }],
-    [{ $: "put", addon: "kept", key: "1", text: "Keep the **heron**?", needs: "Waiting for your yes", options: ["Which heron?"], done: "keep", since: Date.parse("2026-05-04T10:00:00Z"), noted: true, stamp: expect.any(String) as string, to: "/m/m/sightings/1" }],
+    [{ $: "put", addon: "kept", by: "Sightings", key: "1", text: "Keep the **heron**?", needs: "Waiting for your yes", about: "1 seen in all", name: "Sighting 1", open: "Look at it", options: ["Which heron?"], done: "keep", since: Date.parse("2026-05-04T10:00:00Z"), noted: true, stamp: expect.any(String) as string, to: "/m/m/sightings/1" }],
   ] as never);
 
   const starts = () => pids(DIR, "kept").length;
@@ -139,6 +140,32 @@ test("what an addon put stays as it was while its process is down and over a res
   await addon("install", { url: sightings("kept") });
   expect(all()).toEqual(["", "", [], [], []]);
   await addon("remove", { id: "kept" });
+});
+
+test("an addon that adopts a table of an earlier Monland is given its rows once, those of a mon or submon that is gone left out, and one again only when it changed", async () => {
+  const db = Disk.open();
+  db.run("create table sightings (whose text primary key, birds text not null)");
+  [["m", "heron owl"], [LED, "gull"], ["gone", "dodo"]].forEach(([whose, birds]) => db.query("insert into sightings values (?, ?)").run(whose, birds));
+  const given = (n: number) => until(n + " starts", () => {
+    const all = kept(DIR, "sightings", "adopted").trim().split("\n").filter(Boolean).map((line) => JSON.parse(line) as unknown);
+    return all.length === n && all;
+  });
+  const rows = (birds: string) => [{ mon: "m", submon: LED, row: { whose: LED, birds: "gull" } }, { mon: "m", row: { whose: "m", birds } }];
+  await addon("install", { url: sightings() });
+  expect(await given(1)).toEqual([rows("heron owl")]);
+  await until("them put", () => waits().length === 2);
+  expect([text(mon_id("m")), text(LED), waits().map((w) => w.key)]).toEqual(["From the addon sightings:\nBirds seen: 1 heron; 2 owl\n\n", "From the addon sightings:\nBirds seen: 1 gull\n\n", ["1", "2"]]);
+
+  await addon("off", { id: "sightings" });
+  await addon("on", { id: "sightings" });
+  await given(2);
+  db.run("update sightings set birds = 'heron' where whose = 'm'");
+  await addon("off", { id: "sightings" });
+  await addon("on", { id: "sightings" });
+  expect(await given(3)).toEqual([rows("heron owl"), [], [rows("heron")[1]]]);
+  expect(db.query("select whose from sightings order by whose").values()).toEqual([[LED], ["gone"], ["m"]]);
+  await addon("remove", { id: "sightings" });
+  db.run("drop table sightings");
 });
 
 test("Done runs only for the wait the page showed: not once its words or its note alone changed, or it is gone", async () => {
@@ -175,8 +202,8 @@ test("a put is refused, with why, when it can't be shown: for a submon that isn'
   expect(await put({ submon: LED, waits: [wait] })).toMatchObject({ ok: false, why: "What waits on the user is a mon's, not a submon's." });
   expect(await put({ waits: [{ ...wait, done: "keep" }] })).toMatchObject({ ok: false, why: "Its addon.json has no app call keep." });
   expect(await put({ waits: [{ ...wait, path: "/1" }] })).toMatchObject({ ok: false, why: "A wait has a path, but the addon has no page." });
-  for (const much of ["x".repeat(256 * 1024), "€".repeat(100 * 1024)]) {
-    expect(await put({ state: much })).toMatchObject({ ok: false, why: "A state is 256 KB at most." });
+  for (const much of ["x".repeat(320 * 1024), "€".repeat(120 * 1024)]) {
+    expect(await put({ state: much })).toMatchObject({ ok: false, why: "A state is 320 KB at most." });
   }
   expect(await put({ waits: [wait], text: "Words", state: 1 })).toMatchObject({ ok: true });
   expect(await put({ state: null })).toMatchObject({ ok: true });

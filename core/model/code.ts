@@ -23,16 +23,15 @@ import { get, list, rec, str } from "../../lib/json.ts";
 import { quoted } from "../../lib/shell.ts";
 import { Limit } from "./limit.ts";
 import { Loop } from "./loop.ts";
-import type { Spec } from "../../protocol/model.ts";
+import type { ToolShape } from "../../protocol/model.ts";
 import { Prompts } from "../team/team.ts";
 import { MCP, TOOL_USE, Wire, type Ev } from "../../protocol/hold.ts";
 
 // it doesn't act past the holder's control or its own run: no workflows,
 // teammates or messages to other sessions, no schedules, wakeups, remote
 // triggers or monitors that fire after its turn, no switching worktrees;
-// it asks no one: what it can't settle goes in its result; and it keeps
-// Monland's todo list, which the user sees, not a list of its own
-const DISALLOWED = ["Workflow", "ListAgents", "SendMessage", "ScheduleWakeup", "CronCreate", "CronDelete", "CronList", "RemoteTrigger", "Monitor", "PushNotification", "EnterWorktree", "ExitWorktree", "AskUserQuestion", "TodoWrite", "TaskCreate", "TaskGet", "TaskList", "TaskUpdate"];
+// it asks no one: what it can't settle goes in its result
+const DISALLOWED = ["Workflow", "ListAgents", "SendMessage", "ScheduleWakeup", "CronCreate", "CronDelete", "CronList", "RemoteTrigger", "Monitor", "PushNotification", "EnterWorktree", "ExitWorktree", "AskUserQuestion"];
 
 // what a launch that may not write is denied
 const EDITS = ["Edit", "Write", "NotebookEdit"];
@@ -324,7 +323,7 @@ export namespace Code {
   }
 
   // JSON schemas listed whole: the SDK's tool() would turn them into others
-  function monland(io: Io, tools: Spec[]): McpSdkServerConfigWithInstance {
+  function monland(io: Io, tools: ToolShape[]): McpSdkServerConfigWithInstance {
     const listed = tools.map((t) => ({ name: t.name, description: t.info, inputSchema: t.schema, _meta: { "anthropic/alwaysLoad": t.defer !== true } }));
     const answer = async (method: unknown, params: unknown): Promise<object> => {
       if (method === "initialize") {

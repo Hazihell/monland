@@ -15,7 +15,7 @@ import * as Service from "../core/service/service.ts";
 import { Running } from "../core/running/running.ts";
 import { Usage, type Worker } from "../core/usage/usage.ts";
 import * as Pins from "../features/pins/pins.ts";
-import { SUBMON_TODO, Todo, TODO } from "../features/todo/todo.ts";
+import { Waits } from "../core/waits/waits.ts";
 import { DEVICE_TOOLS, Tools, type ToolDef } from "../core/tools/tools.ts";
 import * as Timers from "../features/timers/timers.ts";
 import { Search } from "../features/search/search.ts";
@@ -30,9 +30,9 @@ import type { SubmonId } from "../lib/ids.ts";
 
 const PID = DATA_DIR + "/server.pid";
 
-const TOOLS: ToolDef[] = [...Search.TOOLS, TODO, SUBMON_TODO, ...Timers.MON_TIMERS, Chat.MESSAGE, Scripts.MESSAGE, Pins.PIN, SubmonTool.TOOL, NOTIFY, Holders.LIMITS, TeamAdmin.SETTINGS, TeamAdmin.MONS, Addons.TOOL, ...DEVICE_TOOLS, SubmonTool.MESSAGE, SubmonTool.LEAD_TOOL, ...Timers.LEAD_TIMERS];
+const TOOLS: ToolDef[] = [...Search.TOOLS, ...Timers.MON_TIMERS, Chat.MESSAGE, Scripts.MESSAGE, Pins.PIN, SubmonTool.TOOL, NOTIFY, Holders.LIMITS, TeamAdmin.SETTINGS, TeamAdmin.MONS, Addons.TOOL, ...DEVICE_TOOLS, SubmonTool.MESSAGE, SubmonTool.LEAD_TOOL, ...Timers.LEAD_TIMERS];
 
-const ROUTES: Http.Route[] = [...Chat.ROUTES, ...TeamAdmin.ROUTES, Todo.ROUTE, Todo.ANSWERS, TeamAdmin.Settings.ROUTE, TeamAdmin.Settings.MODELS, Pins.ROUTE, ...Submons.ROUTES, ...Tokens.ROUTES, ...SignIns.ROUTES, Scripts.ROUTE, ...Running.ROUTES, ...Addons.ROUTES];
+const ROUTES: Http.Route[] = [...Chat.ROUTES, ...TeamAdmin.ROUTES, Waits.ROUTE, TeamAdmin.Settings.ROUTE, TeamAdmin.Settings.MODELS, Pins.ROUTE, ...Submons.ROUTES, ...Tokens.ROUTES, ...SignIns.ROUTES, Scripts.ROUTE, ...Running.ROUTES, ...Addons.ROUTES];
 
 export async function serve(port: number): Promise<void> {
   Reap.start();
@@ -51,15 +51,11 @@ export async function serve(port: number): Promise<void> {
     task_index : Submon.task_index,
     taken      : Submons.report,
   }, TOOLS);
-  Todo.watch((id) => {
-    const chat = Chat.get(id);
-    if (chat !== undefined) {
-      Chat.change(chat);
-    }
-  });
+  Waits.watch(Chat.team_soon);
   const meter = Usage.meter("/proc", workers);
   const { turned_off } = await Addons.boot(tools, port, {
     uses  : Running.uses,
+    file  : Chat.stored,
     says  : async (mon, text) => {
       const chat = Chat.get(mon);
       return chat === undefined || Chat.archived(chat) ? "it is archived." : await Chat.tell(chat, text);
@@ -72,15 +68,19 @@ export async function serve(port: number): Promise<void> {
       const chat = Chat.get(whose);
       chat === undefined ? Submons.tell_context(whose as SubmonId) : Chat.tell_puts(chat);
     },
+    whose : (id) => {
+      const mon = Team.get(id)?.id;
+      const s = mon === undefined ? Submon.get(id) : null;
+      return mon !== undefined ? { mon } : s === null || Team.get(s.mon) === null ? null : { mon: s.mon, submon: s.id };
+    },
   });
   Chat.boot(tools, hello, {
-    parts  : [(c) => Pins.block(c.id, true), (c) => Tools.devices(c.tools, c.id, c.mem.dir, null), (c) => Tools.skills(c.tools, new Set()), (c) => Tools.at_work(c.tools, c.id, Capacity.said(Capacity.now(c.id))), (c) => Todo.block(c.id), (c) => Addons.block(c.id)],
-    todo   : Todo.items,
+    parts  : [(c) => Pins.block(c.id, true), (c) => Tools.devices(c.tools, c.id, c.mem.dir, null), (c) => Tools.skills(c.tools, new Set()), (c) => Tools.at_work(c.tools, c.id, Capacity.said(Capacity.now(c.id))), (c) => Addons.block(c.id)],
     submons: (mon) => Submon.list(mon).map(Submons.row),
     owed   : Timers.owed,
     ran    : Timers.ran,
     spent  : meter.spent,
-    drops  : [Pins.drop, Todo.drop, Running.drop, (mon) => [mon, ...Submon.list(mon).map((s) => s.id)].forEach(Addons.drop)],
+    drops  : [Pins.drop, Waits.drop, Running.drop, (mon) => [mon, ...Submon.list(mon).map((s) => s.id)].forEach(Addons.drop)],
   });
   turned_off.forEach(tools.hub.note);
   Submons.boot(tools, async (w) => {

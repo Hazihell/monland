@@ -1,0 +1,73 @@
+export type State = "open" | "doing" | "waiting" | "done";
+
+export type File = { name: string; url: string };
+
+export type Result = { is: "done" | "missing" | "different"; proof: string; picture?: string; at: number };
+
+// n: the line's own for good: one taken out leaves its number unused, one
+// added gets the next
+export type Line = { n: number; text: string; result?: Result };
+
+// n null: a line to add; now null: one to take out
+export type Ask = { id: string; since: number; why: string } & ({ n: number; now: string | null } | { n: null; now: string });
+
+// was null: a line added; now null: one taken out
+export type Change = { at: number; n: number; was: string | null; now: string | null };
+
+type Lines = { lines: Line[]; not?: string };
+
+// id: names what the user reads, so a yes is to that and nothing written since
+export type Asked = Lines & { $: "asked"; id: string; since: number };
+
+// past: each change since the first yes, oldest first
+export type Approved = Lines & { $: "approved"; at: number; asks: Ask[]; past: Change[] };
+
+export type Spec = Asked | Approved;
+
+// note: what a waiting item's text has no room for, kept once it stops
+// waiting; since: when it turned waiting
+export type Item =
+  & { id: number; text: string; topic: string | null; note?: string; files?: File[]; spec?: Spec }
+  & ({ state: "waiting"; since: number; options?: string[] } | { state: Exclude<State, "waiting"> });
+
+// asks: what waits for the user's yes
+export type Stand = { says: string; asks: "line" | "change" | null };
+
+// what the screens are given; less: the note, files and spec left out, too
+// much to send at each change, but for how the spec stands
+export type Shown = Item & { less?: { stand: Stand | null } };
+
+export function spec_waits(spec: Spec): number | null {
+  return spec.$ === "asked" ? spec.since : spec.asks.length === 0 ? null : Math.min(...spec.asks.map((a) => a.since));
+}
+
+export function spec_count({ lines }: Lines): string {
+  return lines.filter((l) => l.result?.is === "done").length + " of " + lines.length;
+}
+
+export function spec_stand(spec: Spec, over: boolean): Stand {
+  const many = (n: number, one: string) => n + " " + one + (n === 1 ? "" : "s");
+  if (spec.$ === "asked") {
+    return { says: many(spec.lines.length, "line"), asks: over ? null : "line" };
+  }
+  return over || spec.asks.length === 0 ? { says: spec_count(spec) + " done", asks: null } : { says: many(spec.asks.length, "change") + " asked", asks: "change" };
+}
+
+type Words = Pick<Line, "n" | "text">;
+
+export type Version = { v: number; from: number; change: Change; lines: Words[] };
+
+export function lines_after<L extends Words>(lines: L[], n: number, text: string | null): Array<L | Words> {
+  return [...lines.filter((l) => l.n !== n), ...(text === null ? [] : [{ n, text }])].sort((a, b) => a.n - b.n);
+}
+
+export function spec_versions(spec: Approved): Version[] {
+  const out: Version[] = [];
+  let lines: Words[] = spec.lines;
+  for (let k = spec.past.length - 1; k >= 0; k--) {
+    const change = spec.past[k];
+    lines = lines_after(lines, change.n, change.was);
+    out.push({ v: k + 1, from: k === 0 ? spec.at : spec.past[k - 1].at, change, lines });
+  }
+  return out;
+}

@@ -148,12 +148,12 @@ test.concurrent("a bare submon is told its brief and how to report, and offered 
   expect(JSON.stringify(bare.system)).not.toContain("pin-" + t);
   const first = (bare.messages as Array<{ content: Array<{ type: string; text?: string }> }>)[0].content;
   expect(first.flatMap((c) => (c.type === "text" && c.text?.startsWith("<system-reminder>") !== true ? [c.text?.trim()] : []))).toEqual([t + ": bare"]);
-  expect(monland(bare)).toEqual(["mcp__monland__todo"]);
+  expect(monland(bare)).toEqual(["mcp__monland__todo__steps"]);
   expect(JSON.stringify(pinned.system)).toContain("pin-" + t);
   expect(JSON.stringify(pinned.system)).not.toContain("other-" + t);
   expect([bare, pinned, viewed].map((b) => JSON.stringify([b.system, b.messages]).includes("rule-" + t))).toEqual([false, false, false]);
   expect(JSON.stringify(pinned.messages)).not.toContain(devices);
-  expect(monland(pinned)).toEqual(["mcp__monland__todo"]);
+  expect(monland(pinned)).toEqual(["mcp__monland__todo__steps"]);
 });
 
 test.concurrent("a script's notification reaches the owner's browsers through their push service, encrypted to each", async () => {
