@@ -292,7 +292,7 @@ async function units(scope: Scope, is_theirs: Theirs): Promise<Found[]> {
     name      : u.Id,
     since     : Date.parse(u.InactiveExitTimestamp.replace(/^\w+ /, "")) || null,
     installed : installed(u.Id),
-    stop      : () => stop_unit(scope, u, all.filter((x) => timers(x).includes(u.Id)).map((x) => x.Id)),
+    stop      : () => stop_unit(scope, u, all.filter((x) => words(x.TriggeredBy).join() === u.Id).map((x) => x.Id)),
   }));
 }
 

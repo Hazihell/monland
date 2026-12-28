@@ -61,7 +61,7 @@ export class Outsiders {
       fs.writeFileSync(file + ".conf", drop_in);
     }
     const [active, sub] = state === "running" && name.endsWith(".timer") ? ["active", "waiting"] : state === "running" ? ["active", "running"] : ["active", state];
-    fs.writeFileSync(path.join(this.dir, scope, "up", name), ["Id=" + id, "Names=" + [id, name].map(as_word).join(" "), "ActiveState=" + active, "SubState=" + sub, "UnitFileState=" + (enabled ? "enabled" : "static"), "TriggeredBy=" + as_word(by), "FragmentPath=" + file, "DropInPaths=" + (drop_in === undefined ? "" : as_word(file + ".conf")), "ControlGroup=", "InactiveExitTimestamp=Mon 2026-12-28 14:02:00 UTC"].join("\n") + "\n");
+    fs.writeFileSync(path.join(this.dir, scope, "up", name), ["Id=" + id, "Names=" + [id, name].map(as_word).join(" "), "ActiveState=" + active, "SubState=" + sub, "UnitFileState=" + (enabled ? "enabled" : "static"), "TriggeredBy=" + by.split(" ").map(as_word).join(" "), "FragmentPath=" + file, "DropInPaths=" + (drop_in === undefined ? "" : as_word(file + ".conf")), "ControlGroup=", "InactiveExitTimestamp=Mon 2026-12-28 14:02:00 UTC"].join("\n") + "\n");
   }
 
   file(name: string): void {

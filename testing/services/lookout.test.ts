@@ -79,6 +79,17 @@ test("Stop ends that thing alone: a service, one that starts with the computer n
   expect(await listed()).toEqual([]);
 }, 30e3);
 
+test("Stop of a timer leaves a service that another timer starts too", async () => {
+  pc.unit("theirs.timer");
+  pc.unit("hers.timer");
+  pc.unit("shared.service", { by: "hers.timer theirs.timer" });
+  expect(await ask({ $: "mine", id: "user hers.timer" })).toBeNull();
+  expect(await names()).toEqual(["theirs.timer"]);
+  expect(await ask({ $: "stop", id: "user theirs.timer" })).toBeNull();
+  expect([pc.up().includes("shared.service"), pc.up().includes("theirs.timer")]).toEqual([true, false]);
+  expect(await listed()).toEqual([]);
+});
+
 test("Stop of anything that isn't listed ends nothing: Monland's, the computer's own, the user's", async () => {
   const before = [pc.up(), pc.read("crontab"), pc.read("containers")];
   for (const id of ["user monland-serve.service", "user monland-hold-ab12-1.service", "user app-editor@autostart.service", "user linked.service", "user vpn.service", "cron 0 3 * * * caf\ufffd", "docker shop-db"]) {
