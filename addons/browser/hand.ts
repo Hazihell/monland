@@ -1,5 +1,5 @@
 import type { Card, Input, Size } from "../../protocol/addon.ts";
-import { aimed, drags_at, mouse, ready_for, taps, type Aim, type Gesture } from "./aim.ts";
+import { aimed, drags_at, mouse, pressed_on, ready_for, type Aim, type Gesture } from "./aim.ts";
 import { known, press } from "./keys.ts";
 import { Passwords } from "./passwords.ts";
 import { brief, hide, hide_code, keep_typed, masked, URL_MOST } from "./secrets.ts";
@@ -201,8 +201,8 @@ export class Hand {
   private run: Run = { id: undefined, lost: false };
   private missed = false;
   private user_at: Focused | null = null;
-  // until the user types or picks a field: a page may move the focus on before anyone can ask where the tap put it
-  private tapped: { frame: Frame; hit: Promise<unknown>; on: Promise<Tapped> } | null = null;
+  // a page may move the focus on before anyone can ask where the press put it
+  private pressed: { frame: Frame; node_found: Promise<unknown>; kind: Promise<Tapped> } | null = null;
   private known_run: string | null | undefined;
   private known_at = 0;
   private readonly field_by_run = new Map<string, string>();
@@ -786,7 +786,7 @@ export class Hand {
     await this.typing_ends();
     this.leave_run();
     const from = (await this.field_in_focus())?.key;
-    await this.tapped?.hit;
+    await this.pressed?.node_found;
     const since = Date.now();
     void mouse(aim, "mouseMoved", at, { button: "none" }).catch(() => {});
     const down = mouse(aim, "mousePressed", at, { buttons: 1 });
@@ -816,7 +816,7 @@ export class Hand {
       const named = into?.key === input.spot ? undefined : (await look(tab))?.fields.find((f) => f.key === input.spot && has(f.rect, at));
       const landed = into !== null && (into.key === input.spot || ((input.spot === undefined || (named !== undefined && !(await strays(named.frame, into)))) && into.since >= since) || (input.spot === undefined && has(into.rect, at)));
       // nobody types on in a button, which may give the focus to any frame
-      landed && this.user_is_at(into, into.inert && await this.tapped?.on !== "field" ? null : input.run);
+      landed && this.user_is_at(into, into.inert && await this.pressed?.kind !== "field" ? null : input.run);
       const reached = landed || (named !== undefined && await this.put_in(named.key, input.run));
       this.run = { id: input.run, lost: reached ? !this.asked_so(drawn) : input.spot !== undefined };
     }
@@ -831,7 +831,7 @@ export class Hand {
     const aim = await this.finds(tab, at, to, seen);
     if (aim !== null) {
       if (to !== "scroll") {
-        this.tapped = { frame: aim.frame, ...taps(aim) };
+        this.pressed = { frame: aim.frame, ...pressed_on(aim) };
       }
       this.frames_back = await ready_for(tab, aim, to);
     }
@@ -882,12 +882,12 @@ export class Hand {
   }
 
   private async taken_on(into: Focused | null): Promise<boolean> {
-    const { tapped } = this;
-    const on = await tapped?.on;
-    if (tapped === null || on === "button" || into === null || into.frame === tapped.frame || !(await strays(tapped.frame, into))) {
+    const { pressed } = this;
+    const kind = await pressed?.kind;
+    if (pressed === null || kind === "button" || into === null || into.frame === pressed.frame || !(await strays(pressed.frame, into))) {
       return false;
     }
-    return on === "field" || await inside(tapped.frame, "passed_field").catch(() => true);
+    return kind === "field" || await inside(pressed.frame, "passed_field").catch(() => true);
   }
 
   private user_is_at(into: Focused | null, run: string | null | undefined): void {
@@ -911,7 +911,7 @@ export class Hand {
     if (into !== null && await strays(frame, into)) {
       return false;
     }
-    this.tapped = null;
+    this.pressed = null;
     this.user_is_at(into, run);
     return true;
   }
@@ -1011,8 +1011,8 @@ export class Hand {
       this.run.lost = true;
       return;
     }
-    const awaited = await this.tapped?.on === "field" ? this.tapped?.frame : undefined;
-    this.tapped = into === null ? this.tapped : null;
+    const awaited = await this.pressed?.kind === "field" ? this.pressed?.frame : undefined;
+    this.pressed = into === null ? this.pressed : null;
     // a form that is sent may give the focus to any frame, as a button may
     this.user_is_at(into, into?.sends === true && input.$ === "key" && input.key === "Enter" ? null : input.run);
     const letters = input.$ === "text" ? Array.from(input.text) : [];

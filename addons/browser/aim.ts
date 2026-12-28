@@ -4,8 +4,7 @@ import { WORLD, type Point, type Tapped, type World } from "./world.ts";
 
 type Scaled = Point & { scale: number };
 
-// page: at counted from the top of its session's page, where that is known
-export type Aim = { frame: Frame; base: Scaled; at: Point; page: Point | undefined };
+export type Aim = { frame: Frame; base: Scaled; at: Point; at_on_page: Point | undefined };
 
 export type Gesture = "tap" | "drag" | "scroll";
 
@@ -26,7 +25,7 @@ const out_of = (from: Scaled, { x, y }: Point): Point => ({ x: from.x + x * from
 const into = (to: Scaled, { x, y }: Point): Point => ({ x: (x - to.x) / to.scale, y: (y - to.y) / to.scale });
 
 type Child = { frame: Frame | undefined; box: Scaled; bent: boolean };
-type Now = Point & { frame: boolean; page?: Point };
+type Now = Point & { frame: boolean; on_page?: Point };
 type NowAt = (frame: Frame, at: Point) => Promise<Now | null>;
 
 export async function aimed(tab: Tab, at: Point, to: Gesture, now_at: NowAt): Promise<Aim | null> {
@@ -36,9 +35,9 @@ export async function aimed(tab: Tab, at: Point, to: Gesture, now_at: NowAt): Pr
     if (found === null) {
       return null;
     }
-    const { here, page, child } = found;
+    const { here, on_page, child } = found;
     if (child === null) {
-      return { frame, base, at: out_of(base, here), page: own === WHOLE ? page : undefined };
+      return { frame, base, at: out_of(base, here), at_on_page: own === WHOLE ? on_page : undefined };
     }
     if (child.bent && to !== "scroll") {
       return null;
@@ -50,7 +49,7 @@ export async function aimed(tab: Tab, at: Point, to: Gesture, now_at: NowAt): Pr
   return null;
 }
 
-async function found_in(tab: Tab, frame: Frame, own: Scaled, at: Point, now_at: NowAt): Promise<{ here: Point; page: Point | undefined; child: Child | null } | null> {
+async function found_in(tab: Tab, frame: Frame, own: Scaled, at: Point, now_at: NowAt): Promise<{ here: Point; on_page: Point | undefined; child: Child | null } | null> {
   let to = await now_at(frame, at);
   for (let k = 0; k < TRIES && to !== null; k++) {
     const here = out_of(own, to);
@@ -58,7 +57,7 @@ async function found_in(tab: Tab, frame: Frame, own: Scaled, at: Point, now_at: 
     const after = child === null && !to.frame ? to : await now_at(frame, at);
     const moved_meanwhile = after?.x !== to.x || after.y !== to.y || after.frame !== to.frame;
     if (!moved_meanwhile) {
-      return { here, page: after.page, child };
+      return { here, on_page: after.on_page, child };
     }
     to = after;
   }
@@ -122,17 +121,16 @@ export async function drags_at({ frame: { id, session }, base, at }: Aim, in_cap
     || (await send(session, "Runtime.callFunctionOn", { objectId: around.result.objectId, functionDeclaration: REACT_HEARS_PRESS, returnByValue: true })).result.value === true;
 }
 
-// what was hit is known before the press, and what that is may come after it
-export function taps({ frame: { id, session }, base, at, page }: Aim): { hit: Promise<unknown>; on: Promise<Tapped> } {
-  const hit = (page === undefined ? node_at(session, into(base, at)) : node_on(session, page)).catch(() => null);
-  const on = hit.then(async (node): Promise<Tapped> => {
+export function pressed_on({ frame: { id, session }, base, at, at_on_page }: Aim): { node_found: Promise<unknown>; kind: Promise<Tapped> } {
+  const node_found = (at_on_page === undefined ? node_at(session, into(base, at)) : node_on(session, at_on_page)).catch(() => null);
+  const kind = node_found.then(async (node): Promise<Tapped> => {
     if (node === null) {
       return "field";
     }
     const { object: { objectId } } = await in_our_world(session, id, node.backendNodeId);
     return (await send(session, "Runtime.callFunctionOn", { objectId, functionDeclaration: "function () { return " + WORLD + ".tapped_on(this); }", returnByValue: true })).result.value as Tapped;
   }).catch(() => "field" as const);
-  return { hit, on };
+  return { node_found, kind };
 }
 
 // null for a box that is turned, skewed, mirrored or stretched. Chrome gives its width and

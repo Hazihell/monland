@@ -34,7 +34,7 @@ type Place = { at: number; not_at: number; r: DOMRect | null; by: Cover[]; under
 
 export type World = {
   scan: () => Scan;
-  where_now: (seen_at: number, x: number, y: number, scroll: Point | null) => (Point & { frame: boolean; page: Point }) | null;
+  where_now: (seen_at: number, x: number, y: number, scroll: Point | null) => (Point & { frame: boolean; on_page: Point }) | null;
   keeps_out: (ms: number) => void;
   lets_by: (el: Element, on: boolean) => void;
   press_missed: () => boolean;
@@ -301,8 +301,8 @@ function injected(put_in: typeof put): World {
     watch_focus();
     const el = active();
     const { width = 0, height = 0 } = el?.getBoundingClientRect() ?? {};
-    // a payment frame may get the focus by way of a field of its page that is a hair high;
-    // what takes no focus of its own holds a closed component's
+    // a payment frame may get the focus by way of a hair-high field of its page,
+    // and a closed component's focus shows only as its host's
     passed_field ||= el !== null && width > 4 && height > 4 && (is_written_in(el) || !el.matches(TOUCH + ",dialog"));
   }, true);
   // Chrome gives a key to whatever has the focus by then, another site's frame too
@@ -826,7 +826,7 @@ function injected(put_in: typeof put): World {
       const to = others.every((other) => same_press(first, other)) ? first : null;
       const el = to === null || to.frame ? null : at_point(to);
       due = to === null || el === null ? null : { el, press: press_of(el), to };
-      return to && { ...to, page: { x: to.x + scrollX, y: to.y + scrollY } };
+      return to && { ...to, on_page: { x: to.x + scrollX, y: to.y + scrollY } };
     },
 
     lets_by: (el, on) => {
@@ -944,7 +944,7 @@ function injected(put_in: typeof put): World {
       const field = el.matches(FIELD);
       // the caret is at the place of a closed component when a field in it has the focus
       const caret = (el.getRootNode() as Document).getSelection();
-      const inert = !takes_text(el) && !(el as HTMLElement).isContentEditable && !(el as { editContext?: EditContext | null }).editContext && caret?.anchorNode?.childNodes[caret.anchorOffset] !== el;
+      const inert = !is_written_in(el) && caret?.anchorNode?.childNodes[caret.anchorOffset] !== el;
       return { key: key_of(el), origin: self.origin, since: focused_at, asks_since: asks_since(el), rect: rect(el.getBoundingClientRect()), room: el instanceof HTMLInputElement ? el.maxLength - el.value.length : -1, field, inert, sends: el instanceof HTMLInputElement && el.form !== null };
     },
 
