@@ -1845,8 +1845,10 @@ test.concurrent("a number typed right behind the tap on a field that no card can
     await Bun.sleep(800);
     b.act("back");
     await until("the card to go", () => b.cards.size === 0);
-    const { text } = await b.call("read");
-    expect([page, how, text.includes("[hidden]"), text.includes(number.slice(0, 4)) || text.includes(number.slice(-5))]).toEqual([page, how, true, false]);
+    // (the site's port and the read's own mark may hold the same digits)
+    const text = (await b.call("read")).text.replace(/:\d+\/|until \w+/g, "");
+    const shown = text.includes(number.slice(0, 4)) || text.includes(number.slice(-5));
+    expect([page, how, text.includes("[hidden]"), shown ? text : ""]).toEqual([page, how, true, ""]);
   }
 }, 60e3);
 
