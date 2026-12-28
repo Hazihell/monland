@@ -3,7 +3,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { chromium, type Browser, type BrowserContextOptions, type Locator, type Page } from "playwright-core";
 import type { AddonRow } from "../../protocol/addon.ts";
-import { needing, placed } from "../addons.ts";
+import { commit, needing, placed } from "../addons.ts";
 import { fake, Monland, tag, until } from "../rig.ts";
 
 let browser: Browser;
@@ -261,6 +261,15 @@ test.concurrent("a piece in development shows what is saved by itself, keeps the
     expect(await seen.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await seen.close();
   }
+
+  fs.writeFileSync(code, PIECE);
+  commit(dir, (m) => (m.app = { ...m.app, places: ["page"] }));
+  await fake.next(t + ": again", { what: "tool", calls: [["addon", { action: "check", folder: dir }]] });
+  await k.tell(t + ": again");
+  const next = await until("the next link", async () => (await fake.last("in dev from " + dir)).map((m) => /http:\S+\/preview\/[\w-]+/.exec(m.text)?.[0]).findLast((x) => x !== undefined && x !== link));
+  const paged = await (await k.context(browser)).newPage();
+  await paged.goto(next);
+  await paged.getByRole("meter", { name: "Water" }).waitFor();
   await k.kill();
 });
 
@@ -330,6 +339,12 @@ test.concurrent("with the server away the app still opens an addon's page, as it
   await page.goto(k.url + "/m/" + k.mon + "/addon/lake");
   await page.getByRole("heading", { name: "Example" }).waitFor();
   await water.waitFor();
+
+  // the copy an older Monland kept says nothing of calls for a press
+  await page.addInitScript(() => localStorage.setItem("monland.team", (localStorage.getItem("monland.team") ?? "").replaceAll(/,"press":\[[^\]]*\]/g, "")));
+  await page.reload();
+  await page.getByRole("heading", { name: "Example" }).waitFor();
+  await water.waitFor();
   await k.kill();
 });
 
@@ -365,7 +380,9 @@ test.concurrent("a piece can open no address but a mon's chat and a submon's pag
     await page.getByRole("button", { name: "Go" }).first().click();
   }
   expect([await page.getByRole("button", { name: "refused" }).count(), page.url()]).toEqual([15, at]);
+  // the app goes on from there at once: no mon has that id
+  const there = page.waitForURL("**/m/m");
   await page.getByRole("button", { name: "Twice" }).click();
-  await page.waitForURL("**/m/m");
+  await there;
   await k.kill();
 });

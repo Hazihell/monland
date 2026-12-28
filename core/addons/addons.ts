@@ -13,16 +13,18 @@ import { Vault } from "../vault/vault.ts";
 import { clip } from "../../lib/clip.ts";
 import { delivery_text } from "../../lib/delivery.ts";
 import { err_why } from "../../lib/err.ts";
-import type { MonId } from "../../lib/ids.ts";
-import type { Api, Waiting } from "../../protocol/app.ts";
-import type { Out } from "../../protocol/model.ts";
-import { COMMAND_S, field_wrong, INPUTS, LATE_EXIT, PRESS, SIZE, type AddonId, type AddonRow, type EndedCard, type Field, type Piece, type SettingShown, type ToAddon, type Use, type Value } from "../../protocol/addon.ts";
+import type { MonId, SubmonId } from "../../lib/ids.ts";
+import { base_of } from "../../lib/places.ts";
+import type { Api, MonRow, Waiting } from "../../protocol/app.ts";
+import type { Block, Out } from "../../protocol/model.ts";
+import { COMMAND_S, field_wrong, INPUTS, LATE_EXIT, PRESS, SIZE, STATE_MOST, type AddonId, type AddonRow, type CalledOut, type EndedCard, type Field, type Known, type Piece, type Put, type SettingShown, type ToAddon, type Use, type Value } from "../../protocol/addon.ts";
 import { Asks } from "./asks.ts";
 import { Cards } from "./cards.ts";
 import { Folder, type Copied } from "./folder.ts";
 import { Guide } from "./guide.ts";
 import { Pieces } from "./pieces.ts";
 import { Programs, type Program, type Said, type Send } from "./process.ts";
+import { Puts, type Whose } from "./puts.ts";
 import { MONLAND, Store, type Addon, type Code } from "./store.ts";
 
 const VALUE = z.union([z.string(), z.number(), z.boolean(), z.null()]);
@@ -38,6 +40,7 @@ const BOOT_MS = 1000;
 const ANSWERS_MS = 500;
 const PREVIEW_MS = 3600e3;
 const PIECE_CALL_S = 60;
+const PUT_MS = 100;
 
 const ALL = new Map<AddonId, Program>();
 // of those in dev: the files last tried, and why they don't run
@@ -46,6 +49,7 @@ const WATCHED = new Set<Program>();
 const PREVIEWS = new Map<string, Preview>();
 const TOLD = new Map<AddonId, number[]>();
 const LOCKED = new WeakMap<Addon, string>();
+const PUT_AGAIN = new Map<Whose, boolean>();
 
 type Keep = (saved: Map<string, Addon["state"]["saved"][string]>) => Promise<void> | void;
 type Group = { changes: Keep[]; written: Promise<string | null> };
@@ -53,13 +57,22 @@ const KEEPING = new WeakMap<Program, Group>();
 
 let VAULT = Vault.on();
 let PORT = 0;
-let USES: () => Promise<Use[] | null> = () => Promise.resolve(null);
+let HOME: Home;
 let ADDED: ToolDef[] = [];
+let MONS: Known[] | null = null;
+
+type Home = {
+  uses  : () => Promise<Use[] | null>;
+  says  : (mon: MonId, text: string) => Promise<string | null>;
+  leads : (mon: MonId, submon: SubmonId) => boolean;
+  put   : (whose: Whose) => void;
+};
 
 const in_turn = turns();
 const kept_in_turn = turns();
 
-const PIECE_CALL = body(z.object({ mon: z.string().brand<"MonId">(), name: z.string(), input: z.record(z.string(), z.unknown()) }));
+const PIECE_CALL = body(z.object({ mon: z.string().brand<"MonId">(), name: z.string(), input: z.record(z.string(), z.unknown()), submon: z.string().brand<"SubmonId">().optional(), pressed: z.boolean().default(false), stamp: z.string().optional() }));
+type PieceCall = Exclude<ReturnType<typeof PIECE_CALL>, string>;
 
 const OWN: Route[] = [
   posted(/^\/api\/addons$/, body(z.object({ url: z.string() })), async ({ url }, _, __, tools) => replied(await install(tools, url, () => Promise.resolve(null))), () => Response.json({ addons: [...ALL.values()].map(row) } satisfies Api["/api/addons"], { headers: { "cache-control": "no-store" } })),
@@ -83,6 +96,11 @@ const OWN: Route[] = [
   } },
   { path: /^\/api\/addons\/[a-z0-9-]+\/piece\/\w+\.js$/, run: (_, at) => of(at, (p) => module_of(p, at)) },
   posted(/^\/api\/addons\/[a-z0-9-]+\/call$/, PIECE_CALL, (asked, req, at, tools) => of(at, (p) => piece_call(tools, p, asked, req.signal)), not_posted),
+  { path: /^\/api\/addons\/[a-z0-9-]+\/note$/, run: (req, at) => {
+    const q = new URL(req.url).searchParams;
+    const note = shown_for(String(q.get("mon")) as MonId).find(([p]) => p.addon.id === at.split("/")[3])?.[1].waits.find((w) => w.key === q.get("key"))?.note;
+    return note === undefined ? Response.json({ error: "This has no note." }, { status: 404 }) : Response.json({ note } satisfies Api["/api/addons/:id/note"], { headers: { "cache-control": "no-store" } });
+  } },
   posted(/^\/api\/vault$/, body(z.object({ do: z.literal("reset") })), async (_, __, ___, tools) => {
     await reset_vault(tools);
     return Response.json({});
@@ -98,12 +116,12 @@ const PREVIEW: Route[] = [
   previewed(/^\/api\/previews\/[\w-]+$/, ({ p, mon }, at) => {
     const { dev, app, ...addon } = row(p);
     const piece = piece_of(p)?.piece ?? null;
-    const page = { addon: { ...addon, dev: dev && { ...dev, failed: dev.failed && "" }, app: app && { ...app, failed: app.failed && "" } }, cards: Cards.of(mon).filter((c) => c.addon === p.addon.id), piece: piece && { ...piece, src: at + "/piece/" + path.basename(piece.src) } } satisfies Api["/api/previews/:id"];
+    const page = { addon: { ...addon, dev: dev && { ...dev, failed: dev.failed && "" }, app: app && { ...app, failed: app.failed && "" } }, cards: Cards.of(mon).filter((c) => c.addon === p.addon.id), piece: piece && { ...piece, src: at + "/piece/" + path.basename(piece.src) }, puts: Addons.puts(mon).filter((put) => put.addon === p.addon.id) } satisfies Api["/api/previews/:id"];
     return new Response(JSON.stringify(page, (_, x: unknown) => (typeof x === "string" ? Programs.masked(p, x) : x)), { headers: { "content-type": "application/json", "cache-control": "no-store" } });
   }),
   previewed(/^\/api\/previews\/[\w-]+\/piece\/\w+\.js$/, ({ p }, at) => module_of(p, at)),
   previewed(/^\/api\/previews\/[\w-]+\/call$/, async ({ p, mon }, _, req, tools) => {
-    const asked = PIECE_CALL({ ...z.record(z.string(), z.unknown()).catch({}).parse(await req.json().catch(() => ({}))), mon });
+    const asked = PIECE_CALL({ ...z.record(z.string(), z.unknown()).catch({}).parse(await req.json().catch(() => ({}))), mon, pressed: false });
     const reads = typeof asked !== "string" && typeof p.addon.program !== "string" && p.addon.program.manifest.app?.calls.some((c) => c.name === asked.name && c.rerun) === true;
     return reads ? await piece_call(tools, p, asked, req.signal, (text) => Programs.masked(p, text)) : Response.json({ error: "A preview answers only the calls its addon.json marks rerun." }, { status: 403 });
   }),
@@ -122,7 +140,7 @@ function piece_of(p: Program): { piece: Piece; js: string } | null {
     return null;
   }
   const made = Pieces.of(program);
-  return typeof made !== "object" ? null : { piece: { addon: id, name: program.manifest.name, places: program.manifest.app.places, src: "/api/addons/" + id + "/piece/" + made.hash + ".js" }, js: made.js };
+  return typeof made !== "object" ? null : { piece: { addon: id, name: program.manifest.name, places: program.manifest.app.places, address: program.manifest.app.address ?? null, press: program.manifest.app.calls.filter((c) => c.press).map((c) => c.name), src: "/api/addons/" + id + "/piece/" + made.hash + ".js" }, js: made.js };
 }
 
 function module_of(p: Program, at: string): Response {
@@ -133,12 +151,14 @@ function module_of(p: Program, at: string): Response {
   return new Response(it.js, { headers: { "content-type": "text/javascript;charset=utf-8", "cache-control": "private, max-age=31536000, immutable", "x-content-type-options": "nosniff" } });
 }
 
-async function piece_call(tools: Tools, p: Program, asked: { mon: MonId; name: string; input: Record<string, unknown> }, stop: AbortSignal, shown = (text: string) => text): Promise<Response> {
+async function piece_call(tools: Tools, p: Program, asked: PieceCall, stop: AbortSignal, shown = (text: string) => text): Promise<Response> {
   const out = await piece_ran(tools, p, asked, stop);
-  return out.fail ? Response.json({ error: shown(out.text) }, { status: 400 }) : Response.json({ text: shown(out.text) } satisfies Api["/api/addons/:id/call"], { headers: { "cache-control": "no-store" } });
+  const waits = asked.stamp !== undefined && waits_still(p, asked, asked.stamp);
+  return out.fail ? Response.json({ error: shown(out.text) }, { status: 400 }) : Response.json({ text: shown(out.text), ...(waits ? { waits } : {}) } satisfies Api["/api/addons/:id/call"], { headers: { "cache-control": "no-store" } });
 }
 
-async function piece_ran(tools: Tools, p: Program, { mon, name, input }: { mon: MonId; name: string; input: Record<string, unknown> }, stop: AbortSignal): Promise<Out> {
+async function piece_ran(tools: Tools, p: Program, asked: PieceCall, stop: AbortSignal): Promise<Out> {
+  const { mon, name, input, submon, pressed, stamp } = asked;
   const { id, program, state } = p.addon;
   if (!state.on || typeof program === "string") {
     return failed("The addon " + id + " is " + (state.on ? "broken." : "off."));
@@ -151,25 +171,59 @@ async function piece_ran(tools: Tools, p: Program, { mon, name, input }: { mon: 
   if (!given.success) {
     return failed(z.prettifyError(given.error));
   }
+  if (call.press && !pressed) {
+    return failed("Only the user's own press runs " + name + ": call it at once as they press a button, a link or a field, with nothing awaited before.");
+  }
+  if (stamp !== undefined && !waits_still(p, asked, stamp)) {
+    return failed("This changed as you pressed Done, so nothing was done: read it again.");
+  }
   const seat = tools.mons.get(mon);
   if (seat === undefined) {
     return failed("There is no mon " + mon + ".");
   }
-  const out = await Programs.call(p, { ...call, timeout: PIECE_CALL_S }, given.data, { mon, folders: folders_of(mon, seat.mem), until: Date.now() + PIECE_CALL_S * 1e3 }, AbortSignal.any([stop, p.life.signal]));
-  return out ?? failed("The addon " + id + " was updated during this call.");
+  if (submon !== undefined && !HOME.leads(mon, submon)) {
+    return failed(none_led(mon, submon));
+  }
+  const out = await Programs.call(p, { ...call, timeout: PIECE_CALL_S }, given.data, { mon, ...(submon === undefined ? {} : { submon }), folders: folders_of(mon, seat.mem), until: Date.now() + PIECE_CALL_S * 1e3 }, AbortSignal.any([stop, p.life.signal]));
+  return out === null ? failed("The addon " + id + " was updated during this call.") : call.press ? await passed_on(mon, out) : out;
+}
+
+function waits_still(p: Program, { mon, name, input }: PieceCall, stamp: string): boolean {
+  return Puts.of(mon).some(([addon, { waits }]) => addon === p.addon.id && waits.some((w) => w.key === input.key && w.done === name && Puts.stamp(w) === stamp));
+}
+
+async function passed_on(mon: MonId, out: CalledOut): Promise<Out> {
+  const why = out.fail || out.say === undefined ? null : await HOME.says(mon, out.say);
+  return why === null ? out : failed("It is kept, but the mon wasn't told: " + why);
+}
+
+function none_led(mon: MonId, submon: SubmonId): string {
+  return "The mon " + mon + " has no submon " + submon + ".";
+}
+
+function live(p: Program): boolean {
+  return p.addon.state.on && typeof p.addon.program !== "string";
+}
+
+function shown_for(whose: Whose): Array<[Program, ReturnType<typeof Puts.of>[number][1]]> {
+  return Puts.of(whose).flatMap(([id, kept]) => {
+    const p = ALL.get(id);
+    return p === undefined || !live(p) ? [] : [[p, kept]];
+  });
 }
 
 export namespace Addons {
 
-  export async function boot(tools: Tools, port: number, uses: () => Promise<Use[] | null>): Promise<void> {
+  export async function boot(tools: Tools, port: number, home: Home): Promise<{ turned_off: string[] }> {
     PORT = port;
-    USES = uses;
+    HOME = home;
     VAULT = Vault.on();
     Locale.on_change(() => ALL.forEach((p) => void tell_settings(p)));
     for (const addon of await Store.all()) {
       Programs.end_left(addon);
       ALL.set(addon.id, made(tools, addon));
     }
+    const turned_off = turn_off_clashing();
     list_tools(tools);
     // an app left open over a restart keeps its rows and pages; before run,
     // which tells of a piece built later to chats not there yet
@@ -179,6 +233,7 @@ export namespace Addons {
       run(tools, p);
       watch(tools, p);
     });
+    return { turned_off };
   }
 
   export const cards = Cards.of;
@@ -188,12 +243,37 @@ export namespace Addons {
   }
 
   export function waiting(mon: MonId): Waiting[] {
-    return [...Asks.waiting(mon), ...Cards.waiting(mon)];
+    return [...Asks.waiting(mon), ...Cards.waiting(mon), ...shown_for(mon).flatMap(([p, kept]) => kept.waits.map((wait): Waiting => {
+      const { note, path, ...w } = wait;
+      return { $: "put", addon: p.addon.id, ...w, noted: note !== undefined, stamp: Puts.stamp(wait), ...(path === undefined ? {} : { to: base_of({ addon: p.addon.id, address: address_of(p) }, mon) + path }) };
+    }))];
+  }
+
+  export function puts(whose: Whose): Put[] {
+    return shown_for(whose).flatMap(([p, { state }]) => (state === null ? [] : [{ addon: p.addon.id, state }]));
+  }
+
+  export function block(whose: Whose): Block {
+    return { text: shown_for(whose).map(([p, { text }]) => (text === "" ? "" : "From the addon " + p.addon.id + ":\n" + text + "\n\n")).join(""), mark: false };
+  }
+
+  export const drop = Puts.drop;
+
+  export function replaced(): string[] {
+    return [...new Set([...ALL.values()].flatMap(({ addon: { program, state } }) => (state.on && typeof program !== "string" ? program.manifest.replaces : [])))].sort();
+  }
+
+  export function mons(rows: MonRow[]): void {
+    const now = rows.map(({ id, name, archived, submons = [] }): Known => ({ id, name, archived: archived !== 0, submons: submons.map((s) => ({ id: s.id, name: s.name, runs: s.status === "running" })) }));
+    if (JSON.stringify(now) !== JSON.stringify(MONS)) {
+      MONS = now;
+      ALL.forEach(tell_mons);
+    }
   }
 
   export const TOOL = tool_def({
     name  : "addon",
-    info  : "Monland's addons: programs on the server's computer that add tools for you and your submons, cards in the chat, a row in the mon menu, a page, settings and background work. To make or change one, read guide first; topic is one of its parts. new: a working one in a new folder. dev: run a folder's files live, and again at each save. check: what is wrong with one in dev, what its tool answers to input, and a page to see it as the user does. install: url, a git repo's, or a repo's full path on the server's computer, which goes live at once (the user is asked about a repo from elsewhere). list: what is installed, and how each does. update: fetch and run its newest commit. log: its latest lines. off, on. remove: its settings, saved secrets and data go too, so the user is asked if it has secrets or comes with Monland; off keeps them, unless its line in the list says otherwise. One that comes with Monland is updated with it, and stays listed, off, when removed. Its tools are yours from your next turn.",
+    info  : "Monland's addons: programs on the server's computer that add tools for you and your submons, cards in the chat, places of their own in the app, settings and background work. To make or change one, read guide first; topic is one of its parts. new: a working one in a new folder. dev: run a folder's files live, and again at each save. check: what is wrong with one in dev, what its tool answers to input, and a page to see it as the user does. install: url, a git repo's, or a repo's full path on the server's computer, which goes live at once (the user is asked about a repo from elsewhere). list: what is installed, and how each does. update: fetch and run its newest commit. log: its latest lines. off, on. remove: its settings, saved secrets and data go too, so the user is asked if it has secrets or comes with Monland; off keeps them, unless its line in the list says otherwise. One that comes with Monland is updated with it, and stays listed, off, when removed. Its tools are yours from your next turn.",
     input : z.object({
       action : z.enum(["guide", "new", "dev", "check", "install", "list", "update", "log", "off", "on", "remove"]),
       id     : z.string().optional().describe("Which addon: for update, log, off, on and remove."),
@@ -260,7 +340,7 @@ const CHANGE: Record<"update" | "off" | "on" | "remove", (tools: Tools, p: Progr
     }
     return await in_turn(async () => {
       const [id, now] = [p.addon.id, fetched.program.manifest.id];
-      const why = removed(p) ?? (now !== id ? "The repo is now " + now + "'s, not " + id + "'s: remove " + id + " and install it." : fetched.commit === p.addon.state.commit && p.addon.state.dev === null && typeof p.addon.program !== "string" ? "Already at its newest commit, " + short(fetched.commit) + ": a change is taken once it is committed." : null);
+      const why = removed(p) ?? clash(fetched.program, id) ?? (now !== id ? "The repo is now " + now + "'s, not " + id + "'s: remove " + id + " and install it." : fetched.commit === p.addon.state.commit && p.addon.state.dev === null && typeof p.addon.program !== "string" ? "Already at its newest commit, " + short(fetched.commit) + ": a change is taken once it is committed." : null);
       try {
         return why ?? await renewed(tools, p, () => Store.swap(p.addon, fetched, p.addon.state.url));
       } finally {
@@ -283,6 +363,7 @@ const CHANGE: Record<"update" | "off" | "on" | "remove", (tools: Tools, p: Progr
     }
     list(tools);
     await Programs.stop(p, "remove");
+    Puts.clear(p.addon.id);
     stays ? await kept_in_turn(() => Store.clear(p.addon)) : Store.remove(p.addon);
     return p;
   }),
@@ -301,6 +382,10 @@ async function renewed(tools: Tools, p: Program, change: () => void): Promise<Pr
 
 function switched(tools: Tools, p: Program, on: boolean): Promise<Program | string> {
   return in_turn(async () => {
+    const why = on && !p.addon.state.on ? clash(p.addon.program, p.addon.id) : null;
+    if (why !== null) {
+      return why;
+    }
     if (p.addon.state.on !== on && removed(p) === null) {
       Store.save(p.addon, { on });
       on && typeof p.addon.program !== "string" && Pieces.again(p.addon.program);
@@ -342,6 +427,10 @@ async function install(tools: Tools, given: string, asked: (url: string) => Prom
   return await in_turn(async () => {
     const at = ALL.get(fetched.program.manifest.id);
     try {
+      const why = clash(fetched.program, fetched.program.manifest.id);
+      if (why !== null) {
+        return why;
+      }
       if (at !== undefined && at.addon.state.dev !== null && at.addon.state.url !== MONLAND) {
         return await renewed(tools, at, () => Store.swap(at.addon, fetched, source.url));
       }
@@ -376,6 +465,10 @@ async function develop(tools: Tools, from: string): Promise<Program | string> {
         return from + " can't run, so dev isn't on: " + got.program;
       }
       const id = got.program.manifest.id;
+      const why = clash(got.program, id);
+      if (why !== null) {
+        return why;
+      }
       const addon = ALL.get(id)?.addon ?? Store.begun(id, from);
       if (typeof addon === "string") {
         return addon;
@@ -433,8 +526,9 @@ async function reload(tools: Tools, p: Program): Promise<void> {
 // one process at a time, as two would share its data; what doesn't come up
 // makes way for the version before it
 async function tried(tools: Tools, p: Program, from: string, { dir, mark, program }: Copied): Promise<void> {
-  if (typeof program === "string") {
-    TRIED.set(p, { mark, failed: program });
+  const no = typeof program === "string" ? program : clash(program, p.addon.id);
+  if (typeof program === "string" || no !== null) {
+    TRIED.set(p, { mark, failed: no });
     return;
   }
   const { code, program: before } = p.addon;
@@ -489,6 +583,7 @@ function made(tools: Tools, addon: Addon): Program {
         send(answer(msg.id, err_why(err)));
       }
     }),
+    up       : () => tell_mons(p),
     ended    : () => Cards.drop(tools, addon.id, null),
     failing  : (why) => tools.hub.note("The addon " + addon.id + " keeps ending: it " + why + ". Monland goes on starting it, a minute apart."),
   });
@@ -511,6 +606,37 @@ function run(tools: Tools, p: Program): void {
 function list(tools: Tools): void {
   list_tools(tools);
   tools.hub.change();
+  ALL.forEach((p) => Puts.whose(p.addon.id).forEach(put_soon));
+}
+
+function address_of(p: Program): string | null {
+  const { program } = p.addon;
+  return typeof program === "string" ? null : program.manifest.app?.address ?? null;
+}
+
+function clash(program: Code | string, id: AddonId): string | null {
+  const address = typeof program === "string" ? undefined : program.manifest.app?.address;
+  const other = address === undefined ? undefined : [...ALL.values()].find((p) => p.addon.id !== id && live(p) && address_of(p) === address);
+  return other === undefined ? null : id + " claims the address /m/<mon>/" + address + ", which is " + other.addon.id + "'s: turn " + other.addon.id + " off first, or give one of them another address.";
+}
+
+function turn_off_clashing(): string[] {
+  const said: string[] = [];
+  for (const p of [...ALL.values()].filter(live).sort((a, b) => Number(shipped(b)) - Number(shipped(a)))) {
+    const why = clash(p.addon.program, p.addon.id);
+    if (why !== null) {
+      Store.save(p.addon, { on: false });
+      console.error("monland: " + why);
+      said.push("The addon " + p.addon.id + " is off now: " + why);
+    }
+  }
+  return said;
+}
+
+function tell_mons(p: Program): void {
+  if (MONS !== null && p.phase.$ === "up") {
+    Programs.tell(p, { $: "mons", mons: MONS });
+  }
 }
 
 // in id order, so a restart leaves the models' cached list as it was
@@ -526,8 +652,8 @@ function tools_of(p: Program): ToolDef[] {
     name  : p.addon.id + "__" + tool.name,
     info  : tool.info,
     input : program.inputs.get(tool.name) ?? z.object({}),
-    who   : ["mon", "submon"],
-    needs : ["mcp"],
+    who   : tool.who,
+    needs : tool.always ? [] : ["mcp"],
     rerun : tool.rerun,
     run   : async (input, call) => {
       if (tool.asks !== undefined) {
@@ -595,6 +721,9 @@ async function hear(tools: Tools, p: Program, msg: Said, over: AbortSignal, send
       send(answer(msg.id, told.length < TELLS ? null : "It told the mons " + TELLS + " times in the last hour, the most it may."));
       return;
     }
+    case "put":
+      send(answer(msg.id, put(p, msg)));
+      return;
     case "ask": {
       const { mon, for: risk, text, scope } = msg;
       send(answer(msg.id, risk === "money" ? await Asks.once(tools, { addon: addon.id, mon, for: risk, text, input: [], scope }, over) : await Asks.wait(tools, addon, { mon, for: risk, text, scope }, over)));
@@ -616,9 +745,48 @@ async function hear(tools: Tools, p: Program, msg: Said, over: AbortSignal, send
       send(answer(msg.id, await forget(p, msg.name)));
       return;
     case "usage":
-      send({ $: "answer", id: msg.id, ok: true, uses: await USES() });
+      send({ $: "answer", id: msg.id, ok: true, uses: await HOME.uses() });
       return;
   }
+}
+
+function put(p: Program, msg: Extract<Said, { $: "put" }>): string | null {
+  const { mon, submon, state, waits = [] } = msg;
+  const { program } = p.addon;
+  const app = typeof program === "string" ? undefined : program.manifest.app;
+  const lost = waits.find((w) => w.done !== undefined && app?.calls.some((c) => c.name === w.done) !== true);
+  if (submon !== undefined && !HOME.leads(mon, submon)) {
+    return none_led(mon, submon);
+  }
+  if (submon !== undefined && waits.length > 0) {
+    return "What waits on the user is a mon's, not a submon's.";
+  }
+  if (lost !== undefined) {
+    return "Its addon.json has no app call " + lost.done + ".";
+  }
+  if (waits.some((w) => w.path !== undefined) && app?.places.includes("page") !== true) {
+    return "A wait has a path, but the addon has no page.";
+  }
+  if (state !== undefined && Buffer.byteLength(JSON.stringify(state)) > STATE_MOST) {
+    return "A state is " + STATE_MOST / 2 ** 10 + " KB at most.";
+  }
+  Puts.put(p.addon.id, msg);
+  put_soon(submon ?? mon);
+  return null;
+}
+
+function put_soon(whose: Whose): void {
+  if (PUT_AGAIN.has(whose)) {
+    PUT_AGAIN.set(whose, true);
+    return;
+  }
+  PUT_AGAIN.set(whose, false);
+  HOME.put(whose);
+  setTimeout(() => {
+    const more = PUT_AGAIN.get(whose) === true;
+    PUT_AGAIN.delete(whose);
+    more && put_soon(whose);
+  }, PUT_MS);
 }
 
 function forget(p: Program, name: string): Promise<string | null> {
@@ -737,7 +905,7 @@ async function tell_settings(p: Program): Promise<void> {
 
 function row(p: Program): AddonRow {
   const { id, state, program } = p.addon;
-  const about = typeof program === "string" ? { name: id, about: "", tools: [], commands: [], app: null } : { name: program.manifest.name, about: program.manifest.about, tools: program.manifest.tools.map(({ name, info, asks }) => ({ name, info, asks })), commands: program.manifest.commands.map(({ name, info }) => ({ name, info })), app: app_of(program) };
+  const about = typeof program === "string" ? { name: id, about: "", tools: [], commands: [], replaces: [], app: null } : { name: program.manifest.name, about: program.manifest.about, tools: program.manifest.tools.map(({ name, info, asks }) => ({ name, info, asks })), commands: program.manifest.commands.map(({ name, info }) => ({ name, info })), replaces: program.manifest.replaces, app: app_of(program) };
   const set = Store.settings(p.addon).map((field): SettingShown => (field.$ === "secret" ? { field, set: state.sealed[field.key] !== undefined } : { field, value: plain(p.addon, field) }));
   const process = p.phase.$ === "off" ? null : p.phase.$ === "down" ? { state: p.phase.$, why: p.phase.why } : p.phase.$ === "up" ? { state: p.phase.$, notice: p.phase.run.notice } : { state: p.phase.$ };
   return { id, ...about, url: state.url, commit: state.commit, shipped: shipped(p), dev: state.dev === null ? null : { from: state.dev.from, failed: TRIED.get(p)?.failed ?? null }, on: state.on, broken: typeof program === "string" ? program : null, locked: LOCKED.get(p.addon) ?? null, process, settings: set, saved: Object.keys(state.saved), allows: state.allows };
@@ -746,16 +914,20 @@ function row(p: Program): AddonRow {
 function app_of(program: Code): AddonRow["app"] {
   const { app } = program.manifest;
   const made = Pieces.of(program);
-  return app === undefined ? null : { places: app.places, calls: app.calls.map(({ name, info }) => ({ name, info })), failed: typeof made === "string" ? made : null };
+  return app === undefined ? null : { places: app.places, address: app.address ?? null, calls: app.calls.map(({ name, info }) => ({ name, info })), failed: typeof made === "string" ? made : null };
 }
 
-const PLACE: Record<Piece["places"][number], string> = { menu: "in the mon menu", page: "a page" };
+const PLACE: Record<Piece["places"][number], string> = { menu: "in the mon menu", page: "a page", head: "that page's head", panel: "a place beside the chat", submon: "a place on a submon's page", card: "a card for a link to its page", settings: "a settings screen" };
 
 function line(r: AddonRow): string {
   const now = !r.on ? "off" : r.broken !== null ? "broken (" + r.broken + ")" : r.process === null ? "on" : r.process.state + (r.process.state === "down" ? " (it " + r.process.why + ")" : r.process.state === "up" && r.process.notice !== null ? " (it says: " + r.process.notice + ")" : "");
   const from = r.dev !== null ? "in dev from " + r.dev.from + (r.dev.failed === null ? "" : " (what is saved there now doesn't run, " + (r.broken === null ? "so the last version that did goes on" : "and nothing did before") + ": " + r.dev.failed + ")") : r.shipped ? "comes with Monland" : short(r.commit) + " of " + r.url;
-  return r.id + ": " + now + ", " + from + (r.tools.length === 0 ? "" : ", tools " + r.tools.map((t) => r.id + "__" + t.name).join(", ")) + (r.app === null ? "" : ", in the app " + r.app.places.map((place) => PLACE[place]).join(" and ") + (r.app.failed === null ? "" : " (not shown: " + r.app.failed + ")")) + (r.about === "" ? "" : ": " + r.about)
+  return r.id + ": " + now + ", " + from + (r.tools.length === 0 ? "" : ", tools " + r.tools.map((t) => r.id + "__" + t.name).join(", ")) + (r.app === null ? "" : ", in the app " + listed(r.app.places.map((place) => PLACE[place] + (place === "page" && r.app?.address != null ? " at /m/<mon>/" + r.app.address : ""))) + (r.app.failed === null ? "" : " (not shown: " + r.app.failed + ")")) + (r.about === "" ? "" : ": " + r.about)
     + r.commands.map((c) => "\n  For scripts, `monland addon " + r.id + " " + c.name + "`: " + c.info).join("");
+}
+
+function listed(all: string[]): string {
+  return [all.slice(0, -1).join(", "), ...all.slice(-1)].filter((part) => part !== "").join(" and ");
 }
 
 function shown(text: string): string {

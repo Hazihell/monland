@@ -15,7 +15,7 @@ import { figures } from "../../lib/figures.ts";
 import * as View from "./view.ts";
 import type { Waiting } from "../../protocol/app.ts";
 import { useMonland } from "./monland.ts";
-import { MenuPieces, PanelPieces } from "./Pieces.tsx";
+import { MenuPieces, PanelParts, PanelPieces } from "./Pieces.tsx";
 import { RunList } from "./Running.tsx";
 import { useComputer } from "./running.ts";
 import { useSettled } from "./settled.ts";
@@ -109,7 +109,7 @@ function HeldTodos({ mon, needs, waiting }: { mon: string; needs: boolean; waiti
   return <div onClickCapture={stay} onFocusCapture={stay} className={(needs && !settled) || (arrivals > 0 && !landed) ? "pointer-events-none" : undefined}><TodoList items={items} send={send} mon={mon} needs={needs} named={met ? undefined : named?.id} met={() => setNamed((was) => ({ ...was, met: true }))} /></div>;
 }
 
-export function Heading({ className, children }: { className?: string; children: string }): ReactNode {
+export function Heading({ className, children }: { className?: string; children: ReactNode }): ReactNode {
   return <h2 className={cn("px-5.5 pt-9 pb-2 text-xl leading-(--text-base--line-height) font-bold tracking-[-0.015em]", className)}>{children}</h2>;
 }
 
@@ -253,6 +253,7 @@ export function Panel({ mon }: { mon: string }): ReactNode {
       {held ? <RunList mon={mon} /> : <div className="h-12" />}
       <Heading>Todo</Heading>
       {held ? <Todos mon={mon} beside /> : null}
+      <PanelParts mon={mon} />
     </aside>
   );
 }

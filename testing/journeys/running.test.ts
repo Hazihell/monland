@@ -72,6 +72,8 @@ for (const [size, as] of [["phone", PHONE], ["wide screen", DESK]] as const) {
     await page.getByRole("list", { name: "What happened to it" }).getByText("You stopped it").waitFor();
     expect(waiting(t + "b")).toBe(false);
     await until("the mon told", async () => (await chat(k)).some((m) => m.text.includes("stopped by the user")));
+    await page.goto(k.url + "/m/" + k.mon + "/addon/this-pc");
+    await page.waitForURL("**/pc");
     await k.kill();
   }, 60000);
 }

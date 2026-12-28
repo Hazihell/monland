@@ -8,7 +8,7 @@ function read(more: object): ReturnType<typeof manifest_read> {
 }
 
 test("a manifest's tools and settings get the defaults left out", () => {
-  expect(read({ tools: [{ name: "t", info: "T.", input: {} }] })).toEqual({ ...LEAST, tools: [{ name: "t", info: "T.", input: {}, rerun: false, timeout: 600 }], commands: [], settings: [] } as never);
+  expect(read({ tools: [{ name: "t", info: "T.", input: {} }] })).toEqual({ ...LEAST, tools: [{ name: "t", info: "T.", input: {}, who: ["mon", "submon"], always: false, rerun: false, timeout: 600 }], commands: [], settings: [], replaces: [] } as never);
 });
 
 test("a manifest is refused by the first thing wrong for its author: another protocol before what else it says, else each field and why", () => {
@@ -29,14 +29,29 @@ test("a manifest's app says that it is experimental, which places it has and whi
   expect(read({ app })).toMatchObject({ app: { places: ["menu", "page"], calls: [{ name: "now", rerun: false }] } });
   const refused: Array<[object, string]> = [
     [{ experimental: undefined }, "app.experimental: the places in the app may still change: say so with \"experimental\": true"],
-    [{ places: ["header"] }, "app.places.0: Invalid option: expected one of \"menu\"|\"page\""],
+    [{ places: ["header"] }, "app.places.0: Invalid option: expected one of \"menu\"|\"page\"|\"head\"|\"panel\"|\"submon\"|\"card\"|\"settings\""],
     [{ places: ["menu", "menu"] }, "app.places: a place is there twice"],
     [{ file: "../app.tsx" }, "app.file: file is a file's path inside the addon"],
     [{ window: true }, "app: Unrecognized key: \"window\""],
+    [{ address: "memory" }, "app.address: Monland has a page at memory itself"],
+    [{ address: "birds/all" }, "app.address: an address is 1 to 30 lowercase letters, digits and dashes, a letter first"],
+    [{ address: "birds", places: ["menu"] }, "app: an address, a head and a card are of its page: name page in its places too"],
+    [{ calls: [{ name: "keep", info: "K.", input: {}, press: true, rerun: true }] }, "app.calls.0: a call for the user's press can't rerun: a press is for one run"],
   ];
   refused.forEach(([more, why]) => expect(read({ app: { ...app, ...more } })).toBe("its addon.json is wrong: " + why));
   expect(read({ app, tools: [{ name: "now", info: "N.", input: {} }] })).toBe("its addon.json is wrong: two of its tools, commands and app calls have one name");
   expect(read({ app, main: undefined })).toBe("its addon.json is wrong: its tools, commands and app calls need a main, the file whose process answers them");
+});
+
+test("a wait's path stays inside its addon's page, and its options need one", () => {
+  const waits = (more: object) => from_addon(JSON.stringify({ $: "put", id: "1", mon: "m", waits: [{ key: "a", text: "Look", ...more }] }));
+  for (const path of ["", "/3", "/a/b?all=1#5", "/caf%C3%A9"]) {
+    expect(waits({ path })).toMatchObject({ $: "put", waits: [{ path }] });
+  }
+  for (const path of ["/../memory", "/..", "/3/%2E%2e/%2e./memory", "3", "/a\nb", "/%", "/%zz"]) {
+    expect(waits({ path })).toMatchObject({ $: "refused" });
+  }
+  expect(waits({ options: ["Yes"] })).toMatchObject({ $: "refused" });
 });
 
 test("a line's message comes without fields this side doesn't know, and a line that is none has why, and the id it meant", () => {

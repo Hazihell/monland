@@ -4,7 +4,7 @@ import * as path from "node:path";
 import type { Value } from "../protocol/addon.ts";
 import { git, ROOT } from "./rig.ts";
 
-export type Raw = { id: string; name: string; protocol: number; main?: string; tools: Array<{ name: string; timeout?: number; input: object }>; commands?: Array<{ name: string; info: string; input: object }>; settings: Array<{ key: string; def?: Value }>; app?: object };
+export type Raw = { id: string; name: string; protocol: number; main?: string; tools: Array<{ name: string; timeout?: number; input: object }>; commands?: Array<{ name: string; info: string; input: object }>; settings: Array<{ key: string; def?: Value }>; app?: { address?: string; places?: string[]; [key: string]: unknown } };
 
 export function placed(id: string, code: string, places = ["menu", "page"]): string {
   const input = { type: "object", properties: { text: { type: "string" } } };
@@ -20,9 +20,13 @@ export function needing(id: string, needs: string): string {
   return dir;
 }
 
-export function example(id: string, change: (manifest: Raw) => void = () => {}, files: Record<string, string> = {}): string {
+export function sightings(id = "sightings", change: (manifest: Raw) => void = () => {}, files: Record<string, string> = {}): string {
+  return example(id, change, files, "sightings");
+}
+
+export function example(id: string, change: (manifest: Raw) => void = () => {}, files: Record<string, string> = {}, from = "addon"): string {
   const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "addon-")), id);
-  fs.cpSync(path.join(ROOT, "testing/addon"), dir, { recursive: true });
+  fs.cpSync(path.join(ROOT, "testing", from), dir, { recursive: true });
   Object.entries(files).forEach(([name, text]) => fs.writeFileSync(path.join(dir, name), text));
   git(dir, "init", "-q");
   git(dir, "config", "user.email", "test@example.com");

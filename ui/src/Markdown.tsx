@@ -1,10 +1,11 @@
 import { ListChecksIcon, PaperclipIcon } from "@phosphor-icons/react";
 import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
-import { Fragment, useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import { createContext, Fragment, useContext, useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { MON_ID } from "../../lib/ids.ts";
 import * as Md from "../../lib/md.ts";
 import { media_kind, size_show, store_file } from "../../lib/media.ts";
+import { AddonLink, LinkCard } from "./AddonLink.tsx";
 import { Hint } from "./Hint.tsx";
 import { Badge, Checkbox, CodeBlock, CodeBlockActions, CodeBlockContent, CodeBlockCopyButton, CodeBlockHeader, CodeBlockLine, CodeBlockTitle, Separator, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "./kit/kit.ts";
 import { Picture, Video } from "./Viewer.tsx";
@@ -121,7 +122,7 @@ export function Spans({ x }: { x: Md.Span[] }): ReactNode {
           ? <Badge key={k} variant="secondary" className="h-auto max-w-full shrink py-1 align-middle no-underline" render={<Link to="/m/$mon/todo" params={{ mon: todo[1] }} hash={todo[2]} />}><ListChecksIcon className="shrink-0" /><span className="truncate"><Spans x={s.x} /></span></Badge>
           : store_file(s.k)
           ? <Chip key={k} url={s.k} name={Md.spans_text(s.x)} />
-          : <Away key={k} to={s.k} hint={named ? s.k : s.t}>{named ? s.k.split("/").pop() : <Spans x={s.x} />}</Away>;
+          : <AddonLink key={k} to={s.k} away={<Away to={s.k} hint={named ? s.k : s.t}>{named ? s.k.split("/").pop() : <Spans x={s.x} />}</Away>}><Spans x={s.x} /></AddonLink>;
       }
       case "Pict": {
         return <Pict key={k} s={s} />;
@@ -189,12 +190,22 @@ const NUMBER = "before:absolute before:left-(--mark) before:text-dim before:tabu
 
 export const PROSE = "[&>*+*:not(h2,h3,h4)]:mt-2.5";
 
+export const LinkCards = createContext(false);
+
+function alone(x: Md.Span[]): string | null {
+  const [one, ...more] = x.filter((s) => s.$ !== "Text" || s.x.trim() !== "");
+  return more.length === 0 && one?.$ === "Link" ? one.k : null;
+}
+
 export function Blocks({ x, tight = false }: { x: Md.Block[]; tight?: boolean }): ReactNode {
+  const cards = useContext(LinkCards);
   return x.map((b, k) => {
     switch (b.$) {
       case "Para": {
         const Tag = b.x.some((s) => s.$ === "Pict") ? "div" : "p";
-        return tight ? <Spans key={k} x={b.x} /> : <Tag key={k}><Spans x={b.x} /></Tag>;
+        const to = cards ? alone(b.x) : null;
+        const drawn = <Tag key={k}><Spans x={b.x} /></Tag>;
+        return tight ? <Spans key={k} x={b.x} /> : to === null ? drawn : <LinkCard key={k} to={to}>{drawn}</LinkCard>;
       }
       case "Head": {
         const [Tag, size] = HEADS[Math.min(2, b.k - 1)];

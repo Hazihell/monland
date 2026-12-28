@@ -15,7 +15,7 @@ import {
   Badge, Bubble, BubbleContent, CodeBlockCopyButton, Marker, MarkerContent, Message, MessageContent, MessageFooter, MessageHeader, Spinner,
   TraceCollapsible, TraceCollapsibleContent, TraceCollapsibleTrigger, TraceDescription, TraceIcon, TraceLine, TraceTitle,
 } from "./kit/kit.ts";
-import { Blocks, PROSE } from "./Markdown.tsx";
+import { Blocks, LinkCards, PROSE } from "./Markdown.tsx";
 import { SignIn, useSigning } from "./SignIn.tsx";
 import { Picture } from "./Viewer.tsx";
 import { STATES, useSubmons, SubmonFace } from "./Submons.tsx";
@@ -155,7 +155,7 @@ function Msg({ row }: { row: Of<"Msg"> }): ReactNode {
     <Message>
       <MessageContent>
         {row.who === "" ? null : <MessageHeader className="px-0 font-semibold text-foreground">{row.who}</MessageHeader>}
-        <div className={cn(PROSE, row.kind !== "reply" && "text-sm text-muted-foreground", row.writing === true && WRITING)}>{body}</div>
+        <div className={cn(PROSE, row.kind !== "reply" && "text-sm text-muted-foreground", row.writing === true && WRITING)}><LinkCards value={row.kind === "reply" && row.writing !== true}>{body}</LinkCards></div>
         {row.signed_out === undefined ? null : <SignedOut id={row.id} whose={row.signed_out} />}
         <Pics names={row.images} />
         {row.queued === true ? <MessageFooter className="px-0">Queued</MessageFooter> : null}

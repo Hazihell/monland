@@ -41,6 +41,7 @@ export const LAUNCH = z.object({
   cwd     : z.string().nullable(),
   write   : z.boolean(),
   web     : z.number(),
+  dropped : z.array(z.string()).default([]),
   whose   : z.object({ mon: z.string(), submon: z.string() }).optional(),
 });
 export type Launch = z.infer<typeof LAUNCH> & { dir: string; tools: Spec[] };

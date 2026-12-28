@@ -30,6 +30,7 @@ export type Said = Exclude<FromAddon, { $: "ready" | "pong" | "result" }>;
 type Hooks = {
   settings : () => Promise<Record<string, Value>>;
   said     : (msg: Said, over: AbortSignal, send: Send) => Promise<void>;
+  up       : () => void;
   ended    : () => void;
   failing  : (why: string) => void;
 };
@@ -213,6 +214,7 @@ function launch(p: Program, main: string, settings: Record<string, Value>): Run 
       clearTimeout(late);
       if (p.phase.$ === "starting" && p.phase.run === run) {
         turn(p, { $: "up", run });
+        p.hooks.up();
       }
     } else if (msg.$ === "notice") {
       run.notice = msg.text;

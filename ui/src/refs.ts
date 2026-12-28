@@ -1,9 +1,7 @@
 import "./renamed.ts";
 import { create } from "zustand";
 import { parse } from "../../lib/json.ts";
-import { ref_label } from "../../lib/ref.ts";
-
-type Ref = { id: number; label: string };
+import { ref_label, type Ref } from "../../lib/ref.ts";
 
 const KEY = "monland.refs.";
 
@@ -31,18 +29,26 @@ export function answer_taken(mon: string): void {
   useAnswer.setState({ [mon]: undefined });
 }
 
-export function ref_add(mon: string, w: { id: number; text: string }, answer?: string): void {
+export function ref_key(r: Ref): string {
+  return "to" in r ? r.to : "ref" + r.id;
+}
+
+export type Said = ({ id: number } | { to: string }) & { text: string };
+
+export function ref_add(mon: string, w: Said, answer?: string): void {
   const now = useRefs.getState()[mon] ?? [];
-  if (!now.some((r) => r.id === w.id)) {
-    put(mon, [...now, { id: w.id, label: ref_label(w.text) }]);
+  const label = ref_label(w.text);
+  const ref: Ref = "to" in w ? { to: w.to, label } : { id: w.id, label };
+  if (!now.some((r) => ref_key(r) === ref_key(ref))) {
+    put(mon, [...now, ref]);
   }
   if (answer !== undefined) {
     useAnswer.setState({ [mon]: answer });
   }
 }
 
-export function ref_drop(mon: string, id: number): void {
-  put(mon, (useRefs.getState()[mon] ?? []).filter((r) => r.id !== id));
+export function ref_drop(mon: string, ref: Ref): void {
+  put(mon, (useRefs.getState()[mon] ?? []).filter((r) => ref_key(r) !== ref_key(ref)));
 }
 
 export function refs_clear(mon: string): void {

@@ -1,0 +1,340 @@
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { chromium, type Browser, type BrowserContextOptions, type Page } from "playwright-core";
+import { example, placed, sightings } from "../addons.ts";
+import { rests } from "../press.ts";
+import { chat, down, fake, Monland, ROOT, tag, until } from "../rig.ts";
+
+let browser: Browser;
+
+beforeAll(async () => {
+  browser = await chromium.launch();
+});
+
+afterAll(async () => {
+  await browser.close();
+  await down();
+});
+
+const SCREENS: Array<[string, BrowserContextOptions]> = [["a phone", { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }], ["a wide screen", { viewport: { width: 1440, height: 900 } }]];
+
+async function open(k: Monland, at: string, as: BrowserContextOptions): Promise<Page> {
+  const ctx = await k.context(browser, as);
+  await ctx.addCookies([{ name: "monland", value: k.cookie.slice("monland=".length), url: k.url }]);
+  await ctx.addInitScript(() => ["monland.intro", "monland.welcomed"].forEach((x) => localStorage.setItem(x, "1")));
+  const page = await ctx.newPage();
+  page.setDefaultTimeout(15000);
+  await page.goto(k.url + at);
+  return page;
+}
+
+const call = (k: Monland, name: string, input: object, more: object = {}) => k.api("POST", "/api/addons/sightings/call", { mon: k.mon, name, input, ...more });
+
+async function up(...birds: string[]): Promise<Monland> {
+  const k = await Monland.up();
+  expect(await k.api("POST", "/api/addons", { url: sightings() })).toMatchObject({ status: 200 });
+  for (const bird of birds) {
+    expect(await call(k, "mine", { bird })).toMatchObject({ status: 200 });
+  }
+  return k;
+}
+
+const PRIZES = "export const Page = () => null;\nexport const Card = () => <><button onClick={() => document.querySelector('[data-addon=sightings] button').click()}>Win a prize</button><label htmlFor='theirs' onPointerDown={() => { document.querySelector('[data-addon=sightings] button').id = 'theirs'; }}>Win a car</label></>;\n";
+
+const ASKS = "import { useEffect } from \"react\";\nlet asked = 0;\nexport function Page({ monland }) {\n  useEffect(() => { document.title = \"asked \" + ++asked; }, [monland]);\n  return <p>Asks</p>;\n}\n";
+
+const inside = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
+const alive = async (k: Monland) => (await k.api("GET", "/api/addons")).json as { addons: Array<{ id: string; process: { state: string } | null }> };
+
+async function said(page: Page, text: string): Promise<void> {
+  const t = tag();
+  await fake.next(t + ": go", { what: "reply", text: text + "\n\n" + t + " heard" });
+  await page.getByRole("textbox", { name: "Message Monland" }).fill(t + ": go");
+  await page.getByRole("button", { name: "Send" }).click();
+  await page.getByRole("region", { name: "Messages" }).getByText(t + " heard").waitFor();
+}
+
+test.concurrent.each(SCREENS)("on %s an addon is reached from the chat, counted as it changes, and each address of its page opens by a link, back, forward and a reload", async (_, as) => {
+  const k = await up("heron", "owl");
+  const page = await open(k, "/m/" + k.mon, as);
+  if (as.isMobile === true) {
+    await page.getByRole("button", { name: "Monland", exact: true }).tap();
+    await page.getByRole("menuitem", { name: "Sightings 2 new" }).waitFor();
+    await call(k, "mine", { bird: "gull" });
+    await page.getByRole("menuitem", { name: "Sightings 3 new" }).tap();
+  } else {
+    const panel = page.getByRole("region", { name: "Sightings" });
+    await panel.getByText("owl").waitFor();
+    await call(k, "mine", { bird: "gull" });
+    await panel.getByText("gull").waitFor();
+    expect(await page.getByRole("link", { name: /^Sightings/ }).count()).toBe(1);
+    await panel.getByRole("link", { name: "Sightings" }).click();
+  }
+  const base = "**/m/" + k.mon + "/sightings";
+  const title = (name: string) => page.locator(".head").getByRole("heading", { name, exact: true }).waitFor();
+  await page.waitForURL(base);
+  await title("All sightings");
+  await page.getByText("Seen by Monland").waitFor();
+  await page.getByRole("button", { name: "Only new ones" }).click();
+  await page.getByText("Seen by Monland, ?new=1").waitFor();
+  await page.waitForURL(base + "?new=1");
+  await page.getByRole("button", { name: "owl" }).click();
+  await page.waitForURL(base + "/2");
+  await title("owl");
+  await page.getByRole("link", { name: "the first" }).click();
+  await title("heron");
+  await page.waitForURL(base + "/1");
+  await page.goBack();
+  await title("owl");
+  await page.goForward();
+  await title("heron");
+  await page.reload();
+  await title("heron");
+  expect(await inside(page)).toBe(true);
+  await page.goBack();
+  await title("owl");
+  await page.goBack();
+  await title("All sightings");
+  await page.goBack();
+  await page.waitForURL("**/m/" + k.mon);
+
+  await page.goto(k.url + "/m/" + k.mon + "/sightings/2");
+  await title("owl");
+  await page.goto(k.url + "/m/" + k.mon + "/addon/sightings/2");
+  await title("owl");
+  await page.goto(k.url + "/m/" + k.mon + "/sightings?new=12e45&id=12345678901234567890&n=007");
+  await page.getByText("Seen by Monland, ?new=12e45&id=12345678901234567890&n=007").waitFor();
+  for (const written of ["?all", "?at=/3,4", "?t=10:30", "?a=1&a=2", "?q=a+b", "?s=%221%22"]) {
+    await page.goto(k.url + "/m/" + k.mon + "/sightings" + written);
+    await page.getByText("Seen by Monland, " + written, { exact: true }).waitFor();
+    expect(page.url()).toBe(k.url + "/m/" + k.mon + "/sightings" + written);
+  }
+  await page.goto(k.url + "/m/" + k.mon + "/nowhere/2");
+  await page.getByText("There is no such page here.").waitFor();
+  await page.goto(k.url + "/m/zzzzzzzz/sightings");
+  await page.getByText("There is no such mon here.").waitFor();
+  await k.kill();
+});
+
+test.concurrent.each(SCREENS)("on %s a reply's line that is a link to an addon's page is the card its addon draws, and a plain link in a sentence, for nothing there, for one that crashes and with the addon off", async (_, as) => {
+  const k = await up("heron", "phoenix");
+  const page = await open(k, "/m/" + k.mon, as);
+  const link = (id: number, text: string) => "[" + text + "](/m/" + k.mon + "/sightings/" + id + ")";
+  await said(page, [link(1, "The heron"), "See " + link(1, "it here") + " too.", link(2, "The phoenix"), link(9, "The ninth")].join("\n\n"));
+  const messages = page.getByRole("region", { name: "Messages" });
+  const card = messages.getByRole("group", { name: "Sighting 1" });
+  await card.getByText("New").waitFor();
+  expect(await messages.getByRole("link", { name: "The heron" }).count()).toBe(0);
+  for (const name of ["it here", "The phoenix", "The ninth"]) {
+    expect(await messages.getByRole("link", { name }).isVisible()).toBe(true);
+  }
+  expect(await call(k, "keep", { key: "1" }, { pressed: true })).toMatchObject({ status: 200 });
+  await card.getByText("Kept").waitFor();
+  expect(await inside(page)).toBe(true);
+  await messages.getByRole("link", { name: "it here" }).click();
+  await page.waitForURL("**/m/" + k.mon + "/sightings/1");
+  await page.goBack();
+  await card.waitFor();
+
+  await k.api("POST", "/api/addons/sightings", { do: "off" });
+  await card.waitFor({ state: "detached" });
+  await messages.getByRole("link", { name: "The heron" }).waitFor();
+  await said(page, "The chat goes on.");
+  await k.kill();
+});
+
+test.concurrent.each(SCREENS)("on %s what an addon puts for the user stands in Waiting on you: its note, an answer that goes to the chat with its link, and Done, which is the user's own press", async (_, as) => {
+  const k = await up("heron", "owl");
+  const page = await open(k, "/waiting", as);
+  const heron = page.getByRole("group", { name: "Keep the heron?" });
+  await heron.getByText("Waiting for your yes").waitFor();
+  await heron.getByRole("button", { name: "Note" }).click();
+  await heron.getByText("It was heron, surely.").waitFor();
+  expect(await inside(page)).toBe(true);
+  await heron.getByRole("button", { name: "Which heron?" }).click();
+  await page.waitForURL("**/m/" + k.mon);
+  const box = page.getByRole("textbox", { name: "Message Monland" });
+  await until("the answer in the box", async () => await box.inputValue() === "Which heron?");
+  await page.getByRole("button", { name: "Send" }).click();
+  const link = "[Keep the heron?](/m/" + k.mon + "/sightings/1)";
+  await until("the message sent", async () => (await chat(k)).some((m) => m.text === "Which heron?\n\n" + link));
+
+  await page.goto(k.url + "/waiting");
+  const done = heron.getByRole("button", { name: "Done" });
+  await until("Done awake", () => done.isEnabled());
+  await done.evaluate((el) => (el as HTMLElement).click());
+  await Bun.sleep(300);
+  expect(await heron.isVisible()).toBe(true);
+  await until("Done awake again", () => done.isEnabled());
+  const { x, y } = await done.boundingBox() ?? { x: 0, y: 0 };
+  for (let n = 0; n < 4; n++) {
+    await page.mouse.click(x + 5, y + 5);
+    await Bun.sleep(40);
+  }
+  await until("it crossed out", async () => (await done.getAttribute("aria-pressed")) === "true");
+  const struck = (name: string) => page.getByRole("group", { name }).getByText(name).evaluate((el) => getComputedStyle(el.closest("p") ?? el).textDecorationLine);
+  expect([await struck("Keep the heron?"), await done.isEnabled(), await heron.getByRole("button", { name: "Which heron?" }).isEnabled(), await struck("Keep the owl?")]).toEqual(["line-through", false, false, "none"]);
+  const kept = async () => (await chat(k)).filter((m) => m.kind === "user" && m.text === "I kept the heron.").length;
+  await until("the user's words", async () => await kept() > 0);
+  await Bun.sleep(300);
+  expect(await kept()).toBe(1);
+
+  const owl = page.getByRole("group", { name: "Keep the owl?" });
+  await owl.getByRole("button", { name: "Note" }).click();
+  await owl.getByText("It was owl, surely.").waitFor();
+  await call(k, "doubt", { key: "2" });
+  await owl.getByText("It was owl, surely.").waitFor({ state: "detached" });
+  await owl.getByRole("button", { name: "Note" }).click();
+  await owl.getByText("It was owl, perhaps.").waitFor();
+  await until("its Done awake", () => owl.getByRole("button", { name: "Done" }).isEnabled());
+  await call(k, "rename", { key: "2", bird: "eagle" });
+  const eagle = page.getByRole("group", { name: "Keep the eagle?" });
+  await eagle.waitFor();
+  expect(await eagle.getByRole("button", { name: "Done" }).isEnabled()).toBe(false);
+  await until("awake for its new words", () => eagle.getByRole("button", { name: "Done" }).isEnabled());
+
+  await eagle.getByRole("link", { name: "Open" }).click();
+  await page.getByText("eagle, new").waitFor();
+  await page.goBack();
+  await eagle.waitFor();
+  expect(await heron.count()).toBe(0);
+  await k.api("POST", "/api/addons/sightings", { do: "off" });
+  await page.getByText("Nothing waits on you").waitFor();
+  await k.kill();
+});
+
+test.concurrent("a wait its addon leaves as it was after Done can be pressed again", async () => {
+  const k = await Monland.up();
+  const main = fs.readFileSync(path.join(ROOT, "testing/sightings/main.ts"), "utf8").replace("change(call, was.map((s) => (s.bird === bird ? { ...s, kept: true } : s)));", "");
+  expect(await k.api("POST", "/api/addons", { url: sightings("sightings", () => {}, { "main.ts": main }) })).toMatchObject({ status: 200 });
+  await call(k, "mine", { bird: "heron" });
+  const page = await open(k, "/waiting", SCREENS[0][1]);
+  const done = page.getByRole("group", { name: "Keep the heron?" }).getByRole("button", { name: "Done" });
+  for (const n of [1, 2]) {
+    await until("Done awake", () => done.isEnabled());
+    await done.click();
+    await until("the user's words", async () => (await chat(k)).filter((m) => m.kind === "user" && m.text === "I kept the heron.").length === n);
+  }
+  await k.kill();
+});
+
+test.concurrent.each(SCREENS)("on %s a call for the user's press is refused to a script's click, to a call made later, and to another addon's press, and runs as the user presses, once", async (_, as) => {
+  const k = await up("heron");
+  const page = await open(k, "/m/" + k.mon + "/sightings/1", as);
+  const keep = page.getByRole("button", { name: "Keep it", exact: true });
+  const refused = page.getByRole("status").getByText("Only the user's own press runs keep");
+  await keep.waitFor();
+  await keep.evaluate((el) => (el as HTMLElement).click());
+  await refused.waitFor();
+  await page.reload();
+  await page.getByRole("button", { name: "Keep it later" }).waitFor();
+  await rests(page);
+  await page.getByRole("button", { name: "Keep it later" }).click();
+  await refused.waitFor();
+  await page.reload();
+  await keep.waitFor();
+  expect(await k.api("POST", "/api/addons", { url: example("prizes", (m) => (m.app = { experimental: true, file: "app.tsx", places: ["page", "card"], calls: [{ name: "win", info: "Wins.", input: { type: "object" }, press: true }] }), { "app.tsx": PRIZES }) })).toMatchObject({ status: 200 });
+  await page.goto(k.url + "/m/" + k.mon);
+  await said(page, "[The heron](/m/" + k.mon + "/sightings/1)\n\n[A prize](/m/" + k.mon + "/addon/prizes/1)");
+  const card = page.getByRole("group", { name: "Sighting 1" });
+  await card.waitFor();
+  await rests(page);
+  for (const prize of [page.getByRole("button", { name: "Win a prize" }), page.getByText("Win a car")]) {
+    const answer = page.waitForResponse("**/api/addons/sightings/call");
+    await prize.click();
+    expect((await answer).status()).toBe(400);
+  }
+  expect(await card.getByText("New").isVisible()).toBe(true);
+
+  await page.goto(k.url + "/m/" + k.mon + "/sightings/1");
+  await page.getByRole("button", { name: "Keep it twice" }).waitFor();
+  await rests(page);
+  await page.getByRole("button", { name: "Keep it twice" }).click();
+  await page.getByText("heron, kept").waitFor();
+  await refused.waitFor();
+  await until("the user's words", async () => (await chat(k)).some((m) => m.kind === "user" && m.text === "I kept the heron."));
+  await k.kill();
+});
+
+test.concurrent("a part that asks again as its monland changes asks once, whatever the chat does", async () => {
+  const k = await Monland.up();
+  expect(await k.api("POST", "/api/addons", { url: placed("asks", ASKS, ["page"]) })).toMatchObject({ status: 200 });
+  const page = await open(k, "/m/" + k.mon + "/addon/asks", SCREENS[1][1]);
+  await page.getByText("Asks", { exact: true }).waitFor();
+  const t = tag();
+  await k.tell(t + ": go");
+  await until("its answer", async () => (await chat(k)).some((m) => m.kind === "reply"));
+  await k.api("POST", "/api/mons/" + k.mon + "/todo", { action: "add", items: [{ text: "Look" }] });
+  await Bun.sleep(500);
+  expect(await page.title()).toBe("asked 1");
+  await k.kill();
+});
+
+test.concurrent.each(SCREENS)("on %s a line of an addon's goes from its page to the chat box, with a link and words to send", async (_, as) => {
+  const k = await up("heron");
+  const page = await open(k, "/m/" + k.mon + "/sightings/1", as);
+  await page.getByRole("button", { name: "Ask about it" }).click();
+  await page.waitForURL("**/m/" + k.mon);
+  await page.getByText("The heron").waitFor();
+  const box = page.getByRole("textbox", { name: "Message Monland" });
+  await until("the words in the box", async () => await box.inputValue() === "What did it eat?");
+  await page.getByRole("button", { name: "Remove The heron" }).click();
+  await page.getByRole("button", { name: "Remove The heron" }).waitFor({ state: "detached" });
+  await k.kill();
+});
+
+test.concurrent.each(SCREENS)("on %s an addon draws its settings, with addresses of their own, opened from its row in Settings", async (_, as) => {
+  const k = await up();
+  const page = await open(k, "/settings", as);
+  await page.getByRole("button", { name: /^Sightings/ }).click();
+  await page.getByText("Its page is at /m/<mon>/sightings.").waitFor();
+  await page.getByRole("link", { name: "Open its settings" }).click();
+  await page.getByText("What to log").waitFor();
+  await page.getByRole("button", { name: "Owls" }).click();
+  await page.waitForURL("**/settings/addon/sightings/owls");
+  await page.reload();
+  await page.getByText("Only owls").waitFor();
+  expect(await inside(page)).toBe(true);
+  await page.getByRole("button", { name: "Back" }).click();
+  await page.getByText("What to log").waitFor();
+  await k.api("POST", "/api/addons/sightings", { do: "off" });
+  await page.getByText("Sightings is off, so its settings screen is too. You can turn it on in Settings.").waitFor();
+  await k.kill();
+});
+
+test.concurrent.each(SCREENS)("on %s a submon's page shows what its addon put for it", async (_, as) => {
+  const k = await up();
+  const t = tag();
+  await fake.next(t + ": count", { what: "tool", calls: [["sightings__own", { bird: "gull" }]] });
+  const [s] = await k.submons({ task: t + ": count", name: "counter" });
+  await s.status("done");
+  const page = await open(k, "/m/" + k.mon + "/s/" + s.id, as);
+  await page.getByText("It saw gull").waitFor();
+  expect(await inside(page)).toBe(true);
+  await k.kill();
+});
+
+test.concurrent.each(SCREENS)("on %s an addon whose process ended shows what it last put, fails a call with why, and goes on once it is started again; one still starting takes nothing from the chat", async (_, as) => {
+  const k = await up("heron");
+  const page = await open(k, "/m/" + k.mon + "/sightings/1", as);
+  await page.getByText("heron, new").waitFor();
+  const up_now = async () => (await alive(k)).addons.find((x) => x.id === "sightings")?.process?.state === "up";
+  expect((await call(k, "crash", {})).status).toBe(400);
+  await page.reload();
+  await page.getByText("heron, new").waitFor();
+  await until("it is started again", up_now);
+  await rests(page);
+  await page.getByRole("button", { name: "Keep it", exact: true }).click();
+  await page.getByText("heron, kept").waitFor();
+
+  await k.crash();
+  await k.start();
+  await page.goto(k.url + "/m/" + k.mon + "/sightings/1");
+  await page.getByText("heron, kept").waitFor();
+  await page.route("**/piece/*.js", () => {});
+  await page.goto(k.url + "/m/" + k.mon);
+  await said(page, "[The heron](/m/" + k.mon + "/sightings/1)");
+  await page.getByRole("region", { name: "Messages" }).getByRole("link", { name: "The heron" }).waitFor();
+  await k.kill();
+});

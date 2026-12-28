@@ -1,5 +1,5 @@
 import { HandPalmIcon, PlayIcon, SidebarSimpleIcon } from "@phosphor-icons/react";
-import { createRootRoute, createRoute, createRouter, lazyRouteComponent, Link, Outlet, useLocation, useMatches, useNavigate, useRouter } from "@tanstack/react-router";
+import { createRootRoute, createRoute, createRouter, lazyRouteComponent, Link, Outlet, parseSearchWith, stringifySearchWith, useLocation, useMatches, useNavigate, useRouter } from "@tanstack/react-router";
 import { cn } from "cn";
 import { Fragment, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { Blank } from "./Blank.tsx";
@@ -12,7 +12,7 @@ import { faded, intro_end, MOODS, mood_of, noted, show, useMonland, welcomed } f
 import { Back, needs_of, steps_of, turn, TURNS, useBack, useEdgeBack, useStep } from "./Back.tsx";
 import { Mons, Memory, Running, Todo, usePop } from "./Pages.tsx";
 import { Menu, Panel, useGoing } from "./Panel.tsx";
-import { AddonPage, usePieces } from "./Pieces.tsx";
+import { AddonPage, AddonSettings, usePieces } from "./Pieces.tsx";
 import { ThisPc } from "./Running.tsx";
 import { list_set, panel_set, usePrefs } from "./prefs.ts";
 import { Timeline } from "./Timeline.tsx";
@@ -55,8 +55,12 @@ function Wait(): ReactNode {
   return <div className="relative flex-1"><Spinner className="absolute inset-x-0 top-[calc(var(--head-top)+6.75rem)] mx-auto text-muted-foreground" /></div>;
 }
 
-function Note(): null {
+function Note(): ReactNode {
   const banner = useMonland((s) => s.banner);
+  const [low, setLow] = useState(false);
+  if (banner !== null && banner.low !== low) {
+    setLow(banner.low);
+  }
   useEffect(() => {
     if (banner === null) {
       toast.close("note");
@@ -65,7 +69,7 @@ function Note(): null {
     const stale = banner.$ === "stale";
     toast.add({ id: "note", title: <span className="font-sans wrap-anywhere">{banner.text}</span>, timeout: stale ? 0 : NOTE, actionProps: stale ? { children: "Reload", onClick: () => location.reload() } : undefined, onClose: noted, onRemove: faded });
   }, [banner]);
-  return null;
+  return <Toaster className={cn("inset-x-5.5 max-w-(--line) *:data-[slot=toast]:inset-x-0 *:data-[slot=toast]:mx-auto *:data-[slot=toast]:w-fit *:data-[slot=toast]:max-w-full **:data-[slot=toast-content]:py-2 **:data-[slot=toast-content]:pe-2 md:inset-x-8 md:in-[:has(.split:not(.tucked))]:left-[calc(var(--list)+2rem)] md:in-[:has(.paned)]:right-96", low ? "top-auto bottom-6 *:data-[slot=toast]:top-auto *:data-[slot=toast]:bottom-0" : "top-[calc(var(--head-top)+5.625rem)]")} />;
 }
 
 // the first open of this browser: what Monland is, in two scenes, gone at a tap
@@ -185,7 +189,7 @@ function Shell(): ReactNode {
   const at = useMatches({ select: (all) => all.at(-1)?.routeId });
   const wide = useMedia(WIDE);
   const listed = usePrefs((s) => s.list);
-  const split = wide && (path === "/" || path.startsWith("/m/") || path === "/new" || path === "/waiting" || path === "/settings" || path === "/pc" || path.startsWith("/pc/"));
+  const split = wide && (path === "/" || path.startsWith("/m/") || path === "/new" || path === "/waiting" || path.startsWith("/settings") || path === "/pc" || path.startsWith("/pc/"));
   // with the column away the button takes the top left corner: a chat's floating
   // head has it level with its own buttons, and a page with a back button of
   // its own moves over for it
@@ -205,7 +209,6 @@ function Shell(): ReactNode {
         <Viewer />
         <Intro />
       </div>
-      <Toaster className="inset-x-5.5 top-[calc(var(--head-top)+5.625rem)] max-w-(--line) *:data-[slot=toast]:inset-x-0 *:data-[slot=toast]:mx-auto *:data-[slot=toast]:w-fit *:data-[slot=toast]:max-w-full **:data-[slot=toast-content]:py-2 **:data-[slot=toast-content]:pe-2 md:inset-x-8 md:in-[:has(.split:not(.tucked))]:left-[calc(var(--list)+2rem)] md:in-[:has(.paned)]:right-96" />
       <Note />
     </TooltipProvider>
   );
@@ -375,11 +378,39 @@ const item     = createRoute({ getParentRoute: () => root, path: "/m/$mon/todo/$
 const submon   = createRoute({ getParentRoute: () => root, path: "/m/$mon/s/$submon", component: () => <SubmonPage key={submon.useParams().submon} mon={submon.useParams().mon} id={submon.useParams().submon} /> });
 const memory   = createRoute({ getParentRoute: () => root, path: "/m/$mon/memory", component: () => <Memory mon={memory.useParams().mon} /> });
 const tree     = createRoute({ getParentRoute: () => root, path: "/m/$mon/tree", component: () => <Tree mon={tree.useParams().mon} /> });
-const addon    = createRoute({ getParentRoute: () => root, path: "/m/$mon/addon/$addon", component: () => <AddonPage mon={addon.useParams().mon} addon={addon.useParams().addon} /> });
+const claimed  = createRoute({ getParentRoute: () => root, path: "/m/$mon/$place/$", component: () => <AddonPage mon={claimed.useParams().mon} /> });
 const settings = createRoute({ getParentRoute: () => root, path: "/settings", component: Settings });
+const its      = createRoute({ getParentRoute: () => root, path: "/settings/addon/$addon/$", component: () => <AddonSettings addon={its.useParams().addon} /> });
 const waiting  = createRoute({ getParentRoute: () => root, path: "/waiting", component: Waiting });
 
-export const router = createRouter({ routeTree: root.addChildren([home, chat, fresh, edit, look, running.addChildren([of_mon]), pc.addChildren([of_team]), todo, item, submon, memory, tree, addon, settings, waiting]), defaultViewTransition: TURNS && { types: turn } });
+// what reads as another text once parsed stays as it is, such as 12e45 in an addon's link
+function same(text: string): unknown {
+  const value: unknown = JSON.parse(text);
+  if (JSON.stringify(value) !== text) {
+    throw new Error("not the same");
+  }
+  return value;
+}
+
+const search_read = parseSearchWith(same);
+const search_text = stringifySearchWith(JSON.stringify, same);
+const WRITTEN = new Map<string, string>();
+
+// an addon is given what follows the ? as its link has it, such as ?all or
+// ?at=/3, which the router would write anew as ?all= and ?at=%2F3
+function parseSearch(written: string): Record<string, unknown> {
+  const search = search_read(written);
+  const text = search_text(search);
+  text !== "" && WRITTEN.set(text, written);
+  return search;
+}
+
+function stringifySearch(search: Record<string, unknown>): string {
+  const text = search_text(search);
+  return WRITTEN.get(text) ?? text;
+}
+
+export const router = createRouter({ parseSearch, stringifySearch, routeTree: root.addChildren([home, chat, fresh, edit, look, running.addChildren([of_mon]), pc.addChildren([of_team]), todo, item, submon, memory, tree, claimed, settings, its, waiting]), defaultViewTransition: TURNS && { types: turn } });
 
 declare module "@tanstack/react-router" {
   interface Register {

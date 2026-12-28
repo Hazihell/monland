@@ -39,15 +39,37 @@ export type Size = { width: number; height: number } | null;
 // data in base64
 export type Image = { type: "image/png" | "image/jpeg" | "image/webp"; data: string };
 
-export type Out = string | { text: string; fail?: boolean; imgs?: Array<Image | { type: "image/gif"; data: string }>; exit?: number };
+// say: for an app call only a press runs, what it says to the mon as the user's
+// own message
+export type Out = string | { text: string; fail?: boolean; say?: string; imgs?: Array<Image | { type: "image/gif"; data: string }>; exit?: number };
 
 // a mon, or one of its submons; a Call is one too, and what is asked with it
 // ends with that call
 export type To = { mon: string; submon?: string; id?: string };
 export type Call = To & { id: string; folders: string[]; stop: AbortSignal };
 
-// open: a mon's chat, or one of its submons
-export type Piece = { monland: { call: (name: string, input?: Record<string, unknown>) => Promise<string>; open: (to: To) => void } };
+// what every part drawn in the app is given. state: what put() last gave for
+// this mon or submon, null for nothing; path: what follows the page's address.
+// Markdown is a component
+export type Piece = {
+  monland: {
+    mon: { id: string; name: string };
+    call: (name: string, input?: Record<string, unknown>) => Promise<string>;
+    open: (to: To) => void;
+    go: (path: string, how?: { replace?: boolean }) => void;
+    add: (link: { path: string; label: string; answer?: string }) => void;
+    Markdown: (props: { text: string; line?: boolean }) => never;
+  };
+  state: unknown;
+  path: string;
+  submon?: string;
+};
+
+// a line in the user's "Waiting on you"
+export type Wait = { key: string; text: string; since?: number; note?: string; needs?: string; options?: string[]; path?: string; done?: string };
+
+// runs: whether it works now
+export type Mon = { id: string; name: string; archived: boolean; submons: Array<{ id: string; name: string; runs: boolean }> };
 
 // what a mon, its submons left out, or a submon uses of the server's computer;
 // name: its own, mon_name: its mon's; cpu: a fraction of the whole computer's;
@@ -61,6 +83,7 @@ export type Does = {
   tools?: Record<string, Tool>;
   begin?: () => unknown;
   changed?: () => unknown;
+  mons?: () => unknown;
   end?: (why: "off" | "update" | "remove") => unknown;
 };
 
@@ -83,12 +106,14 @@ type Heard =
   | { $: "input"; card: string; n: number; inputs: Input[] }
   | { $: "size"; card: string; size: Size }
   | Answer & { $: "answer" }
+  | { $: "mons"; mons: Mon[] }
   | { $: "ping" }
   | { $: "stop"; why: "off" | "update" | "remove" };
 
 export let settings: Known["settings"] = {};
 export let saved: Known["saved"] = [];
 export let user: Known["user"] = { languages: [], zone: "UTC" };
+export let mons: Mon[] = [];
 
 let up = false;
 
@@ -116,6 +141,12 @@ function names({ tools = [], commands = [], app }: { id: string; tools?: Names; 
 
 export async function tell(to: To, text: string): Promise<void> {
   await request({ $: "tell", mon: to.mon, submon: to.submon, text });
+}
+
+// kept until it is put again or the addon is removed: what is left out stays,
+// null, [] or "" takes it away
+export async function put(to: To, what: { state?: unknown; waits?: Wait[]; text?: string }): Promise<void> {
+  await request({ $: "put", mon: to.mon, submon: to.submon, ...what });
 }
 
 export async function show(to: To, card: Card, does?: CardDoes): Promise<void> {
@@ -222,6 +253,10 @@ async function heard(does: Does, msg: Heard): Promise<void> {
     case "answer":
       ASKED.get(msg.id)?.(msg);
       ASKED.delete(msg.id);
+      return;
+    case "mons":
+      ({ mons } = msg);
+      await does.mons?.();
       return;
     case "ping":
       send({ $: "pong" });

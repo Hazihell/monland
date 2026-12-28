@@ -1,0 +1,25 @@
+{
+  "protocol": 1,
+  "id": "sightings",
+  "name": "Sightings",
+  "about": "The birds each mon saw: what the tests drive the places in the app with.",
+  "main": "main.ts",
+  "tools": [
+    { "name": "log", "info": "Log a bird you saw, for the user to keep or not.", "input": { "type": "object", "properties": { "bird": { "type": "string" } }, "required": ["bird"] }, "who": ["mon"] },
+    { "name": "own", "info": "Log a bird for yourself.", "input": { "type": "object", "properties": { "bird": { "type": "string" } }, "required": ["bird"] }, "who": ["submon"], "always": true }
+  ],
+  "replaces": ["ReportFindings"],
+  "app": {
+    "experimental": true,
+    "file": "app.tsx",
+    "places": ["menu", "page", "head", "panel", "submon", "card", "settings"],
+    "address": "sightings",
+    "calls": [
+      { "name": "keep", "info": "Keeps one, on the user's word.", "input": { "type": "object", "properties": { "key": { "type": "string" } }, "required": ["key"] }, "press": true },
+      { "name": "mine", "info": "Logs one of the user's own.", "input": { "type": "object", "properties": { "bird": { "type": "string" } }, "required": ["bird"] } },
+      { "name": "rename", "info": "Says which bird it was.", "input": { "type": "object", "properties": { "key": { "type": "string" }, "bird": { "type": "string" } }, "required": ["key", "bird"] } },
+      { "name": "doubt", "info": "Says that one wasn't seen well.", "input": { "type": "object", "properties": { "key": { "type": "string" } }, "required": ["key"] } },
+      { "name": "crash", "info": "Ends its process.", "input": { "type": "object" } }
+    ]
+  }
+}

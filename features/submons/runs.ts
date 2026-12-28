@@ -42,6 +42,7 @@ import type { Delivery } from "../../lib/delivery.ts";
 import { Team } from "../../core/team/team.ts";
 import { type MonId, SUBMON_ID, type SubmonId } from "../../lib/ids.ts";
 import * as Timer from "../../lib/timer.ts";
+import { Addons } from "../../core/addons/addons.ts";
 import { Todo } from "../todo/todo.ts";
 import { Tools, type By } from "../../core/tools/tools.ts";
 import { body, posted, type Route } from "../../core/http/http.ts";
@@ -182,9 +183,7 @@ export namespace Submons {
     Todo.watch((whose) => {
       const id = Submon.id_of(whose);
       if (id !== null) {
-        Submon.set(id, {});
-        Holders.send(id, { $: "context", text: Todo.block(id).text });
-        HOOKS.change();
+        tell_context(id);
       }
     });
     Submon.unsent().forEach(deliver);
@@ -279,7 +278,7 @@ export namespace Submons {
       }
       Setup.arm(s.mon, { repo: s.repo, worktree: s.worktree, dir: s.dir });
     }
-    const launch = { ...sub.launch, context: { ...sub.launch.context, resume: s.provider_session ?? "", run: [Todo.block(s.id)] }, whose: { mon: s.mon, submon: s.id } };
+    const launch = { ...sub.launch, context: { ...sub.launch.context, resume: s.provider_session ?? "", run: [Todo.block(s.id), Addons.block(s.id)] }, dropped: Addons.replaced(), whose: { mon: s.mon, submon: s.id } };
     return Holders.launch(h, "Monland submon " + s.name, { launch, message, tools: kit_of(s, sub) });
   }
 
@@ -361,10 +360,20 @@ export namespace Submons {
     HOOKS.change();
   }
 
+  function context(id: SubmonId): string {
+    return Todo.block(id).text + Addons.block(id).text;
+  }
+
+  export function tell_context(id: SubmonId): void {
+    Submon.set(id, {});
+    Holders.send(id, { $: "context", text: context(id) });
+    HOOKS.change();
+  }
+
   // a link's first message: the holder catches up with its todo list and
   // the messages it hasn't taken in
   function welcome(id: SubmonId): void {
-    Holders.send(id, { $: "context", text: Todo.block(id).text });
+    Holders.send(id, { $: "context", text: context(id) });
     Submon.unheard(id).filter((say) => say.mode !== "queue").forEach((say) => Holders.send(id, { $: "say", id: say.id, text: say.text }));
   }
 
@@ -792,6 +801,7 @@ export namespace Submons {
     ring();
     Submon.set(id, { archived: true });
     Todo.drop(id);
+    Addons.drop(id);
     Holders.forget(holder(s));
     LATELY.delete(id);
     TRIED.delete(id);
@@ -898,6 +908,7 @@ export namespace Submons {
       messages      : Submon.says(s.id),
       timers    : Submon.timers(s.id).map(Timer.timer_stored),
       todo      : Todo.items(s.id),
+      puts      : Addons.puts(s.id),
       media     : media(s),
       log       : log(s.id, after, n, before),
     };

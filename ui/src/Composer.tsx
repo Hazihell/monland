@@ -1,4 +1,4 @@
-import { ArrowUpIcon, CaretDownIcon, FileIcon, ListChecksIcon, MicrophoneIcon, PlusIcon, StopIcon, WarningIcon, XIcon } from "@phosphor-icons/react";
+import { ArrowUpIcon, CaretDownIcon, FileIcon, ListChecksIcon, MicrophoneIcon, PlusIcon, PuzzlePieceIcon, StopIcon, WarningIcon, XIcon } from "@phosphor-icons/react";
 import { cn } from "cn";
 import { useEffect, useId, useRef, useState, type ClipboardEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import * as View from "./view.ts";
@@ -15,7 +15,7 @@ import {
 } from "./kit/kit.ts";
 import { act, holds, note, useMonland, voice } from "./monland.ts";
 import { useGone, useLeaving } from "./leaving.ts";
-import { answer_taken, ref_drop, refs_clear, useAnswer, useRefs } from "./refs.ts";
+import { answer_taken, ref_drop, ref_key, refs_clear, useAnswer, useRefs } from "./refs.ts";
 import { ref_md } from "../../lib/ref.ts";
 import { viewer_open } from "./Viewer.tsx";
 
@@ -496,12 +496,12 @@ export function Composer({ mon, name }: { mon: string; name: string }): ReactNod
             {items.length + refs.length === 0 ? null : (
               <AttachmentGroup className="gap-1.5 px-2 pt-2">
                 {refs.map((r) => {
-                  const label = r.label === "" ? "Todo " + r.id : r.label;
+                  const label = r.label !== "" ? r.label : "to" in r ? r.to : "Todo " + r.id;
                   return (
-                    <Badge key={"ref" + r.id} variant="secondary" className="h-auto max-w-56 gap-1.5 self-center py-1 ps-2.5 pe-1">
-                      <ListChecksIcon className="shrink-0 text-act-ink" />
+                    <Badge key={ref_key(r)} variant="secondary" className="h-auto max-w-56 gap-1.5 self-center py-1 ps-2.5 pe-1">
+                      {"to" in r ? <PuzzlePieceIcon className="shrink-0 text-act-ink" /> : <ListChecksIcon className="shrink-0 text-act-ink" />}
                       <Hint text={label}><span className="truncate">{label}</span></Hint>
-                      <Button variant="ghost" size="icon-xs" aria-label={"Remove todo " + r.id} onClick={() => ref_drop(mon, r.id)}><XIcon /></Button>
+                      <Button variant="ghost" size="icon-xs" aria-label={"Remove " + ("to" in r ? label : "todo " + r.id)} onClick={() => ref_drop(mon, r)}><XIcon /></Button>
                     </Badge>
                   );
                 })}

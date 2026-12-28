@@ -10,7 +10,7 @@ type Made = { js: string; hash: string };
 
 const BUILD_MS = 30e3;
 
-const EXPORT: Record<Place, string> = { menu: "Menu", page: "Page" };
+const EXPORT: Record<Place, string> = { menu: "Menu", page: "Page", head: "Head", panel: "Panel", submon: "Submon", card: "Card", settings: "Settings" };
 
 const MADE = new WeakMap<Code, Promise<Made | string>>();
 const DONE = new WeakMap<Code, Made | string>();

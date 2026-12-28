@@ -1,23 +1,39 @@
-import { Link, Navigate, useRouter } from "@tanstack/react-router";
+import { CaretRightIcon } from "@phosphor-icons/react";
+import { Link, Navigate, RouterContextProvider, useLocation, useRouter } from "@tanstack/react-router";
 import * as Cva from "class-variance-authority";
 import * as Cn from "cn";
 import * as React from "react";
-import { createElement, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from "react";
+import { createElement, Suspense, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from "react";
 import * as JsxRuntime from "react/jsx-runtime";
 import * as ReactDom from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { create } from "zustand";
 import { MON_ID, SUBMON_ID } from "../../lib/ids.ts";
-import type { AddonId, AddonRow, Piece, Place, SHARED } from "../../protocol/addon.ts";
+import * as Md from "../../lib/md.ts";
+import { base_of, PATH } from "../../lib/places.ts";
+import type { AddonId, AddonRow, Piece, Place, Put, SHARED } from "../../protocol/addon.ts";
 import { api, failure, posting } from "./api.ts";
-import { Back } from "./Back.tsx";
+import { Back, needs_of } from "./Back.tsx";
 import { Blank } from "./Blank.tsx";
 import { DropdownMenuItem, DropdownMenuSeparator, Item, Separator, Spinner } from "./kit/kit.ts";
-import { useMonland } from "./monland.ts";
+import { Blocks, PROSE } from "./Markdown.tsx";
+import { note, useMonland } from "./monland.ts";
 import { useHold } from "./Pages.tsx";
+import { Heading } from "./Panel.tsx";
+import { meant, own, press_taken } from "./press.ts";
+import { ref_add } from "./refs.ts";
+import { Words } from "./Waiting.tsx";
 
-type Api = { call: (name: string, input?: Record<string, unknown>) => Promise<string>; open: (to: { mon: string; submon?: string }) => void };
-type Module = { css: string; Menu?: ComponentType<{ monland: Api }>; Page?: ComponentType<{ monland: Api }> };
+type Api = {
+  mon      : { id: string; name: string };
+  call     : (name: string, input?: Record<string, unknown>) => Promise<string>;
+  open     : (to: { mon: string; submon?: string }) => void;
+  go       : (path: string, how?: { replace?: boolean }) => void;
+  add      : (link: { path: string; label: string; answer?: string }) => void;
+  Markdown : ComponentType<{ text: string; line?: boolean }>;
+};
+type Part = ComponentType<{ monland: Api; state: unknown; path: string; submon?: string }>;
+type Module = { css: string } & Partial<Record<(typeof EXPORT)[Place], Part>>;
 
 type Name = (typeof SHARED)[number];
 
@@ -48,8 +64,11 @@ const BOXES = new Map<AddonId, HTMLElement>();
 
 function box_of(addon: AddonId): HTMLElement {
   const box = BOXES.get(addon) ?? document.body.appendChild(document.createElement("div"));
-  box.dataset.addon = addon;
-  BOXES.set(addon, box);
+  if (!BOXES.has(addon)) {
+    box.dataset.addon = addon;
+    own(box, addon);
+    BOXES.set(addon, box);
+  }
   return box;
 }
 
@@ -58,7 +77,7 @@ const useLoaded = create<Partial<Record<AddonId, { src: string; module: Module |
 const WANTED = new Map<AddonId, string>();
 const STYLES = new Map<AddonId, HTMLStyleElement>();
 
-function load({ addon, src }: Piece): void {
+export function load({ addon, src }: Piece): void {
   if (WANTED.get(addon) === src && useLoaded.getState()[addon]?.module !== null) {
     return;
   }
@@ -98,43 +117,75 @@ function is_id(kind: keyof typeof IDS, x: unknown): boolean {
   return typeof x === "string" && IDS[kind].test(x);
 }
 
-const EXPORT = { menu: "Menu", page: "Page" } as const;
+const EXPORT = { menu: "Menu", page: "Page", head: "Head", panel: "Panel", submon: "Submon", card: "Card", settings: "Settings" } as const;
 
-export function Drawn({ piece, place, mon, wait = null, fallback = null, frame = (drawn) => drawn }: { piece: Piece; place: Place; mon: string; wait?: ReactNode; fallback?: ReactNode; frame?: (drawn: ReactNode) => ReactNode }): ReactNode {
+const EARLY = "What you pressed had only just come there or changed, so nothing was done. Press it again.";
+const AWAY = "You were writing somewhere else, so nothing was done. Click or tap the question first, or press Tab.";
+
+function Markdown({ text, line = false }: { text: string; line?: boolean }): ReactNode {
+  return line ? <Words text={text} /> : <div className={PROSE}><Blocks x={Md.md_parse(text)} /></div>;
+}
+
+type Drawing = { piece: Piece; place: Place; mon: string; path?: string; submon?: { id: string; state: unknown }; className?: string; wait?: ReactNode; fallback?: ReactNode; frame?: (drawn: ReactNode) => ReactNode };
+
+export function Drawn({ piece, place, mon, path = "", submon, className, wait = null, fallback = null, frame = (drawn) => drawn }: Drawing): ReactNode {
   const loaded = useLoaded((s) => s[piece.addon]);
   const [crashed, setCrashed] = useState<typeof loaded>(undefined);
+  const name = useMonland((s) => s.team.find((m) => m.id === mon)?.name ?? "");
+  const put = useMonland((s) => (s.mon === mon ? s.puts.find((x) => x.addon === piece.addon)?.state : undefined) ?? null);
   const at = piece.src.replace(/\/piece\/.*/, "");
-  // none in a preview
-  const router = useRouter({ warn: false }) as ReturnType<typeof useRouter> | undefined;
-  const monland = useMemo((): Api => ({ open: ({ mon: of, submon }) => {
-    if (!is_id("mon", of) || (submon !== undefined && !is_id("submon", submon))) {
+  const { addon } = piece;
+  const page = base_of(piece, mon);
+  const presses = (piece.press ?? []).join(" ");
+  const base = place === "settings" ? "/settings/addon/" + addon : page;
+  const led = submon?.id;
+  const router = useRouter();
+  const monland = useMemo((): Api => ({ mon: { id: mon, name }, Markdown, open: ({ mon: of, submon: its }) => {
+    if (!is_id("mon", of) || (its !== undefined && !is_id("submon", its))) {
       throw new Error("open takes the ids of a mon and of a submon of its.");
     }
-    void (submon === undefined ? router?.navigate({ to: "/m/$mon", params: { mon: of } }) : router?.navigate({ to: "/m/$mon/s/$submon", params: { mon: of, submon } }));
-  }, call: async (name, input = {}) => {
+    void (its === undefined ? router.navigate({ to: "/m/$mon", params: { mon: of } }) : router.navigate({ to: "/m/$mon/s/$submon", params: { mon: of, submon: its } }));
+  }, go: (to, how = {}) => void router.navigate({ href: base + checked(to), replace: how.replace === true }), add: ({ path: to, label, answer }) => {
+    ref_add(mon, { to: page + checked(to), text: label }, answer);
+    void router.navigate({ to: "/m/$mon", params: { mon }, search: needs_of });
+  }, call: async (what: unknown, input = {}) => {
+    const called = String(what);
+    const press = press_taken(addon);
+    if (press !== null && presses.split(" ").includes(called) && !meant(press, JSON.stringify([called, input]))) {
+      const why = press.away ? AWAY : EARLY;
+      note(why, press.high);
+      throw new Error(why);
+    }
     const [, , kind, id] = at.split("/");
-    const got = await api(kind === "previews" ? "/api/previews/:id/call" : "/api/addons/:id/call", { id, init: posting({ mon, name, input }) });
+    const got = await api(kind === "previews" ? "/api/previews/:id/call" : "/api/addons/:id/call", { id, init: posting({ mon, name: called, input, submon: led, pressed: press !== null }) });
     if (!got.ok) {
       throw new Error(failure(got));
     }
     return got.data.text;
-  } }), [at, mon, router]);
+  } }), [at, base, page, addon, presses, mon, name, led, router]);
   if (loaded === undefined) {
     return wait;
   }
   const Part = loaded.module?.[EXPORT[place]];
   return Part === undefined || crashed === loaded ? fallback : frame(
-    <Apart key={loaded.src} addon={piece.addon} wait={place === "menu" ? piece.name : wait} onCrash={(err) => {
+    <Apart key={loaded.src} addon={piece.addon} className={className} wait={place === "menu" ? piece.name : wait} onCrash={(err) => {
       console.error("The addon " + piece.addon + "'s " + EXPORT[place] + " crashed:", err);
       place === "menu" && forget(piece.addon);
       setCrashed(loaded);
-    }}><Part monland={monland} /></Apart>,
+    }}><RouterContextProvider router={router}><Part monland={monland} state={submon === undefined ? put : submon.state} path={path} submon={led} /></RouterContextProvider></Apart>,
   );
+}
+
+function checked(path: unknown): string {
+  if (typeof path !== "string" || !PATH.test(path)) {
+    throw new Error("A path is what follows the page's address, such as /3 or ?all=1.");
+  }
+  return path;
 }
 
 // a React root of its own: in the app's, a piece that waits hides the app,
 // and one that throws as it leaves ends it
-function Apart({ addon, wait, onCrash, children }: { addon: AddonId; wait: ReactNode; onCrash: (err: unknown) => void; children: ReactNode }): ReactNode {
+function Apart({ addon, className, wait, onCrash, children }: { addon: AddonId; className: string | undefined; wait: ReactNode; onCrash: (err: unknown) => void; children: ReactNode }): ReactNode {
   const box = useRef<HTMLDivElement>(null);
   const root = useRef<Root>(null);
   const crash = useRef(onCrash);
@@ -142,13 +193,17 @@ function Apart({ addon, wait, onCrash, children }: { addon: AddonId; wait: React
     if (box.current === null) {
       return;
     }
+    const disown = own(box.current, addon);
     const made = createRoot(box.current, { onUncaughtError: (err) => crash.current(err) });
     root.current = made;
     // React can't end a root while it draws another
-    return () => queueMicrotask(() => made.unmount());
-  }, []);
+    return () => {
+      disown();
+      queueMicrotask(() => made.unmount());
+    };
+  }, [addon]);
   useLayoutEffect(() => root.current?.render(<Suspense fallback={wait}>{children}</Suspense>), [wait, children]);
-  return <div ref={box} data-addon={addon} />;
+  return <div ref={box} data-addon={addon} className={className} />;
 }
 
 type List = "menu" | "panel";
@@ -195,53 +250,114 @@ const PANEL_ROW = "py-2.5 ps-5.5 pe-4 [--row-gap:--spacing(4.5)] [&_svg]:text-ac
 export function MenuPieces({ mon }: { mon: string }): ReactNode {
   return usePieces("menu").map((piece) => (
     <Drawn key={piece.addon} piece={piece} place="menu" mon={mon} wait={<Held addon={piece.addon} list="menu" />} frame={(drawn) => (
-      <Row piece={piece} list="menu" divider={<DropdownMenuSeparator />} className={MENU_ROW} link={(label) => <DropdownMenuItem className="absolute inset-0" label={piece.name} aria-labelledby={label} render={<Link to="/m/$mon/addon/$addon" params={{ mon, addon: piece.addon }} replace />} />}>{drawn}</Row>
+      <Row piece={piece} list="menu" divider={<DropdownMenuSeparator />} className={MENU_ROW} link={(label) => <DropdownMenuItem className="absolute inset-0" label={piece.name} aria-labelledby={label} render={<Link to={base_of(piece, mon)} replace />} />}>{drawn}</Row>
     )} />
   ));
 }
 
 export function PanelPieces({ mon }: { mon: string }): ReactNode {
-  return usePieces("menu").map((piece) => (
+  return usePieces("menu").filter((piece) => !piece.places.includes("panel")).map((piece) => (
     <Drawn key={piece.addon} piece={piece} place="menu" mon={mon} wait={<Held addon={piece.addon} list="panel" />} frame={(drawn) => (
-      <Row piece={piece} list="panel" divider={<Separator className="mx-4 my-1 data-horizontal:w-auto" />} className={PANEL_ROW} link={(label) => <Item size="xs" className="absolute inset-0" aria-labelledby={label} render={<Link to="/m/$mon/addon/$addon" params={{ mon, addon: piece.addon }} />} />}>{drawn}</Row>
+      <Row piece={piece} list="panel" divider={<Separator className="mx-4 my-1 data-horizontal:w-auto" />} className={PANEL_ROW} link={(label) => <Item size="xs" className="absolute inset-0" aria-labelledby={label} render={<Link to={base_of(piece, mon)} />} />}>{drawn}</Row>
     )} />
   ));
 }
 
-export function AddonPage({ mon, addon }: { mon: string; addon: string }): ReactNode {
-  const piece = usePieces("page").find((x) => x.addon === addon);
+const STOPPED = "This part stopped working. Open it again to try once more.";
+
+export function PanelParts({ mon }: { mon: string }): ReactNode {
+  return usePieces("panel").map((piece) => (
+    <section key={piece.addon} aria-label={piece.name}>
+      <Heading>{piece.places.includes("page") ? <Link to={base_of(piece, mon)} className="inline-flex items-center gap-1.5">{piece.name}<CaretRightIcon weight="bold" className="size-4 text-muted-foreground" /></Link> : piece.name}</Heading>
+      <Drawn piece={piece} place="panel" mon={mon} fallback={<Blank>{STOPPED}</Blank>} />
+    </section>
+  ));
+}
+
+export function SubmonParts({ mon, submon, puts }: { mon: string; submon: string; puts: Put[] }): ReactNode {
+  return usePieces("submon").map((piece) => <Drawn key={piece.addon} piece={piece} place="submon" mon={mon} submon={{ id: submon, state: puts.find((x) => x.addon === piece.addon)?.state ?? null }} className="mx-[calc(var(--gut)+1.375rem)] mb-2" />);
+}
+
+export function page_at(pieces: Piece[], mon: string, pathname: string): { piece: Piece; rest: string } | null {
+  for (const piece of pieces) {
+    const base = [base_of(piece, mon), base_of({ ...piece, address: null }, mon)].find((b) => pathname === b || pathname.startsWith(b + "/"));
+    if (base !== undefined && piece.places.includes("page")) {
+      return { piece, rest: pathname.slice(base.length) };
+    }
+  }
+  return null;
+}
+
+export function AddonPage({ mon }: { mon: string }): ReactNode {
+  const { pathname, searchStr, hash } = useLocation();
+  const at = page_at(usePieces("page"), mon, pathname);
   const told = useMonland((s) => s.greeted);
+  const known = useMonland((s) => s.team.some((m) => m.id === mon));
+  const held = useMonland((s) => s.mon === mon && s.loaded);
   useHold(mon);
-  if (told && piece === undefined && addon === "this-pc") {
+  const loading = <Spinner className="mx-auto mt-10 text-muted-foreground" />;
+  if (told && at === null && pathname === "/m/" + mon + "/addon/this-pc") {
     return <Navigate to="/pc" replace />;
   }
+  if (told && !known) {
+    return <Bare to="/" title="Not found"><Blank>There is no such mon here.</Blank></Bare>;
+  }
+  if (at === null) {
+    const [, , , first, id] = pathname.split("/");
+    return <Bare to={"/m/" + mon} title={told ? "Addon" : ""}>{told ? <Absent place="page" its={(x) => (first === "addon" ? x.id === id : x.app?.address === first)} none={first === "addon" && id !== undefined ? "There is no addon " + id + " here." : "There is no such page here."} /> : null}</Bare>;
+  }
+  const { piece, rest } = at;
+  const title = <h1>{piece.name}</h1>;
+  const drawn = { piece, mon, path: rest + searchStr + (hash === "" ? "" : "#" + hash) };
   return (
-    <section className="page">
+    <section key={pathname} className="page">
       <header className="head">
-        <Back to={"/m/" + mon} label="Back to the chat" />
-        <h1>{piece?.name ?? (told ? "Addon" : "")}</h1>
+        {rest === "" ? <Back to={"/m/" + mon} label="Back to the chat" /> : <Back to={pathname.slice(0, pathname.length - rest.length)} label="Back" />}
+        {piece.places.includes("head") ? held ? <Drawn {...drawn} place="head" className="flex min-w-0 flex-1 items-center gap-2" fallback={title} /> : null : title}
       </header>
       <div className="scroll">
-        {piece !== undefined ? <div className="px-5.5 pt-1"><Drawn piece={piece} place="page" mon={mon} wait={<Spinner className="mx-auto mt-10 text-muted-foreground" />} fallback={<Blank>{"This page of " + piece.name + " stopped working. Open it again to try once more, or turn " + piece.name + " off in Settings."}</Blank>} /></div>
-          : told ? <Absent addon={addon} /> : null}
+        {held ? <Drawn {...drawn} place="page" className="px-5.5 pt-1" wait={loading} fallback={<Blank>{"This page of " + piece.name + " stopped working. Open it again to try once more, or turn " + piece.name + " off in Settings."}</Blank>} /> : loading}
       </div>
     </section>
   );
 }
 
-function Absent({ addon }: { addon: string }): ReactNode {
-  const [row, setRow] = useState<AddonRow | null | undefined>(undefined);
-  const read = useCallback(() => api("/api/addons").then((got) => got.ok && setRow(got.data.addons.find((x) => x.id === addon) ?? null)), [addon]);
-  useEffect(() => void read(), [read]);
-  return row === undefined ? null : <Blank>{absent(row, addon)}</Blank>;
+export function AddonSettings({ addon }: { addon: string }): ReactNode {
+  const { pathname, searchStr, hash } = useLocation();
+  const piece = usePieces("settings").find((x) => x.addon === addon);
+  const told = useMonland((s) => s.greeted);
+  const mon = useMonland((s) => s.mon);
+  const rest = pathname.slice(("/settings/addon/" + addon).length);
+  return (
+    <Bare key={pathname} to={rest === "" ? "/settings" : "/settings/addon/" + addon} title={piece?.name ?? (told ? "Addon" : "")}>
+      {piece !== undefined ? <Drawn piece={piece} place="settings" mon={mon} path={rest + searchStr + (hash === "" ? "" : "#" + hash)} className="px-5.5 pt-1" wait={<Spinner className="mx-auto mt-10 text-muted-foreground" />} fallback={<Blank>{STOPPED}</Blank>} />
+        : told ? <Absent place="settings" its={(x) => x.id === addon} none={"There is no addon " + addon + " here."} /> : null}
+    </Bare>
+  );
 }
 
-function absent(row: AddonRow | null, addon: string): string {
-  if (row === null) {
-    return "There is no addon " + addon + " here.";
+function Bare({ to, title, children }: { to: string; title: string; children: ReactNode }): ReactNode {
+  return (
+    <section className="page">
+      <header className="head"><Back to={to} label="Back" /><h1>{title}</h1></header>
+      <div className="scroll">{children}</div>
+    </section>
+  );
+}
+
+function Absent({ place, its, none }: { place: "page" | "settings"; its: (row: AddonRow) => boolean; none: string }): ReactNode {
+  const [rows, setRows] = useState<AddonRow[] | null>(null);
+  useEffect(() => void api("/api/addons").then((got) => got.ok && setRows(got.data.addons)), []);
+  return rows === null ? null : <Blank>{absent(rows.find(its), place) ?? none}</Blank>;
+}
+
+function absent(row: AddonRow | undefined, place: "page" | "settings"): string | null {
+  if (row === undefined) {
+    return null;
   }
+  const what = place === "page" ? "page" : "settings screen";
   if (!row.on) {
-    return row.name + " is off, so its page is too. You can turn it on in Settings.";
+    return row.name + " is off, so its " + what + " is too. You can turn it on in Settings.";
   }
-  return row.app?.places.includes("page") === true ? "This page of " + row.name + " can't be shown. Settings says why." : row.name + " has no page.";
+  return row.app?.places.includes(place) === true ? "This " + what + " of " + row.name + " can't be shown. Settings says why." : row.name + " has no " + what + ".";
 }

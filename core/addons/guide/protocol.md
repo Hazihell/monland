@@ -25,16 +25,18 @@ Monland sends (ignore what you don't know):
 - `call { id, tool, input, mon, submon?, folders, until? }`, answered with `result`; tool: a command's or an app call's name too; until: only for those two, the time to answer it by, in ms since 1970; folders: the mon's own on this computer, its scratch folder, which its submons share, and the files of its chat; `cancel { id }`: that call is off.
 - `act { card, action, values, press? }`: a button on a card was pressed; press is an id of this one press, for `screen`. `next { card }`: someone waits for its live picture, newer than the last you sent: send one `frame` as soon as there is one. `input { card, n, inputs }`: what the user did on frame n, in order; drop it if the page has moved since. `size { card, size: { width, height } }`: a phone fills its screen with the live picture and has this much room for it, so draw it in that shape; size null: no longer.
 - `answer { id, ok, value?, uses?, why? }`: to a request of yours.
+- `mons { mons }`: once you are ready, and as they change: each mon and its submons (topic put). Experimental.
 - `ping`, `stop { why }`: you have 5 seconds.
 
 You send:
 
 - `ready`, once you take calls (within 30 seconds). `pong`.
 - `notice { text }`: a line for the user under your name in Settings, such as what is missing on their computer; null takes it away.
-- `result { id, out: { text, fail, imgs?: [{ type, data }], exit? } }`, data in base64; exit: for a command that failed, 10 to 99, or 3 if its time was over.
+- `result { id, out: { text, fail, imgs?: [{ type, data }], exit?, say? } }`, data in base64; say: from an app call for the user's press, what goes to the mon as their message; exit: for a command that failed, 10 to 99, or 3 if its time was over.
 - Requests, each with an `id` of your own, which the `answer` has (a wrong one gets ok: false and why; a wrong line without an id is only in the log):
   - `tell { id, mon, submon?, text }`: a message to a mon, which starts its turn. At most 30 an hour. A call says which mon it is from.
   - `card { id, mon, card }`: show a card in the mon's chat, or change the one with its key. `uncard { id, card, why? }`: take it away; why: a line for the user who has it open on a phone's whole screen, none when they ended it. Your cards go when your process ends: show them again after `hello` if they still matter, with the keys they had: a phone that had one open opens it again.
+  - `put { id, mon, submon?, state?, waits?, text? }`: what your places draw, what waits on the user and what the mon is told (topic put). Experimental.
   - `ask { id, mon, call?, for, text, scope }`: ask the user before you do anything with a password, money, or that sends something, if the tool didn't ask already. ok is the user's yes. scope: what an "always" would hold for, such as a site. call: the call it is for, if any: the question ends with it, and its timeout stands still meanwhile.
   - `save { id, name, value, guarded }`: keep a secret, encrypted. `read { id, name, mon, call?, why }`: get it back as `value`; a guarded one asks the user first: keep passwords guarded. `forget { id, name }`.
   - `usage { id }`: what each mon and submon uses now, as `uses` (topic background has its fields); null where the computer can't tell.

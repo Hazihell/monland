@@ -9,4 +9,4 @@
 
 Screenshots: `check` ends with a link to a page with the addon's cards in your chat and its settings, as the user sees them. It needs no sign-in, and its buttons do nothing. Run a tool that shows a card first, then open the link in your browser at 390 px wide and at 1440 px, take a picture of each, and look at them: words cut off, a title that says little, too many fields. Show them to the user when it helps. A live picture isn't drawn there.
 
-With an `app`, the page also has its row and its page (topic app). Only calls marked `rerun` are answered there. A piece that crashes says so in its place, and the browser's console says why: nothing else can tell you, as it builds.
+With an `app`, the page also has its places (topic app), drawn with what it put for you. Only calls marked `rerun` are answered there. A piece that crashes says so in its place, and the browser's console says why: nothing else can tell you, as it builds.

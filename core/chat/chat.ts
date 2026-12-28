@@ -1370,6 +1370,15 @@ function state(chat: Chat): Out {
   return { $: "state", mon: chat.id, busy: run.busy, wait: waits(chat), pick: Pick.sent(chat.pick), ...offered(chat), importing, limit: run.limit, queue, sent, sums: sums(chat), again: chat.mem.again, timers, todo: hooks.todo(chat.id), mcp, skills: Tools.slashes(chat.tools), conversation, bg, cards: Addons.cards(chat.id), pieces: Addons.pieces(), build: Http.BUILD, thinking: config.section("chat").thinking };
 }
 
+function puts(chat: Chat): Out {
+  return { $: "puts", puts: Addons.puts(chat.id) };
+}
+
+export function tell_puts(chat: Chat): void {
+  all(chat, puts(chat));
+  team_soon();
+}
+
 function sums(chat: Chat): Sums | null {
   const sums = chat.sums;
   return sums === null || sums.total === 0 ? null : { done: sums.total - Memory.unbuilt(chat.mem, sums.from), total: sums.total };
@@ -1447,6 +1456,7 @@ function join(chat: Chat, sock: Http.PageSock, replaced?: string): void {
 // what a link that opens on a chat is sent first
 function greet(chat: Chat, to: To, replaced?: string): void {
   send(to, { ...state(chat), ...(replaced === undefined ? {} : { replaced }) });
+  send(to, puts(chat));
   show(chat, to);
   send(to, { $: "live", live: live_parts(chat) });
 }
@@ -1812,6 +1822,7 @@ export function team_soon(): void {
     teamed = setTimeout(() => {
       teamed = undefined;
       const msg = { $: "team", mons: mon_rows() };
+      Addons.mons(msg.mons);
       Http.socks.forEach((sock) => Http.page(sock) && send(sock, msg));
     }, 100);
   }

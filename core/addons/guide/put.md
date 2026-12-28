@@ -1,0 +1,63 @@
+What your program puts in Monland for a mon or a submon, and Monland keeps: a state for its places in the app to draw, lines in the user's "Waiting on you", and a text the mon is told. Experimental: it may still change.
+
+```ts
+import { mons, put, start, type Call, type To } from "./monland.ts";
+
+type Bird = { id: number; name: string; kept: boolean };
+
+const FILE = "birds.json";
+const BIRDS: Record<string, Bird[]> = await Bun.file(FILE).exists() ? await Bun.file(FILE).json() : {};
+let writing = Promise.resolve(0);
+
+async function change(to: To, now: Bird[]): Promise<void> {
+  BIRDS[to.submon ?? to.mon] = now;
+  writing = writing.then(() => Bun.write(FILE, JSON.stringify(BIRDS)));
+  await writing;
+  const fresh = now.filter((b) => !b.kept);
+  await put(to, {
+    state: now,
+    text: now.length === 0 ? "" : "Birds logged: " + now.map((b) => b.name).join(", "),
+    ...(to.submon === undefined ? { waits: fresh.map((b) => ({ key: String(b.id), text: "Keep the " + b.name + "?", needs: "Waiting for your yes", path: "/" + b.id, done: "keep" })) } : {}),
+  });
+}
+
+start({
+  tools: {
+    log: async ({ name }: { name: string }, call: Call) => {
+      const was = BIRDS[call.submon ?? call.mon] ?? [];
+      const id = was.length + 1;
+      await change(call, [...was, { id, name, kept: false }]);
+      return call.submon !== undefined ? "Logged." : "Logged. A line with only [" + name + "](/m/" + call.mon + "/birds/" + id + ") shows it in the chat.";
+    },
+    keep: async ({ key }: { key: string }, call: Call) => {
+      const was = BIRDS[call.mon] ?? [];
+      const bird = was.find((b) => String(b.id) === key && !b.kept);
+      if (bird === undefined) {
+        throw new Error("No bird " + key + " waits to be kept.");
+      }
+      await change(call, was.map((b) => (b === bird ? { ...b, kept: true } : b)));
+      return { text: "Kept.", say: "I kept the " + bird.name + "." };
+    },
+  },
+  mons: () => {
+    const here = new Set(mons.flatMap((m) => [m.id, ...m.submons.map((s) => s.id)]));
+    Object.keys(BIRDS).filter((id) => !here.has(id)).forEach((id) => delete BIRDS[id]);
+  },
+});
+```
+
+Its `addon.json` has the tool `log`, and an `app` with the places `page` and `card`, the address `birds`, and the call `keep` with `"press": true` (topic app).
+
+`put(to, { state, waits, text })`: to: a call, or `{ mon, submon }`. What is left out stays as it was; null, `[]` or "" takes it away. Monland keeps it while your program is down and through restarts, hides it while the addon is off, and drops it when the addon, the mon or the submon is removed. It is a copy for show: keep your own data in your folder (topic background), and put again after a change.
+
+- state: any JSON, up to 256 KB, given to your places as `state`. It is sent whole to the browser at each change, so leave out what a list doesn't show, and get that with a call.
+- text: what the mon is told in each of its turns, a submon at the start of each run and after its context was compacted. Up to 50 KB, but each word is paid for in each turn: a few lines. Put only what the mon has to know, the same words for the same thing: no time, no count that changes by itself. It stands last, so what changes in it leaves the rest of the mon's context cached.
+- waits: what waits on the user, for a mon, not a submon, up to 100, each `{ key, text, … }`. The key says which one it is. They stand in the app's own "Waiting on you" and count there and beside the mon's name, with no notification. text and note are markdown.
+  - since: from when, in ms since 1970; by itself, when the key was first put.
+  - note: more, read when the user opens it.
+  - needs: what is asked of the user, as a line that stands out: "Waiting for your yes".
+  - path: a path of your page. It gives the wait an Open button and Add to chat.
+  - options: up to 4 answers; each goes to the chat box with the link, so they need a path.
+  - done: an app call of yours, for a Done button. It gets `{ key }`, and counts as the user's press. It runs only for the words and the note the page has as it is pressed, so not once you put others. Put the waits again without it: the page shows it crossed out until the user leaves. Else it stays, to be pressed again. Leave it out for what should be read on your page first.
+
+`mons` is each mon, as `{ id, name, archived, submons: [{ id, name, runs }] }`, the submons archived left out. `start`'s `mons` runs once at the start, and each time a mon or a submon comes, goes, gets another name, or starts or ends its work; of two changes within a moment only the last is told. Drop what you keep for one that is gone from it.

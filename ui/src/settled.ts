@@ -4,7 +4,7 @@ import { useMonland } from "./monland.ts";
 
 // counted from the frame that shows a change, which a slow phone draws long after
 // it: until then a press is meant for what was there before
-const DOUBLE_CLICK = 600;
+export const DOUBLE_CLICK = 600;
 
 // whether place has been seen as this one for longer than a double click takes,
 // whose second half is meant for what was there before
@@ -63,7 +63,7 @@ function look(el: HTMLElement): Stand {
   return { left, right, top };
 }
 
-const same = (a: Stand | null, b: Stand) => a !== null && Math.max(Math.abs(a.left - b.left), Math.abs(a.right - b.right), Math.abs(a.top - b.top)) < 4;
+export const same = (a: Stand | null, b: Stand) => a !== null && Math.max(Math.abs(a.left - b.left), Math.abs(a.right - b.right), Math.abs(a.top - b.top)) < 4;
 
 // awake: whether a card's buttons have stood still on the screen, whatever
 // moves them, and nothing lay over them. still: the same as a press comes,
