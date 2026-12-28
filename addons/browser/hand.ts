@@ -201,7 +201,7 @@ export class Hand {
   private run: Run = { id: undefined, lost: false };
   private missed = false;
   private user_at: Focused | null = null;
-  // until something is typed: a page may move the focus on before anyone can ask where the tap put it
+  // until the user types or picks a field: a page may move the focus on before anyone can ask where the tap put it
   private tapped: { frame: Frame; hit: Promise<unknown>; on: Promise<Tapped> } | null = null;
   private known_run: string | null | undefined;
   private known_at = 0;
@@ -911,6 +911,7 @@ export class Hand {
     if (into !== null && await strays(frame, into)) {
       return false;
     }
+    this.tapped = null;
     this.user_is_at(into, run);
     return true;
   }
@@ -932,9 +933,6 @@ export class Hand {
   }
 
   private async in_run(id: string | undefined, spot: string | undefined, n: number): Promise<boolean> {
-    if (id !== this.run.id) {
-      this.tapped = null;
-    }
     if (id === undefined || id !== this.run.id) {
       this.leave_run();
       const left_in = id === undefined ? undefined : this.field_by_run.get(id);

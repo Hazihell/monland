@@ -3272,6 +3272,15 @@ for (const [what, y, inner, does] of [
   }, 40000);
 }
 
+test.concurrent("the letters the user types after a drag over a closed component's field go nowhere else, and the card says so, though another site's frame takes the focus", async () => {
+  await using page = await typing_beside(CLOSED(FIELD, "made.onmousedown = () => " + TO_FRAME));
+  page.b.input({ $: "drag", at: "down", x: 0.4, y: 0.95 }, { $: "drag", at: "move", x: 0.5, y: 0.95 }, { $: "drag", at: "up", x: 0.6, y: 0.95 });
+  await page.has_focus("iframe");
+  page.types("41");
+  await page.b.says_nowhere();
+  expect(await page.in_page("/hears", "x.value")).toBe("");
+}, 40000);
+
 test.concurrent("the letters the user types go into a payment's frame that gets the focus by way of a hair-thin field of its page", async () => {
   await using page = await typing_beside("globalThis.pay ??= (() => { const made = document.body.appendChild(document.createElement('div')); made.style = 'position:fixed;left:0;bottom:0;width:100%;height:100px'; made.innerHTML = '<input aria-hidden=true style=position:absolute;height:1px;padding:0;border:0;margin:0;opacity:0>'; made.firstChild.onfocus = () => " + TO_FRAME + "; made.onclick = () => made.firstChild.focus(); return made; })(); true");
   page.b.input({ $: "tap", x: 0.5, y: 0.95, run: "tapped" });
