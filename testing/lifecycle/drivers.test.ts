@@ -301,6 +301,23 @@ test.concurrent("claude-code, native: a run its model refuses ends with Claude C
   expect(end?.k === "end" ? end.text : "").toContain("There's an issue with the selected model");
 });
 
+test.concurrent("claude-code, native: a run whose Claude Code is killed while a background command runs fails, though its turn gave an answer", async () => {
+  const t = tag();
+  const home = signed(fs.mkdtempSync(path.join(os.tmpdir(), "home-")));
+  const job = DRIVERS["claude-code, native"](home);
+  await fake.next(t + ": work", { what: "tool", calls: [["Bash", { command: gate(t), run_in_background: true }]] });
+
+  const told = evs(await hold(home, job, t + ": work", async (dir) => {
+    await until("its answer", () => fs.readFileSync(path.join(dir, "log.jsonl"), "utf8").includes('"k":"turn"'));
+    const all = procs();
+    const under = (pid: number | undefined): typeof all => all.filter((p) => p.ppid === pid).flatMap((p) => [p, ...under(p.pid)]);
+    under(all.find((p) => p.cmd.endsWith("hold " + dir))?.pid).filter((p) => p.cmd.includes("--output-format")).forEach((p) => kill(p.pid));
+    fs.writeFileSync(path.join(String(job.cwd), t), "");
+  }));
+  expect(told.find((e) => e.k === "turn")).toMatchObject({ ok: true, text: "ok" });
+  expect(told.at(-1)).toMatchObject({ k: "end", ok: false });
+});
+
 test.concurrent("anthropic api: a later holder resumes the conversation from its transcript", async () => {
   const t = tag();
   const home = signed(fs.mkdtempSync(path.join(os.tmpdir(), "home-")));
