@@ -491,7 +491,8 @@ function injected(put_in: typeof put): World {
     const at = Date.now();
     const last = moments.at(-1);
     const rolls = last !== undefined && (rolled_at >= last.at || last.scroll.x !== scrollX || last.scroll.y !== scrollY);
-    let moves = rolls || last?.width !== innerWidth;
+    const resized = last !== undefined && last.width !== innerWidth;
+    let moves = rolls || resized || last === undefined;
     watch_focus();
     focused !== null && asks_since(focused);
     const now = new Set([...touch, ...(group === null ? [] : [group])].filter((el) => el.isConnected));
@@ -511,7 +512,7 @@ function injected(put_in: typeof put): World {
       }
     }
     if (moves) {
-      moments.push({ at, before: recorded_at, scroll: { x: scrollX, y: scrollY }, width: innerWidth, goes_on: rolls || at - (last?.at ?? 0) < LATE_MS });
+      moments.push({ at, before: recorded_at, scroll: { x: scrollX, y: scrollY }, width: innerWidth, goes_on: rolls || resized || at - (last?.at ?? 0) < LATE_MS });
       moments.splice(0, moments.length - MOMENTS_KEPT);
     }
     // a busy page runs this late, on the scroll of when its frame began

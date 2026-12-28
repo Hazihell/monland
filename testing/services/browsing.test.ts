@@ -3201,6 +3201,20 @@ test.concurrent("a tap on a thing in a frame lands on it though the frame has gr
   await page.presses(["pay"]);
 }, 40000);
 
+test.concurrent("a tap on a thing in a frame lands on it once the card shows the frame at a width the page gave it as its box changed", async () => {
+  await using page = await with_pay("document.createElement('iframe')");
+  const { b, in_page } = page;
+  await in_page("/pays", "pay.contentDocument.body.innerHTML = '<div style=height:300px>Go</div>'; pay.contentDocument.onclick = () => pressed.push('pay'); box = document.body.appendChild(document.createElement('div')); new ResizeObserver(() => (pay.style.width = box.offsetWidth + 'px')).observe(box)");
+  const taps: string[] = [];
+  for (const width of [200, 400, 300, 200, 400]) {
+    await in_page("/pays", "box.style.width = '" + width + "px'");
+    await Bun.sleep(800);
+    b.input({ $: "tap", x: 0.2, y: 0.9 });
+    taps.push("pay");
+    await page.presses(taps);
+  }
+}, 40000);
+
 test.concurrent("a tap on a button that moves off just before the press presses nothing, and the card says so", async () => {
   await using page = await with_pay("document.createElement('button')", { page: "/pays", takes: "pay.style.bottom = '300px'", has_it: "pay.style.bottom === '300px'" }, "mousePressed");
   page.arms();
