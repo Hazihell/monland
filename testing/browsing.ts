@@ -657,7 +657,8 @@ export class Browser {
   }
 
   async whole(): Promise<void> {
-    this.act("full");
+    const full = this.button("Open full page");
+    full !== "" && this.act(full);
     await until("the whole page", () => this.live().height === 640);
     await this.sees();
   }
