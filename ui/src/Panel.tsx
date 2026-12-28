@@ -1,46 +1,43 @@
-import { AlarmIcon, ClockClockwiseIcon, GearSixIcon, ListChecksIcon, PaintBrushIcon, PlayIcon, TerminalWindowIcon, TreeStructureIcon, BrainIcon, XIcon } from "@phosphor-icons/react";
+import { DesktopIcon, GearSixIcon, ListChecksIcon, PaintBrushIcon, PlayIcon, TreeStructureIcon, BrainIcon } from "@phosphor-icons/react";
 import { Link, type LinkProps, Navigate, useNavigate, useRouter, useSearch } from "@tanstack/react-router";
 import { cn } from "cn";
 import { type Dispatch, type SetStateAction, useEffect, useState, type ReactNode } from "react";
 import { Asked, useWaiting } from "./Asked.tsx";
 import type { Needs } from "./Back.tsx";
 import { Blank } from "./Blank.tsx";
-import { Ask } from "./Ask.tsx";
 import { Dots } from "./Dots.tsx";
 import { Hint } from "./Hint.tsx";
 import {
-  Badge, Button, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut, Item, ItemContent, ItemDescription, ItemMedia, ItemTitle,
+  Badge, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut, Item,
   Progress, Separator, Spinner, ToggleGroup, ToggleGroupItem,
 } from "./kit/kit.ts";
-import { type StoredTimer, timer_read, timer_runs } from "../../lib/timer.ts";
+import { figures } from "../../lib/figures.ts";
 import * as View from "./view.ts";
-import { clock } from "../../lib/time.ts";
-import type { BgJob, Waiting } from "../../protocol/app.ts";
-import { act, useMonland } from "./monland.ts";
+import type { Waiting } from "../../protocol/app.ts";
+import { useMonland } from "./monland.ts";
 import { MenuPieces, PanelPieces } from "./Pieces.tsx";
+import { RunList } from "./Running.tsx";
+import { useComputer } from "./running.ts";
 import { useSettled } from "./settled.ts";
 import { paged, todo_left, TodoList, useTodo } from "./Todo.tsx";
-import { useSubmons, submon_live, SubmonRows } from "./Submons.tsx";
+import { submon_live } from "./Submons.tsx";
 
 // everything about one mon past its chat: what goes on for it, its memory,
 // its settings; a menu dropped from its face on a phone, a column beside the
 // chat on a screen wide enough
 
-const NO_JOBS: BgJob[] = [];
-const NO_TIMERS: StoredTimer[] = [];
-
-// the client holds one mon at a time: its jobs, timers and context are
+// the client holds one mon at a time: its timers and context are
 // known only while it is that one
 export function useHeld(mon: string): boolean {
   return useMonland((s) => s.mon === mon && s.loaded);
 }
 
-// how many things work for the mon now: its submons at work and its
-// background jobs; timers wait, so they don't count
+// how many things work for the mon now: its submons at work and the
+// commands that run for it; timers wait, so they don't count
 export function useGoing(mon: string): number {
   return useMonland((s) => {
     const mon_row = s.team.find((m) => m.id === mon);
-    return (mon_row?.submons?.filter(submon_live).length ?? 0) + (s.mon === mon ? s.jobs.length : 0);
+    return (mon_row?.submons?.filter(submon_live).length ?? 0) + (mon_row?.going ?? 0);
   });
 }
 
@@ -50,50 +47,6 @@ export function useContext(mon: string): number | null {
 
 export function Loading(): ReactNode {
   return <Spinner className="mx-5.5 my-2 text-muted-foreground" />;
-}
-
-// the mon's submons, background jobs and timers
-export function RunList({ mon }: { mon: string }): ReactNode {
-  const held = useHeld(mon);
-  const submons = useSubmons(mon);
-  const allJobs = useMonland((s) => s.jobs);
-  const allTimers = useMonland((s) => s.timers);
-  const jobs = held ? allJobs : NO_JOBS;
-  const timers = held ? allTimers : NO_TIMERS;
-  if (submons.length + jobs.length + timers.length === 0) {
-    return held ? <Blank>Nothing runs right now.</Blank> : <Loading />;
-  }
-  return (
-    <div className="pb-2">
-      <SubmonRows mon={mon} ended={false} />
-      {jobs.map((job) => (
-        <Item key={job.device + job.id} size="xs" className="flex-nowrap gap-3 px-5.5">
-          <ItemMedia className="w-8 text-dim"><TerminalWindowIcon size={18} /></ItemMedia>
-          <ItemContent>
-            <ItemTitle className="in-[.panel]:text-sm">Job <span className="font-mono text-[0.84em]">{job.id}</span></ItemTitle>
-            <ItemDescription>on {job.device}</ItemDescription>
-          </ItemContent>
-          <Ask hint="Stop" title={"Stop job " + job.id + "?"} verb="Stop the job" no="Let it run" yes={() => act({ $: "StopJob", job })}>
-            <Button variant="outline" size="icon-lg" className="text-muted-foreground in-[.offline]:opacity-45" aria-label={"Stop job " + job.id}><XIcon weight="bold" /></Button>
-          </Ask>
-        </Item>
-      ))}
-      {timers.map(timer_read).map((timer) => (
-        <Item key={timer.id} size="xs" className="flex-nowrap gap-3 px-5.5">
-          <ItemMedia className="w-8 text-dim">{timer.$ === "wake" ? <AlarmIcon size={22} /> : <ClockClockwiseIcon size={22} />}</ItemMedia>
-          <ItemContent className="min-w-0">
-            <ItemTitle className={cn("line-clamp-2 wrap-anywhere in-[.panel]:text-sm", timer.$ !== "wake" && timer.label === "" && "font-mono text-[0.84em]")}>{timer.$ === "wake" ? timer.text : timer.label !== "" ? timer.label : timer.run.command}</ItemTitle>
-            <ItemDescription>Next {clock(Date.parse(timer.at))}</ItemDescription>
-            <ItemDescription className="line-clamp-none"><Dots oneLine parts={timer.cron === null ? ["Once" + timer_runs(timer)] : [<>cron <span className="font-mono text-xs">{timer.cron}</span></>, timer.zone + timer_runs(timer)]} /></ItemDescription>
-          </ItemContent>
-          <Ask hint="Cancel" title="Cancel this timer?" verb="Cancel the timer" no="Keep it" yes={() => act({ $: "Unschedule", id: timer.id })}>
-            <Button variant="outline" size="icon-lg" className="text-muted-foreground in-[.offline]:opacity-45" aria-label="Cancel the timer"><XIcon weight="bold" /></Button>
-          </Ask>
-        </Item>
-      ))}
-      <SubmonRows mon={mon} ended />
-    </div>
-  );
 }
 
 export function Todos({ mon, beside = false }: { mon: string; beside?: boolean }): ReactNode {
@@ -216,8 +169,43 @@ function Places({ mon }: { mon: string }): ReactNode {
       <Separator className="mx-4 my-1 data-horizontal:w-auto" />
       <Place to="/m/$mon/edit" params={{ mon }} hint="Prompt, account, MCP servers, history" icon={<GearSixIcon size={20} />}>Mon settings</Place>
       <Place to="/m/$mon/look" params={{ mon }} hint="Draw its look" icon={<PaintBrushIcon size={20} />}>Its look</Place>
+      <Separator className="mx-4 my-1 data-horizontal:w-auto" />
+      <Item size="xs" className="flex-nowrap items-start gap-4.5 py-2.5 ps-5.5 pe-4 font-medium [&>svg]:shrink-0 [&>svg]:text-act-ink" render={<Link to="/pc" />}>
+        <DesktopIcon size={20} /><ThisPcNow />
+      </Item>
       <PanelPieces mon={mon} />
     </nav>
+  );
+}
+
+const COLUMNS = [["temp", "Temp", " °C"], ["cpu", "CPU", "%"], ["memory", "RAM", "%"], ["disk", "Disk", "%"]] as const;
+const LAST = "monland.this-pc.columns";
+
+// the disk only once it is nearly full. The columns are those it last had till
+// the numbers come, so none moves another
+function ThisPcNow(): ReactNode {
+  const now = useComputer();
+  const all = now === null ? null : figures(now);
+  const told = all === null ? null : COLUMNS.filter(([key]) => (key === "disk" ? all.disk?.hot === true : all[key] !== null)).map(([key]) => key).join();
+  useEffect(() => {
+    told !== null && localStorage.setItem(LAST, told);
+  }, [told]);
+  const keys = (told ?? localStorage.getItem(LAST) ?? "temp,cpu,memory").split(",");
+  return (
+    <span className="block min-w-0 flex-1">
+      This PC
+      <span className={cn("mt-2 grid leading-[1.3]", keys.length > 3 ? "grid-cols-[1.3fr_1fr_1fr_1fr] max-[18rem]:grid-cols-2" : "grid-cols-3 max-[14rem]:grid-cols-2")}>
+        {COLUMNS.filter(([key]) => keys.includes(key)).map(([key, label, unit]) => {
+          const figure = all?.[key];
+          return (
+            <span key={key}>
+              <span className={cn("block font-semibold whitespace-nowrap tabular-nums", figure?.hot === true && "text-destructive")}>{figure == null ? "–" : figure.n + unit}</span>
+              <span className="block text-xs/tight font-normal text-muted-foreground">{label}</span>
+            </span>
+          );
+        })}
+      </span>
+    </span>
   );
 }
 
@@ -248,6 +236,10 @@ export function Menu({ mon }: { mon: string }): ReactNode {
       <DropdownMenuSeparator />
       <MenuPlace to="/m/$mon/edit" params={{ mon }} icon={<GearSixIcon className="size-5" />}>Mon settings</MenuPlace>
       <MenuPlace to="/m/$mon/look" params={{ mon }} icon={<PaintBrushIcon className="size-5" />}>Its look</MenuPlace>
+      <DropdownMenuSeparator />
+      <DropdownMenuItem className="items-start gap-3.5 py-2.5 [&>svg]:text-act-ink" render={<Link to="/pc" replace />}>
+        <DesktopIcon className="size-5" /><ThisPcNow />
+      </DropdownMenuItem>
       <MenuPieces mon={mon} />
     </DropdownMenuContent>
   );

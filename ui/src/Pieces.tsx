@@ -1,4 +1,4 @@
-import { Link, useRouter } from "@tanstack/react-router";
+import { Link, Navigate, useRouter } from "@tanstack/react-router";
 import * as Cva from "class-variance-authority";
 import * as Cn from "cn";
 import * as React from "react";
@@ -212,6 +212,9 @@ export function AddonPage({ mon, addon }: { mon: string; addon: string }): React
   const piece = usePieces("page").find((x) => x.addon === addon);
   const told = useMonland((s) => s.greeted);
   useHold(mon);
+  if (told && piece === undefined && addon === "this-pc") {
+    return <Navigate to="/pc" replace />;
+  }
   return (
     <section className="page">
       <header className="head">

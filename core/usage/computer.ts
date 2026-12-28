@@ -1,31 +1,19 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import type { Use } from "../../protocol/addon.ts";
-
-// in bytes, seconds, °C and a fraction of all cores; using: only when asked,
-// null where the computer doesn't tell
-export type Reading = {
-  on: number;
-  threads: number;
-  cores: number | null;
-  temp: number | null;
-  cpu: number | null;
-  memory: { total: number; free: number } | null;
-  disk: { total: number; used: number; free: number } | null;
-  using?: Use[] | null;
-};
+import type { Reading } from "../../protocol/command.ts";
 
 type Ticks = { busy: number; all: number };
 
 const APART_MS = 250;
 const RECENT_MS = 10e3;
+const SHARED_MS = 1000;
 const SENSORS = /^(k10temp|zenpower|coretemp|cpu\w*_thermal|soc_thermal)$/;
 
-export function meter(root: string, on_disk: string): () => Promise<Reading> {
+export function computer(root: string, on_disk: string): () => Promise<Reading> {
   let was: { at: number; ticks: Ticks } | null = null;
-  const cores = physical_cores(root);
-  return async () => {
+  let last: { at: number; reading: Promise<Reading> } | null = null;
+  const measured = async () => {
     if (was === null || performance.now() - was.at > RECENT_MS) {
       was = { at: performance.now(), ticks: ticks(root) };
       await Bun.sleep(APART_MS);
@@ -33,7 +21,13 @@ export function meter(root: string, on_disk: string): () => Promise<Reading> {
     const now = ticks(root);
     const [busy, all] = [now.busy - was.ticks.busy, now.all - was.ticks.all];
     was = { at: performance.now(), ticks: now };
-    return { on: os.uptime(), threads: os.cpus().length, cores, temp: hottest_processor(root), cpu: all > 0 ? busy / all : null, memory: memory(root), disk: space(on_disk) };
+    return { temp: hottest_processor(root), cpu: all > 0 ? busy / all : null, memory: memory(root), disk: space(on_disk) };
+  };
+  return () => {
+    if (last === null || performance.now() - last.at >= SHARED_MS) {
+      last = { at: performance.now(), reading: measured() };
+    }
+    return last.reading;
   };
 }
 
@@ -59,15 +53,6 @@ function ticks(root: string): Ticks {
 
 function sum(all: number[]): number {
   return all.reduce((a, b) => a + b, 0);
-}
-
-// a core's id is its own only within its package, die and cluster
-function physical_cores(root: string): number | null {
-  const at = path.join(root, "sys/devices/system/cpu");
-  const threads = fs.existsSync(at) ? fs.readdirSync(at).filter((name) => /^cpu\d+$/.test(name)) : [];
-  const told = threads.map((name) => ["core_id", "physical_package_id", "die_id", "cluster_id"].map((id) => text(at, name, "topology", id)?.trim()));
-  const cores = new Set(told.filter(([core]) => Number(core) >= 0).map((ids) => ids.join()));
-  return cores.size === 0 ? null : cores.size;
 }
 
 function hottest_processor(root: string): number | null {

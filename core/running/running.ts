@@ -1,0 +1,259 @@
+// The commands of the whole team: those that run now, on this computer and on
+// the devices, asked of them only while someone looks, and those that ended,
+// which the server lists as long as their output is kept.
+
+import * as fs from "node:fs";
+import { z } from "zod";
+import { Commands, type Use as Used } from "../commands/commands.ts";
+import * as config from "../config/config.ts";
+import { Disk } from "../disk/disk.ts";
+import type { Route } from "../http/http.ts";
+import { command as program, PIDS } from "../service/service.ts";
+import { Tools } from "../tools/tools.ts";
+import { computer, type Meter } from "../usage/usage.ts";
+import { DATA_DIR } from "../../lib/env.ts";
+import type { DeviceName, MonId, SubmonId } from "../../lib/ids.ts";
+import { plain } from "../../lib/plain.ts";
+import { VERSION } from "../../lib/version.ts";
+import type { Use } from "../../protocol/addon.ts";
+import type { Answer, Api } from "../../protocol/app.ts";
+import { type At, type EndedRow, type Going, type Opened, type Passed, RAN, type Ran, type RunningRow } from "../../protocol/command.ts";
+
+type Hooks = { tools: Tools; meter: Meter; submon: (id: SubmonId) => string | undefined; recounted: () => void };
+
+// one shorter is seen only in its chat
+const SHOWN = 2000;
+
+const NAME = 100;
+
+const STARTS = 1000;
+
+const COUNTED = 1000;
+
+const ENDED = z.object({ device: z.string(), ran: Disk.json(RAN) });
+const START = z.object({ at: z.number(), build: z.string() });
+
+let on: Hooks | null = null;
+const figures = computer("/", DATA_DIR);
+// what each device last told it runs, shown while it's away
+const KNOWN = new Map<DeviceName, RunningRow[]>();
+let counts = new Map<MonId, number>();
+
+export namespace Running {
+
+  export function boot(hooks: Hooks): void {
+    on = hooks;
+    const db = opened();
+    db.run("create table if not exists ended_commands (id text primary key, mon text not null, at integer not null, device text not null, ran text not null)");
+    db.run("create table if not exists starts (at integer not null, build text not null)");
+    db.query("insert into starts (at, build) values (?, ?)").run(Date.now(), build());
+    db.query("delete from starts where rowid <= (select max(rowid) from starts) - ?").run(STARTS);
+    Commands.boot_within({ changed: ends_kept, ended: () => {} });
+    limit();
+    setInterval(recount, COUNTED).unref();
+  }
+
+  // how many commands run for a mon, its submons' and timers' too
+  export function count(mon: MonId): number {
+    return counts.get(mon) ?? 0;
+  }
+
+  function recount(): void {
+    const now = new Map<MonId, number>();
+    for (const { mon } of known().filter(long)) {
+      now.set(mon, (now.get(mon) ?? 0) + 1);
+    }
+    const same = now.size === counts.size && [...now].every(([mon, n]) => counts.get(mon) === n);
+    counts = now;
+    same || on?.recounted();
+  }
+
+  // as the server knows them, with no device asked
+  function known(): Array<{ mon: MonId; since: number }> {
+    const tools = on?.tools;
+    const theirs = tools === undefined ? [] : Tools.names(tools).flatMap((device) => Tools.going(tools, device));
+    return [...Commands.list().filter((c) => c.state.$ === "running"), ...theirs];
+  }
+
+  function long({ since }: { since: number }): boolean {
+    return Date.now() - since >= SHOWN;
+  }
+
+  export function limit(): void {
+    const { command_days: days, command_gb: gb } = config.section("cleanup");
+    Commands.limit({ days, gb });
+    if (days > 0) {
+      opened().query("delete from ended_commands where at < ?").run(Date.now() - days * 864e5);
+    }
+  }
+
+  // one that ended on a device; here: the device is on this computer
+  export function ended(ran: Ran, device: string): void {
+    if (ran.at - ran.since >= SHOWN) {
+      opened().query("insert or ignore into ended_commands (id, mon, at, device, ran) values (?, ?, ?, ?, ?)").run(ran.id, ran.mon, ran.at, device, JSON.stringify(ran));
+    }
+  }
+
+  export function drop(mon: MonId): void {
+    opened().query("delete from ended_commands where mon = ?").run(mon);
+  }
+
+  // for addons: names and figures, never an output
+  export async function uses(): Promise<Use[] | null> {
+    const [uses, rows] = await Promise.all([on?.meter.uses() ?? null, going()]);
+    return uses?.map((use) => ({ ...use, commands: rows.filter((r) => r.device === "" && r.mon === use.mon && r.submon === use.submon).map((r) => ({ name: r.name, ...(r.use ?? { cpu: 0, memory: 0 }) })) })) ?? null;
+  }
+
+  export const ROUTES: Route[] = [
+    { path: /^\/api\/computer$/, run: async () => Response.json(await figures() satisfies Api["/api/computer"]) },
+    {
+      path : /^\/api\/running$/,
+      run  : async (req) => {
+        const q = new URL(req.url).searchParams;
+        const mon = q.get("mon");
+        const mine = (row: { mon: string }) => mon === null || row.mon === mon;
+        const [pc, shares, running] = await Promise.all([figures(), mon === null ? on?.meter.shares() ?? null : null, going()]);
+        const ended = Disk.readable(opened().query("select device, ran from ended_commands where at >= ? order by at desc").all(Number(q.get("since") ?? 0)), (x) => shown(ENDED.parse(x))).filter(mine);
+        return Response.json({ pc: shares === null ? pc : { ...pc, cpu: shares.cpu }, shares, running: running.filter(mine), ended } satisfies Api["/api/running"]);
+      },
+    },
+    {
+      path : /^\/api\/running\/[^/]+$/,
+      run  : async (req, p) => {
+        const id = decodeURIComponent(p.split("/")[3]);
+        const q = new URL(req.url).searchParams;
+        const [from, before] = ["from", "before"].map((name) => (q.has(name) ? Number(q.get(name)) : undefined));
+        const page = await opened_page(id, { from, before });
+        return page === null ? new Response("no such command", { status: 404 }) : Response.json(page satisfies Api["/api/running/:id"]);
+      },
+    },
+    {
+      path : /^\/api\/running\/[^/]+\/stop$/,
+      run  : (req, p) => {
+        if (req.method !== "POST") {
+          return new Response("a stop is a POST", { status: 405 });
+        }
+        const why = stop(decodeURIComponent(p.split("/")[3]));
+        return Response.json((why === null ? {} : { error: why }) satisfies Answer, { status: why === null ? 200 : 409 });
+      },
+    },
+  ];
+
+  function opened() {
+    return Disk.open();
+  }
+
+  // changes with an update, not with a restart
+  function build(): string {
+    return VERSION + " " + fs.statSync(program().at(-1) ?? "").mtimeMs;
+  }
+
+  function ends_kept(): void {
+    for (const { state, ...c } of Commands.list()) {
+      if (state.$ === "ended") {
+        ended({ ...c, since: state.since, at: state.at, how: state.how }, "");
+        Commands.told(c.id);
+      }
+    }
+  }
+
+  async function going(): Promise<RunningRow[]> {
+    if (on === null) {
+      return [];
+    }
+    const { tools } = on;
+    const [own, ...theirs] = await Promise.all([within(), ...Tools.names(tools).map((device) => asked(tools, device))]);
+    return [...own, ...theirs.flat()].filter(long).sort((a, b) => a.since - b.since);
+  }
+
+  async function within(): Promise<RunningRow[]> {
+    const uses = new Map((await Commands.uses()).map((use) => [use.id, use]));
+    return Commands.list().filter((c) => c.state.$ === "running").map((c) => row_of({ ...c, ...(uses.get(c.id) ?? NONE) }, ""));
+  }
+
+  // what the device tells now; one that doesn't answer has what it told last,
+  // and what the server knows it runs
+  async function asked(tools: Tools, device: DeviceName): Promise<RunningRow[]> {
+    const got = await Tools.look_at(tools, device, null);
+    if (got !== null) {
+      const rows = got.running.map((c) => row_of(c, here(device, got.pids)));
+      KNOWN.set(device, rows);
+      return rows;
+    }
+    const sent = Tools.going(tools, device);
+    const known = KNOWN.get(device) ?? [];
+    const away = !Tools.links(tools, device);
+    const still = away ? known : known.filter((row) => sent.some((c) => c.id === row.id));
+    return [...still, ...sent.filter((c) => !still.some((row) => row.id === c.id)).map((c) => row_of({ ...c, ...NONE }, device))].map((row) => ({ ...row, use: null, ...(away ? { away } : {}) }));
+  }
+
+  const NONE: Omit<Used, "id"> = { cpu: 0, memory: 0, last: "" };
+
+  function here(device: string, pids: string): string {
+    return pids === PIDS ? "" : device;
+  }
+
+  function row_of({ id, mon, submon, name, command, cwd, since, cpu, memory, last }: Going, device: string): RunningRow {
+    return { id, mon, submon, name: named(name, command), command, cwd, since, use: { cpu, memory }, last, ...called(submon), device };
+  }
+
+  function shown({ device, ran: { id, mon, submon, name, command, cwd, since, at, how } }: z.infer<typeof ENDED>): EndedRow {
+    return { id, mon, submon, name: named(name, command), command, cwd, since, at, how, ...called(submon), device };
+  }
+
+  function called(submon: SubmonId | undefined): { submon_name?: string } {
+    const name = submon === undefined ? undefined : on?.submon(submon);
+    return name === undefined ? {} : { submon_name: name };
+  }
+
+  function named(name: string | undefined, command: string): string {
+    const start = (name ?? "").trim() || plain(command).split("\n").find((line) => line.trim() !== "")?.trim() || "A command";
+    return start.length > NAME ? start.slice(0, NAME - 1) + "…" : start;
+  }
+
+  async function opened_page(id: string, at: At): Promise<Api["/api/running/:id"] | null> {
+    const row = (await going()).find((r) => r.id === id) ?? ended_row(id);
+    if (row === null || on === null) {
+      return null;
+    }
+    const device = Tools.names(on.tools).find((name) => name === row.device) ?? null;
+    const own = Commands.part(id, at);
+    const got: Opened | null = own !== null ? { part: own, programs: Commands.programs(id) } : await opened_on(on.tools, device === null ? Tools.names(on.tools) : [device], id, at);
+    return { row, passed: passed(row.since, "at" in row ? row.at : Date.now()), part: got?.part ?? null, programs: got?.programs ?? [] };
+  }
+
+  // (a row of this computer's doesn't say which of its devices runs it)
+  async function opened_on(tools: Tools, devices: DeviceName[], id: string, at: At): Promise<Opened | null> {
+    const all = await Promise.all(devices.map((device) => Tools.look_at(tools, device, { id, ...at })));
+    return all.find((got) => got?.opened?.part != null)?.opened ?? null;
+  }
+
+  function ended_row(id: string): EndedRow | null {
+    const row = opened().query("select device, ran from ended_commands where id = ?").get(id);
+    return row === null ? null : shown(Disk.row("ended_commands", ENDED, row));
+  }
+
+  function passed(from: number, to: number): Passed[] {
+    const starts = z.array(START).parse(opened().query("select at, build from starts where at < ? order by at").all(to));
+    return starts.flatMap(({ at, build }, i) => (at <= from ? [] : [{ at, updated: i > 0 && starts[i - 1].build !== build }]));
+  }
+
+  function stop(id: string): string | null {
+    if (on === null) {
+      return "Monland is starting.";
+    }
+    if (Commands.list().some((c) => c.id === id)) {
+      Commands.stop(id, "owner");
+      return null;
+    }
+    const { tools } = on;
+    for (const device of Tools.names(tools)) {
+      const runs = [...Tools.going(tools, device), ...(KNOWN.get(device) ?? [])].some((c) => c.id === id);
+      if (runs) {
+        return Tools.stop(tools, device, id);
+      }
+    }
+    return "It no longer runs.";
+  }
+
+}

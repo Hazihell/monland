@@ -1,22 +1,33 @@
 import * as fs from "node:fs";
+import * as os from "node:os";
 import * as path from "node:path";
 import type { z } from "zod";
-import { active, command, kill, transient } from "../service/service.ts";
+import { active, command, group_reading, kill, pids_of, readings, spent, transient, type Reading } from "../service/service.ts";
 import { links } from "../links/links.ts";
 import { read_json, write_whole } from "../write/write.ts";
 import { clip } from "../../lib/clip.ts";
 import { err_code, err_why } from "../../lib/err.ts";
 import { DATA_DIR } from "../../lib/env.ts";
+import { plain } from "../../lib/plain.ts";
+import { cgroup_remove, end_all, group_pids, process_runs, words_of } from "../../lib/proc.ts";
 import { until } from "../../lib/wait.ts";
-import { type By, type Command, END, type End, from_keeper, type FromKeeper, RECORD, type Start, type ToKeeper } from "../../protocol/command.ts";
+import { folder_of } from "./within.ts";
+import { type At, type By, type Command, END, type End, from_keeper, type FromKeeper, type Part, RECORD, type Start, type ToKeeper } from "../../protocol/command.ts";
+export { stopped_by, within, type Within } from "./within.ts";
 
 type Asked = Omit<Command, "state" | "since" | "unit">;
 
 type Kept = { record: z.infer<typeof RECORD>; dir: string; end: End | null; pid: number | null; fresh: boolean; silent_since: number | null; stopped_by: By | null; waiters: Set<() => void> };
 
+export type Use = { id: string; cpu: number; memory: number; last: string };
+
 type Hooks = { changed: () => void; ended: (c: Command, end: End) => void };
 
-const TOP = path.join(DATA_DIR, "commands");
+// the folders of a device's commands, and of those submons' own providers
+// start, on the server's computer: a device there would take the latter for
+// its own
+const DEVICE = path.join(DATA_DIR, "commands");
+export const WITHIN = path.join(DATA_DIR, "submon-commands");
 const WIN = process.platform === "win32";
 
 // till FRESH a new keeper is only tried, not looked for in systemd, whose
@@ -37,8 +48,16 @@ const TIDY = 60e3;
 // what even a small file takes on the disk
 const BLOCK = 4096;
 
+const APART = 250;
+const RECENT = 10e3;
+
+const PART = 64 * 1024;
+const LINE = 300;
+
 const ALL = new Map<string, Kept>();
 
+let was: { at: number; by: Map<string, Reading> } | null = null;
+let top = DEVICE;
 let hooks: Hooks = { changed: () => {}, ended: () => {} };
 let limits: { days: number; gb: number } | null = null;
 let tidying: Timer | null = null;
@@ -62,20 +81,38 @@ export namespace Commands {
   export function boot(on: Hooks): void {
     hooks = on;
     for (const name of folders()) {
-      const dir = path.join(TOP, name);
       if (name.startsWith(".")) {
-        fs.rmSync(dir, { recursive: true, force: true });
-        continue;
+        fs.rmSync(path.join(top, name), { recursive: true, force: true });
+      } else {
+        adopt(name);
       }
-      if (fs.existsSync(path.join(dir, "told"))) {
-        continue;
+    }
+  }
+
+  // the server's: those submons' own providers start, found as they are made
+  export function boot_within(on: Hooks): void {
+    top = WITHIN;
+    fs.mkdirSync(top, { recursive: true, mode: 0o700 });
+    fs.watch(top, (_, name) => {
+      if (name !== null && !name.startsWith(".")) {
+        adopt(name);
       }
-      const c = found(dir);
-      if (c === null) {
-        close(dir, () => void settle(dir, { since: Date.now(), at: Date.now(), how: { $: "cut" } }));
-      } else if (c.end === null) {
-        LINKS.link(c.record.id);
-      }
+    });
+    boot(on);
+  }
+
+  function adopt(name: string): void {
+    const dir = path.join(top, name);
+    if (!fs.existsSync(dir) || fs.existsSync(path.join(dir, "told")) || [...ALL.values()].some((c) => c.dir === dir)) {
+      return;
+    }
+    const c = found(dir);
+    if (c === null) {
+      close(dir, () => void settle(dir, { since: Date.now(), at: Date.now(), how: { $: "cut" } }));
+    } else if (c.end === null) {
+      LINKS.link(c.record.id);
+    } else {
+      changed(c);
     }
   }
 
@@ -87,8 +124,8 @@ export namespace Commands {
     }
     const unit = "monland-cmd-" + Bun.hash(dir).toString(36);
     const record = { ...asked, since: Date.now(), unit };
-    fs.mkdirSync(TOP, { recursive: true, mode: 0o700 });
-    const made = fs.mkdtempSync(path.join(TOP, ".new-"));
+    fs.mkdirSync(top, { recursive: true, mode: 0o700 });
+    const made = fs.mkdtempSync(path.join(top, ".new-"));
     fs.writeFileSync(path.join(made, "command.json"), JSON.stringify(record) + "\n", { mode: 0o600 });
     fs.writeFileSync(path.join(made, "start.json"), JSON.stringify({ ...how, cwd: asked.cwd, unit, sock: sock_of(dir) } satisfies Start), { mode: 0o600 });
     fs.renameSync(made, dir);
@@ -139,8 +176,12 @@ export namespace Commands {
       return;
     }
     c.stopped_by ??= by;
+    if (over(c)) {
+      end(c);
+      return;
+    }
     LINKS.send(id, { $: "stop", by: c.stopped_by });
-    setTimeout(() => c.end === null && kill(unit_of(c)), STOPPING).unref();
+    setTimeout(() => c.end === null && end(c), STOPPING).unref();
   }
 
   export function list(): Command[] {
@@ -158,6 +199,73 @@ export namespace Commands {
       out.add(fs.readFileSync(file, "utf8"));
     } catch {}
     return { text: out.text(), file };
+  }
+
+  // what each that runs uses of the computer, and the last line it printed
+  export async function uses(): Promise<Use[]> {
+    if (was === null || Date.now() - was.at > RECENT) {
+      was = measured();
+      await Bun.sleep(APART);
+    }
+    const [then, now] = [was, was = measured()];
+    const whole = Math.max(1, now.at - then.at) * 1000 * os.availableParallelism();
+    return [...now.by].map(([id, { cpu, memory }]) => {
+      const before = then.by.get(id);
+      return { id, cpu: before === undefined ? 0 : Math.min(1, spent(before.cpu, cpu) / whole), memory, last: last_line(id) };
+    });
+  }
+
+  function measured(): { at: number; by: Map<string, Reading> } {
+    const live = [...ALL.values()].filter((c) => c.end === null);
+    const units = readings(live.filter((c) => c.record.group === undefined).map(unit_of));
+    const by = new Map<string, Reading>();
+    for (const { record: { id, unit, group } } of live) {
+      const got = group === undefined ? units.get(unit) : group_reading(id, group);
+      if (got !== undefined && got !== null) {
+        by.set(id, got);
+      }
+    }
+    return { at: Date.now(), by };
+  }
+
+  function last_line(id: string): string {
+    const lines = plain(part(id, {})?.text ?? "").split("\n").map((line) => line.trim()).filter((line) => line !== "");
+    return (lines.at(-1) ?? "").slice(0, LINE);
+  }
+
+  // a part of its output, by its bytes: the one from a byte on, the one
+  // before a byte, or its last; null: none is kept
+  export function part(id: string, { from, before }: At): Part | null {
+    let fd: number | null = null;
+    try {
+      fd = fs.openSync(path.join(dir_of(id), "out.log"), "r");
+      const { size } = fs.fstatSync(fd);
+      const to = Math.min(size, before ?? (from !== undefined && from <= size ? from + PART : size));
+      const start = from !== undefined && from <= size ? from : Math.max(0, to - PART);
+      const bytes = Buffer.alloc(Math.max(0, to - start));
+      const got = bytes.subarray(0, fs.readSync(fd, bytes, 0, bytes.length, start));
+      const [skip, end] = [start === from ? 0 : whole_from(got), whole_to(got)];
+      return { from: start + skip, to: start + end, size, text: got.toString("utf8", skip, end) };
+    } catch {
+      return null;
+    } finally {
+      if (fd !== null) {
+        fs.closeSync(fd);
+      }
+    }
+  }
+
+  // the names of the programs it runs now, never their arguments
+  export function programs(id: string): string[] {
+    const c = ALL.get(id);
+    if (c === undefined || c.end !== null) {
+      return [];
+    }
+    const pids = c.record.group === undefined ? pids_of(unit_of(c)) : group_pids(id, c.record.group);
+    return pids.flatMap((pid) => {
+      const words = words_of(pid);
+      return words.length === 0 || (words.at(-2) === "keep" && words.at(-1) === c.dir) ? [] : [path.basename(words[0])];
+    });
   }
 
   export function started(id: string): boolean {
@@ -179,7 +287,7 @@ export namespace Commands {
       return;
     }
     const units = folders().flatMap((name) => {
-      const dir = path.join(TOP, name);
+      const dir = path.join(top, name);
       const record = fs.existsSync(path.join(dir, "told")) && !fs.existsSync(sock_of(dir)) ? null : read(path.join(dir, "command.json"), RECORD);
       return record === null || !mons.includes(record.mon) ? [] : [{ id: record.id, name: record.unit, dir, since: record.since }];
     });
@@ -206,7 +314,7 @@ export namespace Commands {
   }
 
   function dir_of(id: string): string {
-    return path.join(TOP, /^[\w-]{1,64}$/.test(id) ? id : Bun.hash(id).toString(36));
+    return path.join(top, folder_of(id));
   }
 
   // (a unix socket's path has room for some 100 characters)
@@ -214,13 +322,27 @@ export namespace Commands {
     return WIN ? "\\\\.\\pipe\\monland-" + Bun.hash(dir).toString(36) : path.join(dir, "sock");
   }
 
+  function end(c: Kept): void {
+    const { id, group } = c.record;
+    if (group === undefined) {
+      kill(unit_of(c));
+    } else {
+      void end_all(() => group_pids(id, group), STOPPING);
+    }
+  }
+
+  // one with a group whose shell ended, though what it started may run on
+  function over(c: Kept): boolean {
+    return c.record.group !== undefined && fs.existsSync(path.join(c.dir, "end.json"));
+  }
+
   function unit_of(c: Kept): { name: string; dir: string } {
     return { name: c.record.unit, dir: c.dir };
   }
 
-  function folders(): string[] {
+  function folders(of = top): string[] {
     try {
-      return fs.readdirSync(TOP, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name);
+      return fs.readdirSync(of, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name);
     } catch {
       return [];
     }
@@ -243,7 +365,8 @@ export namespace Commands {
 
   function found(dir: string): Kept | null {
     const record = read(path.join(dir, "command.json"), RECORD);
-    return record === null ? null : keep(dir, record, read(path.join(dir, "end.json"), END), false);
+    const left = record?.group !== undefined && group_pids(record.id, record.group).length > 0;
+    return record === null ? null : keep(dir, record, left ? null : read(path.join(dir, "end.json"), END), false);
   }
 
   function shown(c: Kept): Command {
@@ -273,6 +396,19 @@ export namespace Commands {
     if (c === undefined) {
       return false;
     }
+    const { group } = c.record;
+    if (group !== undefined) {
+      if (!over(c) && process_runs(group.keeper)) {
+        return true;
+      }
+      if (group_pids(id, group).length === 0) {
+        return false;
+      }
+      if (!over(c)) {
+        end(c);
+      }
+      return true;
+    }
     c.silent_since ??= Date.now();
     const quiet = Date.now() - c.silent_since;
     if (c.fresh && c.pid === null && quiet < FRESH) {
@@ -290,8 +426,14 @@ export namespace Commands {
     if (c === undefined || c.end !== null) {
       return;
     }
-    const cut: End = { since: c.record.since, at: Date.now(), how: c.stopped_by === null ? { $: "cut" } : { $: "stopped", by: c.stopped_by } };
-    ended(c, settle(c.dir, cut));
+    const { since, group } = c.record;
+    const left = over(c);
+    const how: End["how"] = c.stopped_by !== null ? { $: "stopped", by: c.stopped_by } : { $: "cut", ...(since < Date.now() - os.uptime() * 1000 ? { restart: true } : {}) };
+    const told = settle(c.dir, { since, at: Date.now(), how });
+    if (group?.cgroup !== undefined) {
+      cgroup_remove(group.cgroup);
+    }
+    ended(c, left && c.stopped_by !== null ? { ...told, at: Date.now(), how } : told);
   }
 
   function settle(dir: string, end: End): End {
@@ -335,8 +477,8 @@ export namespace Commands {
       return;
     }
     const { days, gb } = limits;
-    const kept = folders().flatMap((name) => {
-      const dir = path.join(TOP, name);
+    // (a device may share its data folder with the server, and so the room)
+    const kept = [DEVICE, WITHIN].flatMap((of) => folders(of).map((name) => path.join(of, name))).flatMap((dir) => {
       const [told, end, ...more] = ["told", "end.json", "out.log", "command.json", "."].map((file) => fs.statSync(path.join(dir, file), { throwIfNoEntry: false }));
       const size = [end, ...more].reduce((n, s) => n + Math.ceil((s?.size ?? 0) / BLOCK) * BLOCK, 0);
       return told === undefined || end === undefined ? [] : [{ dir, at: end.mtimeMs, size }];
@@ -361,4 +503,21 @@ export namespace Commands {
     }
   }
 
+}
+
+// where the first whole character of some bytes starts, and the last ends
+function whole_from(bytes: Buffer): number {
+  const at = bytes.subarray(0, 4).findIndex((b) => (b & 0xc0) !== 0x80);
+  return Math.max(0, at);
+}
+
+function whole_to(bytes: Buffer): number {
+  for (let back = 1; back <= Math.min(4, bytes.length); back++) {
+    const b = bytes[bytes.length - back];
+    if ((b & 0xc0) !== 0x80) {
+      const long = b >= 0xf0 ? 4 : b >= 0xe0 ? 3 : b >= 0xc0 ? 2 : 1;
+      return long > back ? bytes.length - back : bytes.length;
+    }
+  }
+  return bytes.length;
 }

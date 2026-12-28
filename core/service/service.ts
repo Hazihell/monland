@@ -4,7 +4,7 @@ import * as path from "node:path";
 import { err_code, err_why } from "../../lib/err.ts";
 import { quoted } from "../../lib/shell.ts";
 import { until } from "../../lib/wait.ts";
-import { birth_of, BOOT, cgroup_dir, cgroup_pids, mark_of, running_pids, stat_read, sweep, UNIT_MARK } from "../../lib/proc.ts";
+import { birth_of, BOOT, cgroup_dir, cgroup_pids, group_pids, mark_of, running_pids, stat_read, sweep, UNIT_MARK, unit_others, type Group } from "../../lib/proc.ts";
 import { CONFIG_HOME, DATA_DIR, ENV, environment, variables_set, variable } from "../../lib/env.ts";
 
 export type Part = "serve" | "device";
@@ -859,6 +859,10 @@ export function readings(units: Unit[]): Map<string, Reading> {
   return out;
 }
 
+export function group_reading(id: string, group: Group): Reading | null {
+  return group.cgroup === undefined ? procs_reading(group_pids(id, group)) : cgroup_reading(group.cgroup);
+}
+
 export function in_cgroup(u: Unit): boolean {
   return kind(u) === SYSTEMD_UNIT;
 }
@@ -867,6 +871,10 @@ export function in_cgroup(u: Unit): boolean {
 export function unit_pids(u: Unit): number[] {
   const dir = cgroup(u.name);
   return dir === null ? [] : cgroup_pids(dir);
+}
+
+export function pids_of(u: Unit): number[] {
+  return in_cgroup(u) ? unit_pids(u) : unit_others(u.name)();
 }
 
 // the CPU time spent between two readings' counters: what each grew, one

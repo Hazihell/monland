@@ -3,18 +3,18 @@ import * as path from "node:path";
 import { z } from "zod";
 import type { Block, Out, Spec } from "../../protocol/model.ts";
 import * as config from "../config/config.ts";
-import { type Bg, type BgJob, type DeviceRequest, PING, type Slash } from "../../protocol/app.ts";
+import { type Bg, type BgJob, type DeviceRequest, PING, type Seen, type Slash } from "../../protocol/app.ts";
 import { DeviceTools, type Skill, Mcp, NAME_MOST, type Lease, type Servers } from "../devices/devices.ts";
 import { Memory, type Sent } from "../memory/memory.ts";
 import { Prompts, Team } from "../team/team.ts";
 import { err_why } from "../../lib/err.ts";
 import type { DeviceName, LoginHash, MonId, SubmonId } from "../../lib/ids.ts";
 import { input_parse } from "../../lib/input.ts";
-import { parse, text_of } from "../../lib/json.ts";
+import { parse, str, text_of } from "../../lib/json.ts";
 import { until } from "../../lib/wait.ts";
 import { delivery_relayed, delivery_text } from "../../lib/delivery.ts";
 import { MCP_PREFIX } from "../../protocol/hold.ts";
-import { BY, type By as StoppedBy } from "../../protocol/command.ts";
+import { type At, BY, type By as StoppedBy, type Going } from "../../protocol/command.ts";
 import { Disk } from "../disk/disk.ts";
 import { read_json, write_whole } from "../write/write.ts";
 import { DATA_DIR } from "../../lib/env.ts";
@@ -31,7 +31,7 @@ type Device = {
   bg     : { link_id: string; jobs: Bg[] };
 };
 
-type Running = { link_id: string; request: DeviceRequest; out: Promise<Out>; end: (out: Out) => void };
+type Running = { link_id: string; since: number; request: DeviceRequest; out: Promise<Out>; end: (out: Out) => void };
 
 // a device's request a server before this one started for a held
 // call, kept till the call asks for it again: its device's request again once
@@ -120,6 +120,10 @@ const STOPS_FILE = path.join(DATA_DIR, "stops.json");
 const STOPS = z.array(z.tuple([z.string(), z.object({ device: z.string().brand<"DeviceName">(), by: BY })]));
 
 const GRACE = 3 * PING;
+
+// how long a device has to say what it runs, and one that didn't isn't asked
+const LOOKED = 1500;
+const AGAIN = 30e3;
 
 const LOOK = 3000;
 
@@ -607,6 +611,63 @@ export namespace Tools {
     return d?.links.get(d.bg.link_id)?.live() === true ? d.login : null;
   }
 
+  export function names(tools: Tools): DeviceName[] {
+    return [...tools.devices.keys()];
+  }
+
+  export function links(tools: Tools, device: DeviceName): boolean {
+    return live(tools.devices.get(device));
+  }
+
+  // the commands a device was sent that no end is known of
+  export function going(tools: Tools, device: DeviceName): Array<Omit<Going, "cpu" | "memory" | "last">> {
+    const d = tools.devices.get(device);
+    const calls = [...d?.requests ?? []].flatMap(([id, { since, request }]) => {
+      const { cwd: mon, submon, input } = request;
+      return !is_command(request) || mon === "main" || mon === "" ? [] : [{ id, mon, submon, name: str(input.name), command: text_of(input.command), cwd: "", since }];
+    });
+    const jobs = (d?.bg.jobs ?? []).filter((j) => !calls.some((c) => c.id === j.request));
+    return [...calls, ...jobs.map(({ request, mon, submon, tag, command, since }) => ({ id: request, mon, submon, tag, command, cwd: "", since }))];
+  }
+
+  const LOOKS = new Map<string, (got: Seen | null) => void>();
+  // the links that gave no answer: an older device's
+  const SILENT = new WeakSet<Link>();
+
+  // what a device runs, and the command it is to open; null: it isn't linked,
+  // or doesn't answer
+  export async function look_at(tools: Tools, device: DeviceName, open: ({ id: string } & At) | null): Promise<Seen | null> {
+    const link = [...tools.devices.get(device)?.links.values() ?? []].findLast((l) => l.live() && !SILENT.has(l));
+    if (link === undefined) {
+      return null;
+    }
+    const id = crypto.randomUUID();
+    const got = await new Promise<Seen | null>((ok) => {
+      LOOKS.set(id, ok);
+      setTimeout(() => ok(null), LOOKED).unref();
+      link.send({ $: "look", id, open });
+    });
+    LOOKS.delete(id);
+    if (got === null && link.live()) {
+      SILENT.add(link);
+      setTimeout(() => SILENT.delete(link), AGAIN).unref();
+    }
+    return got;
+  }
+
+  export function seen(got: Seen): void {
+    LOOKS.get(got.look)?.(got);
+  }
+
+  // a command stopped by the user; null: done, else why not
+  export function stop(tools: Tools, device: DeviceName, id: string): string | null {
+    if (!links(tools, device)) {
+      return "The device " + device + " is offline, so it can't be stopped now.";
+    }
+    stop_command(tools, device, id, "owner");
+    return null;
+  }
+
   // the jobs mine picks of those that run on the devices now
   export function bg(tools: Tools, mine: (job: Bg) => boolean): BgJob[] {
     return [...tools.devices].flatMap(([device, d]) => d.bg.jobs.filter(mine).map((j) => ({ device, id: j.id })));
@@ -837,20 +898,6 @@ export namespace Tools {
     }
   }
 
-  // a job of who's stopped by the user; null: done, else why not
-  export function stop_job(tools: Tools, who: MonId, device: DeviceName, id: string): string | null {
-    const d = tools.devices.get(device);
-    const job = d?.bg.jobs.find((j) => j.mon === who && j.id === id);
-    if (d === undefined || job === undefined) {
-      return "Job " + id + " no longer runs.";
-    }
-    if (!live(d)) {
-      return "The device " + device + " is offline, so it can't be stopped now.";
-    }
-    stop_command(tools, device, job.request, "owner");
-    return null;
-  }
-
   function start_request(tools: Tools, device: DeviceName, request: DeviceRequest, id: string): Running | string {
     const d = open(tools, device);
     if (typeof d === "string") {
@@ -876,7 +923,7 @@ export namespace Tools {
         resolve(out);
       }
     };
-    const run = { link_id, request, out: promise, end };
+    const run = { link_id, since: Date.now(), request, out: promise, end };
     d.requests.set(id, run);
     return run;
   }

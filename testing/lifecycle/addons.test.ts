@@ -269,3 +269,19 @@ test.concurrent("on the built program a mon makes an addon: new, dev, an edit se
   await greets("Fia", "Hello, Fia.");
   expect(await row()).toMatchObject({ dev: null, commit: git(folder, "rev-parse", "HEAD"), process: { state: "up" } });
 }, 90000);
+
+test.concurrent("the This PC addon of a version that came with it leaves no row, no error and no place in the app, and its folder stays for that version", async () => {
+  const k = await Monland.up();
+  await k.kill();
+  const dir = path.join(k.dir, "addons", "this-pc");
+  const manifest = { protocol: 1, id: "this-pc", name: "This PC", about: "How hot it is.", tools: [], settings: [], app: { experimental: true, file: "app.tsx", places: ["menu", "page"], calls: [] } };
+  const files = { "state.json": JSON.stringify({ url: "monland", commit: "c1", on: true }), "code/addon.json": JSON.stringify(manifest), "code/app.tsx": "export const Menu = () => null;" };
+  for (const [name, text] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });
+    fs.writeFileSync(path.join(dir, name), text);
+  }
+  await k.start();
+  expect((await rows(k)).map((x): string => x.id)).toEqual(["browser", "secrets"]);
+  expect((await k.state()).pieces).toEqual([]);
+  expect(Object.keys(files).map((name) => fs.readFileSync(path.join(dir, name), "utf8"))).toEqual(Object.values(files));
+});

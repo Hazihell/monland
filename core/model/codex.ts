@@ -24,6 +24,7 @@ import type { Out, Spec } from "../../protocol/model.ts";
 import { BIN } from "../workspace/workspace.ts";
 import { ChatGPT } from "./chatgpt.ts";
 import * as config from "../config/config.ts";
+import { stopped_by } from "../commands/commands.ts";
 import { retold, type Driver, type Io, type Launch } from "./driver.ts";
 import { err_why } from "../../lib/err.ts";
 import { get, list, parse, str } from "../../lib/json.ts";
@@ -63,7 +64,7 @@ type Msg = NonNullable<z.infer<typeof MSG>>;
 
 const ITEM = z.discriminatedUnion("type", [
   z.object({ type: z.literal("agentMessage"), id: PIECE, text: PIECE }),
-  z.object({ type: z.literal("commandExecution"), id: PIECE, command: PIECE, status: TEXT, aggregatedOutput: TEXT, exitCode: COUNT }),
+  z.object({ type: z.literal("commandExecution"), id: PIECE, command: PIECE, cwd: TEXT, status: TEXT, aggregatedOutput: TEXT, exitCode: COUNT }),
   z.object({ type: z.literal("fileChange"), id: PIECE, changes: z.array(z.object({ path: PIECE })).catch([]), status: TEXT }),
   z.object({ type: z.literal("dynamicToolCall"), id: PIECE, tool: PIECE, arguments: NONE, contentItems: z.array(z.object({ text: PIECE })).catch([]), success: z.boolean().nullish().catch(undefined) }),
   z.object({ type: z.literal("mcpToolCall"), id: PIECE, server: PIECE, tool: PIECE, arguments: NONE, result: NONE, error: NONE, status: TEXT }),
@@ -87,6 +88,7 @@ const OTHER = z.object({ method: z.literal("other") });
 const NOTICE = z.discriminatedUnion("method", [
   z.object({ method: z.literal("account/rateLimits/updated"), params: z.object({ rateLimits: LIMITS }) }),
   z.object({ method: z.enum(["item/started", "item/completed"]), params: z.object({ threadId: TEXT, item: ITEM }) }),
+  z.object({ method: z.literal("item/commandExecution/outputDelta"), params: z.object({ threadId: TEXT, itemId: PIECE, delta: PIECE }) }),
   z.object({ method: z.literal("thread/tokenUsage/updated"), params: z.object({ threadId: TEXT, tokenUsage: z.object({ last: z.object({ inputTokens: z.number() }), modelContextWindow: COUNT }) }) }),
   z.object({ method: z.literal("turn/completed"), params: z.object({ threadId: TEXT, turn: TURN }) }),
   OTHER,
@@ -184,6 +186,7 @@ export namespace Codex {
     // what the model is told of an item once it's done (one of Codex's own
     // submons' told to the main thread)
     const notes = new Map<string, string>();
+    const commands = new Map<string, ReturnType<Io["commands"]["began"]>>();
     const server = connect(proc, (told) => {
       if (told.method === "other") {
         return;
@@ -191,6 +194,23 @@ export namespace Codex {
       if (told.method === "account/rateLimits/updated") {
         limits = told.params.rateLimits;
         return;
+      }
+      if (told.method === "item/commandExecution/outputDelta") {
+        commands.get(told.params.itemId)?.add(told.params.delta);
+        return;
+      }
+      if (told.method === "item/started" && told.params.item.type === "commandExecution") {
+        const { id, command, cwd } = told.params.item;
+        commands.set(id, io.commands.began({ id, command: script(command) }, cwd ?? job.cwd ?? "", proc.pid));
+      }
+      if (told.method === "item/completed" && told.params.item.type === "commandExecution") {
+        const { id, command, exitCode, aggregatedOutput } = told.params.item;
+        void commands.get(id)?.ended({ $: "exit", code: exitCode ?? 1 }, aggregatedOutput ?? "").then(({ how }) => {
+          if (how.$ === "stopped" && how.by === "owner") {
+            steer(labeled("Your command was " + stopped_by(how.by) + ": " + script(command)));
+          }
+        });
+        commands.delete(id);
       }
       if (told.method === "item/completed") {
         const { id } = told.params.item;
@@ -322,6 +342,10 @@ export namespace Codex {
       }
     } finally {
       proc.kill();
+      await Promise.all([...commands.values()].map((command) => {
+        command.stop("mon");
+        return command.ended({ $: "exit", code: 1 });
+      }));
     }
   };
 

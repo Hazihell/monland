@@ -90,7 +90,6 @@ export type Act =
   | { $: "Open"; id: number; n: number }
   | { $: "Shut"; id: number; n: number }
   | { $: "Unschedule"; id: string }
-  | { $: "StopJob"; job: BgJob }
   | { $: "McpSwitch"; name: string }
   | { $: "Conversation"; on: boolean }
 
@@ -425,9 +424,6 @@ export function view_act(v: View, act: Act): Client[] {
     }
     case "Unschedule": {
       return [{ $: "unschedule", id: act.id }];
-    }
-    case "StopJob": {
-      return [{ $: "stop_job", device: act.job.device, job: act.job.id }];
     }
     case "Conversation": {
       return [{ $: "conversation", on: act.on }];

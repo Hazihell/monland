@@ -22,7 +22,7 @@ function module_of(file: string): string | null {
   return /^(core|features)\/[^/]+(?=\/)/.exec(file)?.[0] ?? null;
 }
 
-const KEEPER = "core/commands/keeper.ts";
+const KEEPERS = ["core/commands/keeper.ts", "core/commands/within.ts"];
 
 const KIT = "ui/src/kit/";
 
@@ -61,7 +61,7 @@ function why_not(file: string, target: string, type: boolean): string | null {
   if ((to === "core" || to === "features") && home === null) {
     return target + " sits in " + to + "/ itself: it goes in a module's folder, " + to + "/<module>/.";
   }
-  if (home !== null && home !== module_of(file) && target !== entry && !(file === "ops/cli.ts" && target === KEEPER)) {
+  if (home !== null && home !== module_of(file) && target !== entry && !(file === "ops/cli.ts" && KEEPERS.includes(target))) {
     return "Import " + entry + ": from outside " + home + "/, only its entry is imported.";
   }
   return null;
@@ -240,7 +240,7 @@ export default defineConfig(
   { plugins: { local: { rules: { folders, tokens } } }, rules: { "local/folders": "error" } },
   {
     files: ["{core,features,lib,ops,protocol,ui}/**/*.{ts,tsx}"],
-    ignores: ["lib/env.ts", "ops/cli.ts"],
+    ignores: ["lib/env.ts", "ops/cli.ts", "core/commands/within.ts"],
     rules: { "no-restricted-properties": ["error", { object: "process", property: "env", message: "The environment is read in lib/env.ts." }] },
   },
   {

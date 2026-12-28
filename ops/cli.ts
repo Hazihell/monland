@@ -9,6 +9,10 @@ import { VERSION } from "../lib/version.ts";
 if (process.argv[2] === "keep" && process.argv[3] !== undefined) {
   await (await import("../core/commands/keeper.ts")).keep(process.argv[3]);
 }
+if (process.argv[2] === "within" && process.argv.length === 7) {
+  const [job, cwd, shell, line] = process.argv.slice(3);
+  await (await import("../core/commands/within.ts")).run_within(job, cwd, shell, line);
+}
 
 const SET = /^--env=(MONLAND_DIR|XDG_CONFIG_HOME)=(.+)$/;
 // "--account NAME" reads as NAME, the argument of `monland serve claude login`

@@ -8,7 +8,7 @@ import { DATA_DIR } from "../../lib/env.ts";
 export function snapshot(dir: string): void {
   const data = DATA_DIR;
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-  const skip = (name: string) => /^claude-/.test(name) || name === "lock" || name === "server.pid" || name === "commands" || /^monland\.db/.test(name);
+  const skip = (name: string) => /^claude-/.test(name) || name === "lock" || name === "server.pid" || name === "commands" || name === "submon-commands" || /^monland\.db/.test(name);
   // extensions: what addons were called, in a data folder the new version has not started on yet
   const left_out = /^(?:addons|extensions)[\\/][^\\/]+[\\/]data[\\/]nobackup$/;
   for (const name of fs.readdirSync(data).filter((n) => !skip(n))) {

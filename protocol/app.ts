@@ -3,7 +3,7 @@ import type { Listed, Offer, SentPick, Vendor } from "../lib/pick.ts";
 import type { DeviceName, MonId, SubmonId, TokenId } from "../lib/ids.ts";
 import type { StoredTimer } from "../lib/timer.ts";
 import type { Ask, AddonId, AddonsPage, Piece, PreviewPage, ShownCard } from "./addon.ts";
-import type { By } from "./command.ts";
+import type { At, By, CommandPage, Going, Opened, Ran, Reading, RunningPage } from "./command.ts";
 import type { Told } from "./hold.ts";
 import type { Again, Kind, Out, Parked, SignInState, Whose } from "./model.ts";
 
@@ -21,7 +21,7 @@ export type Live = { kind: Kind; text: string; of?: string };
 // a mon as the chat list shows it: last, its last message's gist;
 // works, its submons; edited: when its settings last changed while this
 // server runs, so a settings page open on it reads them again
-export type MonRow = { id: MonId; name: string; about: string; picture: string; unread: number; last: string; busy: boolean; archived: number; submons?: SubmonRow[]; edited?: number; waiting: Waiting[] };
+export type MonRow = { id: MonId; name: string; about: string; picture: string; unread: number; last: string; busy: boolean; archived: number; submons?: SubmonRow[]; edited?: number; waiting: Waiting[]; going?: number };
 
 export type Waiting = { since: number } & (
   | { $: "todo"; id: number; text: string; noted: boolean; options?: string[]; spec?: SpecStand }
@@ -149,7 +149,8 @@ export type Server =
   | { $: "request"; id: string; request: DeviceRequest }
   | { $: "stop"; id: string; by: By }
   | { $: "sent"; id: string; mon: MonId }
-  | { $: "keep"; days: number; gb: number; gone: MonId[] };
+  | { $: "keep"; days: number; gb: number; gone: MonId[] }
+  | { $: "look"; id: string; open: ({ id: string } & At) | null };
 
 export type Answer = { error?: string; status?: number; text?: string; going?: boolean };
 
@@ -160,8 +161,7 @@ type Act =
   | { $: "pick"; to: SentPick }
   | { $: "mcp"; name: string; on: boolean }
   | { $: "conversation"; on: boolean }
-  | { $: "unschedule"; id: string }
-  | { $: "stop_job"; device: DeviceName; job: string };
+  | { $: "unschedule"; id: string };
 
 export type Posted = { $: "say"; sizes: number[] } | { $: "import" } | { $: "voice"; type: string };
 
@@ -172,7 +172,12 @@ export type FromDevice =
   | { $: "running"; jobs: Bg[] }
   | { $: "done" } & JobEnd
   | { $: "out"; request: string; out: Out; job?: JobEnd }
+  | { $: "ran"; ran: Ran }
+  | { $: "seen" } & Seen
   | { $: "spent" } & Spent;
+
+// a device's answer to a look: what it runs, and the command it was to open
+export type Seen = { look: string; pids: string; running: Going[]; opened: Opened | null };
 
 // a command's end as its mon hears it; tag: the run timer's that started it;
 // cut: it was stopped, or its computer or its keeper ended first. In an out
@@ -315,6 +320,9 @@ export type Api = {
   "/api/instructions"    : PromptHistory;
   "/api/submons/:id"     : SubmonDetail;
   "/api/submons/:id/todo": { todo: TodoItem[] };
+  "/api/computer"        : Reading;
+  "/api/running"         : RunningPage;
+  "/api/running/:id"     : CommandPage;
   "/api/act"             : Answer;
   "/api/media"           : { name: string; url: string };
   "/api/tree"            : TreeMeta | (TreeCard | null)[];

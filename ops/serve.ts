@@ -12,6 +12,7 @@ import { Holders, type Holder } from "../core/holders/holders.ts";
 import { Models } from "../core/model/model.ts";
 import * as Lock from "./lock.ts";
 import * as Service from "../core/service/service.ts";
+import { Running } from "../core/running/running.ts";
 import { Usage, type Worker } from "../core/usage/usage.ts";
 import * as Pins from "../features/pins/pins.ts";
 import { SUBMON_TODO, Todo, TODO } from "../features/todo/todo.ts";
@@ -30,7 +31,7 @@ const PID = DATA_DIR + "/server.pid";
 
 const TOOLS: ToolDef[] = [...Search.TOOLS, TODO, SUBMON_TODO, ...Timers.MON_TIMERS, Chat.MESSAGE, Scripts.MESSAGE, Pins.PIN, SubmonTool.TOOL, NOTIFY, Holders.LIMITS, TeamAdmin.SETTINGS, TeamAdmin.MONS, Addons.TOOL, ...DEVICE_TOOLS, SubmonTool.MESSAGE, SubmonTool.LEAD_TOOL, ...Timers.LEAD_TIMERS];
 
-const ROUTES: Http.Route[] = [...Chat.ROUTES, ...TeamAdmin.ROUTES, Todo.ROUTE, Todo.ANSWERS, TeamAdmin.Settings.ROUTE, TeamAdmin.Settings.MODELS, Pins.ROUTE, ...Submons.ROUTES, ...Tokens.ROUTES, ...SignIns.ROUTES, Scripts.ROUTE, ...Addons.ROUTES];
+const ROUTES: Http.Route[] = [...Chat.ROUTES, ...TeamAdmin.ROUTES, Todo.ROUTE, Todo.ANSWERS, TeamAdmin.Settings.ROUTE, TeamAdmin.Settings.MODELS, Pins.ROUTE, ...Submons.ROUTES, ...Tokens.ROUTES, ...SignIns.ROUTES, Scripts.ROUTE, ...Running.ROUTES, ...Addons.ROUTES];
 
 export async function serve(port: number): Promise<void> {
   Reap.start();
@@ -56,7 +57,8 @@ export async function serve(port: number): Promise<void> {
     }
   });
   const meter = Usage.meter("/proc", workers);
-  await Addons.boot(tools, port, meter.uses);
+  Running.boot({ tools, meter, submon: (id) => Submon.readable(id)?.name, recounted: Chat.team_soon });
+  await Addons.boot(tools, port, Running.uses);
   Chat.boot(tools, hello, {
     parts  : [(c) => Pins.block(c.id, true), (c) => Tools.devices(c.tools, c.id, c.mem.dir, null), (c) => Tools.skills(c.tools, new Set()), (c) => Tools.at_work(c.tools, c.id, Capacity.said(Capacity.now(c.id))), (c) => Todo.block(c.id)],
     todo   : Todo.items,
@@ -64,7 +66,7 @@ export async function serve(port: number): Promise<void> {
     owed   : Timers.owed,
     ran    : Timers.ran,
     spent  : meter.spent,
-    drops  : [Pins.drop, Todo.drop],
+    drops  : [Pins.drop, Todo.drop, Running.drop],
   });
   Submons.boot(tools, async (w) => {
     const chat = Chat.get(w.mon);

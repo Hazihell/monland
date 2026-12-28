@@ -159,8 +159,9 @@ export type FromAddon = z.infer<typeof FROM_ADDON>;
 
 // what a mon, its submons left out, or a submon uses of the server's computer;
 // name: its own, mon_name: its mon's; cpu: a fraction of the whole computer's;
-// memory: in bytes
-export type Use = { mon: MonId; submon?: SubmonId; name: string; mon_name: string; cpu: number; memory: number };
+// memory: in bytes; commands: those it runs that took over 2 seconds, by what
+// they do, never their output
+export type Use = { mon: MonId; submon?: SubmonId; name: string; mon_name: string; cpu: number; memory: number; commands?: Array<{ name: string; cpu: number; memory: number }> };
 
 export type Locale = { languages: string[]; zone: string };
 

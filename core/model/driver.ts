@@ -5,6 +5,7 @@
 // done. The holder keeps the rest: the socket to the server, what was told
 // and not acked, the log. Model picks a launch's driver.
 import { z } from "zod";
+import type { Within } from "../commands/commands.ts";
 import type { Out, Spec } from "../../protocol/model.ts";
 import type { Calling, Ev } from "../../protocol/hold.ts";
 
@@ -28,7 +29,7 @@ const BLOCKS = z.array(z.object({ text: z.string(), mark: z.boolean() }));
 // and the task it's told again after each compaction, "" for none;
 // the folder the provider's own tools work in (null: none); write: false
 // denies its edit tools; Monland's tools, each run through io.call; the
-// web searches a request may make
+// web searches a request may make; whose: the submon it runs for
 export const LAUNCH = z.object({
   account : ACCOUNT,
   model   : z.string(),
@@ -40,6 +41,7 @@ export const LAUNCH = z.object({
   cwd     : z.string().nullable(),
   write   : z.boolean(),
   web     : z.number(),
+  whose   : z.object({ mon: z.string(), submon: z.string() }).optional(),
 });
 export type Launch = z.infer<typeof LAUNCH> & { dir: string; tools: Spec[] };
 
@@ -50,12 +52,14 @@ export type Inbox = { pending: () => boolean; next: () => Promise<string | null>
 
 // emit: an event told to the server and logged; call: one of Monland's
 // tools (Launch.tools), run once; context: what the server adds to the
-// context now
+// context now; commands: where the provider's own shell commands are told, so
+// they are kept and seen
 export type Io = {
   emit    : (ev: Ev) => void;
   inbox   : Inbox;
   call    : (call: Calling) => Promise<Out>;
   context : () => string;
+  commands: Within;
 };
 
 // what a run is told again once its provider compacted its context, whose

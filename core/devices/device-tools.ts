@@ -13,7 +13,7 @@ import * as Client from "./client.ts";
 import type { DeviceName, MonId, SubmonId } from "../../lib/ids.ts";
 import { delivery_text } from "../../lib/delivery.ts";
 import type { Command, End } from "../../protocol/command.ts";
-import { Commands } from "../commands/commands.ts";
+import { Commands, stopped_by } from "../commands/commands.ts";
 import { DATA_NAMED, ENV, environment, from_home, MON_MARK, SUBMON_MARK, variable } from "../../lib/env.ts";
 
 const STREAM = z.object({
@@ -126,8 +126,8 @@ export namespace DeviceTools {
     offered({
       name: "shell",
       info: "Run a command with the device's shell ($SHELL -c), stdout and stderr together, and return its output, then its exit code and time, as (exit 0 in 0.4 s); output past " + CAP + " characters keeps its head and tail. Each call is a new shell. The call waits until the command and everything holding its output end, up to timeout seconds. A command still running then moves to the background as a job: the call returns its output so far, its pid and its log file, and when it ends, its exit code and output reach you as a new message from a job, starting \"[Job id]\" (Jobs running lists those at work, and a later call can end one by its pid; stopping your turn leaves them running). So run builds and tests in the call, however long they take, and never sleep a fixed time to wait for something. It goes on while Monland restarts or updates, and ends with the computer. Start only a server that never ends detached (&, with its own output file).",
-      input: z.object({ command: z.string(), timeout: z.int(TIMEOUT_WRONG).min(TIMEOUT[0], TIMEOUT_WRONG).max(TIMEOUT[1], TIMEOUT_WRONG).describe("Seconds to wait here, " + TIMEOUT[0] + " to " + TIMEOUT[1] + " (default " + WAIT + "): then the command moves to the background and reports back when it ends.").optional() }),
-      run: (args, here) => shell(here, args.command, (args.timeout ?? WAIT) * 1e3),
+      input: z.object({ command: z.string(), name: z.string().describe("What it does, in a few plain words, as the user's list of what runs shows it: Run the tests of the web app. For a command that may take over 2 seconds.").optional(), timeout: z.int(TIMEOUT_WRONG).min(TIMEOUT[0], TIMEOUT_WRONG).max(TIMEOUT[1], TIMEOUT_WRONG).describe("Seconds to wait here, " + TIMEOUT[0] + " to " + TIMEOUT[1] + " (default " + WAIT + "): then the command moves to the background and reports back when it ends.").optional() }),
+      run: (args, here) => shell(here, args.command, (args.timeout ?? WAIT) * 1e3, { name: args.name }),
     }),
     offered({
       name: "read",
@@ -164,8 +164,8 @@ export namespace DeviceTools {
   const ASKED: DeviceTool[] = [
     asked({
       name: "run",
-      input: z.object({ command: z.string(), env: z.record(z.string(), z.string()), tag: z.string() }),
-      run: (args, here) => shell(here, args.command, 0, { env: { ...args.env, MONLAND_URL: here.server.url }, tag: args.tag }),
+      input: z.object({ command: z.string(), name: z.string().optional(), env: z.record(z.string(), z.string()), tag: z.string() }),
+      run: (args, here) => shell(here, args.command, 0, { env: { ...args.env, MONLAND_URL: here.server.url }, tag: args.tag, name: args.name }),
     }),
     asked({ name: "skills", input: z.object({}), run: () => ({ text: JSON.stringify(skills(os.homedir())), fail: false }) }),
     asked({ name: "skill", input: z.object({ name: z.string() }), run: (args) => skill(os.homedir(), args.name) }),
@@ -223,12 +223,12 @@ export namespace DeviceTools {
   // ms: how long the call waits for it before it moves to the background as
   // a job; its: a run timer's tag, which makes it a job at once, and its own
   // variables
-  async function shell({ id, job: { at, by }, signal, server }: Here, command: string, ms: number, its: { env?: Record<string, string>; tag?: string } = {}): Promise<Out> {
+  async function shell({ id, job: { at, by }, signal, server }: Here, command: string, ms: number, its: { env?: Record<string, string>; tag?: string; name?: string } = {}): Promise<Out> {
     if (at.$ === "main") {
       return { text: "Not a mon's folder: main", fail: true };
     }
     const argv = WIN ? [SHELL, "-NoProfile", "-NonInteractive", "-Command", PWSH + command] : [SHELL, "-c", "exec 2>&1\n" + command];
-    const asked = { id, mon: at.mon, command, cwd: mon_dir(at.mon), device: server.device, ...(its.tag === undefined ? {} : { tag: its.tag }), ...(by === null ? {} : { submon: by.submon, task_index: by.ask }) };
+    const asked = { id, mon: at.mon, command, cwd: mon_dir(at.mon), device: server.device, ...(its.tag === undefined ? {} : { tag: its.tag }), ...(its.name === undefined ? {} : { name: its.name }), ...(by === null ? {} : { submon: by.submon, task_index: by.ask }) };
     const why = Commands.begin(asked, { argv, env: { ...environment(), ...its.env, ...whose(at.mon, by?.submon ?? null) } });
     if (why !== null) {
       return { text: why, fail: true };
@@ -268,7 +268,7 @@ export namespace DeviceTools {
         return how.signal === undefined ? "exit " + how.code : "killed by " + how.signal;
       }
       case "stopped": {
-        return "stopped by " + (how.by === "owner" ? "the user" : "its mon");
+        return stopped_by(how.by);
       }
       case "cut": {
         return "cut off: the computer restarted or something killed it, so it didn't finish and isn't started again";

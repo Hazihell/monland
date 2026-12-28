@@ -446,7 +446,7 @@ export class Submon {
   }
 
   // what its holder logged, read with the server down too
-  logged(): Array<{ ev: { k: string } }> {
+  logged(): ReturnType<typeof Hold.told> {
     return Hold.told(this.dir);
   }
 
@@ -468,6 +468,12 @@ let OLDER: string | null = null;
 export function older(): string {
   OLDER ??= checkout(git(ROOT, "log", "--reverse", "--format=%H", "-S", "export const VERSION = " + VERSION + ";", "--", "protocol/hold.ts", "Wire.ts").split("\n")[0] + "^");
   return OLDER;
+}
+
+let UNLISTED: string | null = null;
+export function last_before_submon_commands(): string {
+  UNLISTED ??= checkout(git(ROOT, "log", "--reverse", "--format=%H", "--diff-filter=A", "--", "core/commands/within.ts").split("\n")[0] + "^");
+  return UNLISTED;
 }
 
 export function last_before_addons(): string {

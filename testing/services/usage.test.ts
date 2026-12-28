@@ -25,7 +25,7 @@ const MB = 2 ** 20;
 
 // cpu and reaped in ticks of 1/100 s; env null: it can't be read; ids: its
 // id in each namespace below the computer's
-type P = { pid: number; parent?: number; start?: number; cpu?: number; reaped?: number; mb?: number; env?: string[] | null; state?: string; ids?: number[] };
+type P = { pid: number; parent?: number; start?: number; cpu?: number; reaped?: number; mb?: number; env?: string[] | null; cmd?: string[]; state?: string; ids?: number[] };
 
 function write(file: string, text: string): void {
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -36,9 +36,10 @@ function write(file: string, text: string): void {
 function computer(proc: string, ticks: number, all: P[]): void {
   fs.rmSync(proc, { recursive: true, force: true });
   write(path.join(proc, "stat"), "cpu  " + ticks / 2 + " 0 0 " + ticks / 2 + " 0 0 0 0 0 0\ncpu0 1 1 1 1\n");
-  for (const { pid, parent = 1, start = pid, cpu = 0, reaped = 0, mb = 0, env = [], state = "S", ids = [] } of all) {
+  for (const { pid, parent = 1, start = pid, cpu = 0, reaped = 0, mb = 0, env = [], cmd = [], state = "S", ids = [] } of all) {
     write(path.join(proc, String(pid), "stat"), [pid, "(a b) c)", state, parent, pid, pid, 0, -1, 0, 0, 0, 0, 0, cpu, 0, reaped, 0, 20, 0, 1, 0, start, 0].join(" "));
     write(path.join(proc, String(pid), "status"), "Name:\tx\nRssAnon:\t" + mb * 1024 + " kB\nNSpid:\t" + [pid, ...ids].join("\t") + "\nRssFile:\t999999 kB\nRssShmem:\t0 kB\n");
+    write(path.join(proc, String(pid), "cmdline"), [...cmd, ""].join("\0"));
     env !== null && write(path.join(proc, String(pid), "environ"), ["HOME=/home/x", ...env, ""].join("\0"));
   }
 }
@@ -218,4 +219,23 @@ test("all who ask at once get one measure, and a computer with no /proc says tha
   expect(await Promise.all([now(), now(), now()])).toEqual([[], [], []]);
   expect(asked).toBe(2);
   expect(await Usage.meter(path.join(proc, "none"), () => [mon(KI, "Ki")]).uses()).toBeNull();
+});
+
+test("the CPU's use is split between the mons, their submons with them, Monland's own programs and the rest, which add up to it", async () => {
+  const proc = folder();
+  const procs = (n: number): P[] => [
+    { pid: 60, cpu: n * 40, cmd: ["/usr/bin/monland", "serve"] },
+    { pid: 61, cpu: n * 10, cmd: ["bun", "/src/ops/cli.ts", "device"] },
+    { pid: 62, parent: 61, cpu: n * 100, mb: 30, env: ["MONLAND_MON=ki"] },
+    { pid: 63, parent: 61, cpu: n * 50, mb: 20, env: ["MONLAND_MON=ki", "MONLAND_SUBMON=0000aaaa"] },
+    { pid: 64, cpu: n * 60, cmd: ["vim", "monland"] },
+    { pid: 65, cpu: n * 25, mb: 10, env: ["MONLAND_MON=ola"] },
+  ];
+  computer(proc, 10000, procs(1));
+  const got = Usage.meter(proc, () => [mon(KI, "Ki"), mon(OLA, "OLA"), submon(LEAD, "lead")]).shares();
+  computer(proc, 11000, procs(2));
+  const shares = await got;
+  const percent = (x = 0) => Math.round(x * 1000) / 10;
+  expect(shares?.mons.map((x) => [x.mon, percent(x.cpu), x.memory / MB])).toEqual([[KI, 15, 50], [OLA, 2.5, 10]]);
+  expect([shares?.cpu, shares?.monland, shares?.others].map(percent)).toEqual([50, 5, 27.5]);
 });

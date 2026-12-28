@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { timer_failed, timer_fired, timer_line, timer_new, timer_ran, timer_say, timer_started, type RunTimer, type Timer } from "../../lib/timer.ts";
+import { timer_every, timer_failed, timer_fired, timer_line, timer_new, timer_ran, timer_say, timer_started, type RunTimer, type Timer } from "../../lib/timer.ts";
 import { device_name, timer_id } from "../ids.ts";
 
 // Wednesday 2026-11-25, 10:00 UTC
@@ -117,4 +117,9 @@ test("a run timer tells its mon once its failures in a row come to its number, a
 test("a run timer's failures are told with the last run's report; a once timer's one run as itself", () => {
   expect(timer_failed({ id: timer_id("t1"), cron: "* * * * *", run: { device: device_name("box"), failed: 3 } }, "exit 1")).toBe("[Timer t1]\nIts command, run on box, failed 3 times in a row. It goes on running; you're told again only once a run succeeds and later ones fail. The last run: exit 1");
   expect(timer_failed({ id: timer_id("t2"), cron: null, run: { device: device_name("box"), failed: 1 } }, "exit 1")).toBe("[Timer t2]\nIts one run, on box, failed. The last run: exit 1");
+});
+
+test("how often a timer comes is said in words where its cron is a plain one, else as its cron", () => {
+  const said = [null, "0 6 * * *", "30 9 * * 1-5", "0 9 * * 1", "0 9 * * sun", "15 * * * *", "*/10 * * * *", "* * * * *", "0 9 1 * *", "0 9,18 * * *"].map((cron) => timer_every({ $: "wake", id: timer_id("t1"), text: "x", at: "2026-11-25T12:30:00.000Z", cron, zone: "UTC" }));
+  expect(said).toEqual(["once", "every day", "every weekday", "every Monday", "every Sunday", "every hour", "every 10 minutes", "every minute", "cron 0 9 1 * *, UTC", "cron 0 9,18 * * *, UTC"]);
 });

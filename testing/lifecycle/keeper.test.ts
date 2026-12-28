@@ -3,6 +3,8 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { get, parse } from "../../lib/json.ts";
+import type { Answer } from "../../protocol/app.ts";
+import type { RunningPage } from "../../protocol/command.ts";
 import { chat, down, due, fake, gate, Monland, procs, ROOT, scheduled, SUB, tag, until, waiting } from "../rig.ts";
 
 afterAll(down);
@@ -67,18 +69,24 @@ for (const signal of ["SIGTERM", "SIGKILL"] as const) {
   }
 }
 
-async function job(k: Monland, t: string): Promise<{ id: string; child: string }> {
+async function job(k: Monland, t: string): Promise<{ child: string }> {
   const child = "sleep 7" + String(Bun.hash.crc32(t) % 1e6);
   await fake.next(t + ": go", { what: "tool", calls: [["shell", { device: "box", command: "setsid " + child + " > /dev/null 2>&1 & " + gate(t), timeout: 1 }]] });
   await k.tell(t + ": go");
-  const { id } = await until("the job", async () => {
+  await until("the job", async () => {
     const { busy, bg } = await k.state();
     return !busy && bg.at(0);
   });
-  return { id, child };
+  return { child };
 }
 
-const stop = async (k: Monland, id: string) => (await k.api("POST", "/api/act?$=stop_job&id=" + crypto.randomUUID() + "&device=box&job=" + id + "&mon=" + k.mon)).json.error;
+async function stop(k: Monland, t: string): Promise<string | undefined> {
+  const { id } = await until("it listed", async () => {
+    const { running } = (await k.api("GET", "/api/running")).json as RunningPage;
+    return running.find((c) => c.command.includes(t));
+  });
+  return ((await k.api("POST", "/api/running/" + encodeURIComponent(id) + "/stop")).json as Answer).error;
+}
 
 const ends = async (k: Monland) => (await chat(k)).map((m) => m.text).filter((x) => x.startsWith("[Job "));
 
@@ -86,13 +94,13 @@ test.concurrent("a job the user stops ends with the child that left its session,
   const k = await Monland.up();
   const box = await k.device("box");
   const t = tag();
-  const { id, child } = await job(k, t);
+  const { child } = await job(k, t);
   await box.kill();
-  await until("the device away", async () => await stop(k, id) === "The device box is offline, so it can't be stopped now.");
+  await until("the device away", async () => await stop(k, t) === "The device box is offline, so it can't be stopped now.");
   expect([waiting(t), procs().some((p) => p.cmd === child)]).toEqual([true, true]);
 
   box.start();
-  await until("the stop taken", async () => await stop(k, id) === undefined);
+  await until("the stop taken", async () => await stop(k, t) === undefined);
   await until("the word of its end", async () => (await ends(k)).length > 0);
   expect([waiting(t), procs().some((p) => p.cmd === child)]).toEqual([false, false]);
   await until("nothing at work", async () => !(await k.state()).busy);
@@ -329,9 +337,9 @@ test.concurrent("a run timer's run the user stops is told to its mon at once, ho
   const t = tag();
   const timer = await scheduled(k, t, gate(t), { failures: 5 });
   await due(k, timer);
-  const { id } = await until("its run", async () => waiting(t) && (await k.state()).bg.at(0));
+  await until("its run", async () => waiting(t) && (await k.state()).bg.at(0));
 
-  expect(await stop(k, id)).toBeUndefined();
+  expect(await stop(k, t)).toBeUndefined();
   const told = await until("its mon told", async () => (await chat(k)).find((m) => m.text.startsWith("[Timer " + timer + "]")));
   expect(told.text).toContain("stopped by the user");
   expect(waiting(t)).toBe(false);
@@ -384,8 +392,8 @@ test.concurrent("no other mon hears of a deleted mon's command that ended while 
   await remove();
   box.proc?.kill("SIGCONT");
 
-  const { id } = await job(k, after);
-  expect(await stop(k, id)).toBeUndefined();
+  await job(k, after);
+  expect(await stop(k, after)).toBeUndefined();
   await until("the later job's end", async () => (await ends(k)).length > 0);
   expect((await ends(k)).filter((x) => x.includes(t + "-done"))).toEqual([]);
 });
