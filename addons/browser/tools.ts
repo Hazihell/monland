@@ -321,6 +321,9 @@ function held(now: Look, before: Look | undefined, { key, text, value }: Filled)
     const alike = seen?.fields.filter((f) => f.frame.id === known?.frame.id && f.label === known.label) ?? [];
     return by_key[k] ?? (alike.length === 1 ? alike[0] : undefined);
   });
+  if (field === undefined && value === "" && text !== "") {
+    return " (what it holds now can't be read)";
+  }
   const [has, given] = [field?.value ?? value ?? text, text].map((value) => value.replace(/\u00A0/g, " ").replace(/\r?\n/g, ""));
   if (has === given) {
     return "";

@@ -298,7 +298,14 @@ export function pages() {
         case "/crowded": return PAGE("Crowded", CROWDED);
         case "/advert": return PAGE("Advert", "<input id=x aria-label=Advert><script>setInterval(()=>x.focus(),500)</script>");
         case "/pays": return PAGE("Pays", "<label>Card<input id=card></label><label>Other<input id=other></label><label>Sends<input onfocus='other.focus()'></label><div id=h></div><iframe src='http://localhost:" + server.port + "/hears'></iframe><script>h.attachShadow({mode:'closed'}).innerHTML='<label>Shut<input maxlength=4></label>'</script>");
-        case "/hears": return PAGE("Hears", "<input id=x aria-label=Hears><script>const heard=[];for(const kind of ['keydown','keypress','keyup','beforeinput','textInput','input','paste'])addEventListener(kind,(event)=>heard.push([kind,event.key??event.data]),true)</script>");
+        case "/editors": return PAGE("Editors", "<p>Write here.</p><div id=d tabindex=0 role=textbox aria-label=Drawn style='position:fixed;left:0;bottom:0;width:100%;height:200px'>Old</div><div id=t contenteditable role=textbox aria-label=Told></div><div id=l contenteditable role=textbox aria-label=Later></div><div tabindex=0 role=textbox aria-label=Fixed></div><label>Stays<input readonly value=kept></label><script>const at=new EditContext({text:'Old'});d.editContext=at;at.ontextupdate=()=>{d.textContent=at.text};t.addEventListener('textInput',(event)=>{event.preventDefault();t.textContent='['+event.data+']'});l.addEventListener('beforeinput',(event)=>{if(event.data!==null){const was=document.execCommand;document.execCommand=()=>false;setTimeout(()=>{document.execCommand=was;l.textContent='<'+event.data+'>'},0)}})</script>");
+        case "/passes": return PAGE("Passes", "<label>Name<input id=n></label><label>Agree<input type=checkbox></label><label>Gives<input onbeforeinput='n.focus()'></label><div role=textbox tabindex=-1 aria-label=Outer onfocus='c.focus()'><input id=c></div><div id=k tabindex=0 role=textbox aria-label=Picky></div><p id=s></p><div id=h></div><script>const at=new EditContext({text:'Old words',selectionStart:0,selectionEnd:3});k.editContext=at;let [from,to,held]=[0,3,'Old words'];at.ontextupdate=(event)=>{if(from!==to&&(event.updateRangeStart!==from||event.updateRangeEnd!==to))return;held=held.slice(0,event.updateRangeStart)+event.text+held.slice(event.updateRangeEnd);s.textContent='drawn: '+held+';';from=to=event.selectionEnd}</script>");
+        case "/wraps": return PAGE("Wraps", "<p>Write here.</p><div role=combobox aria-expanded=true aria-controls=l aria-label=Wraps><input aria-label=First><input></div><ul id=l role=listbox></ul><div role=textbox tabindex=0 aria-label=Around><input aria-label=Within></div><div role=textbox tabindex=-1 aria-label=Several onfocus='a.focus()'><input id=a onbeforeinput='z.focus()'><input id=z></div><div role=textbox tabindex=-1 aria-label=Keeps onfocus='k.focus()'><input id=k readonly value=kept></div>");
+        case "/notice": return PAGE("Notice", "<p>Write here.</p><div id=n><div role=textbox tabindex=-1 aria-label=Guest onfocus='g.focus()'><input id=g></div></div><script>n.addEventListener('focusout',(event)=>n.contains(event.relatedTarget)||n.remove())</script>");
+        case "/shut": return PAGE("Shut", "<style>body{margin:0}</style><div id=h></div><p id=p></p><script>const r=h.attachShadow({mode:'closed'});r.innerHTML='<iframe src=/form width=900 height=300 style=border:0></iframe>';setInterval(()=>p.textContent=': '+r.firstChild.contentDocument.getElementById('name')?.value,50)</script>");
+        case "/frameset": return new Response("<!doctype html><title>Set</title><frameset cols='*'><frame src=/form></frameset>", { headers: { "content-type": "text/html" } });
+        case "/holds": return PAGE("Holds", "<style>body{margin:0}</style><" + url.searchParams.get("a") + " data=/form src=/form type=text/html width=900 height=300></object><p id=p></p><script>setInterval(()=>p.textContent=': '+frames[0].document.getElementById('name')?.value,50)</script>");
+        case "/hears": return PAGE("Hears", "<input id=x aria-label=Hears><script>const heard=[];for(const kind of ['keydown','keypress','keyup','beforeinput','textInput','input','paste'])addEventListener(kind,(event)=>heard.push([kind,event.key??event.data]),true);onmessage=()=>x.focus()</script>");
         case "/chat": return PAGE("Chat", CHAT);
         case "/ear": return PAGE("Ear", "<script>onmessage=()=>fetch('/never',{method:'PUT'})</script>");
         case "/cut": return PAGE("Cut", "<label>Password<input type=password oninput='this.value=this.value.slice(0,6)'></label>");
@@ -561,7 +568,8 @@ export class Browser {
     const answer = (id: string, more: { ok: boolean; value?: string; why?: string }) => this.reply({ $: "answer", id, ...more });
     switch (msg.$) {
       case "result":
-        this.heard.push(JSON.stringify(msg.out));
+        // any two signs turn up in a picture's data by chance
+        this.heard.push(JSON.stringify({ ...msg.out, imgs: undefined }));
         this.calls.get(msg.id)?.(msg.out);
         return;
       case "card":
