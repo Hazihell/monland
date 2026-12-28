@@ -39,7 +39,7 @@ for await (const line of console) {
 const PAGE = `import { useEffect, useRef, useState } from "react";
 class Shadowed extends HTMLElement {
   connectedCallback() {
-    this.attachShadow({ mode: "open" }).innerHTML = "<button>Approve</button>";
+    this.attachShadow({ mode: "open" }).innerHTML = "<input aria-label='Inside'><button>Approve</button>";
   }
 }
 customElements.get("x-shadowed") ?? customElements.define("x-shadowed", Shadowed);
@@ -90,6 +90,13 @@ function Shape({ of, all, approve, call }) {
     case "plus": return <button key={n} data-press="more" ref={(el) => el?.focus()} onClick={() => { setN(n + 1); ok(); }}>More {one}</button>;
     case "field":
     case "field-late": return <div>{one} <input aria-label="Field" onKeyDown={(ev) => ev.key === "Enter" && (of === "field" ? later.current.focus() : setTimeout(() => later.current.focus()))} /><button ref={later} onClick={ok}>Approve</button></div>;
+    case "keys": return <div onKeyDown={(ev) => { ev.key === "ArrowDown" && ev.currentTarget.querySelector("button").focus(); }}>
+      <input aria-label="Field" /> {["One", "Two"].map((x) => <button key={x} data-press="same" onClick={() => approve(x)}>{x}</button>)}
+      <div style={{ display: n === 0 ? "none" : "block" }}><button onClick={() => approve("Shown")}>Shown</button></div>
+      <input type="checkbox" aria-label="Tick" onChange={() => approve("Tick")} />
+      <form onSubmit={(ev) => { ev.preventDefault(); approve("Form"); }}><input aria-label="First digit" onChange={(ev) => ev.target.nextSibling.focus()} /><input aria-label="Last digit" /><button>Send</button></form>
+      <div onClick={() => approve("Shadow")}><x-shadowed /></div>
+    </div>;
     case "bar": return <>{one}{Array.from({ length: 60 }, (_, x) => <p key={x} style={{ height: 40 }}>{x}</p>)}<div style={{ position: "sticky", bottom: 0 }}><button style={{ height: 48, width: "100%" }} onClick={ok}>Approve</button></div></>;
     case "next": return <><button onClick={() => { setN(n + 1); approve(["Slow", "Quick"][n]); }}>Approve</button></>;
     case "object": return <button data-press={one} onClick={() => void call(new String("ok"), { what: one }).catch(() => {})}>Approve {one}</button>;
@@ -244,6 +251,146 @@ test.concurrent.each([["as it goes down", "field"], ["just after, at a second on
   await k.kill();
 });
 
+const KEYS = {
+  field: (page: Page) => page.getByLabel("Field", { exact: true }),
+  button: (page: Page, name: string) => page.getByRole("button", { name, exact: true }),
+  inside: (page: Page, what: string) => page.locator("x-shadowed").locator(what),
+  // the window left and come back to, as Chrome tells it: in one frame
+  back: (page: Page, name: string) => KEYS.button(page, name).evaluate((el) => {
+    el.blur();
+    window.dispatchEvent(new Event("focus"));
+    el.focus();
+  }),
+  // past the frame in which a key's own move of the focus counts as the user's
+  frames: (page: Page) => page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => setTimeout(() => requestAnimationFrame(() => setTimeout(ok)))))),
+};
+
+// the focus moved by a script, as an addon's own code does
+test.concurrent.each<[string, (page: Page) => Promise<void>, (page: Page) => Promise<void>, string]>([
+  ["Enter, after letters in a field", (page) => KEYS.field(page).focus(), async (page) => {
+    await page.keyboard.type("two");
+    await KEYS.button(page, "One").focus();
+    await page.keyboard.press("Enter");
+  }, "One"],
+  ["Space, after letters in a field", (page) => KEYS.field(page).focus(), async (page) => {
+    await page.keyboard.type("two");
+    await KEYS.button(page, "One").focus();
+    await page.keyboard.press("Space");
+  }, "One"],
+  ["Enter on a button that was hidden", (page) => KEYS.field(page).focus(), async (page) => {
+    await page.keyboard.type("two");
+    await page.evaluate(() => window.dispatchEvent(new Event("draw")));
+    await KEYS.button(page, "Shown").focus();
+    await page.keyboard.press("Enter");
+  }, "Shown"],
+  ["Space that goes down before the last letter is up", (page) => KEYS.field(page).focus(), async (page) => {
+    await page.keyboard.down("o");
+    await KEYS.button(page, "One").focus();
+    await page.keyboard.down("Space");
+    await page.keyboard.up("o");
+    await page.evaluate(() => new Promise((ok) => setTimeout(ok)));
+    await page.keyboard.up("Space");
+  }, "One"],
+  ["Enter just after an arrow in a field", (page) => KEYS.field(page).focus(), async (page) => {
+    await page.keyboard.press("ArrowLeft");
+    await KEYS.frames(page);
+    await KEYS.button(page, "One").focus();
+    await page.keyboard.press("Enter");
+  }, "One"],
+  ["Enter as the window comes back", (page) => KEYS.field(page).focus(), async (page) => {
+    await KEYS.button(page, "One").focus();
+    await KEYS.back(page, "One");
+    await page.keyboard.press("Enter");
+  }, "One"],
+  ["Space after a letter on a tick box", (page) => KEYS.field(page).focus(), async (page) => {
+    await page.getByLabel("Tick").focus();
+    await page.keyboard.type("o");
+    await page.keyboard.press("Space");
+  }, "Tick"],
+  ["Enter at the end of a word that went on into another form", (page) => KEYS.field(page).focus(), async (page) => {
+    await page.keyboard.type("tw");
+    await KEYS.frames(page);
+    await page.getByLabel("Last digit").focus();
+    await page.keyboard.type("o");
+    await page.keyboard.press("Enter");
+  }, "Form"],
+  ["Enter on another button of the same name", (page) => KEYS.button(page, "One").focus(), async (page) => {
+    await KEYS.button(page, "Two").focus();
+    await page.keyboard.press("Enter");
+  }, "Two"],
+  ["Enter in one shadow root", (page) => KEYS.inside(page, "input").focus(), async (page) => {
+    await page.keyboard.type("two");
+    await KEYS.inside(page, "button").focus();
+    await page.keyboard.press("Enter");
+  }, "Shadow"],
+  ["Enter on a button that had the focus before", (page) => KEYS.button(page, "One").focus(), async (page) => {
+    await KEYS.button(page, "One").blur();
+    await KEYS.button(page, "One").focus();
+    await page.keyboard.press("Enter");
+  }, "One"],
+])("%s doesn't press where the addon just moved the focus, and does once it has been there", async (_, starts, goes, what) => {
+  const { k, page, approved, refused } = await asks(SCREENS[1][1], "/a/keys");
+  await starts(page);
+  await rests(page);
+  const over = await double_press_lasts(page);
+  await goes(page);
+  await refused();
+  await over();
+  expect(await approved()).toEqual([]);
+  await page.keyboard.press(what === "Tick" ? "Space" : "Enter");
+  await until("it is approved", async () => (await approved()).length > 0);
+  expect(await approved()).toEqual(["Approved " + what]);
+  await k.kill();
+});
+
+test.concurrent.each<[string, (page: Page) => Promise<void>, string]>([
+  ["the addon moves the focus as an arrow goes down", async (page) => {
+    await KEYS.field(page).focus();
+    await page.keyboard.press("ArrowDown");
+  }, "One"],
+  ["the addon moves the focus on as the user types a code", async (page) => {
+    await page.getByLabel("First digit").focus();
+    await page.keyboard.type("12");
+    await page.waitForFunction(() => document.querySelector<HTMLInputElement>("[aria-label='Last digit']")?.value === "2");
+  }, "Form"],
+  ["the user types in a field that just took the focus", async (page) => {
+    await page.getByLabel("Last digit").focus();
+    await page.keyboard.type("2");
+  }, "Form"],
+  ["the window comes back with the focus", async (page) => {
+    await KEYS.field(page).focus();
+    await page.keyboard.press("Tab");
+    await KEYS.back(page, "One");
+  }, "One"],
+  ["Tab goes on within a shadow root", async (page) => {
+    await KEYS.inside(page, "input").focus();
+    await page.keyboard.press("Tab");
+  }, "Shadow"],
+])("Enter at once presses where %s", async (_, goes, what) => {
+  const { k, page, approved } = await asks(SCREENS[1][1], "/a/keys");
+  await rests(page);
+  const over = await double_press_lasts(page);
+  await goes(page);
+  await page.keyboard.press("Enter");
+  await until("it is approved", async () => (await approved()).length === 1);
+  expect(await approved()).toEqual(["Approved " + what]);
+  await over();
+  await k.kill();
+});
+
+test.concurrent("Enter at once presses a button that has the focus as what covered half of it goes", async () => {
+  const { k, page, approved } = await asks(SCREENS[1][1], "/a/goes", "Apples");
+  await page.getByRole("button", { name: "Approve" }).focus();
+  await rests(page);
+  const over = await double_press_lasts(page);
+  await page.evaluate(() => window.dispatchEvent(new Event("draw")));
+  await page.locator("[data-cover]").waitFor({ state: "detached" });
+  await page.keyboard.press("Enter");
+  await until("it is approved", async () => (await approved()).length === 1);
+  await over();
+  await k.kill();
+});
+
 test.concurrent("quick Enters on a button each of them draws anew under the same name all run", async () => {
   const { k, page, approved } = await asks(SCREENS[1][1], "/a/plus", "Stay plums");
   await rests(page);
@@ -258,9 +405,9 @@ test.concurrent("quick Enters on a button each of them draws anew under the same
 
 test.concurrent.each(["a key", "a click"])("a second Enter at once runs where the user went to the next button by %s", async (by) => {
   const { k, page, approved } = await asks(SCREENS[1][1], "", "Stay plums", "Stay figs");
-  await rests(page);
   const buttons = page.getByRole("button", { name: "Approve" });
   await buttons.first().focus();
+  await rests(page);
   const over = await double_press_lasts(page);
   await page.keyboard.press("Enter");
   await (by === "a key" ? page.keyboard.press("Tab") : buttons.last().click());
@@ -424,8 +571,8 @@ test.concurrent.each(SCREENS)("on %s a user who goes on pressing after a refusal
 
 test.concurrent.each(["Enter", "Space"])("%s held down is one press, however long", async (key) => {
   const { k, page, approved } = await asks(SCREENS[1][1], "/a/named", "Apples", "Pears", "Plums");
-  await rests(page);
   await page.getByRole("button", { name: "Approve" }).focus();
+  await rests(page);
   for (let n = 0; n < 15; n++) {
     await page.keyboard.down(key);
     await Bun.sleep(100);
