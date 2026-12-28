@@ -590,7 +590,7 @@ export async function evaluated(frame: Frame, expression: string): Promise<unkno
   }
 }
 
-export async function inside<K extends Exclude<keyof World, "secret" | "is_users" | "lets_by" | "field_of" | "grip" | "tapped_on">>(frame: Frame, name: K, ...args: Parameters<World[K]>): Promise<Awaited<ReturnType<World[K]>>> {
+export async function inside<K extends Exclude<keyof World, "secret" | "is_users" | "lets_by" | "field_of" | "grip" | "tapped_on" | "passed">>(frame: Frame, name: K, ...args: Parameters<World[K]>): Promise<Awaited<ReturnType<World[K]>>> {
   return await evaluated(frame, WORLD + "." + name + "(" + args.map((a) => JSON.stringify(a)).join(",") + ")") as Awaited<ReturnType<World[K]>>;
 }
 

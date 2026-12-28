@@ -34,7 +34,7 @@ type Place = { at: number; not_at: number; r: DOMRect | null; by: Cover[]; under
 
 export type World = {
   scan: () => Scan;
-  where_now: (seen_at: number, x: number, y: number, scroll: Point | null) => (Point & { frame: boolean; on_page: Point }) | null;
+  where_now: (seen_at: number, x: number, y: number, scroll: Point | null) => (Point & { frame: boolean; on_page: Point; tapped: Tapped | undefined }) | null;
   keeps_out: (ms: number) => void;
   lets_by: (el: Element, on: boolean) => void;
   press_missed: () => boolean;
@@ -49,6 +49,7 @@ export type World = {
   grip: (node: Node, in_captcha: boolean) => { drags: boolean; ground: number };
   tapped_on: (node: Node) => Tapped;
   passed_field: () => boolean;
+  passed: (k: number) => Element | undefined;
   aim: (key: string) => boolean;
   origin: () => string;
   typed_in: (by: Who, only: boolean) => Focus | null;
@@ -216,6 +217,7 @@ function injected(put_in: typeof put): World {
   let focused_at = came_at;
   let focused: Element | null = null;
   let passed_field = false;
+  let passed: Element[] = [];
 
   let still_caret: { on: Document; sheet: CSSStyleSheet } | null = null;
 
@@ -350,26 +352,29 @@ function injected(put_in: typeof put): World {
   const is_written_in = (el: Element): boolean => takes_text(el) || (el as HTMLElement).isContentEditable || Boolean((el as { editContext?: EditContext | null }).editContext);
   // a payment frame may get the focus by way of a hair-high field of its page
   const is_tappable = (el: Element): boolean => el.getBoundingClientRect().width > 4 && el.getBoundingClientRect().height > 4;
-  const is_for_words = (el: Element): boolean => (is_written_in(el) && !(el as HTMLInputElement).readOnly) || el.matches("[role=textbox],[role=searchbox]");
+  const is_for_words = (el: Element): boolean => (is_written_in(el) && !(el as HTMLInputElement).readOnly && !el.matches(":disabled")) || el.matches("[role=textbox],[role=searchbox]");
   const is_component = (el: Element): boolean => el.localName.includes("-");
-  const opened = new WeakSet<Element>();
-  const passes = (event: Event): void => {
-    const el = event.currentTarget === window ? active() : event.composedPath()[0] as Element;
-    // the focus in a closed component shows only as its host's
-    const may_hold_field = el !== null && !opened.has(el) && (is_component(el) || !el.matches(TOUCH + ",dialog"));
-    passed_field ||= el !== null && is_tappable(el) && (is_for_words(el) || may_hold_field);
-  };
-  const kind_at = (el: Element | null): Tapped => {
-    if (el === null) {
-      return "other";
+  // only these may have a closed root, which no script can ask for
+  const may_hide_root = (el: Element): boolean => el.shadowRoot === null && (is_component(el) || el.matches("article,aside,blockquote,body,div,footer,h1,h2,h3,h4,h5,h6,header,main,nav,p,section,span"));
+  const passes = (): void => {
+    const el = active();
+    if (el !== null && is_tappable(el)) {
+      passed_field ||= is_for_words(el);
+      passed.push(el);
     }
+  };
+  const kind_alone = (el: Element): Tapped | null => {
     if (is_for_words(el)) {
       return "field";
     }
+    // a page may let a field be written in only once it has the focus
+    return (el as HTMLInputElement).readOnly ? "other" : el.matches(PRESS + ",a,summary,input,textarea,select,[contenteditable=false]") ? "button" : null;
+  };
+  const kind_at = (el: Element | null): Tapped => {
     if (el instanceof HTMLLabelElement && el.control !== null) {
-      return is_component(el.control) ? "other" : is_for_words(el.control) && is_tappable(el.control) ? "field" : "button";
+      return is_component(el.control) ? "other" : is_tappable(el.control) ? kind_alone(el.control) ?? "button" : "button";
     }
-    return el.matches(PRESS + ",a,label,summary,input,textarea,select,[contenteditable=false]") ? "button" : kind_at(up(el));
+    return el === null ? "other" : kind_alone(el) ?? kind_at(up(el));
   };
   const as_told = (el: Element): string => label_of(el) + "\n" + value_of(el);
   const is_users = (el: Element): boolean => typed_by.get(el) === "user" && !["", held.get(el)].includes(value_of(el));
@@ -829,7 +834,8 @@ function injected(put_in: typeof put): World {
       const to = others.every((other) => same_press(first, other)) ? first : null;
       const el = to === null || to.frame ? null : at_point(to);
       due = to === null || el === null ? null : { el, press: press_of(el), to };
-      return to && { ...to, on_page: { x: to.x + scrollX, y: to.y + scrollY } };
+      const kind = el === null || may_hide_root(el) ? "other" : kind_at(el);
+      return to && { ...to, on_page: { x: to.x + scrollX, y: to.y + scrollY }, tapped: kind === "other" ? undefined : kind };
     },
 
     lets_by: (el, on) => {
@@ -906,16 +912,14 @@ function injected(put_in: typeof put): World {
     },
 
     tapped_on: (node) => {
-      passed_field = false;
+      [passed_field, passed] = [false, []];
       addEventListener("focusin", passes, true);
-      for (let root = node.getRootNode(); root instanceof ShadowRoot; root = root.host.getRootNode()) {
-        opened.add(root.host);
-        root.addEventListener("focusin", passes, true);
-      }
       return kind_at(node instanceof Element ? node : node.parentElement);
     },
 
-    passed_field: () => passed_field,
+    passed_field: () => passed_field || passed.some(is_for_words),
+
+    passed: (k) => passed.filter(may_hide_root)[k],
 
     aim: (key) => {
       const el = field_of(key);

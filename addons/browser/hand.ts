@@ -1,5 +1,5 @@
 import type { Card, Input, Size } from "../../protocol/addon.ts";
-import { aimed, drags_at, mouse, pressed_on, ready_for, type Aim, type Gesture } from "./aim.ts";
+import { aimed, drags_at, mouse, passed_field, pressed_on, ready_for, type Aim, type Gesture } from "./aim.ts";
 import { known, press } from "./keys.ts";
 import { Passwords } from "./passwords.ts";
 import { brief, hide, hide_code, keep_typed, masked, URL_MOST } from "./secrets.ts";
@@ -580,11 +580,12 @@ export class Hand {
       const [x, y] = [share(f.rect.x - region.x, region.w), share(f.rect.y - region.y, region.h)];
       return { key: f.key, kind: f.kind, label: f.label, x, y, w: share(f.rect.w, region.w), h: share(f.rect.h, region.h), focused: f.focused, ...(f.fill === null ? {} : { fill: f.fill }) };
     });
+    const takes_text = kind !== "captcha" || spots.length > 0 || this.full;
     const can_save = seen.fields.some((f) => f.kind === "password" && Passwords.safe(f.origin));
     const notes = [
       // a phone's whole screen has none of the card's text
       ...(this.again && !this.told_again && this.screen !== null ? [AGAIN] : []),
-      ...(this.run.lost ? ["What you type now goes nowhere. Choose a field to go on."] : []),
+      ...(this.run.lost && takes_text ? ["What you type now goes nowhere. Choose a field to go on."] : []),
     ];
     const card: Card = {
       key: this.key, title: masked((this.until === "control" ? "You have " : kind === undefined ? "Needs you on " : TITLES[kind]) + site).slice(0, 200), waits: this.until !== "control", folded: false,
@@ -594,7 +595,7 @@ export class Hand {
           { $: "text" as const, text: "The page " + (this.question.alert ? "says: " : "asks: ") + this.question.message },
           { $: "buttons" as const, buttons: this.question.alert ? [{ action: "yes-" + this.question.no, label: "OK", look: "plain" as const }] : [{ action: "yes-" + this.question.no, label: "Yes", look: "plain" as const }, { action: "no-" + this.question.no, label: "No", look: "plain" as const }] },
         ]),
-        { $: "live", width: region.w, height: region.h, takes: ["tap", "drag", "scroll", ...(kind === "captcha" && spots.length === 0 && !this.full ? [] : ["text" as const, "key" as const])], spots, ...(this.run_seen === undefined ? {} : { run: this.run_seen }), ...(notes.length === 0 ? {} : { note: notes.join(" ") }), screen: { place: place.length > PLACE_MOST ? "…" + place.slice(1 - PLACE_MOST) : place, done: "back", ...(this.by_press === undefined ? {} : { press: this.by_press }), ...(this.part === undefined ? {} : { part: this.part }) } },
+        { $: "live", width: region.w, height: region.h, takes: ["tap", "drag", "scroll", ...(takes_text ? ["text" as const, "key" as const] : [])], spots, ...(this.run_seen === undefined ? {} : { run: this.run_seen }), ...(notes.length === 0 ? {} : { note: notes.join(" ") }), screen: { place: place.length > PLACE_MOST ? "…" + place.slice(1 - PLACE_MOST) : place, done: "back", ...(this.by_press === undefined ? {} : { press: this.by_press }), ...(this.part === undefined ? {} : { part: this.part }) } },
         { $: "buttons", buttons: [
           ...(can_save || (this.save && this.screen === null) ? [{ action: "save", label: this.save ? "Password will be saved" : "Save password", look: "plain" as const }] : []),
           ...(this.whole() || this.screen !== null ? [] : [{ action: "full", label: this.full ? "Show only this part" : "Open full page", look: "plain" as const }]),
@@ -873,15 +874,15 @@ export class Hand {
       const into = await inside(frame, "typed_in", "user", true).catch(() => null);
       return into === null ? null : { ...into, key: key_in(frame, into.key), frame };
     }));
-    const into = all.findLast((x) => x?.bare === false) ?? all.findLast((x) => x !== null) ?? null;
-    if (into === null || tab === null) {
+    if (tab === null) {
       return null;
     }
     const last_at = frames_of(tab).find((f) => f === (this.pressed ?? this.user_at)?.frame) ?? top_of(tab);
-    if (into.bare && (last_at === undefined || !(await strays(last_at, into)))) {
-      return null;
-    }
-    if (into.frame === top_of(tab)) {
+    const el = all.findLast((x) => x?.bare === false) ?? null;
+    // a closed component keeps from its page that a frame in it has the focus
+    const page = el?.field === true ? null : all.findLast((x) => x?.bare === true) ?? null;
+    const into = page !== null && last_at !== undefined && await strays(last_at, page) ? page : el;
+    if (into === null || into.frame === top_of(tab)) {
       return into;
     }
     const { x, y } = await placed(into.frame) ?? { x: -Infinity, y: -Infinity };
@@ -894,7 +895,7 @@ export class Hand {
     if (pressed === null || kind === "button" || into === null || into.frame === pressed.frame || !(await strays(pressed.frame, into))) {
       return false;
     }
-    return kind === "field" || await inside(pressed.frame, "passed_field").catch(() => false);
+    return kind === "field" || await passed_field(pressed.frame).catch(() => false);
   }
 
   private user_is_at(into: Focused | null, run: string | null | undefined): void {
@@ -918,7 +919,7 @@ export class Hand {
     if (into !== null && await strays(frame, into)) {
       return false;
     }
-    this.pressed = null;
+    this.pressed = into === null ? this.pressed : null;
     this.user_is_at(into, run);
     return true;
   }
@@ -979,6 +980,13 @@ export class Hand {
 
   private user_knows(into: Focused, to_secret: boolean, n: number, input: Extract<Input, { $: "text" | "key" }>): boolean {
     const { user_at } = this;
+    // whoever goes on typing may not see that another site's frame took the focus
+    if (user_at !== null && other_site(user_at, into) && input.run === this.known_run) {
+      return false;
+    }
+    if (into.bare) {
+      return true;
+    }
     const drawn = this.picture(n);
     if (drawn === undefined) {
       return false;
@@ -989,10 +997,6 @@ export class Hand {
     }
     if (into.key === user_at?.key && into.since === user_at.since) {
       return true;
-    }
-    // whoever goes on typing may not see that another site's frame took the focus
-    if (user_at !== null && other_site(user_at, into) && input.run === this.known_run) {
-      return false;
     }
     if (!leaves_secret && (into.key === input.spot || this.answers(into.since))) {
       return true;
@@ -1018,7 +1022,8 @@ export class Hand {
       this.run.lost = true;
       return;
     }
-    const awaited = await this.pressed?.kind === "field" ? this.pressed?.frame : undefined;
+    const { tab } = this.owner;
+    const hears = into !== null ? [into.frame] : tab !== null && await this.pressed?.kind === "field" ? frames_of(tab) : [];
     this.pressed = into === null ? this.pressed : null;
     // a form that is sent may give the focus to any frame, as a button may
     this.user_is_at(into, into?.sends === true && input.$ === "key" && input.key === "Enter" ? null : input.run);
@@ -1034,7 +1039,7 @@ export class Hand {
     this.draft(field, input);
     let reached = true;
     try {
-      reached = await this.press(into, session, input, into?.frame ?? awaited);
+      reached = await this.press(into, session, input, hears);
     } finally {
       this.pressing = false;
       this.presses++;
@@ -1059,7 +1064,7 @@ export class Hand {
     return into;
   }
 
-  private async press(into: Focused | null, session: string, input: Extract<Input, { $: "text" | "key" }>, hears: Frame | undefined): Promise<boolean> {
+  private async press(into: Focused | null, session: string, input: Extract<Input, { $: "text" | "key" }>, hears: Frame[]): Promise<boolean> {
     const to = into?.frame.session ?? session;
     if (input.$ === "key") {
       if (known(input.key)) {
@@ -1070,9 +1075,9 @@ export class Hand {
     }
     if (Array.from(input.text).length === 1) {
       await press(to, input.text);
-      return hears === undefined || await inside(hears, "heard_key").catch(() => true);
+      return hears.length === 0 || (await Promise.all(hears.map(async (frame) => await inside(frame, "heard_key").catch(() => true)))).includes(true);
     }
-    return into === null ? hears === undefined : await inside(into.frame, "type_in", into.key.slice(key_in(into.frame, "").length), input.text).catch(() => false);
+    return into === null || into.bare ? into !== null || hears.length === 0 : await inside(into.frame, "type_in", into.key.slice(key_in(into.frame, "").length), input.text).catch(() => false);
   }
 
   private draft(field: Placed | undefined, input: Extract<Input, { $: "text" | "key" }>): void {
