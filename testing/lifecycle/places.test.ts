@@ -1,3 +1,4 @@
+import { Database } from "bun:sqlite";
 import { afterAll, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -95,4 +96,27 @@ test.concurrent("Monland starts with two addons on one address, as an update of 
   const { addons } = (await k.api("GET", "/api/addons")).json as { addons: Array<{ id: string; on: boolean }> };
   expect(addons.filter((x) => ["one", "two"].includes(x.id)).map((x) => [x.id, x.on])).toEqual([["one", false], ["two", true]]);
   await until("why in the chat", async () => (await chat(k)).some((m) => m.text.includes("The addon one is off now: one claims the address /m/<mon>/lake, which is two's")));
+});
+
+test.concurrent("a mon that is deleted takes with it what was put for it and for its submons", async () => {
+  const k = await up();
+  const t = tag();
+  const { mon } = z.object({ mon: z.object({ id: z.string() }) }).parse((await k.api("POST", "/api/mons", { name: "Second", about: "Two.", prompt: "You are Second." })).json);
+  k.mon = mon.id;
+  expect(await k.api("POST", "/api/addons/sightings/call", { mon: mon.id, name: "mine", input: { bird: "heron" } })).toMatchObject({ status: 200 });
+  await fake.next(t + ": count", { what: "tool", calls: [["sightings__own", { bird: "gull" }]] });
+  const [s] = await k.submons({ task: t + ": count", name: "counter" });
+  await s.status("done");
+  const whose = () => {
+    const db = new Database(path.join(k.dir, "monland.db"), { readonly: true });
+    try {
+      return z.array(z.object({ whose: z.string() })).parse(db.query("select whose from puts").all()).map((x) => x.whose).sort();
+    } finally {
+      db.close();
+    }
+  };
+  expect(whose()).toEqual([mon.id, s.id].sort());
+  expect(await k.api("POST", "/api/mons/" + mon.id + "/archive", {})).toMatchObject({ status: 200 });
+  await until("it deleted", async () => (await k.api("DELETE", "/api/mons/" + mon.id)).status === 200);
+  expect(whose()).toEqual([]);
 });

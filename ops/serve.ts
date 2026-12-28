@@ -79,7 +79,7 @@ export async function serve(port: number): Promise<void> {
     owed   : Timers.owed,
     ran    : Timers.ran,
     spent  : meter.spent,
-    drops  : [Pins.drop, Todo.drop, Addons.drop],
+    drops  : [Pins.drop, Todo.drop, (mon) => [mon, ...Submon.list(mon).map((s) => s.id)].forEach(Addons.drop)],
   });
   turned_off.forEach(tools.hub.note);
   Submons.boot(tools, async (w) => {
