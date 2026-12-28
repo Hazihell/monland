@@ -4,7 +4,7 @@ import { useMonland } from "./monland.ts";
 
 // counted from the frame that shows a change, which a slow phone draws long after
 // it: until then a press is meant for what was there before
-const DOUBLE_CLICK = 600;
+export const DOUBLE_CLICK = 600;
 
 // whether place has been seen as this one for longer than a double click takes,
 // whose second half is meant for what was there before
@@ -63,7 +63,7 @@ function look(el: HTMLElement): Stand {
   return { left, right, top };
 }
 
-const same = (a: Stand | null, b: Stand) => a !== null && Math.max(Math.abs(a.left - b.left), Math.abs(a.right - b.right), Math.abs(a.top - b.top)) < 4;
+export const same = (a: Stand | null, b: Stand) => a !== null && Math.max(Math.abs(a.left - b.left), Math.abs(a.right - b.right), Math.abs(a.top - b.top)) < 4;
 
 // awake: whether a card's buttons have stood still on the screen, whatever
 // moves them, and nothing lay over them. still: the same as a press comes,
@@ -143,10 +143,14 @@ function doubles(p: Press, ev: Pressing): boolean {
   return p.on !== pressed_on(ev.target) && ev.timeStamp - p.at < DOUBLE_CLICK && (p.place === null || place === null || Math.hypot(p.place.x - place.x, p.place.y - place.y) <= DOUBLE_PLACE);
 }
 
+export function uncovered(ev: Pick<Event, "timeStamp">): boolean {
+  return ev.timeStamp - uncovered_at >= DOUBLE_CLICK;
+}
+
 // for what answers or sends something: false also for a press meant for what
 // has just gone from over the app
 export function counts(ev: Pressing): boolean {
-  return ev.timeStamp - uncovered_at >= DOUBLE_CLICK && !presses.some((p) => doubles(p, ev));
+  return uncovered(ev) && !presses.some((p) => doubles(p, ev));
 }
 
 // for what only opens something, which the user may close and open again at once,

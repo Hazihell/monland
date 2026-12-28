@@ -88,11 +88,11 @@ export function Questions({ waiting }: { waiting: Waiting[] }): ReactNode {
   return waiting.map((w) => (w.$ === "ask" ? <Question key={w.ask.id} ask={w.ask} since={w.since} /> : null));
 }
 
-export function Asked({ mon, waiting }: { mon: string; waiting: Waiting[] }): ReactNode {
+export function Asked({ mon, waiting, handled = () => false }: { mon: string; waiting: Waiting[]; handled?: (w: Waiting) => boolean }): ReactNode {
   return (
     <>
       <Questions waiting={waiting} />
-      {waiting.map((w) => (w.$ === "put" ? <Entry key={JSON.stringify(w)} mon={mon} w={w} /> : w.$ !== "card" ? null : (
+      {waiting.map((w) => (w.$ === "put" ? <Entry key={JSON.stringify(w)} mon={mon} w={w} handled={handled(w)} /> : w.$ !== "card" ? null : (
         <Card key={w.addon + "/" + w.key} size="sm" role="group" aria-label={w.title}>
           <CardHeader>
             <CardTitle className="text-base text-pretty wrap-anywhere">{w.title}</CardTitle>

@@ -313,7 +313,7 @@ export type Api = {
   "/api/tree"            : TreeMeta | (TreeCard | null)[];
   "/api/imported"        : Done;
   "/api/addons"          : AddonsPage;
-  "/api/addons/:id/call" : { text: string };
+  "/api/addons/:id/call" : { text: string; waits?: true };
   "/api/addons/:id/note" : { note: string };
   "/api/previews/:id"    : PreviewPage;
   "/api/previews/:id/call": { text: string };

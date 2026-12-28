@@ -91,7 +91,7 @@ test("an address another addon that is on has is refused, at an install, an upda
 test("a call for the user's press runs only from the user's browser that marks the press, and what it says goes to the mon as the user's words", async () => {
   await addon("install", { url: sightings() });
   await run("sightings__log", { bird: "heron" });
-  const no = "Only the user's own press runs keep: call it at once as they press, with nothing awaited before.";
+  const no = "Only the user's own press runs keep: call it at once as they press a button, a link or a field, with nothing awaited before.";
   expect(await ask("sightings", "keep", { key: "1" })).toEqual([400, no]);
   expect(await ask("sightings", "keep", { key: "1", pressed: true })).toEqual([400, no]);
   expect((await ask("sightings", "keep", { key: "1" }, { pressed: true }, {}))[0]).toBe(403);
@@ -175,7 +175,9 @@ test("a put is refused, with why, when it can't be shown: for a submon that isn'
   expect(await put({ submon: LED, waits: [wait] })).toMatchObject({ ok: false, why: "What waits on the user is a mon's, not a submon's." });
   expect(await put({ waits: [{ ...wait, done: "keep" }] })).toMatchObject({ ok: false, why: "Its addon.json has no app call keep." });
   expect(await put({ waits: [{ ...wait, path: "/1" }] })).toMatchObject({ ok: false, why: "A wait has a path, but the addon has no page." });
-  expect(await put({ state: "x".repeat(256 * 1024) })).toMatchObject({ ok: false, why: "A state is 256 KB at most." });
+  for (const much of ["x".repeat(256 * 1024), "€".repeat(100 * 1024)]) {
+    expect(await put({ state: much })).toMatchObject({ ok: false, why: "A state is 256 KB at most." });
+  }
   expect(await put({ waits: [wait], text: "Words", state: 1 })).toMatchObject({ ok: true });
   expect(await put({ state: null })).toMatchObject({ ok: true });
   expect([text(mon_id("m")), waits().map((w) => w.key), Addons.puts(mon_id("m"))]).toEqual(["From the addon raw:\nWords\n\n", ["a"], []]);
@@ -224,8 +226,9 @@ test("the guide's example of putting runs as it is, beside its examples of an ap
   expect((await run("birds__log", { name: "heron" })).text).toContain("[heron](/m/m/birds/1)");
   const [wait] = waits().filter((w) => w.addon === "birds");
   expect(wait).toMatchObject({ text: "Keep the heron?", to: "/m/m/birds/1", done: "keep" });
+  expect(await ask("birds", "keep", { key: "77" }, { pressed: true })).toEqual([400, "No bird 77 waits to be kept."]);
   expect(await ask("birds", "keep", { key: wait.key }, { pressed: true })).toEqual([200, "Kept."]);
-  expect([SAID.at(-1), waits().filter((w) => w.addon === "birds")]).toEqual(["I kept bird 1.", []]);
+  expect([SAID.at(-1), waits().filter((w) => w.addon === "birds")]).toEqual(["I kept the heron.", []]);
   expect(text(mon_id("m"))).toContain("From the addon birds:\nBirds logged: heron\n\n");
   expect((await run("birds__log", { name: "owl" })).text).toContain("/birds/2)");
   Addons.mons([]);

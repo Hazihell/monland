@@ -17,9 +17,10 @@ import { Back, needs_of } from "./Back.tsx";
 import { Blank } from "./Blank.tsx";
 import { DropdownMenuItem, DropdownMenuSeparator, Item, Separator, Spinner } from "./kit/kit.ts";
 import { Blocks, PROSE } from "./Markdown.tsx";
-import { useMonland } from "./monland.ts";
+import { note, useMonland } from "./monland.ts";
 import { useHold } from "./Pages.tsx";
 import { Heading } from "./Panel.tsx";
+import { owned, press_runs, press_taken } from "./press.ts";
 import { ref_add } from "./refs.ts";
 import { Words } from "./Waiting.tsx";
 
@@ -61,40 +62,13 @@ function popping(module: Record<string, unknown>, addon: AddonId): Record<string
 
 const BOXES = new Map<AddonId, HTMLElement>();
 
-const OWNS = new WeakMap<Element, AddonId>();
-let pressed_in: AddonId | null = null;
-let pressing: { on: AddonId | null } | null = null;
-
-// The browser marks the events of its user, and this hears each before any
-// piece's code, being here before it.
-window.addEventListener("click", (ev) => {
-  if (!ev.isTrusted) {
-    return;
-  }
-  let at = ev.target instanceof Element ? ev.target : null;
-  while (at !== null && !OWNS.has(at)) {
-    at = at.parentElement;
-  }
-  // a press on a label clicks what it is for too, maybe another addon's
-  const on = at === null ? null : OWNS.get(at) ?? null;
-  pressed_in = pressing === null || pressing.on === on ? on : null;
-  pressing ??= { on };
-  setTimeout(() => {
-    [pressed_in, pressing] = [null, null];
-  });
-}, true);
-
-function press_taken(addon: AddonId): boolean {
-  const own = pressed_in === addon;
-  pressed_in = own ? null : pressed_in;
-  return own;
-}
-
 function box_of(addon: AddonId): HTMLElement {
   const box = BOXES.get(addon) ?? document.body.appendChild(document.createElement("div"));
-  box.dataset.addon = addon;
-  OWNS.set(box, addon);
-  BOXES.set(addon, box);
+  if (!BOXES.has(addon)) {
+    box.dataset.addon = addon;
+    owned(box, addon);
+    BOXES.set(addon, box);
+  }
   return box;
 }
 
@@ -145,6 +119,8 @@ function is_id(kind: keyof typeof IDS, x: unknown): boolean {
 
 const EXPORT = { menu: "Menu", page: "Page", head: "Head", panel: "Panel", submon: "Submon", card: "Card", settings: "Settings" } as const;
 
+const EARLY = "What you pressed had only just come there or changed, so nothing was done. Press it again.";
+
 function Markdown({ text, line = false }: { text: string; line?: boolean }): ReactNode {
   return line ? <Words text={text} /> : <div className={PROSE}><Blocks x={Md.md_parse(text)} /></div>;
 }
@@ -159,6 +135,7 @@ export function Drawn({ piece, place, mon, path = "", submon, className, wait = 
   const at = piece.src.replace(/\/piece\/.*/, "");
   const { addon } = piece;
   const page = base_of(piece, mon);
+  const presses = piece.press.join(" ");
   const base = place === "settings" ? "/settings/addon/" + addon : page;
   const led = submon?.id;
   const router = useRouter();
@@ -171,14 +148,20 @@ export function Drawn({ piece, place, mon, path = "", submon, className, wait = 
     ref_add(mon, { to: page + checked(to), text: label }, answer);
     void router.navigate({ to: "/m/$mon", params: { mon }, search: needs_of });
   }, call: async (what, input = {}) => {
-    const by_user = press_taken(addon);
+    const press = press_taken(addon);
+    const answered = press === null || !presses.split(" ").includes(what) ? () => {} : press_runs(press, JSON.stringify([what, input]));
+    if (answered === null) {
+      note(EARLY);
+      throw new Error(EARLY);
+    }
     const [, , kind, id] = at.split("/");
-    const got = await api(kind === "previews" ? "/api/previews/:id/call" : "/api/addons/:id/call", { id, init: posting({ mon, name: what, input, submon: led, pressed: by_user }) });
+    const got = await api(kind === "previews" ? "/api/previews/:id/call" : "/api/addons/:id/call", { id, init: posting({ mon, name: what, input, submon: led, pressed: press !== null }) });
+    answered();
     if (!got.ok) {
       throw new Error(failure(got));
     }
     return got.data.text;
-  } }), [at, base, page, addon, mon, name, led, router]);
+  } }), [at, base, page, addon, presses, mon, name, led, router]);
   if (loaded === undefined) {
     return wait;
   }
@@ -209,11 +192,14 @@ function Apart({ addon, className, wait, onCrash, children }: { addon: AddonId; 
     if (box.current === null) {
       return;
     }
-    OWNS.set(box.current, addon);
+    const disown = owned(box.current, addon);
     const made = createRoot(box.current, { onUncaughtError: (err) => crash.current(err) });
     root.current = made;
     // React can't end a root while it draws another
-    return () => queueMicrotask(() => made.unmount());
+    return () => {
+      disown();
+      queueMicrotask(() => made.unmount());
+    };
   }, [addon]);
   useLayoutEffect(() => root.current?.render(<Suspense fallback={wait}>{children}</Suspense>), [wait, children]);
   return <div ref={box} data-addon={addon} className={className} />;
@@ -305,9 +291,13 @@ export function AddonPage({ mon }: { mon: string }): ReactNode {
   const { pathname, searchStr, hash } = useLocation();
   const at = page_at(usePieces("page"), mon, pathname);
   const told = useMonland((s) => s.greeted);
+  const known = useMonland((s) => s.team.some((m) => m.id === mon));
   const held = useMonland((s) => s.mon === mon && s.loaded);
   useHold(mon);
   const loading = <Spinner className="mx-auto mt-10 text-muted-foreground" />;
+  if (told && !known) {
+    return <Bare to="/" title="Not found"><Blank>There is no such mon here.</Blank></Bare>;
+  }
   if (at === null) {
     const [, , , first, id] = pathname.split("/");
     return <Bare to={"/m/" + mon} title={told ? "Addon" : ""}>{told ? <Absent place="page" its={(x) => (first === "addon" ? x.id === id : x.app?.address === first)} none={first === "addon" && id !== undefined ? "There is no addon " + id + " here." : "There is no such page here."} /> : null}</Bare>;

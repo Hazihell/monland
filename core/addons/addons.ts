@@ -140,7 +140,7 @@ function piece_of(p: Program): { piece: Piece; js: string } | null {
     return null;
   }
   const made = Pieces.of(program);
-  return typeof made !== "object" ? null : { piece: { addon: id, name: program.manifest.name, places: program.manifest.app.places, address: program.manifest.app.address ?? null, src: "/api/addons/" + id + "/piece/" + made.hash + ".js" }, js: made.js };
+  return typeof made !== "object" ? null : { piece: { addon: id, name: program.manifest.name, places: program.manifest.app.places, address: program.manifest.app.address ?? null, press: program.manifest.app.calls.filter((c) => c.press).map((c) => c.name), src: "/api/addons/" + id + "/piece/" + made.hash + ".js" }, js: made.js };
 }
 
 function module_of(p: Program, at: string): Response {
@@ -153,10 +153,12 @@ function module_of(p: Program, at: string): Response {
 
 async function piece_call(tools: Tools, p: Program, asked: PieceCall, stop: AbortSignal, shown = (text: string) => text): Promise<Response> {
   const out = await piece_ran(tools, p, asked, stop);
-  return out.fail ? Response.json({ error: shown(out.text) }, { status: 400 }) : Response.json({ text: shown(out.text) } satisfies Api["/api/addons/:id/call"], { headers: { "cache-control": "no-store" } });
+  const waits = asked.stamp !== undefined && waits_still(p, asked, asked.stamp);
+  return out.fail ? Response.json({ error: shown(out.text) }, { status: 400 }) : Response.json({ text: shown(out.text), ...(waits ? { waits } : {}) } satisfies Api["/api/addons/:id/call"], { headers: { "cache-control": "no-store" } });
 }
 
-async function piece_ran(tools: Tools, p: Program, { mon, name, input, submon, pressed, stamp }: PieceCall, stop: AbortSignal): Promise<Out> {
+async function piece_ran(tools: Tools, p: Program, asked: PieceCall, stop: AbortSignal): Promise<Out> {
+  const { mon, name, input, submon, pressed, stamp } = asked;
   const { id, program, state } = p.addon;
   if (!state.on || typeof program === "string") {
     return failed("The addon " + id + " is " + (state.on ? "broken." : "off."));
@@ -170,9 +172,9 @@ async function piece_ran(tools: Tools, p: Program, { mon, name, input, submon, p
     return failed(z.prettifyError(given.error));
   }
   if (call.press && !pressed) {
-    return failed("Only the user's own press runs " + name + ": call it at once as they press, with nothing awaited before.");
+    return failed("Only the user's own press runs " + name + ": call it at once as they press a button, a link or a field, with nothing awaited before.");
   }
-  if (stamp !== undefined && !Puts.of(mon).some(([addon, { waits }]) => addon === id && waits.some((w) => w.key === input.key && w.done === name && Puts.stamp(w) === stamp))) {
+  if (stamp !== undefined && !waits_still(p, asked, stamp)) {
     return failed("This changed as you pressed Done, so nothing was done: read it again.");
   }
   const seat = tools.mons.get(mon);
@@ -184,6 +186,10 @@ async function piece_ran(tools: Tools, p: Program, { mon, name, input, submon, p
   }
   const out = await Programs.call(p, { ...call, timeout: PIECE_CALL_S }, given.data, { mon, ...(submon === undefined ? {} : { submon }), folders: folders_of(mon, seat.mem), until: Date.now() + PIECE_CALL_S * 1e3 }, AbortSignal.any([stop, p.life.signal]));
   return out === null ? failed("The addon " + id + " was updated during this call.") : call.press ? await passed_on(mon, out) : out;
+}
+
+function waits_still(p: Program, { mon, name, input }: PieceCall, stamp: string): boolean {
+  return Puts.of(mon).some(([addon, { waits }]) => addon === p.addon.id && waits.some((w) => w.key === input.key && w.done === name && Puts.stamp(w) === stamp));
 }
 
 async function passed_on(mon: MonId, out: CalledOut): Promise<Out> {
@@ -761,7 +767,7 @@ function put(p: Program, msg: Extract<Said, { $: "put" }>): string | null {
   if (waits.some((w) => w.path !== undefined) && app?.places.includes("page") !== true) {
     return "A wait has a path, but the addon has no page.";
   }
-  if (state !== undefined && JSON.stringify(state).length > STATE_MOST) {
+  if (state !== undefined && Buffer.byteLength(JSON.stringify(state)) > STATE_MOST) {
     return "A state is " + STATE_MOST / 2 ** 10 + " KB at most.";
   }
   Puts.put(p.addon.id, msg);

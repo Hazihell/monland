@@ -97,7 +97,7 @@ const MANIFEST = z.strictObject({
   .refine((m) => unique(called(m).map((x) => x.name)), "two of its tools, commands and app calls have one name");
 export type Manifest = z.infer<typeof MANIFEST>;
 
-export type Piece = { addon: AddonId; name: string; places: Place[]; address: string | null; src: string };
+export type Piece = { addon: AddonId; name: string; places: Place[]; address: string | null; press: string[]; src: string };
 
 const FRACTION = z.number().min(0).max(1);
 const PLACE = { x: FRACTION, y: FRACTION };

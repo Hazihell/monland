@@ -30,11 +30,14 @@ function change({ id, mon, submon }: Call, now: Sighting[]): void {
   send({ $: "put", id, mon, submon, state: now, waits: submon === undefined ? waits : undefined, text: "Birds seen: " + now.map((s) => s.id + " " + s.bird + (s.kept ? ", kept" : "")).join("; ") });
 }
 
-function called(call: Call): { text: string; say?: string } {
+function called(call: Call): { text: string; say?: string; fail?: true } {
   const was = ALL.get(call.submon ?? call.mon) ?? [];
   switch (call.tool) {
     case "keep": {
-      const bird = was.find((s) => String(s.id) === call.input.key)?.bird ?? "";
+      const bird = was.find((s) => String(s.id) === call.input.key)?.bird;
+      if (bird === undefined) {
+        return { text: "There is no sighting " + String(call.input.key) + ".", fail: true };
+      }
       change(call, was.map((s) => (s.bird === bird ? { ...s, kept: true } : s)));
       return { text: "kept", say: "I kept the " + bird + "." };
     }

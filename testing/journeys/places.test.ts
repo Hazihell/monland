@@ -1,7 +1,10 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
+import * as fs from "node:fs";
+import * as path from "node:path";
 import { chromium, type Browser, type BrowserContextOptions, type Page } from "playwright-core";
 import { placed, sightings } from "../addons.ts";
-import { chat, down, fake, Monland, tag, until } from "../rig.ts";
+import { rests } from "../press.ts";
+import { chat, down, fake, Monland, ROOT, tag, until } from "../rig.ts";
 
 let browser: Browser;
 
@@ -102,8 +105,15 @@ test.concurrent.each(SCREENS)("on %s an addon is reached from the chat, counted 
   await title("owl");
   await page.goto(k.url + "/m/" + k.mon + "/sightings?new=12e45&id=12345678901234567890&n=007");
   await page.getByText("Seen by Monland, ?new=12e45&id=12345678901234567890&n=007").waitFor();
+  for (const written of ["?all", "?at=/3,4", "?t=10:30", "?a=1&a=2", "?q=a+b", "?s=%221%22"]) {
+    await page.goto(k.url + "/m/" + k.mon + "/sightings" + written);
+    await page.getByText("Seen by Monland, " + written, { exact: true }).waitFor();
+    expect(page.url()).toBe(k.url + "/m/" + k.mon + "/sightings" + written);
+  }
   await page.goto(k.url + "/m/" + k.mon + "/nowhere/2");
   await page.getByText("There is no such page here.").waitFor();
+  await page.goto(k.url + "/m/zzzzzzzz/sightings");
+  await page.getByText("There is no such mon here.").waitFor();
   await k.kill();
 });
 
@@ -162,7 +172,9 @@ test.concurrent.each(SCREENS)("on %s what an addon puts for the user stands in W
     await page.mouse.click(x + 5, y + 5);
     await Bun.sleep(40);
   }
-  await heron.waitFor({ state: "detached" });
+  await until("it crossed out", async () => (await done.getAttribute("aria-pressed")) === "true");
+  const struck = (name: string) => page.getByRole("group", { name }).getByText(name).evaluate((el) => getComputedStyle(el.closest("p") ?? el).textDecorationLine);
+  expect([await struck("Keep the heron?"), await done.isEnabled(), await heron.getByRole("button", { name: "Which heron?" }).isEnabled(), await struck("Keep the owl?")]).toEqual(["line-through", false, false, "none"]);
   const kept = async () => (await chat(k)).filter((m) => m.kind === "user" && m.text === "I kept the heron.").length;
   await until("the user's words", async () => await kept() > 0);
   await Bun.sleep(300);
@@ -184,9 +196,26 @@ test.concurrent.each(SCREENS)("on %s what an addon puts for the user stands in W
 
   await eagle.getByRole("link", { name: "Open" }).click();
   await page.waitForURL("**/m/" + k.mon + "/sightings/2");
+  await page.goBack();
+  await eagle.waitFor();
+  expect(await heron.count()).toBe(0);
   await k.api("POST", "/api/addons/sightings", { do: "off" });
-  await page.goto(k.url + "/waiting");
   await page.getByText("Nothing waits on you").waitFor();
+  await k.kill();
+});
+
+test.concurrent("a wait its addon leaves as it was after Done can be pressed again", async () => {
+  const k = await Monland.up();
+  const main = fs.readFileSync(path.join(ROOT, "testing/sightings/main.ts"), "utf8").replace("change(call, was.map((s) => (s.bird === bird ? { ...s, kept: true } : s)));", "");
+  expect(await k.api("POST", "/api/addons", { url: sightings("sightings", () => {}, { "main.ts": main }) })).toMatchObject({ status: 200 });
+  await call(k, "mine", { bird: "heron" });
+  const page = await open(k, "/waiting", SCREENS[0][1]);
+  const done = page.getByRole("group", { name: "Keep the heron?" }).getByRole("button", { name: "Done" });
+  for (const n of [1, 2]) {
+    await until("Done awake", () => done.isEnabled());
+    await done.click();
+    await until("the user's words", async () => (await chat(k)).filter((m) => m.kind === "user" && m.text === "I kept the heron.").length === n);
+  }
   await k.kill();
 });
 
@@ -199,6 +228,8 @@ test.concurrent.each(SCREENS)("on %s a call for the user's press is refused to a
   await keep.evaluate((el) => (el as HTMLElement).click());
   await refused.waitFor();
   await page.reload();
+  await page.getByRole("button", { name: "Keep it later" }).waitFor();
+  await rests(page);
   await page.getByRole("button", { name: "Keep it later" }).click();
   await refused.waitFor();
   await page.reload();
@@ -216,6 +247,8 @@ test.concurrent.each(SCREENS)("on %s a call for the user's press is refused to a
   expect(await card.getByText("New").isVisible()).toBe(true);
 
   await page.goto(k.url + "/m/" + k.mon + "/sightings/1");
+  await page.getByRole("button", { name: "Keep it twice" }).waitFor();
+  await rests(page);
   await page.getByRole("button", { name: "Keep it twice" }).click();
   await page.getByText("heron, kept").waitFor();
   await refused.waitFor();
@@ -290,6 +323,7 @@ test.concurrent.each(SCREENS)("on %s an addon whose process ended shows what it 
   await page.reload();
   await page.getByText("heron, new").waitFor();
   await until("it is started again", up_now);
+  await rests(page);
   await page.getByRole("button", { name: "Keep it", exact: true }).click();
   await page.getByText("heron, kept").waitFor();
 
