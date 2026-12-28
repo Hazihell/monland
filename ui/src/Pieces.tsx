@@ -120,6 +120,7 @@ function is_id(kind: keyof typeof IDS, x: unknown): boolean {
 const EXPORT = { menu: "Menu", page: "Page", head: "Head", panel: "Panel", submon: "Submon", card: "Card", settings: "Settings" } as const;
 
 const EARLY = "What you pressed had only just come there or changed, so nothing was done. Press it again.";
+const AWAY = "You were writing somewhere else, so nothing was done. Click or tap the question first, or press Tab.";
 
 function Markdown({ text, line = false }: { text: string; line?: boolean }): ReactNode {
   return line ? <Words text={text} /> : <div className={PROSE}><Blocks x={Md.md_parse(text)} /></div>;
@@ -151,8 +152,9 @@ export function Drawn({ piece, place, mon, path = "", submon, className, wait = 
     const called = String(what);
     const press = press_taken(addon);
     if (press !== null && presses.split(" ").includes(called) && !meant(press, JSON.stringify([called, input]))) {
-      note(EARLY, press.high);
-      throw new Error(EARLY);
+      const why = press.away ? AWAY : EARLY;
+      note(why, press.high);
+      throw new Error(why);
     }
     const [, , kind, id] = at.split("/");
     const got = await api(kind === "previews" ? "/api/previews/:id/call" : "/api/addons/:id/call", { id, init: posting({ mon, name: called, input, submon: led, pressed: press !== null }) });

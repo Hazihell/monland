@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { chromium, type Browser, type BrowserContextOptions, type Locator, type Page } from "playwright-core";
 import { example } from "../addons.ts";
 import { double_press_lasts, held_moment_goes_on, rests } from "../press.ts";
-import { chat, down, Monland, until } from "../rig.ts";
+import { chat, down, fake, Monland, tag, until } from "../rig.ts";
 
 let browser: Browser;
 
@@ -17,6 +17,7 @@ afterAll(async () => {
 
 const SCREENS: Array<[string, BrowserContextOptions]> = [["a phone", { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }], ["a wide screen", { viewport: { width: 1440, height: 900 } }]];
 const EARLY = "What you pressed had only just come there or changed, so nothing was done. Press it again.";
+const AWAY = "You were writing somewhere else, so nothing was done. Click or tap the question first, or press Tab.";
 
 const MAIN = `
 const send = (m) => process.stdout.write(JSON.stringify(m) + "\\n");
@@ -37,6 +38,7 @@ for await (const line of console) {
 }`;
 
 const PAGE = `import { useEffect, useRef, useState } from "react";
+import { Dialog } from "@base-ui/react/dialog";
 class Shadowed extends HTMLElement {
   connectedCallback() {
     this.attachShadow({ mode: "open" }).innerHTML = "<input aria-label='Inside'><button>Approve</button>";
@@ -104,15 +106,23 @@ function Shape({ of, all, approve, call }) {
 }
 export function Panel({ monland }) {
   const [n, setN] = useState(0);
+  const [asks, setAsks] = useState(false);
   useEffect(() => {
     const goes = () => setN((n) => n + 1);
+    const opens = () => setAsks(true);
     window.addEventListener("draw", goes);
-    return () => window.removeEventListener("draw", goes);
+    window.addEventListener("dialog", opens);
+    return () => {
+      window.removeEventListener("draw", goes);
+      window.removeEventListener("dialog", opens);
+    };
   }, []);
   const agree = (ev) => { ev.preventDefault(); void monland.call("ok", { what: ev.target[0].value }).catch(() => {}); };
   return <>
-    <button onMouseDown={(ev) => ev.preventDefault()}>Bold</button>
-    {n % 2 === 0 ? <form onSubmit={agree}><input aria-label="Note" autoFocus={n > 0} /><button>Agree</button></form> : null}
+    <p>Pay 5000 euros?</p>
+    <Dialog.Root open={asks}><Dialog.Portal><Dialog.Popup className="fixed top-60 left-60 z-50 bg-background p-4"><button onClick={() => void monland.call("ok", { what: "the dialog" }).catch(() => {})}>The only button</button></Dialog.Popup></Dialog.Portal></Dialog.Root>
+    {n % 2 === 0 ? <form onSubmit={agree}><input aria-label="Note" autoFocus={n > 0} /><button accessKey="y">Agree</button></form> : null}
+    <button accessKey="b" onMouseDown={(ev) => ev.preventDefault()}>Bold</button>
     <form onSubmit={agree}><input aria-label="Code" onChange={(ev) => ev.target.nextSibling.focus()} /><input aria-label="Rest of it" /><button>Send it</button></form>
   </>;
 }
@@ -128,7 +138,7 @@ export function Page({ monland, state, path }) {
   return <>{list}<p>Drawn</p></>;
 }`;
 
-type Asks = { k: Monland; page: Page; ask: (...left: string[]) => Promise<void>; press: (n?: number) => Promise<void>; approved: () => Promise<string[]>; refused: () => Promise<void> };
+type Asks = { k: Monland; page: Page; ask: (...left: string[]) => Promise<void>; press: (n?: number) => Promise<void>; approved: () => Promise<string[]>; refused: (why?: string) => Promise<void> };
 
 async function asks(as: BrowserContextOptions, path: string, ...left: string[]): Promise<Asks> {
   const k = await Monland.up();
@@ -151,7 +161,7 @@ async function asks(as: BrowserContextOptions, path: string, ...left: string[]):
     await (as.hasTouch === true ? page.touchscreen.tap(x, y) : page.mouse.click(x, y));
   };
   const approved = async () => (await chat(k)).flatMap((m) => (m.kind === "user" ? [m.text] : []));
-  return { k, page, ask, press, approved, refused: () => page.getByText(EARLY).waitFor() };
+  return { k, page, ask, press, approved, refused: (why = EARLY) => page.getByText(why).waitFor() };
 }
 
 test.concurrent.each(SCREENS.flatMap(([on, as]) => [["a list", ""], ["a list whose buttons stay as its lines change", "/by-place"]].map(([what, path]) => [on, what, path, as] as const)))("on %s, of %s, two quick presses on one spot approve the first alone, and the user reads why; a press after that approves the next", async (_, __, path, as) => {
@@ -430,12 +440,14 @@ test.concurrent.each([["the field", 0], ["the button", 0], ["the field", 900], [
   const { k, page, approved, refused } = await asks(SCREENS[1][1], "", "Apples");
   await page.goto(k.url + "/m/" + k.mon);
   await page.getByLabel("Note").waitFor();
-  await page.locator("textarea").click();
+  await page.locator("textarea").focus();
   await rests(page);
   const over = await double_press_lasts(page);
   await page.keyboard.type("one");
   await page.keyboard.press("Enter");
   await KEYS.frames(page);
+  // as on a phone once a message is sent
+  await page.locator("textarea").blur();
   await (to === "the field" ? page.getByLabel("Note") : KEYS.button(page, "Agree")).focus();
   for (const letter of "goon") {
     await held_moment_goes_on(page, 250);
@@ -443,7 +455,7 @@ test.concurrent.each([["the field", 0], ["the button", 0], ["the field", 900], [
   }
   await held_moment_goes_on(page, ms);
   await page.keyboard.press("Enter");
-  await refused();
+  await refused(AWAY);
   await over();
   expect(await approved()).toEqual(["one"]);
   await k.kill();
@@ -461,6 +473,7 @@ test.concurrent.each<[string, string, (page: Page) => Promise<void>, (page: Page
     await draw(page);
   }],
   ["to which the window comes back", "Note", async () => {}, (page) => KEYS.back(page.getByLabel("Note"))],
+  ["in which a script pressed Tab", "Note", async () => {}, (page) => page.getByLabel("Note").dispatchEvent("keydown", { key: "Tab" })],
   ["of an addon with a button they pressed from the chat", "Note", (page) => KEYS.button(page, "Bold").click(), async () => {}],
 ])("Enter from a user who writes the next chat message doesn't answer a question %s", async (_, to, before, after) => {
   const { k, page, approved, refused } = await asks(SCREENS[1][1], "", "Apples");
@@ -478,9 +491,138 @@ test.concurrent.each<[string, string, (page: Page) => Promise<void>, (page: Page
   await after(page);
   await held_moment_goes_on(page, 900);
   await page.keyboard.press("Enter");
-  await refused();
+  await refused(AWAY);
   await over();
   expect(await approved()).toEqual(["one"]);
+  await k.kill();
+});
+
+// as Chrome tells what a phone's keyboard, an input method and dictation write
+const WRITES: Record<string, (page: Page, text: string) => Promise<void>> = {
+  "a phone's keyboard": async (page, text) => {
+    const chrome = await page.context().newCDPSession(page);
+    for (const letter of text) {
+      await chrome.send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Unidentified", windowsVirtualKeyCode: 229 });
+      await chrome.send("Input.insertText", { text: letter });
+      await chrome.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Unidentified", windowsVirtualKeyCode: 229 });
+    }
+  },
+  "an input method, its words picked with Tab and Enter": async (page, text) => {
+    const chrome = await page.context().newCDPSession(page);
+    await chrome.send("Input.imeSetComposition", { text, selectionStart: text.length, selectionEnd: text.length });
+    await chrome.send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Tab", windowsVirtualKeyCode: 229 });
+    await chrome.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Tab", windowsVirtualKeyCode: 9 });
+    await chrome.send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Enter", windowsVirtualKeyCode: 229 });
+    await chrome.send("Input.insertText", { text });
+    await chrome.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", windowsVirtualKeyCode: 13 });
+  },
+  "dictation, its line break too": async (page, text) => {
+    await page.keyboard.insertText(text);
+    await page.keyboard.insertText("\n");
+  },
+  "keys, a finger sliding over the question": async (page, text) => {
+    const chrome = await page.context().newCDPSession(page);
+    const { x, y } = await page.getByText("Pay 5000 euros?").boundingBox() ?? { x: 0, y: 0 };
+    await page.keyboard.type(text);
+    await chrome.send("Input.synthesizeScrollGesture", { x: x + 20, y: y + 5, yDistance: -80, gestureSourceType: "touch" });
+  },
+  "keys, with a press on a button by the chat's field": async (page, text) => {
+    await page.keyboard.type(text);
+    await page.getByRole("button", { name: "Attach files" }).click();
+  },
+};
+
+test.concurrent.each(Object.entries(WRITES))("Enter from a user who writes the next chat message by %s doesn't answer a question that took the focus", async (_, write) => {
+  const { k, page, approved, refused } = await asks(SCREENS[1][1], "", "Apples");
+  await page.goto(k.url + "/m/" + k.mon);
+  await page.getByLabel("Note").waitFor();
+  await page.locator("textarea").click();
+  await rests(page);
+  const over = await double_press_lasts(page);
+  await page.keyboard.type("one");
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await until("it is sent", async () => (await approved()).length === 1);
+  await page.getByLabel("Note").focus();
+  await held_moment_goes_on(page, 900);
+  await write(page, "goon");
+  await held_moment_goes_on(page, 900);
+  await page.keyboard.press("Enter");
+  await refused(AWAY);
+  await over();
+  expect(await approved()).toEqual(["one"]);
+  await k.kill();
+});
+
+// some screen readers click with no pointer and no key, as an access key does
+async function read_click(page: Page, key: string): Promise<void> {
+  const chrome = await page.context().newCDPSession(page);
+  await chrome.send("Input.dispatchKeyEvent", { type: "char", modifiers: 1, text: key, unmodifiedText: key });
+}
+
+test.concurrent.each<[string, string, (page: Page) => Promise<void>, "Enter" | null, string]>([
+  ["a click on an empty part of its addon, which then moves the focus", "Note", async (page) => {
+    await page.getByText("Pay 5000 euros?").click();
+    await KEYS.button(page, "Agree").focus();
+  }, "Enter", "two"],
+  ["a click in its addon that leaves the focus where it is", "Note", (page) => KEYS.button(page, "Bold").click(), "Enter", "two"],
+  ["Tab and back", "Note", async (page) => {
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Shift+Tab");
+  }, "Enter", "two"],
+  ["a screen reader's click on it", "Note", (page) => read_click(page, "y"), null, "two"],
+  ["a screen reader's click in its addon", "Note", async (page) => {
+    await read_click(page, "b");
+    await page.getByLabel("Note").focus();
+  }, "Enter", "two"],
+  ["Tab to it from a field of Monland's own", "Note", async (page) => {
+    await page.getByRole("link", { name: "Example", exact: true }).evaluate((el) => { el.tabIndex = -1; });
+    await page.getByPlaceholder("Add an item").click();
+    await page.keyboard.press("Tab");
+  }, "Enter", "two"],
+  ["Tab in a dialog, on its only button", "dialog", (page) => page.keyboard.press("Tab"), "Enter", "the dialog"],
+])("a question that took the focus from the chat is answered after %s", async (_, to, goes, key, what) => {
+  const { k, page, approved } = await asks(SCREENS[1][1], "", "Apples");
+  await page.goto(k.url + "/m/" + k.mon);
+  await page.getByLabel("Note").waitFor();
+  await page.locator("textarea").click();
+  if (to === "dialog") {
+    await page.evaluate(() => window.dispatchEvent(new Event("dialog")));
+    await page.waitForFunction(() => document.activeElement?.textContent === "The only button");
+  } else {
+    await page.getByLabel(to).focus();
+    await page.keyboard.type("two");
+  }
+  await rests(page);
+  await goes(page);
+  await rests(page);
+  key === null || await page.keyboard.press(key);
+  await until("it is approved", async () => (await approved()).length > 0);
+  expect(await approved()).toEqual(["Approved " + what]);
+  await k.kill();
+});
+
+test.concurrent.each<[string, (page: Page, link: Locator) => Promise<void>]>([
+  ["a click", (_, link) => link.click()],
+  ["Enter", async (page, link) => {
+    await page.locator("textarea").click();
+    for (let n = 0; n < 40 && !await link.evaluate((el) => el === document.activeElement); n++) {
+      await page.keyboard.press("Shift+Tab");
+    }
+    await page.keyboard.press("Enter");
+  }],
+])("Enter answers a page that takes the focus as the user opens it by %s on a link in the chat", async (_, opens) => {
+  const { k, page, approved } = await asks(SCREENS[1][1], "", "Apples");
+  await page.goto(k.url + "/m/" + k.mon);
+  const t = tag();
+  await fake.next(t, { what: "reply", text: "[Question](/m/" + k.mon + "/asks/a/focus)" });
+  await page.locator("textarea").fill(t);
+  await page.keyboard.press("Enter");
+  await opens(page, page.getByRole("link", { name: "Question", exact: true }));
+  await page.waitForFunction(() => document.activeElement?.textContent === "Approve");
+  await rests(page);
+  await page.keyboard.press("Enter");
+  await until("it is approved", async () => (await approved()).length > 1);
+  expect(await approved()).toEqual([t, "Approved Apples"]);
   await k.kill();
 });
 
@@ -513,10 +655,9 @@ test.concurrent("Enter at once answers a question that took the focus from the c
   await page.keyboard.press("Enter");
   await page.getByLabel("Note").focus();
   await page.getByLabel("Note").click();
-  await page.keyboard.type("two");
   await page.keyboard.press("Enter");
   await until("both are there", async () => (await approved()).length === 2);
-  expect(await approved()).toEqual(["one", "Approved two"]);
+  expect(await approved()).toEqual(["one", "Approved "]);
   await over();
   await k.kill();
 });

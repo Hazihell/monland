@@ -9,7 +9,7 @@ type Stood = { at: DOMRect; covered: boolean[]; what: string | null; from: numbe
 
 type Control = { spot: string; stood: Stood[]; pressed: { at: number; call: string | null } | null };
 
-type Press = { on: AddonId | null; early: boolean; high: boolean; before: Control["pressed"]; control: Control };
+type Press = { on: AddonId | null; early: boolean; away: boolean; high: boolean; before: Control["pressed"]; control: Control };
 
 const BOXES = new Map<EventTarget, AddonId>();
 let controls = new Map<Element, Control>();
@@ -135,8 +135,6 @@ window.addEventListener("pointerdown", (ev) => {
   if (ev.isTrusted && el instanceof Element) {
     downs = [...downs.filter(({ at }) => ev.timeStamp - at < DOUBLE_CLICK), { el, spot: spot_of(el), on: place_of(el), x: ev.clientX, y: ev.clientY, at: ev.timeStamp, pointer: ev.pointerId }];
     sends((to) => to === el);
-    whose = whose_is(el);
-    focus.since = focus.on !== null && ev.composedPath().includes(focus.on) ? -Infinity : focus.since;
   }
 }, true);
 // a finger that scrolls the page presses nothing
@@ -156,7 +154,7 @@ function there(el: Element, spot: string, x: number, y: number): boolean {
 
 // Enter held down clicks again and again, and only the first is a press
 let repeats = false;
-// empty at the click of a screen reader, which moves the focus as it clicks
+// empty at a click with no key and no pointer, as some screen readers make
 const held = new Map<string, ReturnType<typeof setTimeout> | undefined>();
 // where the focus may go by the user's last key or press, until the next frame
 let goes: ((to: Element) => boolean) | null = null;
@@ -164,7 +162,8 @@ let goes: ((to: Element) => boolean) | null = null;
 let focus: { on: Element | null; since: number } = { on: null, since: -Infinity };
 const TEXT = ":read-write";
 let typed = -Infinity;
-// the addon the user is at, null for a field of Monland's own
+// where the user was writing, or last clicked: an addon, null for a field of
+// Monland's own, undefined for the rest of it
 let whose: AddonId | null | undefined;
 
 function whose_is(el: Element | null): typeof whose {
@@ -184,21 +183,18 @@ window.addEventListener("keydown", (ev) => {
     clearTimeout(held.get(ev.key));
     held.set(ev.key, undefined);
   }
-  const here = ev.composedPath()[0] === focus.on ? whose_is(focus.on) : whose;
-  whose = here === null ? null : whose;
-  const taken = whose !== undefined && whose !== here;
-  sends(presses || (letter && taken) ? null : (to) => !writes || ev.key === "Tab" || (whose_is(to) === here && (!letter || to.matches(TEXT))));
+  const tabs = ev.isTrusted && ev.key === "Tab" && !ev.isComposing;
+  whose = tabs ? undefined : whose;
+  sends(presses ? null : (to) => !writes || tabs || (whose_is(to) === whose_is(focus.on) && (!letter || to.matches(TEXT))));
   // who types on didn't see the focus go. After a pause or an Enter, what they
-  // type in a field is meant for it, unless they wrote elsewhere before it took
-  // the focus: then the next Enter or Space is not, however late
+  // type in a field is meant for it
   if (letter && focus.since > -Infinity) {
-    focus.since = taken ? Infinity : writes && ev.timeStamp - typed >= DOUBLE_CLICK ? -Infinity : ev.timeStamp;
-  } else if (presses && focus.since === Infinity) {
-    focus.since = ev.timeStamp;
+    focus.since = writes && ev.timeStamp - typed >= DOUBLE_CLICK ? -Infinity : ev.timeStamp;
   }
   typed = letter ? ev.timeStamp : presses ? -Infinity : typed;
-  whose = focus.since === -Infinity || (presses && ev.timeStamp - focus.since >= DOUBLE_CLICK) ? here : whose;
 }, true);
+// dictation and some keyboards send a form with no key
+window.addEventListener("beforeinput", () => held.has("Enter") || held.set("Enter", setTimeout(() => held.delete("Enter"))), true);
 window.addEventListener("keyup", ({ key }) => held.has(key) && held.set(key, setTimeout(() => held.delete(key))), true);
 window.addEventListener("focus", focused, true);
 // back in the window, the focus that had been there counts as before
@@ -216,8 +212,9 @@ function focused(ev: Event): void {
     const anew = was !== undefined && was.spot === spot_of(on) && last_of(was).what === (on.getAttribute("data-press") ?? "");
     const by_user = goes?.(on) === true;
     const at = whose_is(on);
-    focus = { on, since: by_user ? -Infinity : anew || (focus.since === Infinity && typeof at === "string") ? focus.since : ev.timeStamp };
-    whose = by_user || at === null || at === undefined ? at : whose;
+    const from = ev instanceof FocusEvent && ev.relatedTarget instanceof Element && ev.relatedTarget.matches(TEXT) ? whose_is(ev.relatedTarget) : at;
+    focus = { on, since: by_user ? -Infinity : anew ? focus.since : ev.timeStamp };
+    whose = at === null ? null : by_user || from === at ? whose : from;
   }
 }
 
@@ -227,6 +224,9 @@ let label: HTMLLabelElement | null = null;
 // The browser marks the events of its user, and this hears each before any
 // piece's code, being here before it.
 window.addEventListener("click", (ev) => {
+  if (ev.isTrusted && (ev.detail > 0 || held.size === 0)) {
+    went(ev);
+  }
   // a press on a label clicks what it is for too
   if (!ev.isTrusted || (repeats && ev.detail === 0) || (label !== null && label.control === ev.composedPath()[0])) {
     return;
@@ -235,6 +235,14 @@ window.addEventListener("click", (ev) => {
   label = ev.composedPath().find((x) => x instanceof HTMLLabelElement) ?? null;
   setTimeout(() => ([press, label] = [null, null]));
 }, true);
+
+function went(ev: MouseEvent): void {
+  const [on] = ev.composedPath();
+  const at = on instanceof Element ? whose_is(on) : undefined;
+  // a button of Monland's may leave the focus where it is, as those by the chat's field do
+  whose = at === undefined && whose_is(document.activeElement) !== undefined ? whose : at;
+  focus.since = focus.on !== null && ev.composedPath().includes(focus.on) ? -Infinity : focus.since;
+}
 
 function pressed(ev: MouseEvent): Press | null {
   const path = ev.composedPath();
@@ -252,7 +260,7 @@ function pressed(ev: MouseEvent): Press | null {
   const { at } = last_of(control);
   const before = control.pressed !== null && ev.timeStamp - control.pressed.at < DOUBLE_CLICK ? control.pressed : null;
   control.pressed = { at: ev.timeStamp, call: before?.call ?? null };
-  return { on: BOXES.get(box) ?? null, early: !steady(ev, el, control), high: at.top + at.bottom < innerHeight, before, control };
+  return { on: BOXES.get(box) ?? null, early: !steady(ev, el, control), away: whose !== undefined && whose !== whose_is(el), high: at.top + at.bottom < innerHeight, before, control };
 }
 
 export function press_taken(addon: AddonId): Press | null {
@@ -261,8 +269,8 @@ export function press_taken(addon: AddonId): Press | null {
   return own;
 }
 
-export function meant({ early, before, control }: Press, call: string): boolean {
-  if (early || (before !== null && before.call !== call)) {
+export function meant({ early, away, before, control }: Press, call: string): boolean {
+  if (early || away || (before !== null && before.call !== call)) {
     // a refused press starts no new wait
     control.pressed = before ?? control.pressed;
     return false;
