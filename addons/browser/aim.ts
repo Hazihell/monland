@@ -121,16 +121,10 @@ export async function drags_at({ frame: { id, session }, base, at }: Aim, in_cap
     || (await send(session, "Runtime.callFunctionOn", { objectId: around.result.objectId, functionDeclaration: REACT_HEARS_PRESS, returnByValue: true })).result.value === true;
 }
 
-export function pressed_on({ frame: { id, session }, base, at, at_on_page }: Aim): { node_found: Promise<unknown>; kind: Promise<Tapped> } {
-  const node_found = (at_on_page === undefined ? node_at(session, into(base, at)) : node_on(session, at_on_page)).catch(() => null);
-  const kind = node_found.then(async (node): Promise<Tapped> => {
-    if (node === null) {
-      return "field";
-    }
-    const { object: { objectId } } = await in_our_world(session, id, node.backendNodeId);
-    return (await send(session, "Runtime.callFunctionOn", { objectId, functionDeclaration: "function () { return " + WORLD + ".tapped_on(this); }", returnByValue: true })).result.value as Tapped;
-  }).catch(() => "field" as const);
-  return { node_found, kind };
+export async function pressed_on({ frame: { id, session }, base, at, at_on_page }: Aim): Promise<Tapped> {
+  const node = at_on_page === undefined ? node_at(session, into(base, at)) : node_on(session, at_on_page);
+  const { object: { objectId } } = await in_our_world(session, id, node.then((hit) => hit?.backendNodeId));
+  return (await send(session, "Runtime.callFunctionOn", { objectId, functionDeclaration: "function () { return " + WORLD + ".tapped_on(this); }", returnByValue: true })).result.value as Tapped;
 }
 
 // null for a box that is turned, skewed, mirrored or stretched. Chrome gives its width and
@@ -189,8 +183,8 @@ export async function ready_for(tab: Tab, aim: Aim, to: Gesture): Promise<() => 
   };
 }
 
-async function in_our_world(session: string, frameId: string | null, backendNodeId: number): Promise<{ object: { objectId: string } }> {
-  const { executionContextId } = await send(session, "Page.createIsolatedWorld", { frameId, worldName: WORLD });
+async function in_our_world(session: string, frameId: string | null, node: number | Promise<number | undefined>): Promise<{ object: { objectId: string } }> {
+  const [{ executionContextId }, backendNodeId] = await Promise.all([send(session, "Page.createIsolatedWorld", { frameId, worldName: WORLD }), node]);
   return await send(session, "DOM.resolveNode", { backendNodeId, executionContextId });
 }
 

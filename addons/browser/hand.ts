@@ -202,7 +202,7 @@ export class Hand {
   private missed = false;
   private user_at: Focused | null = null;
   // a page may move the focus on before anyone can ask where the press put it
-  private pressed: { frame: Frame; node_found: Promise<unknown>; kind: Promise<Tapped> } | null = null;
+  private pressed: { frame: Frame; kind: Promise<Tapped> } | null = null;
   private known_run: string | null | undefined;
   private known_at = 0;
   private readonly field_by_run = new Map<string, string>();
@@ -584,7 +584,7 @@ export class Hand {
     const notes = [
       // a phone's whole screen has none of the card's text
       ...(this.again && !this.told_again && this.screen !== null ? [AGAIN] : []),
-      ...(this.run.lost && spots.length > 0 ? ["What you type now goes nowhere. Choose a field to go on."] : []),
+      ...(this.run.lost ? ["What you type now goes nowhere. Choose a field to go on."] : []),
     ];
     const card: Card = {
       key: this.key, title: masked((this.until === "control" ? "You have " : kind === undefined ? "Needs you on " : TITLES[kind]) + site).slice(0, 200), waits: this.until !== "control", folded: false,
@@ -786,7 +786,7 @@ export class Hand {
     await this.typing_ends();
     this.leave_run();
     const from = (await this.field_in_focus())?.key;
-    await this.pressed?.node_found;
+    await this.pressed?.kind;
     const since = Date.now();
     void mouse(aim, "mouseMoved", at, { button: "none" }).catch(() => {});
     const down = mouse(aim, "mousePressed", at, { buttons: 1 });
@@ -831,7 +831,7 @@ export class Hand {
     const aim = await this.finds(tab, at, to, seen);
     if (aim !== null) {
       if (to !== "scroll") {
-        this.pressed = { frame: aim.frame, ...pressed_on(aim) };
+        this.pressed = { frame: aim.frame, kind: pressed_on(aim).catch(() => "field") };
       }
       this.frames_back = await ready_for(tab, aim, to);
     }
@@ -873,8 +873,15 @@ export class Hand {
       const into = await inside(frame, "typed_in", "user", true).catch(() => null);
       return into === null ? null : { ...into, key: key_in(frame, into.key), frame };
     }));
-    const into = all.findLast((x) => x !== null) ?? null;
-    if (into === null || tab === null || into.frame === top_of(tab)) {
+    const into = all.findLast((x) => x?.bare === false) ?? all.findLast((x) => x !== null) ?? null;
+    if (into === null || tab === null) {
+      return null;
+    }
+    const last_at = frames_of(tab).find((f) => f === (this.pressed ?? this.user_at)?.frame) ?? top_of(tab);
+    if (into.bare && (last_at === undefined || !(await strays(last_at, into)))) {
+      return null;
+    }
+    if (into.frame === top_of(tab)) {
       return into;
     }
     const { x, y } = await placed(into.frame) ?? { x: -Infinity, y: -Infinity };
@@ -887,7 +894,7 @@ export class Hand {
     if (pressed === null || kind === "button" || into === null || into.frame === pressed.frame || !(await strays(pressed.frame, into))) {
       return false;
     }
-    return kind === "field" || await inside(pressed.frame, "passed_field").catch(() => true);
+    return kind === "field" || await inside(pressed.frame, "passed_field").catch(() => false);
   }
 
   private user_is_at(into: Focused | null, run: string | null | undefined): void {

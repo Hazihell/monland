@@ -22,7 +22,7 @@ type Scan = {
   marked: Rect | null; moved_at: number; asks: string[]; reloaded: boolean;
 };
 
-export type Focus = { key: string; origin: string; since: number; asks_since: number; rect: Rect; room: number; field: boolean; inert: boolean; sends: boolean };
+export type Focus = { key: string; origin: string; since: number; asks_since: number; rect: Rect; room: number; field: boolean; inert: boolean; bare: boolean; sends: boolean };
 
 export type Tapped = "field" | "button" | "other";
 
@@ -297,14 +297,7 @@ function injected(put_in: typeof put): World {
   const keys_down = (): number => performance.eventCounts.get("keydown") ?? 0;
   watch_focus(came_at);
   addEventListener("mousemove", ({ isTrusted }) => (hovered ||= isTrusted), true);
-  addEventListener("focusin", () => {
-    watch_focus();
-    const el = active();
-    const { width = 0, height = 0 } = el?.getBoundingClientRect() ?? {};
-    // a payment frame may get the focus by way of a hair-high field of its page,
-    // and a closed component's focus shows only as its host's
-    passed_field ||= el !== null && width > 4 && height > 4 && (is_written_in(el) || !el.matches(TOUCH + ",dialog"));
-  }, true);
+  addEventListener("focusin", () => watch_focus(), true);
   // Chrome gives a key to whatever has the focus by then, another site's frame too
   const keeps_key = (event: KeyboardEvent): void => {
     if (!event.isTrusted) {
@@ -336,7 +329,6 @@ function injected(put_in: typeof put): World {
         const { clientX: x, clientY: y } = event as MouseEvent;
         refused = Date.now() < out_until || due !== null && Math.hypot(x - due.to.x, y - due.to.y) < 1 && presses_other(due, event.composedPath()[0] as Element, { x, y });
         due = null;
-        passed_field = false;
       }
       if (refused && (kind !== "click" || (event as MouseEvent).detail > 0)) {
         event.preventDefault();
@@ -356,17 +348,28 @@ function injected(put_in: typeof put): World {
   }, true);
   const takes_text = (el: Element): boolean => el.matches(FIELD) && !(el instanceof HTMLSelectElement) && !NOT_TYPED.includes(kind_of(el));
   const is_written_in = (el: Element): boolean => takes_text(el) || (el as HTMLElement).isContentEditable || Boolean((el as { editContext?: EditContext | null }).editContext);
-  const tapped_on = (el: Element | null): Tapped => {
+  // a payment frame may get the focus by way of a hair-high field of its page
+  const is_tappable = (el: Element): boolean => el.getBoundingClientRect().width > 4 && el.getBoundingClientRect().height > 4;
+  const is_for_words = (el: Element): boolean => (is_written_in(el) && !(el as HTMLInputElement).readOnly) || el.matches("[role=textbox],[role=searchbox]");
+  const is_component = (el: Element): boolean => el.localName.includes("-");
+  const opened = new WeakSet<Element>();
+  const passes = (event: Event): void => {
+    const el = event.currentTarget === window ? active() : event.composedPath()[0] as Element;
+    // the focus in a closed component shows only as its host's
+    const may_hold_field = el !== null && !opened.has(el) && (is_component(el) || !el.matches(TOUCH + ",dialog"));
+    passed_field ||= el !== null && is_tappable(el) && (is_for_words(el) || may_hold_field);
+  };
+  const kind_at = (el: Element | null): Tapped => {
     if (el === null) {
       return "other";
     }
-    if (is_written_in(el)) {
+    if (is_for_words(el)) {
       return "field";
     }
     if (el instanceof HTMLLabelElement && el.control !== null) {
-      return tapped_on(el.control);
+      return is_component(el.control) ? "other" : is_for_words(el.control) && is_tappable(el.control) ? "field" : "button";
     }
-    return el.matches(PRESS + ",a,label,summary,input,select") ? "button" : tapped_on(up(el));
+    return el.matches(PRESS + ",a,label,summary,input,textarea,select,[contenteditable=false]") ? "button" : kind_at(up(el));
   };
   const as_told = (el: Element): string => label_of(el) + "\n" + value_of(el);
   const is_users = (el: Element): boolean => typed_by.get(el) === "user" && !["", held.get(el)].includes(value_of(el));
@@ -902,7 +905,15 @@ function injected(put_in: typeof put): World {
       return { drags, ground: things.length };
     },
 
-    tapped_on: (node) => tapped_on(node instanceof Element ? node : node.parentElement),
+    tapped_on: (node) => {
+      passed_field = false;
+      addEventListener("focusin", passes, true);
+      for (let root = node.getRootNode(); root instanceof ShadowRoot; root = root.host.getRootNode()) {
+        opened.add(root.host);
+        root.addEventListener("focusin", passes, true);
+      }
+      return kind_at(node instanceof Element ? node : node.parentElement);
+    },
 
     passed_field: () => passed_field,
 
@@ -934,18 +945,19 @@ function injected(put_in: typeof put): World {
       keeps_keys();
       types(by);
       watch_focus();
-      const el = active();
-      const here = document.hasFocus() && el?.matches("iframe,frame,object,embed") !== true;
-      keys_for = !only ? "any" : here ? { el } : "none";
+      const focus = active();
+      const here = document.hasFocus() && focus?.matches("iframe,frame,object,embed") !== true;
+      keys_for = !only ? "any" : here ? { el: focus } : "none";
       strayed = keys_for === "none";
-      if (!here || el === null) {
+      const el = focus ?? document.documentElement;
+      if (!here) {
         return null;
       }
       const field = el.matches(FIELD);
       // the caret is at the place of a closed component when a field in it has the focus
       const caret = (el.getRootNode() as Document).getSelection();
       const inert = !is_written_in(el) && caret?.anchorNode?.childNodes[caret.anchorOffset] !== el;
-      return { key: key_of(el), origin: self.origin, since: focused_at, asks_since: asks_since(el), rect: rect(el.getBoundingClientRect()), room: el instanceof HTMLInputElement ? el.maxLength - el.value.length : -1, field, inert, sends: el instanceof HTMLInputElement && el.form !== null };
+      return { key: key_of(el), origin: self.origin, since: focused_at, asks_since: asks_since(el), rect: rect(el.getBoundingClientRect()), room: el instanceof HTMLInputElement ? el.maxLength - el.value.length : -1, field, inert, bare: focus === null, sends: el instanceof HTMLInputElement && el.form !== null };
     },
 
     type_in: (key, text) => {
