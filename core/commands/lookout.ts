@@ -35,6 +35,7 @@ const LONGEST_WAIT = 1000;
 
 const LOOK = 5000;
 const ENDING = 30e3;
+const KILLED = 500;
 
 const MONLANDS = /^monland-((serve|device|tailscale)\.service$|(hold|cmd)-)/;
 // (a unit named after a container is Podman's check of its health)
@@ -228,8 +229,15 @@ type Said = { ok: boolean; out: string; bytes: string; err: string };
 async function said(cmd: string[], ms = LOOK, input?: string): Promise<Said> {
   try {
     const proc = Bun.spawn(cmd, { env: { ...environment(), LC_ALL: "C" }, stdin: input === undefined ? "ignore" : Buffer.from(input, "latin1"), stdout: "pipe", stderr: "pipe", timeout: ms, windowsHide: true });
-    const [out, err, code] = await Promise.all([new Response(proc.stdout).arrayBuffer(), new Response(proc.stderr).text(), proc.exited]);
-    const why = proc.signalCode !== null ? "It hasn't ended after " + ms / 1000 + " s." : cmd[0] + " failed (" + code + ").";
+    const late = "It hasn't ended after " + ms / 1000 + " s.";
+    // (a sudo that hangs is root's, so it can't be killed)
+    const got = await Promise.race([Promise.all([new Response(proc.stdout).arrayBuffer(), new Response(proc.stderr).text(), proc.exited]), Bun.sleep(ms + KILLED)]);
+    if (got === undefined) {
+      proc.unref();
+      return { ok: false, out: "", bytes: "", err: late };
+    }
+    const [out, err, code] = got;
+    const why = proc.signalCode !== null ? late : cmd[0] + " failed (" + code + ").";
     return { ok: code === 0, out: Buffer.from(out).toString("utf8"), bytes: Buffer.from(out).toString("latin1"), err: err.trim() || why };
   } catch {
     return { ok: false, out: "", bytes: "", err: cmd[0] + " isn't here." };
