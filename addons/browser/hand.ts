@@ -991,7 +991,8 @@ export class Hand {
       this.run.lost = true;
       return;
     }
-    this.user_is_at(into, input.run);
+    // a form that is sent may give the focus to any frame, as a button may
+    this.user_is_at(into, into?.sends === true && input.$ === "key" && input.key === "Enter" ? null : input.run);
     const letters = input.$ === "text" ? Array.from(input.text) : [];
     if (letters.length > 1 && field?.may_move_on === true) {
       for (const text of letters) {

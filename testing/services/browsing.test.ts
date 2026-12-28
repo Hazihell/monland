@@ -3023,6 +3023,15 @@ test.concurrent("what a mon types reaches the field that a box gives the focus t
   expect((await b.call("read")).text).not.toContain("Okapi");
 });
 
+test.concurrent("what a mon types reaches the field that a box in a notice gives the focus to, though the notice goes once the focus leaves it", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  await b.call("open", { url: site.at + "/notice" });
+  const { text, fail } = await b.call("type", { fields: { Guest: "Zebra" } });
+  expect([fail, text.split("\n")[0]]).toEqual([false, 'Filled in the textbox "Guest".']);
+  expect((await b.call("read")).text).toMatch(/: Zebra\n/);
+});
+
 test.concurrent("what a mon types for a box goes to no field in it that the box doesn't give the focus to, and it is told", async () => {
   const site = pages();
   await using b = await Browser.up();
@@ -3124,12 +3133,38 @@ test.concurrent("the letters the user types go on into the page's own blank fram
   await until("the rest in the frame", async () => await page.in_page("/pays", "f.contentWindow.y.value") === "23");
 }, 40000);
 
-test.concurrent("the letters the user types go into another site's frame that a button they tapped gives the focus to", async () => {
-  await using page = await typing_beside("globalThis.pay ??= document.body.appendChild(document.createElement('button')); pay.style = 'position:fixed;left:0;bottom:0;width:100%;height:100px'; pay.onclick = () => setTimeout(() => " + TO_FRAME + ", 100); true");
+for (const [what, made] of [
+  ["a button", "globalThis.pay ??= document.body.appendChild(document.createElement('button'))"],
+  ["a form's button", "globalThis.pay ??= document.body.appendChild(Object.assign(document.createElement('input'), { type: 'submit' }))"],
+  ["a choice", "globalThis.pay ??= document.body.appendChild(Object.assign(document.createElement('input'), { type: 'radio' }))"],
+  ["a closed component's button", "globalThis.pay ??= (() => { const made = document.body.appendChild(document.createElement('my-button')); made.attachShadow({ mode: 'closed' }).innerHTML = '<button style=width:100%;height:100px>Pay</button>'; return made; })()"],
+]) {
+  test.concurrent("the letters the user types go into another site's frame that " + what + " they tapped gives the focus to", async () => {
+    await using page = await typing_beside(made + "; pay.style = 'position:fixed;left:0;bottom:0;margin:0;width:100%;height:100px'; pay.onclick = () => setTimeout(() => " + TO_FRAME + ", 100); true");
+    page.b.input({ $: "tap", x: 0.5, y: 0.95, run: "tapped" });
+    await page.has_focus("iframe");
+    page.types("41");
+    await until("the letters in the frame", async () => (await page.in_page("/hears", "x.value")) === "41");
+  }, 40000);
+}
+
+test.concurrent("the letters the user types go into another site's frame that the form they sent with Enter gives the focus to", async () => {
+  await using page = await typing_beside("globalThis.form ??= (() => { const made = document.createElement('form'); card.before(made); made.append(card); made.onsubmit = (event) => { event.preventDefault(); " + TO_FRAME + "; }; return made; })(); true");
+  page.taps("Card");
+  page.types("41");
+  page.b.input({ $: "key", key: "Enter", run: "tapped" });
+  await page.has_focus("iframe");
+  page.types("23");
+  await until("the rest in the frame", async () => (await page.in_page("/hears", "x.value")) === "23");
+}, 40000);
+
+test.concurrent("the letters the user types in a closed component go nowhere else, and the card says so, though another site's frame takes the focus", async () => {
+  await using page = await typing_beside("globalThis.shut ??= (() => { const made = document.body.appendChild(document.createElement('my-field')); made.attachShadow({ mode: 'closed' }).innerHTML = '<input style=width:100%;height:100px>'; return made; })(); shut.style = 'position:fixed;left:0;bottom:0;width:100%;height:100px'; shut.onclick = () => setTimeout(() => " + TO_FRAME + ", 100); true");
   page.b.input({ $: "tap", x: 0.5, y: 0.95, run: "tapped" });
   await page.has_focus("iframe");
   page.types("41");
-  await until("the letters in the frame", async () => (await page.in_page("/hears", "x.value")) === "41");
+  await page.b.says_nowhere();
+  expect(await page.holds()).toEqual({ card: "", other: "", frame: [""] });
 }, 40000);
 
 test.concurrent("the letters the user types go on into the page of another site that this one goes on to", async () => {

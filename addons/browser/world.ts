@@ -22,7 +22,7 @@ type Scan = {
   marked: Rect | null; moved_at: number; asks: string[]; reloaded: boolean;
 };
 
-export type Focus = { key: string; origin: string; since: number; asks_since: number; rect: Rect; room: number; field: boolean; inert: boolean };
+export type Focus = { key: string; origin: string; since: number; asks_since: number; rect: Rect; room: number; field: boolean; inert: boolean; sends: boolean };
 
 type Cover = { el: Element; whole: boolean };
 
@@ -72,11 +72,14 @@ declare const TextUpdateEvent: new (kind: "textupdate", init: { text: string; up
 // this names the field, and nothing can come between the look at the focus and the text
 export function put(named: HTMLElement, text: string, instead: boolean): "typed" | "unsure" | "lost" {
   const root = named.getRootNode() as Document;
+  let moved = !instead;
+  const moves = () => (moved = true);
+  named.addEventListener("focus", moves, true);
   instead && named.focus();
+  named.removeEventListener("focus", moves, true);
   // a box may give the focus to the field in it, or hold the one that had it before
-  if (instead && root.activeElement !== named && named.contains(root.activeElement)) {
-    (root.activeElement as HTMLElement).blur();
-    named.focus();
+  if (!moved && root.activeElement !== named) {
+    return "lost";
   }
   const el = named.contains(root.activeElement) ? root.activeElement as HTMLElement : named;
   const focused = () => root.activeElement === el;
@@ -900,9 +903,10 @@ function injected(put_in: typeof put): World {
         return null;
       }
       const field = el.matches(FIELD);
-      // one that can't have the focus itself has a closed component in it that does
-      const inert = !field && !el.localName.includes("-") && (el.hasAttribute("tabindex") || (el instanceof HTMLElement && el.tabIndex >= 0));
-      return { key: key_of(el), origin: self.origin, since: focused_at, asks_since: asks_since(el), rect: rect(el.getBoundingClientRect()), room: el instanceof HTMLInputElement ? el.maxLength - el.value.length : -1, field, inert };
+      // the caret is at the place of a closed component when a field in it has the focus
+      const caret = (el.getRootNode() as Document).getSelection();
+      const inert = !takes_text(el) && !(el as HTMLElement).isContentEditable && !(el as { editContext?: EditContext | null }).editContext && caret?.anchorNode?.childNodes[caret.anchorOffset] !== el;
+      return { key: key_of(el), origin: self.origin, since: focused_at, asks_since: asks_since(el), rect: rect(el.getBoundingClientRect()), room: el instanceof HTMLInputElement ? el.maxLength - el.value.length : -1, field, inert, sends: el instanceof HTMLInputElement && el.form !== null };
     },
 
     type_in: (key, text) => {
