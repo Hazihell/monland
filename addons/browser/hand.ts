@@ -1,12 +1,12 @@
 import type { Card, Input, Size } from "../../protocol/addon.ts";
-import { aimed, drags_at, mouse, ready_for, type Aim, type Gesture } from "./aim.ts";
+import { aimed, drags_at, mouse, ready_for, taps, type Aim, type Gesture } from "./aim.ts";
 import { known, press } from "./keys.ts";
 import { Passwords } from "./passwords.ts";
 import { brief, hide, hide_code, keep_typed, masked, URL_MOST } from "./secrets.ts";
 import { bring, cast, fit, frames_of, has, inside, keep_signed_in, key_in, look, mon_types, placed, remember, send, top_of, unbind, type Frame, type Look, type Owner, type Placed, type Tab } from "./tabs.ts";
 import { Watch } from "./watch.ts";
 import { log, request, send as say } from "./wire.ts";
-import type { Focus, Kind, Point, Rect } from "./world.ts";
+import type { Focus, Kind, Point, Rect, Tapped } from "./world.ts";
 
 export type Until = "need" | "marked" | "page" | "control";
 
@@ -201,6 +201,8 @@ export class Hand {
   private run: Run = { id: undefined, lost: false };
   private missed = false;
   private user_at: Focused | null = null;
+  // until something is typed: a page may move the focus on before anyone can ask where the tap put it
+  private tapped: { frame: Frame; hit: Promise<unknown>; on: Promise<Tapped> } | null = null;
   private known_run: string | null | undefined;
   private known_at = 0;
   private readonly field_by_run = new Map<string, string>();
@@ -784,6 +786,7 @@ export class Hand {
     await this.typing_ends();
     this.leave_run();
     const from = (await this.field_in_focus())?.key;
+    await this.tapped?.hit;
     const since = Date.now();
     void mouse(aim, "mouseMoved", at, { button: "none" }).catch(() => {});
     const down = mouse(aim, "mousePressed", at, { buttons: 1 });
@@ -806,10 +809,14 @@ export class Hand {
         this.reached_nothing(input);
         return;
       }
+      if (input.spot === undefined && await this.taken_on(into)) {
+        this.reached_nothing(input);
+        return;
+      }
       const named = into?.key === input.spot ? undefined : (await look(tab))?.fields.find((f) => f.key === input.spot && has(f.rect, at));
       const landed = into !== null && (into.key === input.spot || ((input.spot === undefined || (named !== undefined && !(await strays(named.frame, into)))) && into.since >= since) || (input.spot === undefined && has(into.rect, at)));
       // nobody types on in a button, which may give the focus to any frame
-      landed && this.user_is_at(into, into.inert ? null : input.run);
+      landed && this.user_is_at(into, into.inert && await this.tapped?.on !== "field" ? null : input.run);
       const reached = landed || (named !== undefined && await this.put_in(named.key, input.run));
       this.run = { id: input.run, lost: reached ? !this.asked_so(drawn) : input.spot !== undefined };
     }
@@ -823,6 +830,9 @@ export class Hand {
   private async aims(tab: Tab, at: Point, to: Gesture, seen?: Picture): Promise<Aim | null> {
     const aim = await this.finds(tab, at, to, seen);
     if (aim !== null) {
+      if (to !== "scroll") {
+        this.tapped = { frame: aim.frame, ...taps(aim) };
+      }
       this.frames_back = await ready_for(tab, aim, to);
     }
     return aim;
@@ -871,6 +881,15 @@ export class Hand {
     return { ...into, rect: { ...into.rect, x: into.rect.x + x, y: into.rect.y + y } };
   }
 
+  private async taken_on(into: Focused | null): Promise<boolean> {
+    const { tapped } = this;
+    const on = await tapped?.on;
+    if (tapped === null || on === "button" || into === null || into.frame === tapped.frame || !(await strays(tapped.frame, into))) {
+      return false;
+    }
+    return on === "field" || await inside(tapped.frame, "passed_field").catch(() => true);
+  }
+
   private user_is_at(into: Focused | null, run: string | null | undefined): void {
     if (into !== null) {
       [this.user_at, this.known_at, this.known_run] = [into, Date.now(), run];
@@ -913,6 +932,9 @@ export class Hand {
   }
 
   private async in_run(id: string | undefined, spot: string | undefined, n: number): Promise<boolean> {
+    if (id !== this.run.id) {
+      this.tapped = null;
+    }
     if (id === undefined || id !== this.run.id) {
       this.leave_run();
       const left_in = id === undefined ? undefined : this.field_by_run.get(id);
@@ -987,10 +1009,12 @@ export class Hand {
     const into = await this.focus();
     const field = await this.typed_field(into);
     const to_secret = field?.secret === true && (field.kind !== "password" || !field.readable);
-    if (into !== null && !this.user_knows(into, to_secret, n, input)) {
+    if (into !== null && (await this.taken_on(into) || !this.user_knows(into, to_secret, n, input))) {
       this.run.lost = true;
       return;
     }
+    const awaited = await this.tapped?.on === "field" ? this.tapped?.frame : undefined;
+    this.tapped = into === null ? this.tapped : null;
     // a form that is sent may give the focus to any frame, as a button may
     this.user_is_at(into, into?.sends === true && input.$ === "key" && input.key === "Enter" ? null : input.run);
     const letters = input.$ === "text" ? Array.from(input.text) : [];
@@ -1005,7 +1029,7 @@ export class Hand {
     this.draft(field, input);
     let reached = true;
     try {
-      reached = await this.press(into, session, input);
+      reached = await this.press(into, session, input, into?.frame ?? awaited);
     } finally {
       this.pressing = false;
       this.presses++;
@@ -1030,7 +1054,7 @@ export class Hand {
     return into;
   }
 
-  private async press(into: Focused | null, session: string, input: Extract<Input, { $: "text" | "key" }>): Promise<boolean> {
+  private async press(into: Focused | null, session: string, input: Extract<Input, { $: "text" | "key" }>, hears: Frame | undefined): Promise<boolean> {
     const to = into?.frame.session ?? session;
     if (input.$ === "key") {
       if (known(input.key)) {
@@ -1041,9 +1065,9 @@ export class Hand {
     }
     if (Array.from(input.text).length === 1) {
       await press(to, input.text);
-      return into === null || await inside(into.frame, "heard_key").catch(() => true);
+      return hears === undefined || await inside(hears, "heard_key").catch(() => true);
     }
-    return into === null || await inside(into.frame, "type_in", into.key.slice(key_in(into.frame, "").length), input.text).catch(() => false);
+    return into === null ? hears === undefined : await inside(into.frame, "type_in", into.key.slice(key_in(into.frame, "").length), input.text).catch(() => false);
   }
 
   private draft(field: Placed | undefined, input: Extract<Input, { $: "text" | "key" }>): void {

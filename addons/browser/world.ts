@@ -24,6 +24,8 @@ type Scan = {
 
 export type Focus = { key: string; origin: string; since: number; asks_since: number; rect: Rect; room: number; field: boolean; inert: boolean; sends: boolean };
 
+export type Tapped = "field" | "button" | "other";
+
 type Cover = { el: Element; whole: boolean };
 
 type Moment = { at: number; before: number; scroll: Point; width: number; goes_on: boolean };
@@ -32,7 +34,7 @@ type Place = { at: number; not_at: number; r: DOMRect | null; by: Cover[]; under
 
 export type World = {
   scan: () => Scan;
-  where_now: (seen_at: number, x: number, y: number, scroll: Point | null) => (Point & { frame: boolean }) | null;
+  where_now: (seen_at: number, x: number, y: number, scroll: Point | null) => (Point & { frame: boolean; page: Point }) | null;
   keeps_out: (ms: number) => void;
   lets_by: (el: Element, on: boolean) => void;
   press_missed: () => boolean;
@@ -45,6 +47,8 @@ export type World = {
   show: () => void;
   center: (ask: string) => void;
   grip: (node: Node, in_captcha: boolean) => { drags: boolean; ground: number };
+  tapped_on: (node: Node) => Tapped;
+  passed_field: () => boolean;
   aim: (key: string) => boolean;
   origin: () => string;
   typed_in: (by: Who, only: boolean) => Focus | null;
@@ -211,6 +215,7 @@ function injected(put_in: typeof put): World {
   let came_at = performance.timeOrigin;
   let focused_at = came_at;
   let focused: Element | null = null;
+  let passed_field = false;
 
   let still_caret: { on: Document; sheet: CSSStyleSheet } | null = null;
 
@@ -292,7 +297,14 @@ function injected(put_in: typeof put): World {
   const keys_down = (): number => performance.eventCounts.get("keydown") ?? 0;
   watch_focus(came_at);
   addEventListener("mousemove", ({ isTrusted }) => (hovered ||= isTrusted), true);
-  addEventListener("focusin", () => watch_focus(), true);
+  addEventListener("focusin", () => {
+    watch_focus();
+    const el = active();
+    const { width = 0, height = 0 } = el?.getBoundingClientRect() ?? {};
+    // a payment frame may get the focus by way of a field of its page that is a hair high;
+    // what takes no focus of its own holds a closed component's
+    passed_field ||= el !== null && width > 4 && height > 4 && (is_written_in(el) || !el.matches(TOUCH + ",dialog"));
+  }, true);
   // Chrome gives a key to whatever has the focus by then, another site's frame too
   const keeps_key = (event: KeyboardEvent): void => {
     if (!event.isTrusted) {
@@ -324,6 +336,7 @@ function injected(put_in: typeof put): World {
         const { clientX: x, clientY: y } = event as MouseEvent;
         refused = Date.now() < out_until || due !== null && Math.hypot(x - due.to.x, y - due.to.y) < 1 && presses_other(due, event.composedPath()[0] as Element, { x, y });
         due = null;
+        passed_field = false;
       }
       if (refused && (kind !== "click" || (event as MouseEvent).detail > 0)) {
         event.preventDefault();
@@ -342,6 +355,19 @@ function injected(put_in: typeof put): World {
     event.isTrusted && value === "" ? asked.delete(el) : was !== undefined && asked.set(el, { ...was, value });
   }, true);
   const takes_text = (el: Element): boolean => el.matches(FIELD) && !(el instanceof HTMLSelectElement) && !NOT_TYPED.includes(kind_of(el));
+  const is_written_in = (el: Element): boolean => takes_text(el) || (el as HTMLElement).isContentEditable || Boolean((el as { editContext?: EditContext | null }).editContext);
+  const tapped_on = (el: Element | null): Tapped => {
+    if (el === null) {
+      return "other";
+    }
+    if (is_written_in(el)) {
+      return "field";
+    }
+    if (el instanceof HTMLLabelElement && el.control !== null) {
+      return tapped_on(el.control);
+    }
+    return el.matches(PRESS + ",a,label,summary,input,select") ? "button" : tapped_on(up(el));
+  };
   const as_told = (el: Element): string => label_of(el) + "\n" + value_of(el);
   const is_users = (el: Element): boolean => typed_by.get(el) === "user" && !["", held.get(el)].includes(value_of(el));
   const users_now = (el: Element): void => {
@@ -800,7 +826,7 @@ function injected(put_in: typeof put): World {
       const to = others.every((other) => same_press(first, other)) ? first : null;
       const el = to === null || to.frame ? null : at_point(to);
       due = to === null || el === null ? null : { el, press: press_of(el), to };
-      return to;
+      return to && { ...to, page: { x: to.x + scrollX, y: to.y + scrollY } };
     },
 
     lets_by: (el, on) => {
@@ -875,6 +901,10 @@ function injected(put_in: typeof put): World {
       const drags = hit.closest(DRAGS) !== null || GRIP.test(getComputedStyle(hit).cursor) || things.some((el) => !PANS.test(getComputedStyle(el).touchAction)) || (in_captcha && Math.max(width, height) <= KNOB);
       return { drags, ground: things.length };
     },
+
+    tapped_on: (node) => tapped_on(node instanceof Element ? node : node.parentElement),
+
+    passed_field: () => passed_field,
 
     aim: (key) => {
       const el = field_of(key);

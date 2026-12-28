@@ -1,10 +1,11 @@
 import { Gone } from "./cdp.ts";
 import { frames_of, inside, send, top_of, type Frame, type Tab } from "./tabs.ts";
-import { WORLD, type Point, type World } from "./world.ts";
+import { WORLD, type Point, type Tapped, type World } from "./world.ts";
 
 type Scaled = Point & { scale: number };
 
-export type Aim = { frame: Frame; base: Scaled; at: Point };
+// page: at counted from the top of its session's page, where that is known
+export type Aim = { frame: Frame; base: Scaled; at: Point; page: Point | undefined };
 
 export type Gesture = "tap" | "drag" | "scroll";
 
@@ -25,7 +26,8 @@ const out_of = (from: Scaled, { x, y }: Point): Point => ({ x: from.x + x * from
 const into = (to: Scaled, { x, y }: Point): Point => ({ x: (x - to.x) / to.scale, y: (y - to.y) / to.scale });
 
 type Child = { frame: Frame | undefined; box: Scaled; bent: boolean };
-type NowAt = (frame: Frame, at: Point) => Promise<(Point & { frame: boolean }) | null>;
+type Now = Point & { frame: boolean; page?: Point };
+type NowAt = (frame: Frame, at: Point) => Promise<Now | null>;
 
 export async function aimed(tab: Tab, at: Point, to: Gesture, now_at: NowAt): Promise<Aim | null> {
   let [frame, own, base] = [top_of(tab), WHOLE, WHOLE];
@@ -34,9 +36,9 @@ export async function aimed(tab: Tab, at: Point, to: Gesture, now_at: NowAt): Pr
     if (found === null) {
       return null;
     }
-    const { here, child } = found;
+    const { here, page, child } = found;
     if (child === null) {
-      return { frame, base, at: out_of(base, here) };
+      return { frame, base, at: out_of(base, here), page: own === WHOLE ? page : undefined };
     }
     if (child.bent && to !== "scroll") {
       return null;
@@ -48,15 +50,15 @@ export async function aimed(tab: Tab, at: Point, to: Gesture, now_at: NowAt): Pr
   return null;
 }
 
-async function found_in(tab: Tab, frame: Frame, own: Scaled, at: Point, now_at: NowAt): Promise<{ here: Point; child: Child | null } | null> {
+async function found_in(tab: Tab, frame: Frame, own: Scaled, at: Point, now_at: NowAt): Promise<{ here: Point; page: Point | undefined; child: Child | null } | null> {
   let to = await now_at(frame, at);
   for (let k = 0; k < TRIES && to !== null; k++) {
     const here = out_of(own, to);
     const child = await child_at(tab, frame, here);
     const after = child === null && !to.frame ? to : await now_at(frame, at);
-    const moved_meanwhile = !Bun.deepEquals(after, to);
+    const moved_meanwhile = after?.x !== to.x || after.y !== to.y || after.frame !== to.frame;
     if (!moved_meanwhile) {
-      return { here, child };
+      return { here, page: after.page, child };
     }
     to = after;
   }
@@ -94,7 +96,11 @@ async function child_at(tab: Tab, { id, session }: Frame, { x, y }: Point): Prom
 
 async function node_at(session: string, { x, y }: Point): Promise<{ backendNodeId: number; frameId: string } | null> {
   const { cssLayoutViewport: { pageX, pageY } } = await send(session, "Page.getLayoutMetrics");
-  return await send(session, "DOM.getNodeForLocation", { x: Math.floor(x + pageX), y: Math.floor(y + pageY) }).catch(() => null);
+  return await node_on(session, { x: x + pageX, y: y + pageY });
+}
+
+async function node_on(session: string, { x, y }: Point): Promise<{ backendNodeId: number; frameId: string } | null> {
+  return await send(session, "DOM.getNodeForLocation", { x: Math.floor(x), y: Math.floor(y) }).catch(() => null);
 }
 
 export async function drags_at({ frame: { id, session }, base, at }: Aim, in_captcha: boolean): Promise<boolean> {
@@ -114,6 +120,19 @@ export async function drags_at({ frame: { id, session }, base, at }: Aim, in_cap
   const heard = await Promise.all(things.map(async ({ value }) => (await send(session, "DOMDebugger.getEventListeners", { objectId: value?.objectId })).listeners.map((l) => l.type)));
   return heard.some((types) => types.length < LISTENS_TO_ALL && types.some((type) => PRESSES.includes(type)))
     || (await send(session, "Runtime.callFunctionOn", { objectId: around.result.objectId, functionDeclaration: REACT_HEARS_PRESS, returnByValue: true })).result.value === true;
+}
+
+// what was hit is known before the press, and what that is may come after it
+export function taps({ frame: { id, session }, base, at, page }: Aim): { hit: Promise<unknown>; on: Promise<Tapped> } {
+  const hit = (page === undefined ? node_at(session, into(base, at)) : node_on(session, page)).catch(() => null);
+  const on = hit.then(async (node): Promise<Tapped> => {
+    if (node === null) {
+      return "field";
+    }
+    const { object: { objectId } } = await in_our_world(session, id, node.backendNodeId);
+    return (await send(session, "Runtime.callFunctionOn", { objectId, functionDeclaration: "function () { return " + WORLD + ".tapped_on(this); }", returnByValue: true })).result.value as Tapped;
+  }).catch(() => "field" as const);
+  return { hit, on };
 }
 
 // null for a box that is turned, skewed, mirrored or stretched. Chrome gives its width and
