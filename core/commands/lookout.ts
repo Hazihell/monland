@@ -64,8 +64,8 @@ export namespace Lookout {
   async function first_look(): Promise<void> {
     if (read_json(FILE, KEPT) === null) {
       const at = Date.now();
-      const all = await look(() => false);
-      fs.existsSync(FILE) || write({ first_look: at, mine: all.map((f) => f.id) });
+      const [all, ...files] = await Promise.all([look(() => false), unit_ids("user"), unit_ids("system")]);
+      fs.existsSync(FILE) || write({ first_look: at, mine: [...new Set([...all.map((f) => f.id), ...files.flat()])] });
     }
   }
 
@@ -271,6 +271,11 @@ function tried<T>(read: () => T): T | null {
   } catch {
     return null;
   }
+}
+
+// (also of those that don't run: a file edited later has a new time)
+async function unit_ids(scope: Scope): Promise<string[]> {
+  return (await unit_dirs(scope)).flatMap(unit_files).map(([name]) => scope + " " + name);
 }
 
 async function units(scope: Scope, is_theirs: Theirs): Promise<Found[]> {

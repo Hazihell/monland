@@ -32,8 +32,9 @@ beforeAll(async () => {
   await until("the first look", () => fs.existsSync(path.join(DIR, "outside.json")));
 });
 
-test("what was there before the first look is the user's: not listed, nor a unit of theirs that starts later, nor a container of theirs made anew", async () => {
+test("what was there before the first look is the user's: not listed, nor a unit of theirs that they edit and start later, nor a container of theirs made anew", async () => {
   pc.unit("notes.service");
+  fs.appendFileSync(path.join(pc.dir, "--user/config/notes.service"), "[Service]\n");
   fs.writeFileSync(path.join(pc.dir, "containers"), "");
   pc.container("aaa2", "shop-db", NOW);
   expect(await listed()).toEqual([]);
