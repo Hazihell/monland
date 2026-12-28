@@ -21,9 +21,13 @@ const file_of = ({ mon, submon }: Whose): string => (submon === undefined ? "mon
 
 function write(name: string, x: object): void {
   const file = fs.openSync(name + ".new", "w", 0o600);
-  fs.writeSync(file, JSON.stringify(x));
-  fs.fsyncSync(file);
-  fs.closeSync(file);
+  try {
+    // writeSync ends early, with no error, once the disk is full
+    fs.writeFileSync(file, JSON.stringify(x));
+    fs.fsyncSync(file);
+  } finally {
+    fs.closeSync(file);
+  }
   fs.renameSync(name + ".new", name);
 }
 

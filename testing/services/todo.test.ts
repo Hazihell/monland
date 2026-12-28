@@ -82,6 +82,10 @@ class Program {
     return this.said.findLast((x): x is Put => x.$ === "put" && (x.submon ?? x.mon) === id);
   }
 
+  ended(): Promise<number> {
+    return this.p.exited;
+  }
+
   kill(): Promise<number> {
     this.p.kill(9);
     return this.p.exited;
@@ -147,6 +151,31 @@ test("a list this version can't read is shown to no one and takes no change, and
   expect((await again.call("list", { action: "show" })).fail).toBe(true);
   expect(fs.readFileSync(path.join(dir, "mon-ann.json"), "utf8")).toBe(kept);
   expect(kept).toContain("blocked");
+});
+
+test("on a full disk a change is refused and the list stays whole, and lists that don't fit come over once there is room", async () => {
+  const dir = folder();
+  expect(Bun.spawnSync(["mount", "-t", "tmpfs", "-o", "size=256k", "tmpfs", dir]).exitCode).toBe(0);
+  const fill = path.join(dir, "other");
+  const full = (left: number) => {
+    const { bavail, bsize } = fs.statfsSync(dir);
+    fs.writeFileSync(fill, Buffer.alloc(bavail * bsize - left));
+  };
+  const many = Array.from({ length: 30 }, (_, k) => ({ id: k + 1, text: "Item " + (k + 1), state: "open", topic: null, note: "n".repeat(1500) }));
+  const first = await new Program(dir).start([mon("ann")], [row("ann", many, 31)]);
+  await first.put("ann");
+  full(8192);
+  expect((await first.call("list", { action: "add", items: [{ text: "One more" }] })).fail).toBe(true);
+  expect(read(dir, "mon-ann.json").items).toEqual(many);
+  await first.kill();
+
+  const rows = [row("ann", many, 31), row("bo", many, 31)];
+  const cut = new Program(dir);
+  cut.tell({ $: "hello", protocol: 1, data: ".", settings: {}, saved: [], user: { languages: [], zone: "UTC" }, old: rows });
+  expect(await cut.ended()).not.toBe(0);
+  fs.rmSync(fill);
+  await new Program(dir).start([mon("ann"), mon("bo")], rows);
+  expect([read(dir, "mon-ann.json").items, read(dir, "mon-bo.json").items]).toEqual([many, many]);
 });
 
 test("a mon and a submon each have their own list, and a submon's keeps only a plan's fields", async () => {
