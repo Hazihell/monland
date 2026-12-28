@@ -112,6 +112,15 @@ export async function double_press_lasts(page: Page): Promise<() => Promise<void
   };
 }
 
+// the moment double_press_lasts holds is this much later from now on
+export async function held_moment_goes_on(page: Page, ms: number): Promise<void> {
+  await page.evaluate((ms) => {
+    const at = performance.now() + ms;
+    Object.defineProperty(Event.prototype, "timeStamp", { configurable: true, get: () => at });
+    performance.now = () => at;
+  }, ms);
+}
+
 // the first visit's intro stays until it is pressed, however slow the page: no
 // timer of 3 s or more ever ends
 export async function intro_stays(ctx: BrowserContext): Promise<void> {

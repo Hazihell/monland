@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { chromium, type Browser, type BrowserContextOptions, type Page } from "playwright-core";
 import { example } from "../addons.ts";
-import { double_press_lasts, rests } from "../press.ts";
+import { double_press_lasts, held_moment_goes_on, rests } from "../press.ts";
 import { chat, down, Monland, until } from "../rig.ts";
 
 let browser: Browser;
@@ -357,6 +357,14 @@ test.concurrent.each<[string, (page: Page) => Promise<void>, string]>([
     await page.getByLabel("Last digit").focus();
     await page.keyboard.type("2");
   }, "Form"],
+  ["the user types in a field that an Enter led to", async (page) => {
+    await KEYS.field(page).focus();
+    await page.keyboard.type("two");
+    await page.keyboard.press("Enter");
+    await KEYS.frames(page);
+    await page.getByLabel("Last digit").focus();
+    await page.keyboard.type("2");
+  }, "Form"],
   ["the window comes back with the focus", async (page) => {
     await KEYS.field(page).focus();
     await page.keyboard.press("Tab");
@@ -375,6 +383,51 @@ test.concurrent.each<[string, (page: Page) => Promise<void>, string]>([
   await until("it is approved", async () => (await approved()).length === 1);
   expect(await approved()).toEqual(["Approved " + what]);
   await over();
+  await k.kill();
+});
+
+test.concurrent.each([
+  ["Enter", "a button", ["One"]],
+  ["Space", "a button", ["One"]],
+  ["Enter", "a field", ["Last digit"]],
+  ["Enter", "a button, then a field", ["One", "Last digit"]],
+])("%s from a user who types on doesn't press where the addon moved the focus, to %s, however long ago", async (key, _, to) => {
+  const { k, page, approved, refused } = await asks(SCREENS[1][1], "/a/keys");
+  await KEYS.field(page).focus();
+  await rests(page);
+  const over = await double_press_lasts(page);
+  await page.keyboard.type("two");
+  for (const name of to) {
+    await KEYS.frames(page);
+    await (name === "One" ? KEYS.button(page, name) : page.getByLabel(name)).focus();
+    for (const letter of "goon") {
+      await held_moment_goes_on(page, 250);
+      await page.keyboard.type(letter);
+    }
+  }
+  await page.keyboard.press(key);
+  await refused();
+  await over();
+  expect(await approved()).toEqual([]);
+  await k.kill();
+});
+
+test.concurrent("a second Space at once doesn't press where the addon moved the focus, on a page still busy with the first", async () => {
+  const { k, page, approved, refused } = await asks(SCREENS[1][1], "/a/keys");
+  await KEYS.button(page, "One").focus();
+  await KEYS.button(page, "One").evaluate((el) => el.addEventListener("click", () => {
+    (el.nextElementSibling as HTMLElement).focus();
+    const until = performance.now() + 250;
+    while (performance.now() < until);
+  }));
+  await rests(page);
+  const cdp = await page.context().newCDPSession(page);
+  const space = (type: "keyDown" | "keyUp") => cdp.send("Input.dispatchKeyEvent", { type, key: " ", code: "Space", windowsVirtualKeyCode: 32, ...(type === "keyDown" ? { text: " " } : {}) });
+  await Promise.all([space("keyDown"), space("keyUp"), space("keyDown")]);
+  await KEYS.frames(page);
+  await space("keyUp");
+  await refused();
+  expect(await approved()).toEqual(["Approved One"]);
   await k.kill();
 });
 

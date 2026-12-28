@@ -155,7 +155,7 @@ function there(el: Element, spot: string, x: number, y: number): boolean {
 // Enter held down clicks again and again, and only the first is a press
 let repeats = false;
 // empty at the click of a screen reader, which moves the focus as it clicks
-const held = new Set<string>();
+const held = new Map<string, ReturnType<typeof setTimeout> | undefined>();
 // where the focus may go by the user's last key or press, until the next frame
 let goes: ((to: Element) => boolean) | null = null;
 // since: when it came there, if not by the user
@@ -166,14 +166,21 @@ let typed = -Infinity;
 window.addEventListener("keydown", (ev) => {
   repeats = ev.repeat && ev.key === "Enter";
   const presses = ev.key === "Enter" || ev.key === " ";
-  const types = ev.key.length === 1 && focus.on?.matches(TEXT) === true;
-  presses && held.add(ev.key);
-  sends(presses ? null : (to) => !types || to.matches(TEXT));
-  // who types on didn't see the focus go
-  focus.since = types && focus.since - typed >= DOUBLE_CLICK ? -Infinity : focus.since;
-  typed = types ? ev.timeStamp : typed;
+  const writes = focus.on?.matches(TEXT) === true;
+  const letter = ev.key.length === 1 && (writes || !presses);
+  if (presses) {
+    clearTimeout(held.get(ev.key));
+    held.set(ev.key, undefined);
+  }
+  sends(presses ? null : (to) => !(letter && writes) || to.matches(TEXT));
+  // who types on didn't see the focus go. After a pause or an Enter, what they
+  // type in a field is meant for it
+  if (letter && focus.since > -Infinity) {
+    focus.since = writes && ev.timeStamp - typed >= DOUBLE_CLICK ? -Infinity : ev.timeStamp;
+  }
+  typed = letter ? ev.timeStamp : presses ? -Infinity : typed;
 }, true);
-window.addEventListener("keyup", ({ key }) => setTimeout(() => held.delete(key)), true);
+window.addEventListener("keyup", ({ key }) => held.has(key) && held.set(key, setTimeout(() => held.delete(key))), true);
 window.addEventListener("focus", focused, true);
 // back in the window, the focus that had been there counts as before
 window.addEventListener("focus", ({ target, timeStamp }) => target === window && sends((to) => to === focus.on && timeStamp - focus.since >= DOUBLE_CLICK));
