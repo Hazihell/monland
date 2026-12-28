@@ -60,28 +60,23 @@ function Shape({ of, all, approve, call }) {
   const form = (its) => <form onSubmit={(ev) => { ev.preventDefault(); ok(); }}>{one} <input aria-label="Field" onChange={() => setN(1)} /><p style={{ height: 40 * n }} />{its}</form>;
   switch (of) {
     case "one": return <div key={one}><p>{one}</p><div><button onClick={ok}>Approve</button></div></div>;
-    case "same": return <div><p>{one}</p><div><button onClick={ok}>Approve</button> <button>Not now</button></div></div>;
-    case "words": return <button style={{ width: 250 }} onClick={ok}>Approve {one}</button>;
-    case "submit": return <input key={one} type="submit" value={"Approve " + one} style={{ width: 250 }} onClick={ok} />;
-    case "clock": return <p><button onClick={ok}>Approve {n}</button> {one + ", asked " + n + " s ago"}</p>;
+    case "named": return <div data-press={one}><p>{one}</p><div><button onClick={ok}>Approve</button></div></div>;
+    case "clock": return <p><button onClick={ok}>Approve {n}</button> {one}, asked {n} s ago</p>;
+    case "named-anew": return <div data-press={one}><button key={one + n} onClick={ok}>Approve {one}, {n} s left</button></div>;
+    case "anew": return <div onPointerDown={() => setN(n + 1)}>{one} <button key={n} onClick={ok}>Approve</button></div>;
+    case "steps": return n === 0 ? <button onClick={() => setN(1)}>Delete</button> : <button onClick={ok}>Really delete</button>;
+    case "icons": return <div>{one} <button onClick={() => setN(n + 1)}>{n === 0 ? <i>o</i> : <b>x</b>}</button> <button onClick={ok}>Approve</button></div>;
     case "below": return form(<>{GONE}<button>Approve</button></>);
     case "hidden": return form(<button style={{ display: "none" }}>Approve</button>);
     case "contents": return all.map((x) => <label key={x} style={{ display: "contents" }}><input type="checkbox" onChange={() => approve(x)} /><b style={{ display: "block", height: 60 }}>{x}</b></label>);
     case "shadow": return <div onClick={ok}>{one} <x-shadowed /></div>;
     case "hover": return <div className="group" style={{ height: 60 }}>{one} <button className="hidden group-hover:block" onClick={ok}>Approve</button></div>;
     case "anew": return <div onPointerDown={() => setN(n + 1)}>{one} <button key={n} onClick={ok}>Approve</button></div>;
-    case "link": return <div><a href="#x">{one}</a><div><button onClick={ok}>Approve</button></div></div>;
-    case "field": return <div><p>Amount</p><input readOnly value={one} /><div><button onClick={ok}>Approve</button></div></div>;
-    case "picture": return <div><img alt={one} width="200" height="100" style={{ display: "block" }} /><button onClick={ok}>Approve</button></div>;
-    case "title": return <button title={one} onClick={ok}>Approve</button>;
     case "unseen": return <div data-one={one}><button style={{ visibility: one === "5000 euros" ? "visible" : "hidden" }} onClick={ok}>Approve</button></div>;
-    case "saving": return <div><p>{n === 1 ? "Saving" : one}</p><button onClick={() => { setN(1); setTimeout(() => setN(0), 300); ok(); }}>Approve</button></div>;
-    case "ticks": return <div>{all.map((x) => <p key={x}><label><input type="checkbox" onChange={() => setN((n) => n + 1)} /> {x}</label></p>)}<button onClick={ok}>Approve {n}</button></div>;
-    case "letters": return <form onSubmit={(ev) => { ev.preventDefault(); ok(); }}>{one} <input aria-label="Field" onChange={(ev) => setN(ev.target.value.length)} /> <small>{n} of 200</small> <button>Approve</button></form>;
     case "goes": return <div style={{ position: "relative", height: 40 }}>{one}<button style={{ position: "absolute", inset: 0 }} onClick={ok}>Approve</button>{n === 0 ? <div style={{ position: "absolute", inset: "0 55% 0 0", zIndex: 1, background: "gray" }} data-cover /> : null}</div>;
     case "half": return <div style={{ position: "relative", height: 40 }}>{one}<button style={{ position: "absolute", inset: 0 }} onClick={ok}>Approve</button>{n === 0 ? <div style={{ position: "absolute", inset: "0 60% 0 10%", zIndex: 1, background: "gray" }} data-cover onClick={() => setN(1)} /> : null}</div>;
     case "next": return <><button onClick={() => { setN(n + 1); approve(["Slow", "Quick"][n]); }}>Approve</button></>;
-    case "object": return <button onClick={() => void call(new String("ok"), { what: one }).catch(() => {})}>Approve {one}</button>;
+    case "object": return <button data-press={one} onClick={() => void call(new String("ok"), { what: one }).catch(() => {})}>Approve {one}</button>;
   }
 }
 export function Page({ monland, state, path }) {
@@ -101,8 +96,6 @@ export function Page({ monland, state, path }) {
   return <>{list}<p>Drawn</p></>;
 }`;
 
-const CLOCK_RUNS = () => /asked [4-9]\d/.test(document.body.innerText);
-
 type Asks = { k: Monland; page: Page; ask: (...left: string[]) => Promise<void>; press: (n?: number) => Promise<void>; approved: () => Promise<string[]>; refused: () => Promise<void> };
 
 async function asks(as: BrowserContextOptions, path: string, ...left: string[]): Promise<Asks> {
@@ -119,7 +112,7 @@ async function asks(as: BrowserContextOptions, path: string, ...left: string[]):
   page.setDefaultTimeout(15000);
   await page.goto(k.url + "/m/" + k.mon + "/asks" + path);
   const button = page.locator("[data-addon=asks]").locator("button, [type=submit]").first();
-  await page.waitForFunction((first) => document.querySelector("[data-addon=asks]")?.innerHTML.includes(first), path === "/div" ? "No button" : left[0] ?? "Approve");
+  await page.waitForFunction((first) => document.querySelector("[data-addon=asks]")?.innerHTML.includes(first), path === "/div" ? "No button" : left[0] ?? "<button");
   const at = await button.count() === 0 ? null : await button.boundingBox();
   const press = async (n = 0) => {
     const { x, y } = { x: (at?.x ?? 0) + 0.15 * (at?.width ?? 0), y: (at?.y ?? 0) + 8 + 60 * n };
@@ -205,10 +198,9 @@ test.concurrent("a press on what is no button is not the user's word", async () 
   await k.kill();
 });
 
-test.concurrent.each(SCREENS.flatMap(([on, as]) => [["the one question on the page", "one"], ["words beside a button that stays", "same"], ["a button's own words", "words"], ["the words of a form's own button", "submit"], ["a link, the only words by the button", "link"], ["a field by the button", "field"], ["a picture by the button", "picture"], ["the title of a button", "title"], ["words with a clock among them", "clock"], ["what shows a button", "unseen"]].map(([what, of]) => [on, what, of, as] as const)))("on %s, a press as %s just changed is refused, and the reason leaves the button free to be pressed again", async (_, __, of, as) => {
+test.concurrent.each(SCREENS.flatMap(([on, as]) => [["the one question on the page", "one"], ["what the addon says a button is for", "named"], ["the same, on a button drawn anew with it", "named-anew"], ["what shows a button", "unseen"]].map(([what, of]) => [on, what, of, as] as const)))("on %s, a press as %s just changed is refused, and the reason leaves the button free to be pressed again", async (_, __, of, as) => {
   const { k, page, ask, press, approved, refused } = await asks(as, "/a/" + of, "5 euros");
   await rests(page);
-  of === "clock" && await page.waitForFunction(CLOCK_RUNS);
   const over = await double_press_lasts(page);
   await ask("5000 euros");
   await page.waitForFunction(() => document.querySelector(".page")?.innerHTML.includes("5000 euros"));
@@ -249,21 +241,16 @@ test.concurrent.each(SCREENS)("on %s a press is refused on a label with no box o
   await k.kill();
 });
 
-test.concurrent.each([["", "same"], [", with Saving in between", "saving"]])("one question after the other, each gone as it is approved%s, does not make a change by itself pass for a clock's", async (_, of) => {
-  const { k, page, ask, press, approved, refused } = await asks(SCREENS[1][1], "/a/" + of, "1 euro", "2 euros", "3 euros", "4 euros", "5 euros");
+test.concurrent.each(SCREENS)("on %s the second half of a double press does not run the step that took its button's place", async (_, as) => {
+  const { k, page, press, approved, refused } = await asks(as, "/a/steps");
   await rests(page);
-  for (const next of ["2 euros", "3 euros", "4 euros", "5 euros"]) {
-    await press();
-    await page.getByText(next).waitFor();
-    await rests(page);
-  }
   const over = await double_press_lasts(page);
-  await ask("5000 euros");
-  await page.getByText("5000 euros").waitFor();
+  await press();
+  await page.getByText("Really delete").waitFor();
   await press();
   await refused();
   await over();
-  expect(await approved()).toHaveLength(4);
+  expect(await approved()).toEqual([]);
   await k.kill();
 });
 
@@ -273,15 +260,15 @@ const ENTER = async (page: Page) => {
 };
 
 test.concurrent.each(SCREENS.flatMap(([on, as]) => ([
-  ["a button beside a clock, with one in its own words", "clock", async (page) => {
-    await page.waitForFunction(CLOCK_RUNS);
+  ["a button beside a clock, with one in its own words", "clock", null],
+  ["a button just drawn anew with other words, for what the addon says is the same", "named-anew", async (page) => {
+    await page.evaluate(() => window.dispatchEvent(new Event("draw")));
+    await page.getByRole("button", { name: "1 s left" }).click();
+  }],
+  ["a button by one whose icon was just swapped", "icons", async (page) => {
+    await page.getByRole("button", { name: "o", exact: true }).click();
     await page.getByRole("button", { name: "Approve" }).click();
   }],
-  ["a button that counts what was just ticked", "ticks", async (page) => {
-    await page.getByRole("checkbox").click();
-    await page.getByRole("button", { name: "Approve 1" }).click();
-  }],
-  ["Enter by a count of the letters just typed", "letters", ENTER],
   ["Enter in a form whose button is out of sight", "below", ENTER],
   ["Enter in a form whose button is hidden", "hidden", ENTER],
   ["a label with no box of its own", "contents", (page) => page.getByText("Apples").click()],

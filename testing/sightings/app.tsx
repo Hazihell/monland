@@ -49,7 +49,7 @@ function One({ monland, path, state }: Piece): ReactNode {
     return <p>No such bird.</p>;
   }
   return (
-    <div className="grid justify-items-start gap-3">
+    <div data-press={path + "/" + s.bird} className="grid justify-items-start gap-3">
       <monland.Markdown text={"A **" + s.bird + "**, " + (s.kept ? "kept" : "new") + ". See [the first](/m/" + monland.mon.id + "/sightings/1)."} />
       <button className="rounded-2xl bg-primary px-4 py-2 text-primary-foreground" onClick={() => void keep()}>Keep it</button>
       <button className="rounded-2xl border border-border px-4 py-2" onClick={() => { void keep(); void keep(); }}>Keep it twice</button>
