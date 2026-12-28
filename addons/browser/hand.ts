@@ -201,6 +201,7 @@ export class Hand {
   private run: Run = { id: undefined, lost: false };
   private missed = false;
   private user_at: Focused | null = null;
+  private keys_to: { into: Focused; run: string | undefined } | null = null;
   // a page may move the focus on before anyone can ask where the press put it
   private pressed: { frame: Frame; kind: Promise<Tapped> } | null = null;
   private known_run: string | null | undefined;
@@ -901,7 +902,7 @@ export class Hand {
 
   private user_is_at(into: Focused | null, run: string | null | undefined): void {
     if (into !== null) {
-      [this.user_at, this.known_at, this.known_run] = [into, Date.now(), run];
+      [this.user_at, this.known_at, this.known_run, this.keys_to] = [into, Date.now(), run, null];
     }
   }
 
@@ -935,8 +936,8 @@ export class Hand {
   }
 
   private leave_run(): void {
-    const { run: { id, lost }, user_at } = this;
-    if (id !== undefined && !lost && user_at?.field === true) {
+    const { run: { id, lost }, user_at, keys_to } = this;
+    if (id !== undefined && !lost && keys_to === null && user_at?.field === true) {
       this.field_by_run.set(id, user_at.key);
     }
   }
@@ -980,9 +981,13 @@ export class Hand {
   }
 
   private user_knows(into: Focused, to_secret: boolean, n: number, input: Extract<Input, { $: "text" | "key" }>): boolean {
-    const { user_at } = this;
+    const { user_at, keys_to } = this;
     // whoever goes on typing may not see that another site's frame took the focus
     if (user_at !== null && other_site(user_at, into) && input.run === this.known_run) {
+      return false;
+    }
+    // the page around a frame may take the focus back from it
+    if (keys_to !== null && into.frame.parent !== null && other_site(keys_to.into, into) && input.run === keys_to.run) {
       return false;
     }
     if (into.bare) {
@@ -1027,7 +1032,11 @@ export class Hand {
     const hears = into !== null ? [into.frame] : tab !== null && await this.pressed?.kind === "field" ? frames_of(tab) : [];
     this.pressed = into === null ? this.pressed : null;
     // a form that is sent may give the focus to any frame, as a button may
-    into?.bare !== true && this.user_is_at(into, into?.sends === true && input.$ === "key" && input.key === "Enter" ? null : input.run);
+    if (into?.bare === true) {
+      this.keys_to = { into, run: input.run };
+    } else {
+      this.user_is_at(into, into?.sends === true && input.$ === "key" && input.key === "Enter" ? null : input.run);
+    }
     const letters = input.$ === "text" ? Array.from(input.text) : [];
     if (letters.length > 1 && field?.may_move_on === true) {
       for (const text of letters) {
