@@ -20,7 +20,7 @@ import { Blocks, PROSE } from "./Markdown.tsx";
 import { note, useMonland } from "./monland.ts";
 import { useHold } from "./Pages.tsx";
 import { Heading } from "./Panel.tsx";
-import { owned, press_runs, press_taken } from "./press.ts";
+import { answered_unless_early, own, press_taken } from "./press.ts";
 import { ref_add } from "./refs.ts";
 import { Words } from "./Waiting.tsx";
 
@@ -66,7 +66,7 @@ function box_of(addon: AddonId): HTMLElement {
   const box = BOXES.get(addon) ?? document.body.appendChild(document.createElement("div"));
   if (!BOXES.has(addon)) {
     box.dataset.addon = addon;
-    owned(box, addon);
+    own(box, addon);
     BOXES.set(addon, box);
   }
   return box;
@@ -149,7 +149,7 @@ export function Drawn({ piece, place, mon, path = "", submon, className, wait = 
     void router.navigate({ to: "/m/$mon", params: { mon }, search: needs_of });
   }, call: async (what, input = {}) => {
     const press = press_taken(addon);
-    const answered = press === null || !presses.split(" ").includes(what) ? () => {} : press_runs(press, JSON.stringify([what, input]));
+    const answered = press === null || !presses.split(" ").includes(what) ? () => {} : answered_unless_early(press, JSON.stringify([what, input]));
     if (answered === null) {
       note(EARLY);
       throw new Error(EARLY);
@@ -192,7 +192,7 @@ function Apart({ addon, className, wait, onCrash, children }: { addon: AddonId; 
     if (box.current === null) {
       return;
     }
-    const disown = owned(box.current, addon);
+    const disown = own(box.current, addon);
     const made = createRoot(box.current, { onUncaughtError: (err) => crash.current(err) });
     root.current = made;
     // React can't end a root while it draws another

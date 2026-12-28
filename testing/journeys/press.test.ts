@@ -18,7 +18,6 @@ afterAll(async () => {
 const SCREENS: Array<[string, BrowserContextOptions]> = [["a phone", { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }], ["a wide screen", { viewport: { width: 1440, height: 900 } }]];
 const EARLY = "What you pressed had only just come there or changed, so nothing was done. Press it again.";
 
-// what it was given to ask for goes as it is approved, unless it stays; the mon is told
 const MAIN = `
 const send = (m) => process.stdout.write(JSON.stringify(m) + "\\n");
 let left = [];
@@ -96,10 +95,20 @@ test.concurrent.each(SCREENS.flatMap(([on, as]) => [["a list", ""], ["a list who
   await k.kill();
 });
 
-test.concurrent.each(SCREENS)("on %s a press is refused on what just slid under the finger, and on what lay under something that just went", async (_, as) => {
+test.concurrent.each(SCREENS)("on %s a press is refused on what just came, on what just slid under the finger, and on what lay under something that just went", async (_, as) => {
   const { k, page, ask, press, approved, refused } = await asks(as, "", "Apples");
   await rests(page);
   let over = await double_press_lasts(page);
+  await ask("Apples", "Pears");
+  await page.getByText("Pears").waitFor();
+  await press(1);
+  await refused();
+  await over();
+
+  await page.reload();
+  await page.getByText("Pears").waitFor();
+  await rests(page);
+  over = await double_press_lasts(page);
   await ask("Limes", "Apples");
   await page.getByText("Limes").waitFor();
   await press(1);

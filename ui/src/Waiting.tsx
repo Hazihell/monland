@@ -108,8 +108,8 @@ export function Waiting(): ReactNode {
     setKept(new Map([...kept, ...fresh.map((h): [string, WaitingItem] => [key(h), h])]));
   }
   const waiting = new Set(live.map(key));
-  // one whose addon is off is gone, not handled
-  const puts = [...kept.values()].filter(({ mon, w }) => w.$ === "put" && (waiting.has(key_of(mon, w)) || pieces.some((x) => x.addon === w.addon)));
+  const addon_on = (addon: string) => pieces.some((x) => x.addon === addon);
+  const puts = [...kept.values()].filter(({ mon, w }) => w.$ === "put" && (waiting.has(key_of(mon, w)) || addon_on(w.addon)));
   const mons = new Map(team.map((m): [string, Whose] => [m.id, { name: m.name, picture: m.picture, asked: [...m.waiting.filter((w) => w.$ === "ask" || w.$ === "card"), ...puts.flatMap((h) => (h.mon === m.id ? [h.w] : []))], items: [] }]).filter(([, { asked }]) => asked.length > 0));
   for (const h of [...kept.values()].filter(is_todo).sort((a, b) => a.w.since - b.w.since)) {
     const own = mons.get(h.mon) ?? { name: h.name, picture: h.picture, asked: [], items: [] };

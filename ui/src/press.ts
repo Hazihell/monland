@@ -6,22 +6,19 @@ const CONTROL = "button, a, input, select, textarea, label, summary, [role=butto
 
 type Stood = { at: DOMRect; covered: boolean; from: number };
 
-// last: what it was pressed for, and when that was answered
-type Control = { box: Element; stood: Stood[]; last: { words: string; what: string | null; at: number } | null };
+type Control = { box: Element; stood: Stood[]; pressed: { words: string; call: string | null; answered_at: number } | null };
 
-type Press = { on: AddonId | null; at: number; steady: boolean; control: Control };
+type Press = { on: AddonId | null; at: number; words: string; early: boolean; control: Control };
 
 const BOXES = new Map<Element, AddonId>();
 let controls = new Map<Element, Control>();
 let due = false;
-// a look at many controls takes a slow phone a while, and all it does then waits
-const RESTS = 10;
+const REST_PER_LOOK = 10;
 let next = 0;
 
 const changes = new MutationObserver(look_soon);
 
-// el and all in it is this addon's, until the function it gives is called
-export function owned(el: Element, addon: AddonId): () => void {
+export function own(el: Element, addon: AddonId): () => void {
   BOXES.set(el, addon);
   changes.observe(document, { subtree: true, childList: true, characterData: true, attributes: true });
   look_soon();
@@ -61,18 +58,16 @@ function look(): void {
     for (const el of box.querySelectorAll(CONTROL)) {
       const at = el.getBoundingClientRect();
       if (at.width > 0 && at.height > 0 && at.right > 0 && at.bottom > 0 && at.left < innerWidth && at.top < innerHeight) {
-        seen.set(el, stands(el, at, now, controls.get(el) ?? heir(gone, el, at, box) ?? { box, stood: [], last: null }));
+        seen.set(el, stands(el, at, now, controls.get(el) ?? as_before_redraw(gone, el, at, box) ?? { box, stood: [], pressed: null }));
       }
     }
   }
   controls = seen;
   const over = performance.now();
-  next = over + RESTS * (over - now);
+  next = over + REST_PER_LOOK * (over - now);
 }
 
-// one drawn anew just as it was, such as by a page that draws all of itself at
-// each change, is the same to the user
-function heir(gone: Map<string, Control>, el: Element, at: DOMRect, box: Element): Control | undefined {
+function as_before_redraw(gone: Map<string, Control>, el: Element, at: DOMRect, box: Element): Control | undefined {
   const was = gone.size === 0 ? undefined : gone.get(drawn_as(el, at));
   return was?.box === box ? was : undefined;
 }
@@ -98,17 +93,15 @@ function stands(el: Element, at: DOMRect, now: number, c: Control): Control {
   return c;
 }
 
-// whether what ev pressed was there, under the finger and uncovered, for longer
-// than a double press takes: else it was meant for what was there before
-function steady(ev: MouseEvent, { stood, last }: Control, words: string): boolean {
+function stood_there(ev: MouseEvent, { stood }: Control): boolean {
   const now = stood[stood.length - 1];
   const by_key = ev.detail === 0;
-  return uncovered(ev) && ev.timeStamp - stood[0].from >= DOUBLE_CLICK && !(lately(last, ev.timeStamp) && last.words !== words)
-    && stood.every(({ at, covered }) => (!covered || now.covered) && (by_key || same(at, now.at) || (ev.clientX >= at.left && ev.clientX <= at.right && ev.clientY >= at.top && ev.clientY <= at.bottom)));
+  const under_finger = (at: DOMRect) => by_key || same(at, now.at) || (ev.clientX >= at.left && ev.clientX <= at.right && ev.clientY >= at.top && ev.clientY <= at.bottom);
+  return ev.timeStamp - stood[0].from >= DOUBLE_CLICK && stood.every(({ at, covered }) => under_finger(at) && (!covered || now.covered));
 }
 
-function lately(last: Control["last"], at: number): last is NonNullable<Control["last"]> {
-  return last !== null && at - last.at < DOUBLE_CLICK;
+function just_pressed({ pressed }: Control, at: number): Control["pressed"] {
+  return pressed !== null && at - pressed.answered_at < DOUBLE_CLICK ? pressed : null;
 }
 
 let press: Press | null = null;
@@ -145,13 +138,12 @@ function box_around(el: Element): Element | null {
 
 function pressed(ev: MouseEvent, el: Element, box: Element, on: AddonId | null): Press {
   look();
-  const control = controls.get(el) ?? stands(el, el.getBoundingClientRect(), performance.now(), { box, stood: [], last: null });
+  const control = controls.get(el) ?? stands(el, el.getBoundingClientRect(), performance.now(), { box, stood: [], pressed: null });
   const words = words_of(el);
-  const its = { on, at: ev.timeStamp, steady: steady(ev, control, words), control };
-  if (!lately(control.last, ev.timeStamp)) {
-    control.last = { words, what: null, at: ev.timeStamp };
-  }
-  return its;
+  const before = just_pressed(control, ev.timeStamp);
+  const early = !uncovered(ev) || !stood_there(ev, control) || (before !== null && before.words !== words);
+  control.pressed = before ?? { words, call: null, answered_at: ev.timeStamp };
+  return { on, at: ev.timeStamp, words, early, control };
 }
 
 export function press_taken(addon: AddonId): Press | null {
@@ -160,17 +152,14 @@ export function press_taken(addon: AddonId): Press | null {
   return own;
 }
 
-// null: the press was meant for something else, so what mustn't run. Else what
-// to call once it is answered: until a moment after, the same control pressed
-// for something else is a double press, what it stands for changed under it
-export function press_runs({ at, steady: stood, control }: Press, what: string): (() => void) | null {
-  const { last } = control;
-  if (!stood || last === null || (last.what !== null && last.what !== what && lately(last, at))) {
+export function answered_unless_early({ at, words, early, control }: Press, call: string): (() => void) | null {
+  const before = just_pressed(control, at);
+  if (early || (before !== null && before.call !== null && before.call !== call)) {
     return null;
   }
-  const its = { ...last, what, at: Infinity };
-  control.last = its;
+  const pressed = { words, call, answered_at: Infinity };
+  control.pressed = pressed;
   return () => {
-    its.at = performance.now();
+    pressed.answered_at = performance.now();
   };
 }

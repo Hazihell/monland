@@ -32,8 +32,8 @@ export function Entry({ mon, w, handled }: { mon: string; w: Extract<Waiting, { 
     if (!got.ok) {
       note(failure(got));
     }
-    // done, it is busy until the page hears that it is gone
-    setBusy(got.ok && got.data.waits !== true);
+    const still_waits = got.ok && got.data.waits === true;
+    setBusy(got.ok && !still_waits);
   };
   const read = () => void api("/api/addons/:id/note", { id: w.addon, query: { mon, key: w.key } }).then((got) => setText(got.ok ? got.data.note : null));
   return (
