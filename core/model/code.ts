@@ -46,13 +46,16 @@ const SETTINGS = {
 
 const HOUR = { type: "ephemeral", ttl: "1h" };
 
+// how many of the messages a turn answered its result names at most
+const NAMED = 64;
+
 // what a turn's messages told of a usage limit: Claude Code's latest word
 // on it, whether a request was refused for one, whether it runs on extra
 // usage; cut: why the turn stopped after its tool calls (cut)
 type Limits = { info: SDKRateLimitInfo | null; hit: boolean; over: boolean; cut: "over" | "steer" | null };
 
 // the messages Claude Code reads (feed)
-type Feed = { put: (content: object[]) => void; pause: () => void; busy: () => boolean; read: () => AsyncGenerator<SDKUserMessage> };
+type Feed = { put: (content: object[]) => void; pause: () => void; answered: (msg: SDKResultMessage) => void; busy: () => boolean; read: () => AsyncGenerator<SDKUserMessage> };
 
 export namespace Code {
 
@@ -107,7 +110,7 @@ export namespace Code {
       model                      : job.model === "" ? undefined : job.model,
       effort                     : job.effort === "" ? undefined : job.effort as Options["effort"],
       pathToClaudeCodeExecutable : ClaudeSub.bin(),
-      env                        : { ...env, ...CODE_ENV, ...ttl, ...ClaudeSub.home(dir), PATH: [path.join(job.dir, BIN), env.PATH].filter((p) => p !== undefined).join(path.delimiter) },
+      env                        : { ...env, ...CODE_ENV, CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS: "1", ...ttl, ...ClaudeSub.home(dir), PATH: [path.join(job.dir, BIN), env.PATH].filter((p) => p !== undefined).join(path.delimiter) },
       systemPrompt               : { type: "preset", preset: "claude_code", append: [job.system, job.own].filter((s) => s !== "").join("\n\n") },
       tools                      : { type: "preset", preset: "claude_code" },
       settingSources             : ["user", "project", "local"],
@@ -143,6 +146,7 @@ export namespace Code {
       used_of(msg, asked).forEach(io.emit);
       if (msg.type === "result") {
         end = outcome(msg);
+        box.answered(msg);
         const cut = limited(watch, end.ok);
         if (cut !== undefined) {
           box.pause();
@@ -151,9 +155,12 @@ export namespace Code {
           continue;
         }
         limit.n = 0;
-        if (!io.inbox.pending() && !box.busy() && tasks === 0) {
-          io.inbox.close();
-        }
+      }
+      // not at a result: a command's end starts a turn of its own, which may
+      // come before our message's or after it, and a call in a turn begun
+      // with the inbox closed loses its tools after 10 minutes
+      if (msg.type === "system" && msg.subtype === "session_state_changed" && msg.state === "idle" && !io.inbox.pending() && !box.busy() && tasks === 0) {
+        io.inbox.close();
       }
     }
     if (repo) {
@@ -205,13 +212,21 @@ export namespace Code {
   // the messages Claude Code reads, as they come: the driver's own (put),
   // and the holder's (from, each as first makes it a message) unless a
   // limit paused them, till the holder's inbox closes; a put of the
-  // driver's goes on with them. busy: paused, or holding some
+  // driver's goes on with them. answered: a turn's result, which names the
+  // messages it answered (all are, when it names as many as it can, or none
+  // though no command's end started the turn). busy: paused, or some not
+  // answered yet
   function feed(from: Io["inbox"], first: (text: string) => object[]): Feed {
     const mine: SDKUserMessage[] = [];
     const later: SDKUserMessage[] = [];
+    const open = new Set<string>();
     let paused = false;
     let wake = () => {};
-    const user = (content: object[]): SDKUserMessage => ({ type: "user", message: { role: "user", content: content as Exclude<SDKUserMessage["message"]["content"], string> }, parent_tool_use_id: null });
+    const user = (content: object[]): SDKUserMessage => {
+      const uuid = crypto.randomUUID();
+      open.add(uuid);
+      return { type: "user", uuid, message: { role: "user", content: content as Exclude<SDKUserMessage["message"]["content"], string> }, parent_tool_use_id: null };
+    };
     async function* read(): AsyncGenerator<SDKUserMessage> {
       let next: Promise<string | null> | null = null;
       for (;;) {
@@ -234,13 +249,18 @@ export namespace Code {
       }
     }
     return {
-      put   : (content) => {
+      put      : (content) => {
         mine.push(user(content));
         paused = false;
         wake();
       },
-      pause : () => void (paused = true),
-      busy  : () => paused || later.length > 0,
+      pause    : () => void (paused = true),
+      answered : (msg) => {
+        const named = msg.user_message_uuids ?? [];
+        const all = named.length >= NAMED || (named.length === 0 && msg.origin?.kind !== "task-notification");
+        (all ? [...open] : named).forEach((id) => open.delete(id));
+      },
+      busy     : () => paused || open.size > 0,
       read,
     };
   }
