@@ -436,7 +436,14 @@ async function stop_in_crontab(as: string[], line: string): Promise<string | nul
     return got.err;
   }
   const text = without(line, got.bytes);
-  return text === null ? GONE : await done([...as, "crontab", "-"], text);
+  return text === null ? GONE : await replaced(as, got.bytes, text, "crontab -l", ["crontab", "-"]);
+}
+
+// (a slow sudo, or one given up on, may go on only after the user has changed the text)
+async function replaced(as: string[], was: string, text: string, read: string, write: string[]): Promise<string | null> {
+  const sum = await said(["cksum"], LOOK, was);
+  const checked = "[ \"$(" + read + " | cksum)\" = \"$1\" ] || { echo 'It was changed meanwhile.' >&2; exit 1; }; shift; exec \"$@\"";
+  return sum.ok ? await done([...as, "sh", "-c", checked, "sh", sum.out.trim(), ...write], text) : sum.err;
 }
 
 function without(line: string, text: string): string | null {
@@ -472,11 +479,12 @@ async function a_packages(file: string): Promise<boolean> {
 }
 
 async function stop_in_file(file: string, line: string): Promise<string | null> {
-  const text = without(line, fs.readFileSync(file, "latin1"));
+  const was = fs.readFileSync(file, "latin1");
+  const text = without(line, was);
   if (text === null) {
     return GONE;
   }
-  const why = await done([...as_root(), "tee", file], text);
+  const why = await replaced(as_root(), was, text, "cat " + quoted(file), ["tee", file]);
   return why === null ? null : why + " It is the whole computer's: its line is in " + file;
 }
 

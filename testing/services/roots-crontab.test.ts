@@ -27,6 +27,17 @@ test("root's crontab, read for the first time after the first look, holds the us
   expect(pc.read("crontab")).toBe("5 5 * * * same\n");
 });
 
+test("a Stop whose sudo goes on only after the user has changed root's crontab leaves it as it is", async () => {
+  if (!fs.existsSync("/var/spool/cron")) {
+    return;
+  }
+  const before = fs.readFileSync(ROOTS, "utf8");
+  fs.writeFileSync(path.join(pc.dir, "meanwhile"), "echo '# mine' >> \"$HERE/roots\"\n");
+  expect((await Lookout.answer({ $: "stop", id: "cron root's 6 6 * * * other" })).why).toBe("It was changed meanwhile.");
+  expect(fs.readFileSync(ROOTS, "utf8")).toBe(before + "# mine\n");
+  fs.rmSync(path.join(pc.dir, "meanwhile"));
+});
+
 test("a sudo that wants a password is asked once", async () => {
   if (!fs.existsSync("/var/spool/cron")) {
     return;

@@ -18,9 +18,10 @@ case "$1 $3" in
 esac`,
   "systemd-run": "",
   crontab: `
+TAB=$HERE/\${ROOTS:-crontab}
 case "$1" in
-  -l) [ ! -f "$HERE/broken" ] && cat "$HERE/crontab" ;;
-  -) cat > "$HERE/crontab.new"; mv "$HERE/crontab.new" "$HERE/crontab"; [ ! -d /var/spool/cron ] || rm -rf "$(mktemp -d -p /var/spool/cron)" ;;
+  -l) [ ! -f "$HERE/broken" ] && cat "$TAB" ;;
+  -) cat > "$TAB.new"; mv "$TAB.new" "$TAB"; [ ! -d /var/spool/cron ] || rm -rf "$(mktemp -d -p /var/spool/cron)" ;;
 esac`,
   at: `
 [ "$1" != -c ] || { [ ! -f "$HERE/broken" ] && cat "$HERE/job$2"; }`,
@@ -30,10 +31,10 @@ cat "$HERE/jobs"`,
 grep -v "^$1	" "$HERE/jobs" > "$HERE/jobs.new"; mv "$HERE/jobs.new" "$HERE/jobs"`,
   sudo: `
 case "$*" in
-  "-n crontab -l") [ -f "$HERE/roots" ] || { echo "sudo: a password is required" >&2; exit 1; }; exec cat "$HERE/roots" ;;
-  "-n crontab -") cat > "$HERE/roots.new"; mv "$HERE/roots.new" "$HERE/roots"; exit ;;
+  "-n crontab -l") [ -f "$HERE/roots" ] || { echo "sudo: a password is required" >&2; exit 1; } ;;
+  *) [ ! -f "$HERE/meanwhile" ] || . "$HERE/meanwhile" ;;
 esac
-[ "$1" != -n ] || shift
+[ "$1" != -n ] || { export ROOTS=roots; shift; }
 exec "$@"`,
   "dpkg-query": `
 [ ! -f "$HERE/broken" ] || exit 2
