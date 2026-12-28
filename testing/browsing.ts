@@ -567,7 +567,8 @@ export class Browser {
     const answer = (id: string, more: { ok: boolean; value?: string; why?: string }) => this.reply({ $: "answer", id, ...more });
     switch (msg.$) {
       case "result":
-        this.heard.push(JSON.stringify(msg.out));
+        // any two signs turn up in a picture's data by chance
+        this.heard.push(JSON.stringify({ ...msg.out, imgs: undefined }));
         this.calls.get(msg.id)?.(msg.out);
         return;
       case "card":
