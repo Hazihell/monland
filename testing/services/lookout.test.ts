@@ -90,6 +90,18 @@ test("Stop of a timer leaves a service that another timer starts too", async () 
   expect(await listed()).toEqual([]);
 });
 
+test("Stop of an at job leaves a later one that has its number", async () => {
+  pc.job(7, "echo first");
+  const [first] = await listed();
+  expect(first).toMatchObject({ kind: "at", name: "echo first, Mon Dec 28 14:00" });
+  pc.job(7, "echo second");
+  expect(await ask({ $: "stop", id: first.id })).toBe("It no longer runs.");
+  const [second] = await listed();
+  expect(second.name).toStartWith("echo second");
+  expect(await ask({ $: "stop", id: second.id })).toBeNull();
+  expect(await listed()).toEqual([]);
+});
+
 test("Stop of anything that isn't listed ends nothing: Monland's, the computer's own, the user's", async () => {
   const before = [pc.up(), pc.read("crontab"), pc.read("containers")];
   for (const id of ["user monland-serve.service", "user monland-hold-ab12-1.service", "user app-editor@autostart.service", "user linked.service", "user vpn.service", "cron 0 3 * * * caf\ufffd", "docker shop-db"]) {

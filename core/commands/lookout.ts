@@ -95,6 +95,7 @@ export namespace Lookout {
   }
 
   async function stop(id: string): Promise<string | null> {
+    READ.clear();
     const its = (await look(theirs())).find((f) => f.id === id);
     return its === undefined ? GONE : await its.stop();
   }
@@ -419,7 +420,9 @@ async function at_jobs(): Promise<Found[]> {
     return await Promise.all(jobs.map(async ([, n, when]): Promise<Found> => {
       const text = (await said(["at", "-c", n])).out;
       const command = text.split(/^\}$/m).at(-1)?.split("\n").filter((line) => line !== "" && !line.includes("DELIMITER")).join("; ") ?? "";
-      return { id: "at " + n, kind: "at", name: (command || "at job " + n) + ", " + when, since: null, installed: null, stop: () => done(["atrm", n]) };
+      const name = (command || "at job " + n) + ", " + when;
+      // (its number alone may be another job's later)
+      return { id: "at " + n + " " + Bun.hash(name).toString(36), kind: "at", name, since: null, installed: null, stop: () => done(["atrm", n]) };
     }));
   });
 }

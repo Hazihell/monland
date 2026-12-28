@@ -22,7 +22,12 @@ case "$1" in
   -l) [ ! -f "$HERE/broken" ] && cat "$HERE/crontab" ;;
   -) cat > "$HERE/crontab.new"; mv "$HERE/crontab.new" "$HERE/crontab"; [ ! -d /var/spool/cron ] || rm -rf "$(mktemp -d -p /var/spool/cron)" ;;
 esac`,
-  at: "",
+  at: `
+[ "$1" != -c ] || cat "$HERE/job$2"`,
+  atq: `
+cat "$HERE/jobs"`,
+  atrm: `
+grep -v "^$1	" "$HERE/jobs" > "$HERE/jobs.new"; mv "$HERE/jobs.new" "$HERE/jobs"`,
   sudo: `
 [ "$1" != -n ] || shift
 exec "$@"`,
@@ -45,7 +50,7 @@ export class Outsiders {
 
   constructor() {
     ["bin", ...["--user", "--system"].flatMap((scope) => ["up", "config", "run/systemd/generator"].map((name) => path.join(scope, name)))].forEach((name) => fs.mkdirSync(path.join(this.dir, name), { recursive: true }));
-    ["crontab", "containers", "pods", "calls", "disabled"].forEach((name) => fs.writeFileSync(path.join(this.dir, name), ""));
+    ["crontab", "containers", "pods", "calls", "disabled", "jobs"].forEach((name) => fs.writeFileSync(path.join(this.dir, name), ""));
     for (const [name, script] of Object.entries(FAKES)) {
       const text = "#!/bin/sh\nHERE='" + this.dir + "'" + "\necho \"" + name + " $*\" >> \"$HERE/calls\"" + script + "\n";
       fs.writeFileSync(path.join(this.bin, name), text, { mode: 0o755 });
@@ -70,6 +75,11 @@ export class Outsiders {
 
   container(id: string, name: string, created: string): void {
     fs.appendFileSync(path.join(this.dir, "containers"), id + "\t" + name + "\t" + created + "\n");
+  }
+
+  job(n: number, command: string): void {
+    fs.writeFileSync(path.join(this.dir, "jobs"), n + "\tMon Dec 28 14:00:00 2026 a ana\n");
+    fs.writeFileSync(path.join(this.dir, "job" + n), "cd / || {\n}\n" + command + "\n");
   }
 
   cron(...lines: string[]): void {
