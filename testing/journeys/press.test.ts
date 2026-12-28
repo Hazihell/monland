@@ -473,6 +473,7 @@ test.concurrent.each<[string, string, (page: Page) => Promise<void>, (page: Page
     await draw(page);
   }],
   ["to which the window comes back", "Note", async () => {}, (page) => KEYS.back(page.getByLabel("Note"))],
+  ["in which they pressed Ctrl+Tab", "Note", async () => {}, (page) => page.keyboard.press("Control+Tab")],
   ["in which a script pressed Tab", "Note", async () => {}, (page) => page.getByLabel("Note").dispatchEvent("keydown", { key: "Tab" })],
   ["of an addon with a button they pressed from the chat", "Note", (page) => KEYS.button(page, "Bold").click(), async () => {}],
 ])("Enter from a user who writes the next chat message doesn't answer a question %s", async (_, to, before, after) => {
@@ -553,6 +554,91 @@ test.concurrent.each(Object.entries(WRITES))("Enter from a user who writes the n
   await k.kill();
 });
 
+// its field picks from a list with Tab once something is typed
+const THEIRS = `class Shadowed extends HTMLElement {
+  connectedCallback() {
+    this.attachShadow({ mode: "open" }).innerHTML = "<input aria-label='Theirs'>";
+    this.shadowRoot.firstChild.addEventListener("keydown", (ev) => { ev.key === "Tab" && ev.target.value !== "" && ev.preventDefault(); });
+  }
+}
+customElements.get("x-theirs") ?? customElements.define("x-theirs", Shadowed);
+export const Panel = () => <x-theirs />;`;
+
+async function theirs(k: Monland): Promise<void> {
+  expect(await k.api("POST", "/api/addons", { url: example("theirs", (m) => Object.assign(m, { tools: [], settings: [], app: { experimental: true, file: "app.tsx", places: ["panel"], calls: [] } }), { "app.tsx": THEIRS }) })).toMatchObject({ status: 200 });
+}
+
+async function tabs_to(page: Page, what: Locator): Promise<void> {
+  for (let n = 0; n < 60 && !await what.evaluate((el) => el.matches(":focus")); n++) {
+    await page.keyboard.press("Tab");
+  }
+}
+
+test.concurrent.each<[string, (page: Page) => Promise<void>]>([
+  ["wrote on in the chat after Tab picked a command", async (page) => {
+    await page.locator("textarea").click();
+    await page.keyboard.type("/dep");
+    await page.getByRole("option").first().waitFor();
+    await page.keyboard.press("Tab");
+    await page.keyboard.type("it now");
+  }],
+  ["picked a command with Tab in the chat", async (page) => {
+    await page.locator("textarea").click();
+    await page.keyboard.type("/dep");
+    await page.getByRole("option").first().waitFor();
+    await page.keyboard.press("Tab");
+  }],
+  ["wrote on in the chat after a press in the addon", async (page) => {
+    await page.locator("textarea").click();
+    await KEYS.button(page, "Bold").click();
+    await page.keyboard.type("it now");
+  }],
+  ["was in the chat as they pressed a button of the addon", async (page) => {
+    await page.locator("textarea").click();
+    await KEYS.button(page, "Bold").click();
+  }],
+  ["wrote in the chat once Monland put them back there from the addon", async (page) => {
+    await page.getByText("Pay 5000 euros?").click();
+    await page.locator("textarea").focus();
+    await page.keyboard.type("it now");
+  }],
+  ["wrote in another addon, whose field had the focus from the start", async (page) => {
+    await page.getByLabel("Theirs").focus();
+    await page.keyboard.type("it now");
+  }],
+  ["wrote in another addon after a press in this one", async (page) => {
+    await page.getByLabel("Theirs").click();
+    await KEYS.button(page, "Bold").click();
+    await page.keyboard.type("it now");
+  }],
+  ["wrote in another addon, which they went to by Tab", async (page) => {
+    await page.locator("textarea").click();
+    await tabs_to(page, page.getByLabel("Theirs"));
+    await page.keyboard.type("it now");
+  }],
+  ["picked from a list with Tab in another addon", async (page) => {
+    await page.getByLabel("Theirs").click();
+    await page.keyboard.type("it");
+    await page.keyboard.press("Tab");
+  }],
+])("Enter from a user who %s doesn't answer a question that takes the focus once that field has lost it", async (_, writes) => {
+  const { k, page, approved, refused } = await asks(SCREENS[1][1], "", "Apples");
+  await k.device("box", {}, { deploy: "Check a deploy." });
+  await theirs(k);
+  await page.goto(k.url + "/m/" + k.mon);
+  await page.getByLabel("Note").waitFor();
+  await page.getByLabel("Theirs").waitFor();
+  await writes(page);
+  await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+  await page.getByLabel("Note").focus();
+  await page.keyboard.type("goon");
+  await rests(page);
+  await page.keyboard.press("Enter");
+  await refused(AWAY);
+  expect(await approved()).toEqual([]);
+  await k.kill();
+});
+
 // some screen readers click with no pointer and no key, as an access key does
 async function read_click(page: Page, key: string): Promise<void> {
   const chrome = await page.context().newCDPSession(page);
@@ -598,6 +684,33 @@ test.concurrent.each<[string, string, (page: Page) => Promise<void>, "Enter" | n
   key === null || await page.keyboard.press(key);
   await until("it is approved", async () => (await approved()).length > 0);
   expect(await approved()).toEqual(["Approved " + what]);
+  await k.kill();
+});
+
+test.concurrent("a button that leaves the focus in the chat takes a click", async () => {
+  const { k, page, approved } = await asks(SCREENS[1][1], "", "Apples");
+  await page.goto(k.url + "/m/" + k.mon);
+  await KEYS.button(page, "Agree").evaluate((el) => { el.addEventListener("mousedown", (ev) => ev.preventDefault()); });
+  await page.locator("textarea").click();
+  await rests(page);
+  await KEYS.button(page, "Agree").click();
+  await until("it is approved", async () => (await approved()).length > 0);
+  expect(await page.locator("textarea").evaluate((el) => el === document.activeElement)).toBe(true);
+  await k.kill();
+});
+
+test.concurrent("Enter answers a question the user went to by Tab from another addon's field", async () => {
+  const { k, page, approved } = await asks(SCREENS[1][1], "", "Apples");
+  await theirs(k);
+  await page.goto(k.url + "/m/" + k.mon);
+  await page.getByLabel("Note").waitFor();
+  await page.getByLabel("Theirs").click();
+  await rests(page);
+  await page.keyboard.press("Tab");
+  await tabs_to(page, page.getByLabel("Note"));
+  await page.keyboard.press("Enter");
+  await until("it is approved", async () => (await approved()).length > 0);
+  expect(await approved()).toEqual(["Approved "]);
   await k.kill();
 });
 

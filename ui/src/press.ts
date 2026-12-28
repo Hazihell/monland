@@ -162,8 +162,8 @@ let goes: ((to: Element) => boolean) | null = null;
 let focus: { on: Element | null; since: number } = { on: null, since: -Infinity };
 const TEXT = ":read-write";
 let typed = -Infinity;
-// where the user was writing, or last clicked: an addon, null for a field of
-// Monland's own, undefined for the rest of it
+// where the user is by their own doing, or whose field they write in: an
+// addon, null for a field of Monland's own, undefined for the rest of it
 let whose: AddonId | null | undefined;
 
 function whose_is(el: Element | null): typeof whose {
@@ -183,8 +183,9 @@ window.addEventListener("keydown", (ev) => {
     clearTimeout(held.get(ev.key));
     held.set(ev.key, undefined);
   }
-  const tabs = ev.isTrusted && ev.key === "Tab" && !ev.isComposing;
-  whose = tabs ? undefined : whose;
+  const tabs = ev.isTrusted && ev.key === "Tab" && !ev.isComposing && !ev.ctrlKey;
+  // it may pick from the field's list, and stay there
+  whose = tabs ? whose_is(document.activeElement) : whose;
   sends(presses ? null : (to) => !writes || tabs || (whose_is(to) === whose_is(focus.on) && (!letter || to.matches(TEXT))));
   // who types on didn't see the focus go. After a pause or an Enter, what they
   // type in a field is meant for it
@@ -212,10 +213,14 @@ function focused(ev: Event): void {
     const anew = was !== undefined && was.spot === spot_of(on) && last_of(was).what === (on.getAttribute("data-press") ?? "");
     const by_user = goes?.(on) === true;
     const at = whose_is(on);
-    const from = ev instanceof FocusEvent && ev.relatedTarget instanceof Element && ev.relatedTarget.matches(TEXT) ? whose_is(ev.relatedTarget) : at;
+    const now = by_user && at !== whose_is(focus.on) ? at : whose;
     focus = { on, since: by_user ? -Infinity : anew ? focus.since : ev.timeStamp };
-    whose = at === null ? null : by_user || from === at ? whose : from;
+    whose = at === null || (now === undefined && on.matches(TEXT)) ? at : now;
   }
+}
+
+function by_held_key(ev: MouseEvent): boolean {
+  return ev.detail === 0 && held.size > 0;
 }
 
 let press: Press | null = null;
@@ -224,7 +229,7 @@ let label: HTMLLabelElement | null = null;
 // The browser marks the events of its user, and this hears each before any
 // piece's code, being here before it.
 window.addEventListener("click", (ev) => {
-  if (ev.isTrusted && (ev.detail > 0 || held.size === 0)) {
+  if (ev.isTrusted && !by_held_key(ev)) {
     went(ev);
   }
   // a press on a label clicks what it is for too
@@ -239,8 +244,9 @@ window.addEventListener("click", (ev) => {
 function went(ev: MouseEvent): void {
   const [on] = ev.composedPath();
   const at = on instanceof Element ? whose_is(on) : undefined;
-  // a button of Monland's may leave the focus where it is, as those by the chat's field do
-  whose = at === undefined && whose_is(document.activeElement) !== undefined ? whose : at;
+  const here = whose_is(document.activeElement);
+  // a button may leave the focus where it is, as those by the chat's field do
+  whose = here === undefined || here === at ? at : whose;
   focus.since = focus.on !== null && ev.composedPath().includes(focus.on) ? -Infinity : focus.since;
 }
 
@@ -260,7 +266,7 @@ function pressed(ev: MouseEvent): Press | null {
   const { at } = last_of(control);
   const before = control.pressed !== null && ev.timeStamp - control.pressed.at < DOUBLE_CLICK ? control.pressed : null;
   control.pressed = { at: ev.timeStamp, call: before?.call ?? null };
-  return { on: BOXES.get(box) ?? null, early: !steady(ev, el, control), away: whose !== undefined && whose !== whose_is(el), high: at.top + at.bottom < innerHeight, before, control };
+  return { on: BOXES.get(box) ?? null, early: !steady(ev, el, control), away: by_held_key(ev) && whose !== undefined && whose !== whose_is(el), high: at.top + at.bottom < innerHeight, before, control };
 }
 
 export function press_taken(addon: AddonId): Press | null {
