@@ -847,7 +847,7 @@ export class Hand {
   private async focus(): Promise<Focused | null> {
     const { tab } = this.owner;
     const all = await Promise.all((tab === null ? [] : frames_of(tab)).map(async (frame) => {
-      const into = await inside(frame, "typed_in", "user").catch(() => null);
+      const into = await inside(frame, "typed_in", "user", true).catch(() => null);
       return into === null ? null : { ...into, key: key_in(frame, into.key), frame };
     }));
     const into = all.find((x) => x !== null) ?? null;
@@ -981,13 +981,14 @@ export class Hand {
     this.pressing = true;
     this.does();
     this.draft(field, input);
+    let reached = true;
     try {
-      await this.press(into?.frame.session ?? session, input);
+      reached = await this.press(into, session, input);
     } finally {
       this.pressing = false;
       this.presses++;
     }
-    if (into !== null && letters.length === 1 && !(await inside(into.frame, "heard_key").catch(() => true))) {
+    if (!reached) {
       this.run.lost = true;
       return;
     }
@@ -1005,17 +1006,20 @@ export class Hand {
     return into;
   }
 
-  private async press(to: string, input: Extract<Input, { $: "text" | "key" }>): Promise<void> {
+  private async press(into: Focused | null, session: string, input: Extract<Input, { $: "text" | "key" }>): Promise<boolean> {
+    const to = into?.frame.session ?? session;
     if (input.$ === "key") {
       if (known(input.key)) {
         input.key === "Enter" && await this.typing_ends();
         await press(to, input.key);
       }
-    } else if (Array.from(input.text).length === 1) {
-      await press(to, input.text);
-    } else {
-      await send(to, "Input.insertText", { text: input.text });
+      return true;
     }
+    if (Array.from(input.text).length === 1) {
+      await press(to, input.text);
+      return into === null || await inside(into.frame, "heard_key").catch(() => true);
+    }
+    return into === null || await inside(into.frame, "type_in", into.key.slice(key_in(into.frame, "").length), input.text).catch(() => false);
   }
 
   private draft(field: Placed | undefined, input: Extract<Input, { $: "text" | "key" }>): void {

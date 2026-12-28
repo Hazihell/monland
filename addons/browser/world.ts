@@ -46,8 +46,9 @@ export type World = {
   center: (ask: string) => void;
   grip: (node: Node, in_captcha: boolean) => { drags: boolean; ground: number };
   aim: (key: string) => boolean;
-  typed_in: (by: Who) => Focus | null;
-  will_fill: (text: string, replaces: boolean) => void;
+  typed_in: (by: Who, only: boolean) => Focus | null;
+  type_in: (key: string, text: string) => boolean;
+  will_fill: (text: string) => void;
   filled: () => { key: string; emptied: boolean } | null;
   field_of: (key: string) => Element | undefined;
   mark_users: (keys: string[]) => void;
@@ -60,10 +61,28 @@ export type World = {
 export const WORLD = "monland_browser";
 
 export function source(): string {
-  return "globalThis." + WORLD + " ??= (" + injected.toString() + ")();";
+  return "globalThis." + WORLD + " ??= (" + injected.toString() + ")(" + put.toString() + ");";
 }
 
-function injected(): World {
+// text sent to Chrome goes to whatever has the focus by then, another site's frame too:
+// this names the field, and nothing can come between the look at the focus and the text
+export function put(el: HTMLElement, text: string, instead: boolean): boolean {
+  const focused = () => (el.getRootNode() as Document | ShadowRoot).activeElement === el;
+  // eslint-disable-next-line @typescript-eslint/no-deprecated -- nothing newer edits a field as typing does
+  const edits = (command: string, given?: string) => document.execCommand(command, false, given);
+  if (instead) {
+    el.focus();
+    if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
+      el.select();
+    } else if (focused() && el.textContent !== "") {
+      edits("selectAll");
+    }
+  }
+  const taken = () => !el.dispatchEvent(new InputEvent("beforeinput", { inputType: "insertText", data: text, bubbles: true, cancelable: true, composed: true }));
+  return focused() && ((text !== "" && taken()) || (focused() && edits("insertText", text)));
+}
+
+function injected(put_in: typeof put): World {
   const TEXTS = ["text", "password", "email", "tel", "number", "search", "url", ""];
   const FIELD = "input,textarea,select,[contenteditable=''],[contenteditable=true],[contenteditable=plaintext-only]";
   const PRESS = "button,input[type=submit],input[type=button],input[type=image],[role=button]";
@@ -102,7 +121,10 @@ function injected(): World {
   const was_secret = new WeakSet<Element>();
   const typed_by = new WeakMap<Element, Who>();
   let typing: Who | null = null;
-  let filling: { replaces: boolean; had: Map<Element, string>; el: Element | null; emptied: boolean } | null = null;
+  let putting = false;
+  let keys_for: "any" | "none" | { el: Element | null } = "none";
+  let strayed = false;
+  let filling: { el: Element | null; emptied: boolean } | null = null;
   const users_had = new Map<string, string>();
   const mon_gave = new Set<string>();
   const typed_unsaid = new Set<Element>();
@@ -220,17 +242,26 @@ function injected(): World {
   const keys_down = (): number => performance.eventCounts.get("keydown") ?? 0;
   watch_focus(came_at);
   addEventListener("mousemove", ({ isTrusted }) => (hovered ||= isTrusted), true);
-  addEventListener("focusin", (event) => {
-    watch_focus();
-    const el = event.composedPath()[0] as Element;
-    filling !== null && takes_text(el) && filling.had.set(el, value_of(el));
-  }, true);
-  // a page that moves the caret at a selection would have the mon's text added to the old
-  for (const kind of ["select", "selectionchange"]) {
-    addEventListener(kind, (event) => {
-      filling?.replaces === true && filling.emptied && filling.el === active() && event.stopImmediatePropagation();
-    }, true);
-  }
+  addEventListener("focusin", () => watch_focus(), true);
+  // Chrome gives a key to whatever has the focus by then, another site's frame too
+  const keeps_key = (event: KeyboardEvent): void => {
+    if (!event.isTrusted) {
+      return;
+    }
+    if (event.type === "keydown") {
+      strayed = keys_for === "none" || (keys_for !== "any" && active() !== keys_for.el);
+    }
+    if (strayed) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }
+  };
+  // a page written anew by a script has lost every listener
+  const keeps_keys = (): void => {
+    addEventListener("keydown", keeps_key, true);
+    addEventListener("keyup", keeps_key, true);
+  };
+  keeps_keys();
   // a page that had the focus before has it in the same element when it comes back from another frame
   window.addEventListener("focus", () => (focused_at = Date.now()));
   // the page may still move between where_now and the press
@@ -277,18 +308,11 @@ function injected(): World {
       if (kind === "input" && filling !== null && el === active()) {
         if (!filling.emptied && !event.isTrusted && value_of(el) === "" && (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)) {
           [filling.el, filling.emptied] = [el, true];
-          // agent-browser empties a field by a script, which React doesn't hear of and would put the old text back
-          if (filling.replaces) {
-            event.stopImmediatePropagation();
-            el.value = filling.had.get(el) ?? "";
-            el.select();
-            return;
-          }
         }
         filling.el ??= el;
       }
       if (typing !== "mon") {
-        if (event.isTrusted && !(event instanceof KeyboardEvent && event.key.length > 1)) {
+        if ((event.isTrusted || putting) && !(event instanceof KeyboardEvent && event.key.length > 1)) {
           kind === "input" || typed_by.get(el) === "user" || typed_unsaid.has(el) || users_were.has(as_told(el)) || held.set(el, value_of(el));
           typing === null ? typed_unsaid.add(el) : users_now(el);
         }
@@ -736,7 +760,7 @@ function injected(): World {
     },
 
     // counted by Chrome, as a page can keep a key from every listener
-    heard_key: () => keys_down() !== keys_before,
+    heard_key: () => !strayed && keys_down() !== keys_before,
 
     take_hover: () => {
       const was = hovered;
@@ -814,12 +838,16 @@ function injected(): World {
       return reached && document.hasFocus();
     },
 
-    typed_in: (by) => {
+    typed_in: (by, only) => {
       keys_before = keys_down();
+      keeps_keys();
       types(by);
       watch_focus();
       const el = active();
-      if (!document.hasFocus() || el === null || el instanceof HTMLIFrameElement) {
+      const here = document.hasFocus() && !(el instanceof HTMLIFrameElement);
+      keys_for = !only ? "any" : here ? { el } : "none";
+      strayed = keys_for === "none";
+      if (!here || el === null) {
         return null;
       }
       const field = el.matches(FIELD);
@@ -828,11 +856,23 @@ function injected(): World {
       return { key: key_of(el), since: focused_at, asks_since: asks_since(el), rect: rect(el.getBoundingClientRect()), room: el instanceof HTMLInputElement ? el.maxLength - el.value.length : -1, field, inert };
     },
 
-    will_fill: (text, replaces) => {
+    type_in: (key, text) => {
+      const el = active();
+      if (!(el instanceof HTMLElement) || keys.get(el) !== key) {
+        return false;
+      }
+      putting = true;
+      try {
+        return put_in(el, text, false);
+      } finally {
+        putting = false;
+      }
+    },
+
+    will_fill: (text) => {
       mon_gave.add(text);
-      const fields = all(FIELD).filter(takes_text);
-      fields.filter(is_users).forEach((el) => users_had.set(label_of(el), value_of(el)));
-      filling = { replaces, had: new Map(fields.map((el) => [el, value_of(el)])), el: null, emptied: false };
+      all(FIELD).filter((el) => takes_text(el) && is_users(el)).forEach((el) => users_had.set(label_of(el), value_of(el)));
+      filling = { el: null, emptied: false };
     },
 
     filled: () => {

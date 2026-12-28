@@ -11,7 +11,7 @@ import { after, news, shown, state, type Shown } from "./news.ts";
 import { Passwords } from "./passwords.ts";
 import { picture } from "./picture.ts";
 import { bare, brief, masked, URL_MOST } from "./secrets.ts";
-import { agent, browser, close, fit, frames_of, go, has_react_text, in_turn, inside, keep_signed_in, key_in, look, mon_types, new_tab, owner_of, owners, remember, secrets_in, send, settled, takes_files, tell_react_empty, top_of, unbind, type Frame, type Look, type Owner, type Tab } from "./tabs.ts";
+import { agent, browser, close, fit, frames_of, go, in_turn, inside, keep_signed_in, key_in, look, mon_types, new_tab, owner_of, owners, remember, secrets_in, send, settled, takes_files, tell_react_empty, top_of, unbind, type Frame, type Look, type Owner, type Tab } from "./tabs.ts";
 import { box_of, listed, picked, raw, said_of, snapshot, things, Unclear, with_words, type Thing } from "./things.ts";
 import { Watch } from "./watch.ts";
 import { log, request } from "./wire.ts";
@@ -43,6 +43,8 @@ const ASKS: Record<Kind, string> = { "sign-in": "a sign-in", code: "a code", cap
 const KEYS_THAT_COPY_NOTHING = /^(((Shift|Control)\+)?(Enter|Tab)|Escape|Space|Backspace|Delete|Arrow(Up|Down|Left|Right)|Page(Up|Down)|Home|End|\S)$/;
 
 const STATE = /^- (option|tab|switch|checkbox|radio|menuitem)|\b(checked|expanded|selected|pressed)\b/;
+
+const TYPED_IN = /^(textbox|searchbox|combobox|spinbutton)$/;
 
 const NO_PAGE = "The page isn't there any more. Call read again.";
 
@@ -283,10 +285,10 @@ async function give(owner: Owner, why: string, until: Until, full: boolean, save
 
 type Given = { url?: string; width?: number; by_hand?: boolean; script?: string; find?: string; errors?: boolean; from?: number; on?: string; accept?: boolean; files?: string[]; fields?: Record<string, string>; key?: string; of?: string; use?: number; close?: number; why?: string; user?: string };
 
+type Filled = { thing: Thing; text: string; key: string | null; chosen: boolean; value?: string };
+
 async function fill(owner: Owner, tab: Tab, ref: string, text: string): Promise<string | null> {
-  await Promise.all(frames_of(tab).map(async (frame) => {
-    await inside(frame, "will_fill", text, text !== "" && await has_react_text(frame).catch(() => false)).catch(() => null);
-  }));
+  await Promise.all(frames_of(tab).map((frame) => inside(frame, "will_fill", text).catch(() => null)));
   let into: Array<{ frame: Frame; key: string; emptied: boolean }> = [];
   try {
     await agent(owner, "fill", ref, "--", text);
@@ -305,20 +307,27 @@ async function fill(owner: Owner, tab: Tab, ref: string, text: string): Promise<
   return key_in(frame, key);
 }
 
-function held(now: Look, before: Look | undefined, key: string | null, text: string): string {
+// a closed component keeps its fields from us, not from agent-browser
+async function unseen(owner: Owner, ref: string): Promise<string | undefined> {
+  const got: unknown = JSON.parse(await agent(owner, "--json", "batch", "get value " + ref, "get text " + ref).catch(() => "[]"));
+  const [as_input, as_text] = got as Array<{ result?: { value?: string | null; text?: string | null } | null }>;
+  return as_input?.result?.value || (as_text?.result?.text ?? undefined);
+}
+
+function held(now: Look, before: Look | undefined, { key, text, value }: Filled): string {
   const by_key = [before, now].map((seen) => seen?.fields.find((f) => f.key === key));
   const known = by_key[0] ?? by_key[1];
   const [was, field] = [before, now].map((seen, k) => {
     const alike = seen?.fields.filter((f) => f.frame.id === known?.frame.id && f.label === known.label) ?? [];
     return by_key[k] ?? (alike.length === 1 ? alike[0] : undefined);
   });
-  const [has, given] = [field?.value ?? text, text].map((value) => value.replace(/\u00A0/g, " ").replace(/\r?\n/g, ""));
+  const [has, given] = [field?.value ?? value ?? text, text].map((value) => value.replace(/\u00A0/g, " ").replace(/\r?\n/g, ""));
   if (has === given) {
     return "";
   }
   const signs = (value: string) => bare(value).letters.replace(/[^\p{L}\p{N}]/gu, "");
   const told = JSON.stringify(brief(has, HELD_MOST) + (has.length > HELD_MOST ? "…" : ""));
-  const theirs = [field, was].some((f) => f?.secret === true) || [...before?.fields ?? [], ...now.fields].some((f) => f.by === "user");
+  const theirs = field === undefined || [field, was].some((f) => f?.secret === true) || [...before?.fields ?? [], ...now.fields].some((f) => f.by === "user");
   return " (it now holds " + (signs(has) === signs(given) && signs(has) !== "" ? told : theirs ? "something else" : told + ", not what you gave") + ")";
 }
 
@@ -476,22 +485,35 @@ const TOOLS: Record<string, (owner: Owner, input: Given, call: Call) => Promise<
     const { tab } = owner;
     const focus_in_frame = tab !== null && await types_in_frame(tab);
     const in_frame = into.length === 0 ? focus_in_frame : into.some((thing) => thing.frames.length > 0);
-    const filled: Array<{ thing: Thing; text: string; key: string | null }> = [];
-    const says = (now: Look | null = null) => (filled.length === 0 ? "" : "Filled in " + filled.map((f) => said_of(f.thing) + (now === null ? "" : held(now, before?.seen, f.key, f.text))).join(", ") + ". ");
+    const filled: Filled[] = [];
+    const says = async () => {
+      if (filled.length === 0) {
+        return "";
+      }
+      await Bun.sleep(REWRITES_MS);
+      for (const one of filled.filter((f) => f.key === null && !f.chosen && TYPED_IN.test(f.thing.role))) {
+        one.value = await unseen(owner, raw(one.thing.ref));
+      }
+      const now = tab === null ? null : await look(tab);
+      return "Filled in " + filled.map((f) => said_of(f.thing) + (now === null ? "" : held(now, before?.seen, f))).join(", ") + ". ";
+    };
     for (const [k, thing] of into.entries()) {
       const [ref, text] = [raw(thing.ref), wanted[k][1]];
       try {
         const list = thing.role === "listbox" || (thing.role === "combobox" && thing.line.includes("expanded=false"));
         const chosen = list && await agent(owner, "select", ref, text).then(() => true, () => false);
         chosen && await agent(owner, "focus", ref);
-        filled.push({ thing, text, key: chosen || tab === null ? null : await fill(owner, tab, ref, text) });
+        const key = chosen || tab === null ? null : await fill(owner, tab, ref, text);
+        filled.push({ thing, text, key, chosen });
       } catch (err) {
-        throw new Error(says() + "Not " + said_of(thing) + ": " + (err instanceof Error ? err.message : String(err)), { cause: err });
+        throw new Error(await says() + "Not " + said_of(thing) + ": " + (err instanceof Error ? err.message : String(err)), { cause: err });
       }
     }
-    filled.length > 0 && await Bun.sleep(REWRITES_MS);
-    const said = says(tab === null ? null : await look(tab));
-    key !== undefined && await agent(owner, "press", key);
+    const said = await says();
+    if (key !== undefined) {
+      tab !== null && await mon_types(tab);
+      await agent(owner, "press", key);
+    }
     return await did(owner, before, (said + (key === undefined ? "" : "Pressed " + key + ".")).trim(), key === "Enter" || key === "Space" ? WAITS_MS : 0, undefined, in_frame);
   },
 
