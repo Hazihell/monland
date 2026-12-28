@@ -14,6 +14,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import type { HookInput, McpSdkServerConfigWithInstance, Options, SDKMessage, SDKRateLimitInfo, SDKResultMessage, SDKUserMessage, SyncHookJSONOutput } from "@anthropic-ai/claude-agent-sdk";
 import { Anthropic } from "./anthropic.ts";
+import { refusing } from "../commands/commands.ts";
 import { BIN, Setup, Worktree } from "../workspace/workspace.ts";
 import { CODE_ENV, ClaudeSub } from "./claude-sub.ts";
 import { MCP_VERSION } from "../devices/devices.ts";
@@ -112,7 +113,7 @@ export namespace Code {
       model                      : job.model === "" ? undefined : job.model,
       effort                     : job.effort === "" ? undefined : job.effort as Options["effort"],
       pathToClaudeCodeExecutable : ClaudeSub.bin(),
-      env                        : { ...env, ...CODE_ENV, CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS: "1", ...shell, ...ttl, ...ClaudeSub.home(dir), PATH: [path.join(job.dir, BIN), env.PATH].filter((p) => p !== undefined).join(path.delimiter) },
+      env                        : refusing({ ...env, ...CODE_ENV, CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS: "1", ...shell, ...ttl, ...ClaudeSub.home(dir), PATH: [path.join(job.dir, BIN), env.PATH].filter((p) => p !== undefined).join(path.delimiter) }),
       systemPrompt               : { type: "preset", preset: "claude_code", append: [job.system, job.own].filter((s) => s !== "").join("\n\n") },
       tools                      : { type: "preset", preset: "claude_code" },
       settingSources             : ["user", "project", "local"],

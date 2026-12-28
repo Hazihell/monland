@@ -1,11 +1,13 @@
-import { CaretRightIcon, ClockClockwiseIcon, AlarmIcon, StopIcon, TerminalWindowIcon } from "@phosphor-icons/react";
+import { CaretRightIcon, ClockClockwiseIcon, AlarmIcon, StopIcon, TerminalWindowIcon, WarningCircleIcon } from "@phosphor-icons/react";
 import { Link, useParams, type LinkProps } from "@tanstack/react-router";
 import { cn } from "cn";
 import { useState, type ReactNode } from "react";
 import { figures, lasted, percents, size, uses } from "../../lib/figures.ts";
 import { clock } from "../../lib/time.ts";
 import { timer_every, timer_read, timer_runs, type StoredTimer } from "../../lib/timer.ts";
-import type { Reading, RunningPage, Shares } from "../../protocol/command.ts";
+import { text_of } from "../../lib/json.ts";
+import { post } from "../../lib/post.ts";
+import type { OutsideRow, Reading, RunningPage, Shares } from "../../protocol/command.ts";
 import { Ask } from "./Ask.tsx";
 import { Face } from "./Avatar.tsx";
 import { Back } from "./Back.tsx";
@@ -14,7 +16,7 @@ import { Command } from "./Command.tsx";
 import { Dots } from "./Dots.tsx";
 import { Button, Item, ItemContent, ItemDescription, ItemMedia, ItemTitle, Spinner } from "./kit/kit.ts";
 import { BESIDE, useMedia } from "./media.ts";
-import { act, useMonland } from "./monland.ts";
+import { act, note, useMonland } from "./monland.ts";
 import { ending, ran, useRunning, type Row } from "./running.ts";
 import { useSettled } from "./settled.ts";
 import { StopCommand } from "./StopCommand.tsx";
@@ -65,6 +67,41 @@ function Group({ name, children }: { name: string; children: ReactNode }): React
   );
 }
 
+const STOPS: Record<OutsideRow["kind"], string> = {
+  service   : "It ends at once and doesn't start again with the computer.",
+  timer     : "It ends at once, with what it runs now, and doesn't start again with the computer.",
+  cron      : "Its line in the crontab becomes a comment, so you can put it back. What it runs now goes on.",
+  at        : "It's removed and won't run.",
+  container : "The container ends, and only it.",
+};
+
+function OutsideRowOf({ row, now, again }: { row: OutsideRow; now: number; again: () => Promise<void> }): ReactNode {
+  const tell = (what: "stop" | "mine", failed: string) => async () => {
+    const out = await post("/api/outside", { device: row.device, id: row.id, do: what });
+    if (out.ok !== true) {
+      note(text_of(out.error, failed));
+    }
+    await again();
+    return true;
+  };
+  return (
+    <div className="mx-1.5 flex items-center gap-2 px-4">
+      <Ask title={"Is " + row.name + " yours?"} about="Then it isn't listed here again." verb="It's mine" no="Not mine" bad={false} yes={tell("mine", "It couldn't be kept.")}>
+        <Item size="xs" className="min-w-0 flex-1 flex-nowrap items-start gap-3 px-0 py-2 text-start" render={<button type="button" />}>
+          <ItemMedia className="w-7 pt-0.5 text-destructive"><WarningCircleIcon size={20} weight="fill" /></ItemMedia>
+          <ItemContent className="min-w-0 gap-0.5!">
+            <ItemTitle className="line-clamp-2 w-full wrap-anywhere">{row.name}</ItemTitle>
+            <Line><Dots parts={[row.kind === "container" ? "container" : row.kind === "cron" ? "crontab" : null, row.since === null ? null : "since " + clock(row.since, now), row.device === "" ? null : "on " + row.device, "Is this yours?"]} /></Line>
+          </ItemContent>
+        </Item>
+      </Ask>
+      <Ask hint="Stop" title={"Stop " + row.name + "?"} about={STOPS[row.kind]} verb="Stop" no="Let it run" yes={tell("stop", "It couldn't be stopped.")}>
+        <Button variant="outline" size="icon-lg" className="in-[.offline]:opacity-45" aria-label={"Stop " + row.name}><StopIcon weight="fill" /></Button>
+      </Ask>
+    </div>
+  );
+}
+
 const SHADES = ["bg-act", "bg-act/55", "bg-act/30", "bg-act/75", "bg-act/42"];
 
 type Part = { key: string; name: string; n: number; shade: string };
@@ -112,14 +149,17 @@ function TeamList({ page, rows, open, on, again }: { page: RunningPage; rows: Ro
   if (shown.some((id) => !seen.has(id))) {
     setSeen(new Set([...seen, ...shown]));
   }
+  if (team.length === 0) {
+    return <Spinner className="mx-5.5 my-2 text-muted-foreground" />;
+  }
   const parts = page.shares === null ? [] : parts_of(page.shares, new Map(team.map((m) => [m.id, m.name])), seen);
   const ended = page.ended.filter((row) => !rows.some((x) => x.id === row.id));
   const row_of = (row: Row) => <CommandRow key={row.id} row={row} now={now} mine={false} open={open} on={row.id === on} again={again} />;
   const orphans = rows.filter((r) => !team.some((m) => m.id === r.mon));
   return (
-    <Still at={[...parts.map((p) => p.key), ...rows.map((r) => r.id), "", ...ended.map((r) => r.id)]}>
+    <Still at={[...parts.map((p) => p.key), ...rows.map((r) => r.id), "", ...page.outside.map((r) => r.id), "", ...ended.map((r) => r.id)]}>
       <Computer pc={page.pc} parts={parts} />
-      {rows.length + ended.length === 0 ? <Blank>Nothing runs right now.</Blank> : null}
+      {rows.length + page.outside.length + ended.length === 0 ? <Blank>Nothing runs right now.</Blank> : null}
       {team.filter((m) => rows.some((r) => r.mon === m.id)).map((m) => {
         const use = page.shares?.mons.find((x) => x.mon === m.id);
         return (
@@ -134,6 +174,7 @@ function TeamList({ page, rows, open, on, again }: { page: RunningPage; rows: Ro
         );
       })}
       {orphans.length === 0 ? null : <Group name="Of a deleted mon">{orphans.map(row_of)}</Group>}
+      {page.outside.length === 0 ? null : <Group name="Started outside Monland">{page.outside.map((row) => <OutsideRowOf key={row.device + " " + row.id} row={row} now={now} again={again} />)}</Group>}
       {ended.length === 0 ? null : <Group name="Ended today">{ended.map(row_of)}</Group>}
     </Still>
   );

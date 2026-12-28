@@ -1,4 +1,5 @@
 import * as os from "node:os";
+import * as path from "node:path";
 import { z } from "zod";
 
 // key: the setting's name in config.json, or its variable's; the message
@@ -76,6 +77,17 @@ export function take(name: string): string | undefined {
   const value = process.env[name];
   delete process.env[name];
   return value;
+}
+
+export const REFUSING_DIR = "refused-commands";
+
+export function stop_refusing(env: Record<string, string | undefined>): void {
+  if (env.PATH !== undefined) {
+    env.PATH = env.PATH.split(path.delimiter).filter((dir) => path.basename(path.dirname(dir)) !== REFUSING_DIR).join(path.delimiter);
+  }
+  if (env.BASH_ENV?.includes("/" + REFUSING_DIR + "/") === true) {
+    delete env.BASH_ENV;
+  }
 }
 
 export function environment(): Record<string, string | undefined> {

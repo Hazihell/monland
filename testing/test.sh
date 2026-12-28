@@ -30,6 +30,10 @@ ip addr add 203.0.113.7/32 dev lo
 printf '127.0.0.1 localhost %s\n203.0.113.7 %s\n' "$HOSTS" "$PUSH" > "$T/hosts"
 mount --bind "$T/hosts" /etc/hosts
 
+for dir in /var/spool/cron /etc/cron.d; do
+  [ ! -d "$dir" ] || mount -t tmpfs tmpfs "$dir"
+done
+
 mkdir -p "$T/certs" "$T/bin" "$T/home" "$T/run" "$T/tmp"
 (
   cd "$T/certs"

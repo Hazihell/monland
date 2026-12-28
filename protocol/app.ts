@@ -3,7 +3,7 @@ import type { Listed, Offer, SentPick, Vendor } from "../lib/pick.ts";
 import type { DeviceName, MonId, SubmonId, TokenId } from "../lib/ids.ts";
 import type { StoredTimer } from "../lib/timer.ts";
 import type { Ask, AddonId, AddonsPage, Piece, PreviewPage, Put, ShownCard, Wait as Waits } from "./addon.ts";
-import type { At, By, CommandPage, Going, Opened, Ran, Reading, RunningPage } from "./command.ts";
+import type { At, By, CommandPage, Going, Opened, OutsideAsk, OutsideSaid, Ran, Reading, RunningPage } from "./command.ts";
 import type { Told } from "./hold.ts";
 import type { Again, Kind, Out, Parked, SignInState, Whose } from "./model.ts";
 
@@ -153,7 +153,7 @@ export type Server =
   | { $: "stop"; id: string; by: By }
   | { $: "sent"; id: string; mon: MonId }
   | { $: "keep"; days: number; gb: number; gone: MonId[] }
-  | { $: "look"; id: string; open: ({ id: string } & At) | null };
+  | { $: "look"; id: string; open: ({ id: string } & At) | null; outside?: OutsideAsk };
 
 export type Answer = { error?: string; status?: number; text?: string; going?: boolean };
 
@@ -179,7 +179,7 @@ export type FromDevice =
   | { $: "seen" } & Seen
   | { $: "spent" } & Spent;
 
-export type Seen = { look: string; pids: string; running: Going[]; opened: Opened | null };
+export type Seen = { look: string; pids: string; running: Going[]; opened: Opened | null; outside?: OutsideSaid };
 
 // a command's end as its mon hears it; tag: the run timer's that started it;
 // cut: it was stopped, or its computer or its keeper ended first. In an out

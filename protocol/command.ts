@@ -69,6 +69,19 @@ export type Part = z.infer<typeof PART>;
 export const OPENED = z.object({ part: PART.nullable(), programs: z.array(z.string()) });
 export type Opened = z.infer<typeof OPENED>;
 
+const OUTSIDE = z.object({ id: z.string(), kind: z.enum(["service", "timer", "cron", "at", "container"]), name: z.string(), since: z.number().nullable() });
+export type Outside = z.infer<typeof OUTSIDE>;
+
+export const OUTSIDE_ASK = z.discriminatedUnion("$", [
+  z.object({ $: z.literal("list") }),
+  z.object({ $: z.literal("stop"), id: z.string() }),
+  z.object({ $: z.literal("mine"), id: z.string() }),
+]);
+export type OutsideAsk = z.infer<typeof OUTSIDE_ASK>;
+
+export const OUTSIDE_SAID = z.object({ rows: z.array(OUTSIDE), why: z.string().nullable() });
+export type OutsideSaid = z.infer<typeof OUTSIDE_SAID>;
+
 // what the pages show. device: "" is the server's computer; away: it can't be
 // asked now, so its figures are not known
 type Shown = { name: string; device: string; submon_name?: string };
@@ -87,7 +100,9 @@ export type Reading = {
 // add up to its cpu
 export type Shares = { cpu: number; mons: Array<{ mon: Going["mon"]; cpu: number; memory: number }>; monland: number; others: number };
 
-export type RunningPage = { pc: Reading; shares: Shares | null; running: RunningRow[]; ended: EndedRow[] };
+export type OutsideRow = Outside & { device: string };
+
+export type RunningPage = { pc: Reading; shares: Shares | null; running: RunningRow[]; outside: OutsideRow[]; ended: EndedRow[] };
 
 export type Passed = { at: number; updated: boolean };
 

@@ -13,7 +13,7 @@ import * as Client from "./client.ts";
 import type { DeviceName, MonId, SubmonId } from "../../lib/ids.ts";
 import { delivery_text } from "../../lib/delivery.ts";
 import type { Command, End } from "../../protocol/command.ts";
-import { Commands, stopped_by } from "../commands/commands.ts";
+import { Commands, refusing, stopped_by } from "../commands/commands.ts";
 import { DATA_NAMED, ENV, environment, from_home, MON_MARK, SUBMON_MARK, variable } from "../../lib/env.ts";
 
 const STREAM = z.object({
@@ -229,7 +229,7 @@ export namespace DeviceTools {
     }
     const argv = WIN ? [SHELL, "-NoProfile", "-NonInteractive", "-Command", PWSH + command] : [SHELL, "-c", "exec 2>&1\n" + command];
     const asked = { id, mon: at.mon, command, cwd: mon_dir(at.mon), device: server.device, ...(its.tag === undefined ? {} : { tag: its.tag }), ...(its.name === undefined ? {} : { name: its.name }), ...(by === null ? {} : { submon: by.submon, task_index: by.ask }) };
-    const why = Commands.begin(asked, { argv, env: { ...environment(), ...its.env, ...whose(at.mon, by?.submon ?? null) } });
+    const why = Commands.begin(asked, { argv, env: refusing({ ...environment(), ...its.env, ...whose(at.mon, by?.submon ?? null) }) });
     if (why !== null) {
       return { text: why, fail: true };
     }

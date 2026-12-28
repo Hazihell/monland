@@ -21,6 +21,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { z } from "zod";
 import type { Out, Spec } from "../../protocol/model.ts";
+import { refusing } from "../commands/commands.ts";
 import { BIN } from "../workspace/workspace.ts";
 import { ChatGPT } from "./chatgpt.ts";
 import * as config from "../config/config.ts";
@@ -167,7 +168,7 @@ export namespace Codex {
     instructions(home);
     const proc = Bun.spawn([bin(), "app-server"], {
       cwd    : job.cwd,
-      env    : env(home, path.join(job.dir, BIN)),
+      env    : refusing(env(home, path.join(job.dir, BIN))),
       stdin  : "pipe",
       stdout : "pipe",
       stderr : fs.openSync(path.join(job.dir, "codex.log"), "a"),

@@ -10,8 +10,8 @@ import { Mcp } from "./mcp.ts";
 import { err_code, err_why } from "../../lib/err.ts";
 import { get, parse } from "../../lib/json.ts";
 import * as Service from "../service/service.ts";
-import { Commands } from "../commands/commands.ts";
-import type { At, Command, End } from "../../protocol/command.ts";
+import { Commands, Lookout } from "../commands/commands.ts";
+import { type At, type Command, type End, OUTSIDE_ASK, type OutsideAsk } from "../../protocol/command.ts";
 import type { DeviceName } from "../../lib/ids.ts";
 import { install_cmd } from "../../lib/version.ts";
 import { DATA_DIR, from_home } from "../../lib/env.ts";
@@ -39,7 +39,7 @@ const FROM_SERVER = z.discriminatedUnion("$", [
   z.object({ $: z.literal("stop"), id: z.string(), by: z.enum(["owner", "mon"]) }),
   z.object({ $: z.literal("sent"), id: z.string(), mon: z.string().brand<"MonId">() }),
   z.object({ $: z.literal("keep"), days: z.number(), gb: z.number(), gone: z.array(z.string()) }),
-  z.object({ $: z.literal("look"), id: z.string(), open: z.object({ id: z.string(), from: z.number().optional(), before: z.number().optional() }).nullable() }),
+  z.object({ $: z.literal("look"), id: z.string(), open: z.object({ id: z.string(), from: z.number().optional(), before: z.number().optional() }).nullable(), outside: OUTSIDE_ASK.optional() }),
   z.object({ $: z.literal("ack"), id: z.string(), error: z.string().optional() }),
   z.object({ $: z.literal("error"), text: z.string(), wire: z.number().optional() }),
   z.object({ $: z.literal("note"), text: z.string() }),
@@ -118,10 +118,11 @@ export async function run(given: string | undefined): Promise<void> {
       }
     }
   };
-  const seen = async (look: string, open: ({ id: string } & At) | null) => {
-    const uses = new Map((await Commands.uses()).map((use) => [use.id, use]));
+  const seen = async (look: string, open: ({ id: string } & At) | null, asked: OutsideAsk | undefined) => {
+    const [used, outside] = await Promise.all([Commands.uses(), asked === undefined ? undefined : Lookout.answer(asked)]);
+    const uses = new Map(used.map((use) => [use.id, use]));
     const running = Commands.list().flatMap((c) => (c.state.$ === "running" ? [{ ...c, ...(uses.get(c.id) ?? { cpu: 0, memory: 0, last: "" }) }] : []));
-    send({ $: "seen", id: crypto.randomUUID(), look, pids: Service.PIDS, running, opened: open === null ? null : { part: Commands.part(open.id, open), programs: Commands.programs(open.id) } });
+    send({ $: "seen", id: crypto.randomUUID(), look, pids: Service.PIDS, running, opened: open === null ? null : { part: Commands.part(open.id, open), programs: Commands.programs(open.id) }, outside });
   };
   const put = (msg: Kept) => {
     outs.set(msg.id, msg);
@@ -167,7 +168,7 @@ export async function run(given: string | undefined): Promise<void> {
         void Commands.drop(msg.gone);
         Commands.limit(msg);
       } else if (msg?.$ === "look") {
-        void seen(msg.id, msg.open);
+        void seen(msg.id, msg.open, msg.outside);
       } else if (msg?.$ === "ack") {
         outs.delete(msg.id);
         if (msg.error !== undefined) {
@@ -223,6 +224,7 @@ export async function run(given: string | undefined): Promise<void> {
   };
   const spent: Server["spent"] = (its) => send({ $: "spent", id: crypto.randomUUID(), pids: Service.PIDS, ...its });
   const server: Server = { url, token, device: name as DeviceName, spent };
+  Lookout.boot();
   Commands.boot({
     changed : () => {
       tell_rans();
