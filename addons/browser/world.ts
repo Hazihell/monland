@@ -64,22 +64,58 @@ export function source(): string {
   return "globalThis." + WORLD + " ??= (" + injected.toString() + ")(" + put.toString() + ");";
 }
 
+type EditContext = EventTarget & { text: string; selectionStart: number; selectionEnd: number; updateText: (from: number, to: number, text: string) => void; updateSelection: (from: number, to: number) => void };
+declare const TextUpdateEvent: new (kind: "textupdate", init: { text: string; updateRangeStart: number; updateRangeEnd: number; selectionStart: number; selectionEnd: number }) => Event;
+
 // text sent to Chrome goes to whatever has the focus by then, another site's frame too:
 // this names the field, and nothing can come between the look at the focus and the text
-export function put(el: HTMLElement, text: string, instead: boolean): boolean {
-  const focused = () => (el.getRootNode() as Document | ShadowRoot).activeElement === el;
+export function put(el: HTMLElement, text: string, instead: boolean): "typed" | "unsure" | "lost" {
+  const root = el.getRootNode() as Document;
+  const focused = () => root.activeElement === el;
   // eslint-disable-next-line @typescript-eslint/no-deprecated -- nothing newer edits a field as typing does
   const edits = (command: string, given?: string) => document.execCommand(command, false, given);
-  if (instead) {
-    el.focus();
-    if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
-      el.select();
-    } else if (focused() && el.textContent !== "") {
-      edits("selectAll");
-    }
+  const plain = el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement;
+  instead && el.focus();
+  if (!focused()) {
+    return "lost";
   }
-  const taken = () => !el.dispatchEvent(new InputEvent("beforeinput", { inputType: "insertText", data: text, bubbles: true, cancelable: true, composed: true }));
-  return focused() && ((text !== "" && taken()) || (focused() && edits("insertText", text)));
+  // no command edits an editor that draws its text itself, such as Monaco, and Chrome
+  // sends it this event alone
+  const { editContext: drawn } = el as { editContext?: EditContext | null };
+  if (drawn) {
+    const [from, to] = instead ? [0, drawn.text.length] : [drawn.selectionStart, drawn.selectionEnd].toSorted((a, b) => a - b);
+    const end = from + text.length;
+    drawn.updateText(from, to, text);
+    drawn.updateSelection(end, end);
+    drawn.dispatchEvent(new TextUpdateEvent("textupdate", { text, updateRangeStart: from, updateRangeEnd: to, selectionStart: end, selectionEnd: end }));
+    return "typed";
+  }
+  // a command edits where the caret is, which stays in the field before when a box that
+  // takes no text gets the focus; a component's own field has it at the component's place
+  const caret = root.getSelection();
+  const editable = plain || el.isContentEditable;
+  if (!editable && !el.contains(caret?.anchorNode ?? null) && caret?.anchorNode?.childNodes[caret.anchorOffset] !== el) {
+    return "lost";
+  }
+  if (instead && plain) {
+    el.select();
+  } else if (instead && (!editable || el.textContent !== "")) {
+    edits("selectAll");
+  }
+  const before = new InputEvent("beforeinput", { inputType: "insertText", data: text, bubbles: true, cancelable: true, composed: true });
+  // React hears of typed text by this one, and Draft.js breaks where text comes without it
+  /* eslint-disable @typescript-eslint/no-deprecated -- Chrome still sends it */
+  const as_text = document.createEvent("TextEvent");
+  as_text.initTextEvent("textInput", true, true, window, text);
+  /* eslint-enable @typescript-eslint/no-deprecated */
+  if (text !== "" && [before, as_text].some((event) => focused() && !el.dispatchEvent(event))) {
+    return "typed";
+  }
+  if (!focused()) {
+    return "lost";
+  }
+  // Trix writes what it heard of by itself, and the command then says that it did nothing
+  return edits("insertText", text) ? "typed" : editable ? "unsure" : "lost";
 }
 
 function injected(put_in: typeof put): World {
@@ -844,7 +880,7 @@ function injected(put_in: typeof put): World {
       types(by);
       watch_focus();
       const el = active();
-      const here = document.hasFocus() && !(el instanceof HTMLIFrameElement);
+      const here = document.hasFocus() && el?.matches("iframe,frame,object,embed") !== true;
       keys_for = !only ? "any" : here ? { el } : "none";
       strayed = keys_for === "none";
       if (!here || el === null) {
@@ -863,7 +899,7 @@ function injected(put_in: typeof put): World {
       }
       putting = true;
       try {
-        return put_in(el, text, false);
+        return put_in(el, text, false) === "typed";
       } finally {
         putting = false;
       }

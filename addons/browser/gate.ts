@@ -6,7 +6,7 @@ type Asked = { id: number; method: string; params: { objectId?: string; text?: s
 type Line = { name: string; chrome: WebSocket; late: Map<string, string>; frames: Map<string, string>; on: Asked | null; puts: Set<number> };
 
 const BIGGEST = 2 ** 28;
-const LOST = "the page took the focus from it, so nothing was typed. What it held may be gone.";
+const LOST = "it takes no text or didn't keep the focus, so nothing was typed. What it held may be gone.";
 
 // agent-browser listens, for as long as it runs, in the first page Chrome
 // names, whoever's it is: each one is told of its own mon's tabs only
@@ -74,7 +74,7 @@ export class Gate {
       const parsed: unknown = JSON.parse(text);
       const { id, sessionId, result } = parsed as { id?: number; sessionId?: string; result?: Evaluated };
       if (id !== undefined && puts.delete(id)) {
-        line.send(JSON.stringify({ id, sessionId, ...(result?.result.value === true ? { result: {} } : { error: { code: -32000, message: LOST } }) }));
+        line.send(JSON.stringify({ id, sessionId, ...(["typed", "unsure"].includes(String(result?.result.value)) ? { result: {} } : { error: { code: -32000, message: LOST } }) }));
         return;
       }
     }

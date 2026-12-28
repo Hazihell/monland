@@ -2962,9 +2962,63 @@ test.concurrent("a mon isn't told that a field was filled whose page sends the f
   await using b = await Browser.up();
   await b.call("open", { url: site.at + "/pays" });
   const { text, fail } = await b.call("type", { fields: { Shut: "abcdef", Sends: "Zebra" } });
-  expect([fail, text]).toEqual([true, 'Filled in the textbox "Shut" (it now holds something else). Not the textbox "Sends": the page took the focus from it, so nothing was typed. What it held may be gone.']);
+  expect([fail, text]).toEqual([true, "Filled in the textbox \"Shut\" (it now holds something else). Not the textbox \"Sends\": it takes no text or didn't keep the focus, so nothing was typed. What it held may be gone."]);
   expect((await b.call("read")).text).not.toContain("Zebra");
 });
+
+test.concurrent("what a mon types reaches an editor that draws its text itself, and one that hears of text as React does, and is said to be typed where the editor writes it later", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  await b.call("open", { url: site.at + "/editors" });
+  expect(await b.call("type", { fields: { Drawn: "Zebra", Told: "Quagga", Later: "Okapi" } })).toMatchObject({ fail: false });
+  const { text } = await b.call("read");
+  expect(text).toMatch(/"Drawn" \[ref=\w+\]: Zebra\n/);
+  expect(text).toContain("[Quagga]");
+  expect(text).toContain("<Okapi>");
+  await b.call("type", { fields: { Drawn: "" } });
+  expect((await b.call("read")).text).not.toContain("Zebra");
+});
+
+test.concurrent("words the user types at once reach an editor that draws its text itself, and the card says so where a field takes none", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  await b.call("open", { url: site.at + "/editors" });
+  await b.call("hand_over", { why: "Write." });
+  await b.whole();
+  b.input({ $: "tap", x: 0.5, y: 0.95 });
+  b.input({ $: "text", text: "two words" });
+  await b.types("Stays", "");
+  b.input({ $: "text", text: "two words" });
+  await until("the note", () => b.live().note === "What you type now goes nowhere. Choose a field to go on.");
+  b.act("back");
+  await until("the page back", () => b.told.length > 0);
+  const { text } = await b.call("read");
+  expect(text).toMatch(/"Drawn" \[ref=[\w.]+\]: \[hidden\]Old/);
+  expect(text).toMatch(/"Stays" \[ref=[\w.]+\]: kept/);
+});
+
+test.concurrent("what a mon types for a box that takes no text, or empties there, leaves the field it typed in before alone, and it is told", async () => {
+  const site = pages();
+  await using b = await Browser.up();
+  await b.call("open", { url: site.at + "/editors" });
+  for (const text of ["Zebra", ""]) {
+    const said = await b.call("type", { fields: { Told: "Quagga", Fixed: text } });
+    expect(said.fail).toBe(true);
+    expect(said.text).toContain('Not the textbox "Fixed": it takes no text');
+    expect((await b.call("read")).text).toContain("[Quagga]");
+  }
+});
+
+for (const [holder, path] of [["a frameset", "/frameset"], ["an object", "/holds?a=object"], ["an embed", "/holds?a=embed"]] as const) {
+  test.concurrent("a mon that types by hand into a page in " + holder + " is told that it was typed", async () => {
+    const site = pages();
+    await using b = await Browser.up();
+    await b.call("open", { url: site.at + path, by_hand: true });
+    expect(await b.call("type", { fields: { "300,65": "Zebra" } })).toMatchObject({ fail: false });
+    await b.call("screenshot", { by_hand: false });
+    expect((await b.call("read")).text).toContain(": Zebra");
+  });
+}
 
 test.concurrent("another site's frame is still seen where the page tells of its frames late, as they were before that one went to a process of its own", async () => {
   const site = pages();
