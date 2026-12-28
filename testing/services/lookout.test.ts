@@ -236,10 +236,12 @@ test("a crontab that didn't change isn't read again", async () => {
     await Bun.sleep(1600);
     await Lookout.answer({ $: "list" });
   };
-  await look();
-  const before = pc.calls("crontab").length;
-  await look();
-  expect(pc.calls("crontab").length).toBe(before);
+  // (another test file may change a crontab meanwhile)
+  await until("a look that doesn't read it", async () => {
+    const before = pc.calls("crontab").length;
+    await look();
+    return pc.calls("crontab").length === before;
+  });
 });
 
 test("where there is no systemd, cron or Docker nothing is listed and nothing fails", async () => {
