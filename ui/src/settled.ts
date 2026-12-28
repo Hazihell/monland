@@ -89,7 +89,7 @@ export function useStill(at: RefObject<HTMLElement | null>): { awake: boolean; s
 }
 
 // as far apart as Android has the two taps of a double tap at most
-export const DOUBLE_PLACE = 100;
+const DOUBLE_PLACE = 100;
 
 type Pressing = Pick<MouseEvent, "type" | "target" | "timeStamp" | "detail" | "clientX" | "clientY">;
 

@@ -1,6 +1,6 @@
 import type { AddonId } from "../../protocol/addon.ts";
 import { useMonland } from "./monland.ts";
-import { DOUBLE_CLICK, DOUBLE_PLACE, same } from "./settled.ts";
+import { DOUBLE_CLICK, same } from "./settled.ts";
 
 const CONTROL = "button, a, input, select, textarea, label, summary, [role=button], [role=link], [role=checkbox], [role=radio], [role=switch], [role=tab], [role=option], [role^=menuitem]";
 const SPOTS = [[0.5, 0.5], [0.05, 0.1], [0.95, 0.1], [0.05, 0.9], [0.95, 0.9]];
@@ -8,14 +8,13 @@ const UNCOVERED = SPOTS.map(() => false);
 
 type Stood = { at: DOMRect; covered: boolean[]; what: string | null; from: number };
 
-type Control = { spot: string; stood: Stood[]; pressed: { at: number; call: string | null } | null };
+// first: what it was before it was drawn anew
+type Control = { first: Element; spot: string; stood: Stood[]; pressed: { at: number; call: string | null } | null };
 
 type Press = { on: AddonId | null; early: boolean; high: boolean; before: Control["pressed"]; control: Control };
 
 const BOXES = new Map<EventTarget, AddonId>();
 let controls = new Map<Element, Control>();
-// what stood in each part that holds a control
-let children = new Map<Node, Node[]>();
 let due = false;
 const REST_PER_LOOK = 5;
 let next = 0;
@@ -37,7 +36,6 @@ export function own(el: Element, addon: AddonId): () => void {
       clearInterval(moves);
       moves = undefined;
       controls = new Map();
-      children = new Map();
     }
   };
 }
@@ -61,54 +59,24 @@ function watched(): Element[] {
 function look(): void {
   due = false;
   const now = performance.now();
-  const gone = new Map([...controls].flatMap(([el, c]) => (el.isConnected ? [] : [[c.spot, { el, c }]])));
-  const alike = new Map<Node, Node[] | null>();
+  const gone = new Map([...controls].flatMap(([el, c]) => (el.isConnected ? [] : [[c.spot, c]])));
   const seen: typeof controls = new Map();
-  const holding: typeof children = new Map();
   for (const box of watched()) {
     for (const el of controls_in(box)) {
       const at = place_of(el);
       const spot = spot_of(el, at);
       const what = (el.closest("label[data-press]") ?? el).getAttribute("data-press");
-      const old = gone.get(spot);
-      const was = controls.get(el) ?? (old !== undefined && (what !== null || redrawn(old.el, el, alike)) ? old.c : undefined);
-      seen.set(el, { spot, stood: stands(el, at, what, now, was?.stood ?? []), pressed: was?.pressed ?? null });
-      for (let part = el.parentElement; part !== null && box.contains(part) && !holding.has(part); part = part.parentElement) {
-        holding.set(part, [...part.childNodes]);
-      }
+      const was = controls.get(el) ?? (what === null ? undefined : gone.get(spot));
+      seen.set(el, { first: was?.first ?? el, spot, stood: stands(el, at, what, now, was?.stood ?? []), pressed: was?.pressed ?? null });
     }
   }
   controls = seen;
-  children = holding;
   const over = performance.now();
   next = over + REST_PER_LOOK * (over - now);
 }
 
 function last_of({ stood }: Control): Stood {
   return stood[stood.length - 1];
-}
-
-// whether el came in old's place with all around it as it was
-function redrawn(old: Element, el: Element, alike: Map<Node, Node[] | null>): boolean {
-  let part: Node = el;
-  while (part.parentNode !== null && !children.has(part.parentNode)) {
-    part = part.parentNode;
-  }
-  const within = part.parentNode;
-  const then = within === null ? undefined : children.get(within);
-  if (within === null || then === undefined) {
-    return false;
-  }
-  if (!alike.has(within)) {
-    const now = [...within.childNodes];
-    alike.set(within, now.length === then.length && now.every((x, n) => x === then[n] || html_of(x) === html_of(then[n])) ? now : null);
-  }
-  const now = alike.get(within) ?? [];
-  return then[now.indexOf(part)] === old.getRootNode();
-}
-
-function html_of(x: Node): string | null {
-  return x instanceof Element ? x.outerHTML : x.textContent;
 }
 
 function controls_in(root: Element | ShadowRoot): Element[] {
@@ -146,11 +114,13 @@ function stands(el: Element, at: DOMRect, what: string | null, now: number, was:
 function steady(ev: MouseEvent, el: Element, control: Control): boolean {
   const now = last_of(control);
   const by_key = ev.detail === 0;
-  const fits = ({ at, covered, what }: Stood) => {
-    const under_finger = same(at, now.at) || (ev.clientX >= at.left && ev.clientX <= at.right && ev.clientY >= at.top && ev.clientY <= at.bottom);
-    return what === now.what && (by_key || under_finger) && covered.every((was, n) => !was || now.covered[n] || (!by_key && n !== nearest(ev, at)));
-  };
-  return ev.timeStamp - control.stood[0].from >= DOUBLE_CLICK && control.stood.every(fits) && !doubles(ev, el);
+  const fits = ({ at, covered, what }: Stood) => what === now.what && (by_key || same(at, now.at) || holds(at, ev))
+    && covered.every((was, n) => !was || now.covered[n] || (!by_key && n !== nearest(ev, at)));
+  return ev.timeStamp - control.stood[0].from >= DOUBLE_CLICK && control.stood.every(fits) && !(by_key ? strays(ev, el) : doubles(ev, el));
+}
+
+function holds(at: DOMRect, { clientX, clientY }: MouseEvent): boolean {
+  return clientX >= at.left && clientX <= at.right && clientY >= at.top && clientY <= at.bottom;
 }
 
 function nearest({ clientX, clientY }: MouseEvent, at: DOMRect): number {
@@ -158,19 +128,26 @@ function nearest({ clientX, clientY }: MouseEvent, at: DOMRect): number {
   return far.indexOf(Math.min(...far));
 }
 
-type Down = { el: Element; spot: string; x: number; y: number; at: number };
+type Down = { el: Element; spot: string; on: DOMRect; x: number; y: number; at: number; pointer: number };
 let downs: Down[] = [];
+// as far as the second tap of a double tap lands from the first, and less than the next button is away
+const DRIFT = 20;
 
 window.addEventListener("pointerdown", (ev) => {
   const el = ev.composedPath().find((x) => x instanceof Element && x.matches(CONTROL)) ?? ev.target;
   if (ev.isTrusted && el instanceof Element) {
-    downs = [...downs.filter(({ at }) => ev.timeStamp - at < DOUBLE_CLICK), { el, spot: spot_of(el), x: ev.clientX, y: ev.clientY, at: ev.timeStamp }];
+    downs = [...downs.filter(({ at }) => ev.timeStamp - at < DOUBLE_CLICK), { el, spot: spot_of(el), on: place_of(el), x: ev.clientX, y: ev.clientY, at: ev.timeStamp, pointer: ev.pointerId }];
   }
+  key = null;
+}, true);
+// a finger that scrolls the page presses nothing
+window.addEventListener("pointercancel", (ev) => {
+  downs = downs.filter(({ pointer }) => pointer !== ev.pointerId);
 }, true);
 
 // whether what the user pressed at this spot just before has gone from it
-function doubles(ev: MouseEvent, on: Element): boolean {
-  return downs.some(({ el, spot, x, y, at }) => el !== on && ev.timeStamp - at < DOUBLE_CLICK && Math.hypot(x - ev.clientX, y - ev.clientY) <= DOUBLE_PLACE && !there(el, spot, x, y));
+function doubles(ev: MouseEvent, pressed: Element): boolean {
+  return downs.some(({ el, spot, on, x, y, at }) => el !== pressed && ev.timeStamp - at < DOUBLE_CLICK && (holds(on, ev) || Math.hypot(x - ev.clientX, y - ev.clientY) <= DRIFT) && !there(el, spot, x, y));
 }
 
 function there(el: Element, spot: string, x: number, y: number): boolean {
@@ -185,12 +162,32 @@ function there(el: Element, spot: string, x: number, y: number): boolean {
   return at !== null;
 }
 
-// a key held down clicks again and again, and only the first is a press
+// Enter held down clicks again and again, and only the first is a press
 let repeats = false;
-for (const kind of ["keydown", "keyup"] as const) {
-  window.addEventListener(kind, (ev) => {
-    repeats = ev.repeat;
-  }, true);
+// the last Enter or Space, what it went to, and what one just before it did,
+// with no other key and no pointer since: the user goes on by one of those
+let key: { on: EventTarget; at: number; after: EventTarget | null } | null = null;
+window.addEventListener("keydown", (ev) => {
+  repeats = ev.repeat && ev.key === "Enter";
+  if (!ev.repeat) {
+    const after = key !== null && ev.timeStamp - key.at < DOUBLE_CLICK ? key.on : null;
+    key = ev.key === "Enter" || ev.key === " " ? { on: first_of(ev.composedPath()[0]), at: ev.timeStamp, after } : null;
+  }
+}, true);
+
+function first_of(x: EventTarget): EventTarget {
+  return (x instanceof Element ? controls.get(x)?.first : undefined) ?? x;
+}
+
+// whether the addon moved the focus here as the key went down, or between two
+// quick presses of one. Enter in a field presses its form's button without it
+function strays(ev: MouseEvent, el: Element): boolean {
+  if (key === null || ev.timeStamp - key.at >= DOUBLE_CLICK) {
+    return false;
+  }
+  // drawn anew just before the key went down, it was not known yet
+  key.on = first_of(key.on);
+  return (key.after !== null && key.after !== key.on) || (el.matches(":focus") && first_of(el) !== key.on);
 }
 
 let press: Press | null = null;

@@ -36,7 +36,7 @@ for await (const line of console) {
   }
 }`;
 
-const PAGE = `import { Fragment, useEffect, useRef, useState } from "react";
+const PAGE = `import { useEffect, useRef, useState } from "react";
 class Shadowed extends HTMLElement {
   connectedCallback() {
     this.attachShadow({ mode: "open" }).innerHTML = "<button>Approve</button>";
@@ -61,10 +61,7 @@ function Shape({ of, all, approve, call }) {
   const form = (its) => <form onSubmit={(ev) => { ev.preventDefault(); ok(); }}>{one} <input aria-label="Field" onChange={() => setN(1)} /><p style={{ height: 40 * n }} />{its}</form>;
   switch (of) {
     case "one": return <div key={one}><p>{one}</p><div><button onClick={ok}>Approve</button></div></div>;
-    case "fragment": return <Fragment key={one}><p>{one}</p><button onClick={ok}>Approve</button></Fragment>;
-    case "more": return <div data-one={one}>{(one === "5 euros" ? [1] : [1, 2]).map((x) => <Fragment key={one + x}><button onClick={ok}>Approve</button><p>{x}</p></Fragment>)}</div>;
     case "ticks": return <label data-press={one}><input type="checkbox" style={{ width: 40, height: 40 }} onChange={ok} /> {one}</label>;
-    case "apart": return <><div>{one === "5 euros" ? <button onClick={ok}>Approve</button> : null}</div><div>{one === "5 euros" ? null : <button onClick={ok}>Approve</button>}</div>{one}</>;
     case "named": return <div><p>{one}</p><button data-press={one} onClick={ok}>Approve</button></div>;
     case "named-around": return <div data-press="order"><button key={one} onClick={ok}>Approve {one}</button></div>;
     case "clock": return <p><button onClick={ok}>Approve {n}</button> {one}, asked {n} s ago</p>;
@@ -82,10 +79,18 @@ function Shape({ of, all, approve, call }) {
     case "contents": return all.map((x) => <label key={x} style={{ display: "contents" }}><input type="checkbox" onChange={() => approve(x)} /><b style={{ display: "block", height: 60 }}>{x}</b></label>);
     case "shadow": return <div onClick={ok}>{one} <x-shadowed /></div>;
     case "hover": return <div className="group" style={{ height: 60 }}>{one} <button className="hidden group-hover:block" onClick={ok}>Approve</button></div>;
-    case "anew": return <div onPointerDown={() => setN(n + 1)}>{one} <button key={n} onClick={ok}>Approve</button></div>;
+    case "anew": return <div>{one} <button key={n} onClick={ok}>Approve</button></div>;
+    case "anew-held": return <div onPointerDown={() => setN(n + 1)}>{one} <button key={n} data-press="ok" onClick={ok}>Approve</button></div>;
     case "unseen": return <div data-one={one}><button style={{ visibility: one === "5000 euros" ? "visible" : "hidden" }} onClick={ok}>Approve</button></div>;
     case "goes": return <div style={{ position: "relative", height: 40 }}>{one}<button style={{ position: "absolute", inset: 0 }} onClick={ok}>Approve</button>{n === 0 ? <div style={{ position: "absolute", inset: "0 55% 0 0", zIndex: 1, background: "gray" }} data-cover /> : null}</div>;
     case "half": return <div style={{ position: "relative", height: 40 }}>{one}<button style={{ position: "absolute", inset: 0 }} onClick={ok}>Approve</button>{n === 0 ? <div style={{ position: "absolute", inset: "0 60% 0 10%", zIndex: 1, background: "gray" }} data-cover onClick={() => setN(1)} /> : null}</div>;
+    case "marks": return <ul>{["Apples", "Pears"].map((x) => <li key={x} style={{ height: 48 }}>{all.includes(x) ? <button style={{ height: 40 }} onClick={() => approve(x)}>Approve</button> : <b>Approved</b>} {x}</li>)}</ul>;
+    case "focus": return <ul>{all.map((x, i) => <li key={x}><button ref={(el) => { i === 0 && el?.focus(); }} onClick={() => approve(x)}>Approve</button> {x}</li>)}</ul>;
+    case "chip": return <div style={{ position: "relative", width: 300, height: 80 }}><button style={{ width: 300, height: 80 }} onClick={ok}>Approve</button>{n === 0 ? <button style={{ position: "absolute", left: 50, top: 10, width: 60, height: 60 }} onClick={() => setN(1)}>Dismiss</button> : null}{one}</div>;
+    case "plus": return <button key={n} data-press="more" ref={(el) => el?.focus()} onClick={() => { setN(n + 1); ok(); }}>More {one}</button>;
+    case "field":
+    case "field-late": return <div>{one} <input aria-label="Field" onKeyDown={(ev) => ev.key === "Enter" && (of === "field" ? later.current.focus() : setTimeout(() => later.current.focus()))} /><button ref={later} onClick={ok}>Approve</button></div>;
+    case "bar": return <>{one}{Array.from({ length: 60 }, (_, x) => <p key={x} style={{ height: 40 }}>{x}</p>)}<div style={{ position: "sticky", bottom: 0 }}><button style={{ height: 48, width: "100%" }} onClick={ok}>Approve</button></div></>;
     case "next": return <><button onClick={() => { setN(n + 1); approve(["Slow", "Quick"][n]); }}>Approve</button></>;
     case "object": return <button data-press={one} onClick={() => void call(new String("ok"), { what: one }).catch(() => {})}>Approve {one}</button>;
   }
@@ -93,13 +98,8 @@ function Shape({ of, all, approve, call }) {
 export function Page({ monland, state, path }) {
   const [n, setN] = useState(0);
   const [open, setOpen] = useState(true);
-  useEffect(() => {
-    const draw = () => setN((n) => n + 1);
-    window.addEventListener("draw", draw);
-    return () => window.removeEventListener("draw", draw);
-  }, []);
   const approve = (what) => void monland.call("ok", { what }).catch(() => {});
-  const key = { "/by-place": (x, i) => i, "/anew": (x) => x + n }[path] ?? ((x) => x);
+  const key = path === "/by-place" ? (x, i) => i : (x) => x;
   const list = <ul>{(state ?? []).map((x, i) => <li key={key(x, i)} style={{ height: 60 }}><button style={{ height: 40 }} onClick={() => approve(x)}>Approve</button> {x}</li>)}</ul>;
   if (path === "/under") return <>{list}{open ? <div style={{ position: "fixed", inset: 0, zIndex: 9 }} onClick={() => setOpen(false)}>Cover</div> : null}</>;
   if (path.startsWith("/a/")) return <Shape of={path.slice(3)} all={state ?? []} approve={approve} call={monland.call} />;
@@ -133,13 +133,10 @@ async function asks(as: BrowserContextOptions, path: string, ...left: string[]):
   return { k, page, ask, press, approved, refused: () => page.getByText(EARLY).waitFor() };
 }
 
-test.concurrent.each(SCREENS.flatMap(([on, as]) => [["a list", ""], ["a list whose buttons stay as its lines change", "/by-place"], ["a list just drawn anew", "/anew"]].map(([what, path]) => [on, what, path, as] as const)))("on %s, of %s, two quick presses on one spot approve the first alone, and the user reads why; a press after that approves the next", async (_, __, path, as) => {
+test.concurrent.each(SCREENS.flatMap(([on, as]) => [["a list", ""], ["a list whose buttons stay as its lines change", "/by-place"]].map(([what, path]) => [on, what, path, as] as const)))("on %s, of %s, two quick presses on one spot approve the first alone, and the user reads why; a press after that approves the next", async (_, __, path, as) => {
   const { k, page, press, approved, refused } = await asks(as, path, "Apples", "Pears");
   await rests(page);
   const over = await double_press_lasts(page);
-  for (let n = 0; n < 3; n++) {
-    await page.evaluate(() => new Promise((ok) => (window.dispatchEvent(new Event("draw")), requestAnimationFrame(ok))));
-  }
   await press();
   await page.getByText("Apples").waitFor({ state: "detached" });
   await until("Apples approved", async () => (await approved()).length === 1);
@@ -200,6 +197,116 @@ test.concurrent.each(SCREENS)("on %s two buttons that stood still take a press e
   await k.kill();
 });
 
+test.concurrent.each(SCREENS)("on %s the next button of a list takes a press at once, though the one just pressed has gone from beside it", async (_, as) => {
+  const { k, page, approved } = await asks(as, "/a/marks", "Apples", "Pears");
+  await rests(page);
+  const { x, y } = await page.getByRole("button", { name: "Approve" }).last().boundingBox() ?? { x: 0, y: 0 };
+  const over = await double_press_lasts(page);
+  const press = (at: number) => (as.hasTouch === true ? page.touchscreen.tap(x + 20, at) : page.mouse.click(x + 20, at));
+  await press(y + 20 - 48);
+  await page.getByText("Approved").waitFor();
+  await press(y + 20);
+  await until("both approved", async () => (await approved()).length === 2);
+  await over();
+  await k.kill();
+});
+
+test.concurrent("a second Enter at once is refused where the addon moved the focus to the next button", async () => {
+  const { k, page, approved, refused } = await asks(SCREENS[1][1], "/a/focus", "Apples", "Pears");
+  await rests(page);
+  const over = await double_press_lasts(page);
+  await page.keyboard.press("Enter");
+  await page.getByText("Apples").waitFor({ state: "detached" });
+  await page.keyboard.press("Enter");
+  await refused();
+  await over();
+  expect(await approved()).toEqual(["Approved Apples"]);
+  await page.keyboard.press("Enter");
+  await until("the next is approved", async () => (await approved()).length === 2);
+  await k.kill();
+});
+
+test.concurrent.each([["as it goes down", "field"], ["just after, at a second one", "field-late"]])("Enter in a field that moves the focus to a button %s doesn't press that", async (_, of) => {
+  const { k, page, approved, refused } = await asks(SCREENS[1][1], "/a/" + of, "Apples");
+  await rests(page);
+  await page.getByLabel("Field").focus();
+  const over = await double_press_lasts(page);
+  await page.keyboard.press("Enter");
+  if (of === "field-late") {
+    await page.waitForFunction(() => document.activeElement?.textContent === "Approve");
+    await page.keyboard.press("Enter");
+  }
+  await refused();
+  await over();
+  expect(await approved()).toEqual([]);
+  await page.keyboard.press("Enter");
+  await until("it is approved", async () => (await approved()).length === 1);
+  await k.kill();
+});
+
+test.concurrent("quick Enters on a button each of them draws anew under the same name all run", async () => {
+  const { k, page, approved } = await asks(SCREENS[1][1], "/a/plus", "Stay plums");
+  await rests(page);
+  const over = await double_press_lasts(page);
+  for (let n = 1; n <= 3; n++) {
+    await page.keyboard.press("Enter");
+    await until("approved " + n, async () => (await approved()).length === n);
+  }
+  await over();
+  await k.kill();
+});
+
+test.concurrent.each(["a key", "a click"])("a second Enter at once runs where the user went to the next button by %s", async (by) => {
+  const { k, page, approved } = await asks(SCREENS[1][1], "", "Stay plums", "Stay figs");
+  await rests(page);
+  const buttons = page.getByRole("button", { name: "Approve" });
+  await buttons.first().focus();
+  const over = await double_press_lasts(page);
+  await page.keyboard.press("Enter");
+  await (by === "a key" ? page.keyboard.press("Tab") : buttons.last().click());
+  await page.keyboard.press("Enter");
+  const all = by === "a key" ? 2 : 3;
+  await until("all approved", async () => (await approved()).length === all);
+  await over();
+  await k.kill();
+});
+
+test.concurrent.each(SCREENS.flatMap(([on, as]) => ([[on, "elsewhere on it", 100, as], [on, "a little beside it", 43, as]] as const)))("on %s the second half of a double press on a button that went with the first, %s, doesn't press what lay under it", async (_, __, to, as) => {
+  const { k, page, approved, refused } = await asks(as, "/a/chip", "Apples");
+  await rests(page);
+  const { x, y } = await page.getByRole("button", { name: "Approve" }).boundingBox() ?? { x: 0, y: 0 };
+  const hit = (left: number) => (as.hasTouch === true ? page.touchscreen.tap(x + left, y + 40) : page.mouse.click(x + left, y + 40));
+  const over = await double_press_lasts(page);
+  await hit(55);
+  await page.getByText("Dismiss").waitFor({ state: "detached" });
+  await hit(to);
+  await refused();
+  await over();
+  expect(await approved()).toEqual([]);
+  await k.kill();
+});
+
+test.concurrent("a finger that has just scrolled the page from beside a button that stayed presses it at once", async () => {
+  const { k, page, approved } = await asks(SCREENS[0][1], "/a/bar", "Apples");
+  await rests(page);
+  const { x, y } = await page.getByRole("button", { name: "Approve" }).boundingBox() ?? { x: 0, y: 0 };
+  const cdp = await page.context().newCDPSession(page);
+  const over = await double_press_lasts(page);
+  const finger = (type: "touchStart" | "touchMove" | "touchEnd", at?: number) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: at === undefined ? [] : [{ x: x + 90, y: at }] });
+  await finger("touchStart", y - 12);
+  for (let n = 1; n <= 6; n++) {
+    await finger("touchMove", y - 12 - 20 * n);
+  }
+  await until("it scrolled", () => page.evaluate(() => [...document.querySelectorAll("*")].some((el) => el.scrollTop > 50)));
+  await Bun.sleep(100);
+  await finger("touchMove", y - 133);
+  await finger("touchEnd");
+  await page.touchscreen.tap(x + 90, y + 5);
+  await until("it is approved", async () => (await approved()).length === 1);
+  await over();
+  await k.kill();
+});
+
 test.concurrent("a press on what is no button is not the user's word", async () => {
   const { k, page, approved } = await asks(SCREENS[1][1], "/div", "Apples");
   await rests(page);
@@ -209,7 +316,7 @@ test.concurrent("a press on what is no button is not the user's word", async () 
   await k.kill();
 });
 
-test.concurrent.each(SCREENS.flatMap(([on, as]) => [["the one question on the page", "one"], ["what the addon says a button is for", "named"], ["the same, on a button drawn anew with it", "named-anew"], ["a question of loose parts", "fragment"], ["how many of the same there are", "more"], ["the button, for one elsewhere on the page,", "apart"], ["a button in a part with a name", "named-around"], ["what shows a button", "unseen"]].map(([what, of]) => [on, what, of, as] as const)))("on %s, a press as %s just changed is refused, and the reason leaves the button free to be pressed again", async (_, __, of, as) => {
+test.concurrent.each(SCREENS.flatMap(([on, as]) => [["the one question on the page", "one"], ["what the addon says a button is for", "named"], ["the same, on a button drawn anew with it", "named-anew"], ["a button in a part with a name", "named-around"], ["what shows a button", "unseen"]].map(([what, of]) => [on, what, of, as] as const)))("on %s, a press as %s just changed is refused, and the reason leaves the button free to be pressed again", async (_, __, of, as) => {
   const { k, page, ask, press, approved, refused } = await asks(as, "/a/" + of, "5 euros");
   await rests(page);
   const over = await double_press_lasts(page);
@@ -315,18 +422,19 @@ test.concurrent.each(SCREENS)("on %s a user who goes on pressing after a refusal
   await k.kill();
 });
 
-test.concurrent("a key held down is one press, however long", async () => {
+test.concurrent.each(["Enter", "Space"])("%s held down is one press, however long", async (key) => {
   const { k, page, approved } = await asks(SCREENS[1][1], "/a/named", "Apples", "Pears", "Plums");
   await rests(page);
   await page.getByRole("button", { name: "Approve" }).focus();
   for (let n = 0; n < 15; n++) {
-    await page.keyboard.down("Enter");
+    await page.keyboard.down(key);
     await Bun.sleep(100);
   }
-  await page.keyboard.up("Enter");
-  expect(await approved()).toEqual(["Approved Apples"]);
+  await page.keyboard.up(key);
+  await until("it is approved", async () => (await approved()).length > 0);
   await rests(page);
-  await page.keyboard.press("Enter");
+  expect(await approved()).toEqual(["Approved Apples"]);
+  await page.keyboard.press(key);
   await until("the next is approved", async () => (await approved()).length === 2);
   await k.kill();
 });
@@ -394,8 +502,22 @@ test.concurrent("a third press at once still takes the call of the first, though
   await k.kill();
 });
 
-test.concurrent("a button drawn anew as a finger comes down on it takes the user's press at once", async () => {
-  const { k, page, press, approved } = await asks(SCREENS[0][1], "/a/anew", "Apples");
+test.concurrent.each(SCREENS)("on %s a button without a name just drawn anew is a new one", async (_, as) => {
+  const { k, page, press, approved, refused } = await asks(as, "/a/anew", "Apples");
+  await rests(page);
+  const over = await double_press_lasts(page);
+  await page.evaluate(() => new Promise((ok) => (window.dispatchEvent(new Event("draw")), requestAnimationFrame(ok))));
+  await press();
+  await refused();
+  await over();
+  expect(await approved()).toEqual([]);
+  await press();
+  await until("it is approved", async () => (await approved()).length === 1);
+  await k.kill();
+});
+
+test.concurrent("a button drawn anew under its name as a finger comes down on it takes the user's press at once", async () => {
+  const { k, page, press, approved } = await asks(SCREENS[0][1], "/a/anew-held", "Apples");
   await rests(page);
   await press();
   await until("it is approved", async () => (await approved()).length === 1);
