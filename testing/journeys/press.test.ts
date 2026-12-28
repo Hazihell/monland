@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { chromium, type Browser, type BrowserContextOptions, type Page } from "playwright-core";
+import { chromium, type Browser, type BrowserContextOptions, type Locator, type Page } from "playwright-core";
 import { example } from "../addons.ts";
 import { double_press_lasts, held_moment_goes_on, rests } from "../press.ts";
 import { chat, down, Monland, until } from "../rig.ts";
@@ -102,6 +102,20 @@ function Shape({ of, all, approve, call }) {
     case "object": return <button data-press={one} onClick={() => void call(new String("ok"), { what: one }).catch(() => {})}>Approve {one}</button>;
   }
 }
+export function Panel({ monland }) {
+  const [n, setN] = useState(0);
+  useEffect(() => {
+    const goes = () => setN((n) => n + 1);
+    window.addEventListener("draw", goes);
+    return () => window.removeEventListener("draw", goes);
+  }, []);
+  const agree = (ev) => { ev.preventDefault(); void monland.call("ok", { what: ev.target[0].value }).catch(() => {}); };
+  return <>
+    <button onMouseDown={(ev) => ev.preventDefault()}>Bold</button>
+    {n % 2 === 0 ? <form onSubmit={agree}><input aria-label="Note" autoFocus={n > 0} /><button>Agree</button></form> : null}
+    <form onSubmit={agree}><input aria-label="Code" onChange={(ev) => ev.target.nextSibling.focus()} /><input aria-label="Rest of it" /><button>Send it</button></form>
+  </>;
+}
 export function Page({ monland, state, path }) {
   const [n, setN] = useState(0);
   const [open, setOpen] = useState(true);
@@ -119,7 +133,7 @@ type Asks = { k: Monland; page: Page; ask: (...left: string[]) => Promise<void>;
 async function asks(as: BrowserContextOptions, path: string, ...left: string[]): Promise<Asks> {
   const k = await Monland.up();
   const input = { type: "object" };
-  const app = { experimental: true, file: "app.tsx", places: ["page"], address: "asks", calls: [{ name: "ask", info: "Asks.", input }, { name: "ok", info: "Approves.", input, press: true }] };
+  const app = { experimental: true, file: "app.tsx", places: ["page", "panel"], address: "asks", calls: [{ name: "ask", info: "Asks.", input }, { name: "ok", info: "Approves.", input, press: true }] };
   expect(await k.api("POST", "/api/addons", { url: example("asks", (m) => Object.assign(m, { tools: [], settings: [], app }), { "main.ts": MAIN, "app.tsx": PAGE }) })).toMatchObject({ status: 200 });
   const ask = async (...now: string[]) => expect(await k.api("POST", "/api/addons/asks/call", { mon: k.mon, name: "ask", input: { left: now } })).toMatchObject({ status: 200 });
   await ask(...left);
@@ -256,7 +270,7 @@ const KEYS = {
   button: (page: Page, name: string) => page.getByRole("button", { name, exact: true }),
   inside: (page: Page, what: string) => page.locator("x-shadowed").locator(what),
   // the window left and come back to, as Chrome tells it: in one frame
-  back: (page: Page, name: string) => KEYS.button(page, name).evaluate((el) => {
+  back: (what: Locator) => what.evaluate((el: HTMLElement) => {
     el.blur();
     window.dispatchEvent(new Event("focus"));
     el.focus();
@@ -299,7 +313,7 @@ test.concurrent.each<[string, (page: Page) => Promise<void>, (page: Page) => Pro
   }, "One"],
   ["Enter as the window comes back", (page) => KEYS.field(page).focus(), async (page) => {
     await KEYS.button(page, "One").focus();
-    await KEYS.back(page, "One");
+    await KEYS.back(KEYS.button(page, "One"));
     await page.keyboard.press("Enter");
   }, "One"],
   ["Space after a letter on a tick box", (page) => KEYS.field(page).focus(), async (page) => {
@@ -368,7 +382,7 @@ test.concurrent.each<[string, (page: Page) => Promise<void>, string]>([
   ["the window comes back with the focus", async (page) => {
     await KEYS.field(page).focus();
     await page.keyboard.press("Tab");
-    await KEYS.back(page, "One");
+    await KEYS.back(KEYS.button(page, "One"));
   }, "One"],
   ["Tab goes on within a shadow root", async (page) => {
     await KEYS.inside(page, "input").focus();
@@ -409,6 +423,101 @@ test.concurrent.each([
   await refused();
   await over();
   expect(await approved()).toEqual([]);
+  await k.kill();
+});
+
+test.concurrent.each([["the field", 0], ["the button", 0], ["the field", 900], ["the button", 900]])("Enter from a user who writes the next chat message doesn't answer a question that took the focus to %s, %s ms after the last letter", async (to, ms) => {
+  const { k, page, approved, refused } = await asks(SCREENS[1][1], "", "Apples");
+  await page.goto(k.url + "/m/" + k.mon);
+  await page.getByLabel("Note").waitFor();
+  await page.locator("textarea").click();
+  await rests(page);
+  const over = await double_press_lasts(page);
+  await page.keyboard.type("one");
+  await page.keyboard.press("Enter");
+  await KEYS.frames(page);
+  await (to === "the field" ? page.getByLabel("Note") : KEYS.button(page, "Agree")).focus();
+  for (const letter of "goon") {
+    await held_moment_goes_on(page, 250);
+    await page.keyboard.type(letter);
+  }
+  await held_moment_goes_on(page, ms);
+  await page.keyboard.press("Enter");
+  await refused();
+  await over();
+  expect(await approved()).toEqual(["one"]);
+  await k.kill();
+});
+
+const draw = async (page: Page) => {
+  await page.evaluate(() => window.dispatchEvent(new Event("draw")));
+  await KEYS.frames(page);
+};
+
+test.concurrent.each<[string, string, (page: Page) => Promise<void>, (page: Page) => Promise<void>]>([
+  ["whose letters move the focus on inside it", "Code", async () => {}, async () => {}],
+  ["drawn again after the last letter", "Note", async () => {}, async (page) => {
+    await draw(page);
+    await draw(page);
+  }],
+  ["to which the window comes back", "Note", async () => {}, (page) => KEYS.back(page.getByLabel("Note"))],
+  ["of an addon with a button they pressed from the chat", "Note", (page) => KEYS.button(page, "Bold").click(), async () => {}],
+])("Enter from a user who writes the next chat message doesn't answer a question %s", async (_, to, before, after) => {
+  const { k, page, approved, refused } = await asks(SCREENS[1][1], "", "Apples");
+  await page.goto(k.url + "/m/" + k.mon);
+  await page.getByLabel("Note").waitFor();
+  await page.locator("textarea").focus();
+  await before(page);
+  await rests(page);
+  const over = await double_press_lasts(page);
+  await page.keyboard.type("one");
+  await page.keyboard.press("Enter");
+  await KEYS.frames(page);
+  await page.getByLabel(to).focus();
+  await page.keyboard.type("goon");
+  await after(page);
+  await held_moment_goes_on(page, 900);
+  await page.keyboard.press("Enter");
+  await refused();
+  await over();
+  expect(await approved()).toEqual(["one"]);
+  await k.kill();
+});
+
+test.concurrent("Enter sends a form that was gone while the last was kept, though the user pressed a key meanwhile", async () => {
+  const { k, page, approved } = await asks(SCREENS[1][1], "", "Apples");
+  await page.goto(k.url + "/m/" + k.mon);
+  await page.getByLabel("Note").click();
+  await rests(page);
+  await page.keyboard.type("one");
+  await page.keyboard.press("Enter");
+  await draw(page);
+  await page.keyboard.press("Shift");
+  await draw(page);
+  await rests(page);
+  await page.keyboard.type("two");
+  await page.keyboard.press("Enter");
+  await until("both are there", async () => (await approved()).length === 2);
+  expect(await approved()).toEqual(["Approved one", "Approved two"]);
+  await k.kill();
+});
+
+test.concurrent("Enter at once answers a question that took the focus from the chat, once the user clicked its field", async () => {
+  const { k, page, approved } = await asks(SCREENS[1][1], "", "Apples");
+  await page.goto(k.url + "/m/" + k.mon);
+  await page.getByLabel("Note").waitFor();
+  await page.locator("textarea").click();
+  await rests(page);
+  const over = await double_press_lasts(page);
+  await page.keyboard.type("one");
+  await page.keyboard.press("Enter");
+  await page.getByLabel("Note").focus();
+  await page.getByLabel("Note").click();
+  await page.keyboard.type("two");
+  await page.keyboard.press("Enter");
+  await until("both are there", async () => (await approved()).length === 2);
+  expect(await approved()).toEqual(["one", "Approved two"]);
+  await over();
   await k.kill();
 });
 
