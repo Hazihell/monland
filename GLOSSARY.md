@@ -6,6 +6,7 @@
 - **Lead**: a submon started with `lead`: it starts submons of its own (which start none) and schedules timers, and each of their results starts its next run.
 - **Mon turn**: what a mon does with the messages it is given, from the first model call to its reply.
 - **Holder**: a process that runs a submon's run or a mon turn outside the server, so a restart or deploy leaves it running.
+- **Keeper**: a process that runs one command on a device, outside the `monland device` process, and saves its output and its end, so a restart or update leaves it running.
 - **Delivery**: a message kept for a mon or a submon (a submon's result, a timer, a background job's end, a script's message) until it is taken in.
 - **Timer**: a time a mon or a submon set with its schedule tool, once or on a cron: a wake timer gives it a message, a run timer runs a command on a device.
 - **Background job**: a command a device runs past its tool call's answer; its end is delivered.

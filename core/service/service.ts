@@ -4,6 +4,7 @@ import * as path from "node:path";
 import { err_code, err_why } from "../../lib/err.ts";
 import { quoted } from "../../lib/shell.ts";
 import { until } from "../../lib/wait.ts";
+import { birth_of, BOOT, cgroup_dir, cgroup_pids, mark_of, running_pids, stat_read, sweep, UNIT_MARK } from "../../lib/proc.ts";
 import { CONFIG_HOME, DATA_DIR, ENV, environment, variables_set, variable } from "../../lib/env.ts";
 
 export type Part = "serve" | "device";
@@ -692,12 +693,6 @@ function read(file: string): string | null {
 // is, is told by that file, so units started either way are both found again.
 export type Unit = { name: string; dir: string };
 
-// a detached unit's own variable: its name (an addon's: its folder),
-// which it and all it starts carry, as a systemd unit's processes are in its
-// cgroup. Its name is the one holders already running were started with, so
-// they're found again
-export const UNIT_MARK = "MONLAND_HOLD";
-
 // the variables a systemd unit has from the user's manager, which a
 // detached one takes from its starter
 const UNIT_OWN = ["HOME", "USER", "LOGNAME", "TMPDIR", "XDG_RUNTIME_DIR"];
@@ -725,20 +720,26 @@ export function transients(): boolean {
 // runs, and stop it with everything it started, asked first and killed
 // after UNIT_STOP (or, its starter gone before that, once it's found gone)
 type Kind = {
-  start  : (u: Unit, about: string, cmd: string[], env: Record<string, string>) => string | null;
+  start  : (u: Unit, about: string, cmd: string[], env: Record<string, string>, systemd_props: string[]) => string | null;
   active : (u: Unit) => boolean;
   halt   : (u: Unit) => void;
+  kill   : (u: Unit) => void;
 };
 
 const SYSTEMD_UNIT: Kind = {
-  start: (u, about, cmd, env) => {
-    const r = run(["systemd-run", "--user", "--collect", "--quiet", "--unit=" + u.name, "--description=" + about, "-p", "TimeoutStopSec=" + UNIT_STOP / 1000, ...Object.entries(env).map(([k, v]) => "--setenv=" + k + "=" + v), "--", ...cmd]);
+  start: (u, about, cmd, env, systemd_props) => {
+    const r = run(["systemd-run", "--user", "--collect", "--quiet", "--unit=" + u.name, "--description=" + about, "-p", "TimeoutStopSec=" + UNIT_STOP / 1000, ...systemd_props.flatMap((p) => ["-p", p]), ...Object.entries(env).map(([k, v]) => "--setenv=" + k + "=" + v), "--", ...cmd]);
     return r.code === 0 ? null : "systemd-run failed: " + output(r);
   },
   active : (u) => systemd() && ["active", "activating", "deactivating"].includes(output(run(["systemctl", "--user", "is-active", u.name]))),
   halt   : (u) => {
     if (systemd()) {
       run(["systemctl", "--user", "stop", "--no-block", u.name]);
+    }
+  },
+  kill   : (u) => {
+    if (systemd()) {
+      run(["systemctl", "--user", "kill", "--signal=SIGKILL", u.name]);
     }
   },
 };
@@ -765,7 +766,7 @@ const DETACHED: Kind = {
   active: (u) => {
     const [, pid = "0", birth] = /^(\d+)(?: (.+))?/.exec(read(pid_file(u)) ?? "") ?? [];
     // (a unit an older server started has only its pid there)
-    if (birth === undefined ? marked(Number(pid), u.name) : birth_of(Number(pid)) === birth) {
+    if (birth === undefined ? mark_of(Number(pid)) === u.name : birth_of(Number(pid)) === birth) {
       return true;
     }
     sweep(u.name, "SIGKILL");
@@ -776,6 +777,7 @@ const DETACHED: Kind = {
     sweep(u.name, "SIGTERM");
     setTimeout(() => sweep(u.name, "SIGKILL"), UNIT_STOP).unref();
   },
+  kill: (u) => sweep(u.name, "SIGKILL"),
 };
 
 // a unit that kept no pid file ran under systemd
@@ -783,8 +785,8 @@ function kind(u: Unit): Kind {
   return fs.existsSync(pid_file(u)) ? DETACHED : SYSTEMD_UNIT;
 }
 
-export function transient(u: Unit, about: string, cmd: string[], env: Record<string, string>): string | null {
-  return (systemd() ? SYSTEMD_UNIT : DETACHED).start(u, about, cmd, env);
+export function transient(u: Unit, about: string, cmd: string[], env: Record<string, string>, systemd_props: string[] = []): string | null {
+  return (systemd() ? SYSTEMD_UNIT : DETACHED).start(u, about, cmd, env, systemd_props);
 }
 
 export function active(u: Unit): boolean {
@@ -793,6 +795,10 @@ export function active(u: Unit): boolean {
 
 export function halt(u: Unit): void {
   kind(u).halt(u);
+}
+
+export function kill(u: Unit): void {
+  kind(u).kill(u);
 }
 
 // for a unit's main process at its end: what it leaves running ends with
@@ -804,55 +810,9 @@ export function reap(): void {
   }
 }
 
-const PF_EXITING = 0x4;
-
-const BOOT = read("/proc/sys/kernel/random/boot_id")?.trim() ?? "";
-
 // tells the processes seen from here from another computer's or container's,
 // whose ids may be the same
 export const PIDS = BOOT + " " + (fs.existsSync("/proc/self/ns/pid") ? fs.readlinkSync("/proc/self/ns/pid") : "");
-
-// when a process that runs started, in ticks since which boot: with its id that
-// names it alone, and from its first moment, unlike its mark (mark_of); null:
-// none runs (a zombie doesn't, nor one that is exiting)
-function birth_of(pid: number): string | null {
-  const stat = read("/proc/" + pid + "/stat");
-  const s = stat === null ? null : stat_read(stat);
-  return s === null || s.state === "Z" || (s.flags & PF_EXITING) !== 0 ? null : s.start + " " + BOOT;
-}
-
-// the detached unit a process that runs is of (so not one that took the id
-// of one since), told once its program is loaded; null: none
-function mark_of(pid: number): string | null {
-  if (birth_of(pid) === null) {
-    return null;
-  }
-  try {
-    const own = fs.readFileSync("/proc/" + pid + "/environ", "utf8").split("\0").find((v) => v.startsWith(UNIT_MARK + "="));
-    return own === undefined ? null : own.slice(UNIT_MARK.length + 1);
-  } catch {
-    return null;
-  }
-}
-
-function marked(pid: number, name: string): boolean {
-  return mark_of(pid) === name;
-}
-
-export function running_pids(proc = "/proc"): number[] {
-  return fs.readdirSync(proc).filter((d) => /^\d+$/.test(d)).map(Number);
-}
-
-// every process of the unit's but this one, signalled
-export function sweep(name: string, signal: "SIGTERM" | "SIGKILL"): void {
-  for (const pid of running_pids()) {
-    if (pid !== process.pid && marked(pid, name)) {
-      try {
-        process.kill(pid, signal);
-      } catch {}
-    }
-  }
-}
 
 // what a unit's processes hold and have spent: memory their own, in
 // bytes (anonymous and shared, not the page cache, which the computer can
@@ -860,13 +820,6 @@ export function sweep(name: string, signal: "SIGTERM" | "SIGKILL"): void {
 // its processes ever had in one, a detached unit's each process that runs
 // (by its pid and start) its own, as one that ends takes its time with it
 export type Reading = { memory: number; cpu: Map<string, number> };
-
-// the clock ticks per second /proc counts in (USER_HZ): 100 on x86 and ARM
-export const HZ = 100;
-
-// where cgroups are: cgroup v2's hierarchy, or on a host that still mounts
-// v1, its unified one or systemd's own
-const CGROUP_ROOTS = ["/sys/fs/cgroup", "/sys/fs/cgroup/unified", "/sys/fs/cgroup/systemd"];
 
 // a systemd unit's cgroup folder, by unit name, once systemd told it; and
 // when systemd last found no such unit (one not started yet), asked again
@@ -929,8 +882,8 @@ function cgroup(name: string): string | null {
     return known ?? null;
   }
   const r = run(["systemctl", "--user", "show", "-p", "ControlGroup", "--value", name]);
-  const dir = r.code === 0 && r.out !== "" ? CGROUP_ROOTS.map((root) => path.join(root, r.out)).find((d) => fs.existsSync(d)) : undefined;
-  if (dir === undefined) {
+  const dir = r.code === 0 && r.out !== "" ? cgroup_dir(r.out) : null;
+  if (dir === null) {
     MISSED.set(name, Date.now());
     return null;
   }
@@ -961,15 +914,6 @@ function stat_field(text: string, key: string): number | null {
   return v === undefined ? null : Number(v);
 }
 
-function cgroup_pids(dir: string): number[] {
-  const own = (read(path.join(dir, "cgroup.procs")) ?? "").split("\n").filter((l) => l !== "").map(Number);
-  let under: string[] = [];
-  try {
-    under = fs.readdirSync(dir, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => path.join(dir, d.name));
-  } catch {}
-  return [...own, ...under.flatMap(cgroup_pids)];
-}
-
 // processes' memory (status' RssAnon and RssShmem, so memory two of them
 // share counts in each) and CPU time (stat's utime and stime), each keyed
 // by its pid and start time
@@ -986,17 +930,6 @@ function procs_reading(list: number[]): Reading {
     out.memory += status_memory(status);
   }
   return out;
-}
-
-export type Stat = { state: string; parent: number; flags: number; start: string; cpu: number; reaped: number };
-
-// a process' stat; cpu: its own CPU time in µs, reaped: that of its ended
-// children, once it waited for them
-export function stat_read(stat: string): Stat {
-  // the fields after the name, which start with the 3rd
-  const f = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
-  const time = (at: number) => ((Number(f[at]) + Number(f[at + 1])) * 1e6) / HZ;
-  return { state: f[0], parent: Number(f[1]), flags: Number(f[6]), start: f[19], cpu: time(11), reaped: time(13) };
 }
 
 export function status_memory(status: string): number {

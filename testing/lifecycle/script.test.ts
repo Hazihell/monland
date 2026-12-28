@@ -5,7 +5,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { WIRE } from "../../protocol/app.ts";
-import { chat, down, fake, gate, procs, ROOT, said, tag, Monland, until } from "../rig.ts";
+import { chat, down, due, fake, gate, procs, ROOT, said, scheduled, tag, timers, Monland, until } from "../rig.ts";
 
 afterAll(down);
 
@@ -188,21 +188,6 @@ function decrypt(body: Buffer, ua: crypto.ECDH, auth: Buffer): string {
   return plain.subarray(0, plain.lastIndexOf(2)).toString("utf8");
 }
 
-// a timer of the mon's due now: the server killed, the timer's time set
-// past in its saved chat, and the server started again, which runs what
-// came due while it was down
-// (the time it set)
-async function due(k: Monland, id: string): Promise<string> {
-  await k.kill();
-  const file = path.join(k.dir, "mons", k.mon, "chat.json");
-  const view = JSON.parse(fs.readFileSync(file, "utf8")) as { timers: Json[] };
-  const at = new Date(Date.now() - 1000).toISOString();
-  view.timers = view.timers.map((x) => (x.id === id ? { ...x, at } : x));
-  fs.writeFileSync(file, JSON.stringify(view));
-  await k.start();
-  return at;
-}
-
 type Link = { sent: Json[]; say: (msg: Json, id?: string | null) => Promise<Json> };
 
 async function link(k: Monland, name: string, signin: string): Promise<Link> {
@@ -217,19 +202,6 @@ async function link(k: Monland, name: string, signin: string): Promise<Link> {
       return await until("its ack", () => sent.find((m) => m.$ === "ack" && m.id === (id ?? "")));
     },
   };
-}
-
-// the mon's timers as its chat keeps them
-function timers(k: Monland): Array<{ id: string; at: string; run: { failed: number; owed: string | null } }> {
-  return (JSON.parse(fs.readFileSync(path.join(k.dir, "mons", k.mon, "chat.json"), "utf8")) as { timers: Array<{ id: string; at: string; run: { failed: number; owed: string | null } }> }).timers;
-}
-
-// a run timer the mon schedules with its schedule tool, on device box,
-// its cron yearly so it comes only when a test makes it due
-async function scheduled(k: Monland, t: string, command: string, more: Json = {}): Promise<string> {
-  await fake.next(t + ": schedule", { what: "tool", calls: [["schedule", { action: "run", cron: "0 0 1 1 *", zone: "UTC", device: "box", command, ...more }]] });
-  await k.tell(t + ": schedule");
-  return (await until("its timer", () => timers(k).at(0))).id;
 }
 
 test.concurrent("a run timer runs its command on its device as a job, with a token of its mon's that dies with the run, and wakes no one by itself", async () => {
@@ -334,7 +306,7 @@ async function sent(k: Monland): Promise<{ id: string; signin: string; box: Link
 async function owed_while_running(k: Monland): Promise<{ signin: string; still: Json[] }> {
   const { id, signin, run } = await sent(k);
   await due(k, id);
-  return { signin, still: [{ id: "j1", mon: run.request.cwd, command: "sleep 600", since: Date.now(), tag: run.request.input.tag }] };
+  return { signin, still: [{ id: "j1", request: run.id, mon: run.request.cwd, command: "sleep 600", since: Date.now(), tag: run.request.input.tag }] };
 }
 
 test.concurrent("a run its device answers it couldn't start is over: its token revoked", async () => {
@@ -386,7 +358,7 @@ test.concurrent("a run still running past the week its token lives is not starte
   expect(runs(box)).toEqual([]);
 });
 
-test.concurrent("a run's token is revoked once its device, restarted with the server down, comes back as a new process that no longer runs it", async () => {
+test.concurrent("a run's token lives while its command does, through its device and the server killed and started again, and is revoked once the command is cut off", async () => {
   const k = await Monland.up();
   const t = tag();
   const box = await k.device("box");
@@ -395,15 +367,21 @@ test.concurrent("a run's token is revoked once its device, restarted with the se
   await due(k, id);
   await until("its run", () => fs.existsSync(dir + "/token") && fs.readFileSync(dir + "/token", "utf8").trim() !== "");
   const secret = fs.readFileSync(dir + "/token", "utf8").trim();
+  const status = async () => (await script_call(k, secret, "POST", "/api/script/submon", { action: "list" })).status;
   await box.kill();
   await k.kill();
   await k.start();
+  await k.login();
   box.start();
+  await until("the run listed again", async () => (await k.state()).bg.length === 1);
+  expect(await status()).toBe(200);
 
-  await until("its token revoked", async () => (await script_call(k, secret, "POST", "/api/script/submon", { action: "list" })).status === 401, 25000);
+  box.end();
+  box.start();
+  await until("its token revoked", async () => await status() === 401, 25000);
 });
 
-test.concurrent("a run timer's run its device process was killed during ends as the device starts again, so the next run is its only copy", async () => {
+test.concurrent("a run timer's run goes on when its device process is killed, and the next one due meanwhile is skipped, so it's the only copy", async () => {
   const k = await Monland.up();
   const t = tag();
   const box = await k.device("box");
@@ -413,12 +391,13 @@ test.concurrent("a run timer's run its device process was killed during ends as 
   await due(k, id);
   await until("its run", () => fs.existsSync(dir + "/pids") && started().length === 1);
   await box.kill();
-  box.start();
   await due(k, id);
+  await until("the next run owed", () => timers(k)[0].run.owed !== null);
+  box.start();
 
-  await until("the next run", () => started().length === 2);
-  const alive = new Set(procs().map((p) => p.pid));
-  expect(started().filter((pid) => alive.has(pid))).toEqual([started()[1]]);
+  await until("the next run skipped", () => timers(k)[0].run.owed === null);
+  expect(started()).toHaveLength(1);
+  expect(procs().some((p) => p.pid === started()[0])).toBe(true);
   fs.writeFileSync(dir + "/go", "");
 });
 

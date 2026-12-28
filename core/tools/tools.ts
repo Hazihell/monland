@@ -1,10 +1,11 @@
 import * as fs from "node:fs";
+import * as path from "node:path";
 import { z } from "zod";
 import type { Block, Out, Spec } from "../../protocol/model.ts";
 import * as config from "../config/config.ts";
 import { type Bg, type BgJob, type DeviceRequest, PING, type Slash } from "../../protocol/app.ts";
 import { DeviceTools, type Skill, Mcp, NAME_MOST, type Lease, type Servers } from "../devices/devices.ts";
-import type { Memory } from "../memory/memory.ts";
+import { Memory, type Sent } from "../memory/memory.ts";
 import { Prompts, Team } from "../team/team.ts";
 import { err_why } from "../../lib/err.ts";
 import type { DeviceName, LoginHash, MonId, SubmonId } from "../../lib/ids.ts";
@@ -13,6 +14,10 @@ import { parse, text_of } from "../../lib/json.ts";
 import { until } from "../../lib/wait.ts";
 import { delivery_relayed, delivery_text } from "../../lib/delivery.ts";
 import { MCP_PREFIX } from "../../protocol/hold.ts";
+import { BY, type By as StoppedBy } from "../../protocol/command.ts";
+import { Disk } from "../disk/disk.ts";
+import { read_json, write_whole } from "../write/write.ts";
+import { DATA_DIR } from "../../lib/env.ts";
 
 type Device = {
   login  : LoginHash;
@@ -28,11 +33,11 @@ type Device = {
 
 type Running = { link_id: string; request: DeviceRequest; out: Promise<Out>; end: (out: Out) => void };
 
-// a device's request a server before this one started for a submon's
+// a device's request a server before this one started for a held
 // call, kept till the call asks for it again: its device's request again once
 // the device is back (tracked), its result out; settled: its outcome told
 // unknown, its device not back in time
-type Kept = { device: DeviceName; request: DeviceRequest; out: Promise<Out>; end: (out: Out) => void; tracked: boolean; settled: boolean };
+type Kept = { device: DeviceName; request: DeviceRequest; noted: boolean; out: Promise<Out>; end: (out: Out) => void; tracked: boolean; settled: boolean };
 
 type Link = { send: (msg: object) => void; live: () => boolean; work: string; scratch: string | null; shell: string | null };
 
@@ -42,7 +47,8 @@ export type By = { as: "mon" } | { as: "script"; token: string; until: number } 
 
 const MON: By = { as: "mon" };
 
-type Asked = { id: string; name: string; args: Record<string, unknown> };
+// noted: the server that ran it notes the commands it sends (Sent)
+export type Asked = { id: string; name: string; args: Record<string, unknown>; noted?: boolean };
 
 type Need = "memory" | "devices" | "skills" | "write" | "message" | "lead" | "manage" | "mcp";
 
@@ -65,8 +71,10 @@ export function tool_def<S extends z.ZodObject, W extends By["as"]>(def: ToolDef
 }
 
 // what became of a run timer's run: its command ended, exit 0 or not, or
-// it was killed with its device
-export type Ran = "ok" | "failed" | "gone";
+// was stopped or cut off, or no more is heard of it
+export type Ran = "ok" | "failed" | "cut" | "gone";
+
+export const TURN_OVER = "turn over";
 
 // a mon's place at the tools: its memory, and its chat's hooks; ran: a
 // job a run timer started (tag: what it started it with) ended
@@ -99,6 +107,7 @@ export type Tools = {
   // the tools last left out of a mon's list for their names' length
   short   : Map<MonId, string>;
   kept    : Map<string, Kept>;
+  stops   : Map<string, { device: DeviceName; by: StoppedBy }>;
   // when the server started
   since   : number;
   defs    : Map<By["as"], Map<string, ToolDef>>;
@@ -106,9 +115,17 @@ export type Tools = {
 
 export const SEARCHES = 10;
 
+// the stops a device hasn't heard yet, kept for a server started before it
+const STOPS_FILE = path.join(DATA_DIR, "stops.json");
+const STOPS = z.array(z.tuple([z.string(), z.object({ device: z.string().brand<"DeviceName">(), by: BY })]));
+
 const GRACE = 3 * PING;
 
 const LOOK = 3000;
+
+const GOES_ON = "; a command that started there goes on, and its report follows once the device is back.";
+
+const NOT_STARTED: Out = { text: "Stopped before it started.", fail: true };
 
 const SKILLS: z.ZodType<Skill[]> = z.array(z.object({ name: z.string(), description: z.string(), dir: z.string(), user_only: z.boolean().default(false) })).catch([]);
 
@@ -168,6 +185,10 @@ function without_zod_extras(schema: Record<string, unknown>): void {
   if (JSON.stringify(schema.additionalProperties) === "{}") delete schema.additionalProperties;
 }
 
+function is_command(request: DeviceRequest): boolean {
+  return request.name === "shell" || request.name === "run";
+}
+
 // a path where it really is on this computer; as given if it isn't here
 function real(p: string): string {
   try {
@@ -182,7 +203,7 @@ export namespace Tools {
   export function serve(hub: Hub, defs: ToolDef[]): Tools {
     const run = (device: DeviceName, request: DeviceRequest, signal: AbortSignal) => on_device(tools, device, request, signal, crypto.randomUUID());
     const mcp = Mcp.servers((text) => hub.note(text), run, (device) => live(tools.devices.get(device)), () => hub.off());
-    const tools: Tools = { devices: new Map(), mons: new Map(), mcp, leases: new Map(), left: false, hub, short: new Map(), kept: new Map(), since: Date.now(), defs: new Map() };
+    const tools: Tools = { devices: new Map(), mons: new Map(), mcp, leases: new Map(), left: false, hub, short: new Map(), kept: new Map(), stops: new Map(Disk.readable([STOPS_FILE], (file) => read_json(file, STOPS) ?? []).flat()), since: Date.now(), defs: new Map() };
     defs.forEach((def) => register(tools, def));
     return tools;
   }
@@ -402,22 +423,50 @@ export namespace Tools {
   // a call of a device's tool (by: whose), which a server before this
   // one started (id: the call's), kept till its device is back: then it's
   // the device's request again, so the device neither stops it nor runs it
-  // twice; a device not back in time leaves its outcome unknown
-  export function adopt(tools: Tools, who: MonId, { id, name, args }: Asked, by: By): void {
+  // twice; a device not back in time leaves its outcome unknown. What it
+  // did; null: no call of a device's tool
+  export function adopt(tools: Tools, who: MonId, { id, name, args, noted = false }: Asked, by: By): Promise<Out> | null {
     const at = tools.kept.has(id) ? null : at_device(tools, who, tools.defs.get(by.as)?.get(name), args, by);
     if (at === null) {
-      return;
+      return null;
     }
     const { device, request } = at;
     const { promise, resolve } = Promise.withResolvers<Out>();
-    const k: Kept = { device, request, out: promise, end: resolve, tracked: false, settled: false };
+    const k: Kept = { device, request, noted, out: promise, end: resolve, tracked: false, settled: false };
     tools.kept.set(id, k);
     setTimeout(() => {
       if (!k.tracked) {
         k.settled = true;
-        k.end({ text: "The device " + device + " that ran this wasn't back soon after the server restarted, so whether it ran is unknown: check before running it again.", fail: true });
+        k.end({ text: never_sent(tools, k, id) ? "The device " + device + " wasn't back soon after the server restarted, so the command never started." : "The device " + device + " that ran this wasn't back soon after the server restarted" + (is_command(request) ? GOES_ON : ", so whether it ran is unknown: check before running it again."), fail: true });
       }
     }, GRACE).unref();
+    return promise;
+  }
+
+  // the device a call of who's runs a command on; null: it runs none
+  export function command_on(tools: Tools, who: MonId, { name, args }: Omit<Asked, "id">): DeviceName | null {
+    const at = at_device(tools, who, tools.defs.get("mon")?.get(name), args, MON);
+    return at !== null && is_command(at.request) ? at.device : null;
+  }
+
+  // a command its turn waits for no more goes on as a job, its id
+  // answered; null: it doesn't run
+  export function leave(tools: Tools, device: DeviceName, id: string): string | null {
+    const kept = tools.kept.get(id);
+    const run = tools.devices.get(device)?.requests.get(id) ?? (kept?.tracked === false && !kept.settled ? kept : undefined);
+    tools.kept.delete(id);
+    if (run === undefined) {
+      return null;
+    }
+    if (kept !== undefined) {
+      kept.settled = true;
+      if (never_sent(tools, kept, id)) {
+        run.end(NOT_STARTED);
+        return null;
+      }
+    }
+    run.end({ text: "Its turn is over.", fail: true });
+    return DeviceTools.job_id(id);
   }
 
   export function mon_of(tools: Tools, id: MonId): MonTools | undefined {
@@ -446,6 +495,9 @@ export namespace Tools {
     const d: Device = tools.devices.get(name) ?? { login, host, links: new Map(), requests: new Map(), skills: [], mcp: [], why: "", clash: "", bg: { link_id: "", jobs: [] } };
     d.links.set(link_id, link);
     tools.devices.set(name, d);
+    for (const run of d.requests.values()) {
+      run.link_id = is_command(run.request) ? link_id : run.link_id;
+    }
     for (const old of [...d.links.keys()]) {
       if (old !== link_id) {
         detach(tools, old, name, "restarted");
@@ -454,10 +506,16 @@ export namespace Tools {
     for (const [id, k] of tools.kept) {
       if (k.device === name && !k.tracked && !k.settled) {
         k.tracked = true;
+        sending(tools, d, k.request, id);
         void track(d, id, link_id, k.request).out.then(k.end);
       }
     }
+    keep_told(d);
+    tools.stops.forEach(({ device, by }, id) => device === name && link.send({ $: "stop", id, by }));
     sync(d, link_id, () => true);
+    for (const [mon, { mem }] of tools.mons) {
+      mem.sent.filter((c) => c.login === login && c.host === host && !d.requests.has(c.id)).forEach(({ id }) => link.send({ $: "sent", id, mon }));
+    }
     void look(tools, name);
     mcp_sync(tools);
     return name;
@@ -470,30 +528,52 @@ export namespace Tools {
     mine.filter(([id]) => fresh(id)).forEach(([id, j]) => send({ $: "request", id, request: j.request }));
   }
 
+  function keep_told(d: Device): void {
+    const { command_days: days, command_gb: gb } = config.section("cleanup");
+    const gone = Team.gone();
+    d.links.forEach((link) => link.send({ $: "keep", days, gb, gone }));
+  }
+
+  export function keep(tools: Tools): void {
+    tools.devices.forEach(keep_told);
+  }
+
+  // a device that stopped may be back in a moment, its commands still running
   export function detach(tools: Tools, link_id: string, device: DeviceName, how = "stopped"): void {
     const d = tools.devices.get(device);
     if (d === undefined || !d.links.delete(link_id)) {
       return;
     }
-    for (const request of d.requests.values()) {
-      if (request.link_id === link_id) {
-        request.end({ text: "The device " + device + " that ran this " + how + ".", fail: true });
-      }
-    }
-    if (d.bg.link_id === link_id) {
-      jobs_gone(tools, device, d, how);
+    end_requests(d, device, link_id, how, false);
+    if (how === "stopped") {
+      setTimeout(() => commands_left(tools, device, d, link_id, how), GRACE).unref();
+    } else {
+      commands_left(tools, device, d, link_id, how);
     }
     mcp_sync(tools);
   }
 
-  // only a device that stops kills its jobs; one gone otherwise may still
-  // run them, and one that comes back reports them
+  function end_requests(d: Device, device: DeviceName, link_id: string, how: string, commands: boolean): void {
+    for (const run of [...d.requests.values()]) {
+      if (run.link_id === link_id && is_command(run.request) === commands) {
+        run.end({ text: "The device " + device + " that ran this " + how + (commands ? GOES_ON : "."), fail: true });
+      }
+    }
+  }
+
+  function commands_left(tools: Tools, device: DeviceName, d: Device, link_id: string, how: string): void {
+    end_requests(d, device, link_id, how, true);
+    if (d.links.size === 0) {
+      jobs_gone(tools, device, d, how);
+    }
+  }
+
   function jobs_gone(tools: Tools, device: DeviceName, d: Device, how: string): void {
-    const said = how === "stopped" ? "killed, the device stopped" : "no word on it: the device " + how + " while it ran" + (how === "went away" ? "; its report follows if the device comes back" : "");
+    const said = "no word on it: the device " + how + " while it ran" + (how === "was signed out" ? "" : GOES_ON);
     for (const job of d.bg.jobs) {
       if (job.tag === undefined) {
         report(tools, job, ["job", device, job.id, job.since, how].join(" "), delivery_text("job", job.id, device + ": " + said));
-      } else if (how !== "went away") {
+      } else if (how === "was signed out") {
         tools.mons.get(job.mon)?.ran(job.tag, "gone", said);
       }
     }
@@ -503,6 +583,9 @@ export namespace Tools {
   export function running(tools: Tools, device: DeviceName, link_id: string, jobs: Bg[]): void {
     const d = tools.devices.get(device);
     if (d !== undefined) {
+      if ([...tools.stops].filter(([id, stop]) => stop.device === device && tools.stops.delete(id)).length > 0) {
+        save_stops(tools);
+      }
       d.bg = { link_id, jobs: jobs.map(({ task_index, ...j }) => (j.submon === undefined ? j : { ...j, task_index: task_index ?? 0 })) };
       tools.hub.change();
     }
@@ -550,6 +633,7 @@ export namespace Tools {
       return;
     }
     tools.devices.delete(device);
+    settled(tools, ({ id }) => d.requests.has(id) || d.bg.jobs.some((job) => job.request === id));
     d.links.clear();
     for (const request of [...d.requests.values()]) {
       request.end({ text: "The device " + device + " that ran this was signed out.", fail: true });
@@ -645,6 +729,47 @@ export namespace Tools {
         forget(tools, name);
       }
     }
+    for (const { id, host, mon } of settled(tools, (c) => !kept.has(c.login))) {
+      report(tools, { mon }, id, delivery_text("job", DeviceTools.job_id(id), host + ": no word on it: the device was signed out"));
+    }
+  }
+
+  // the mons' commands sent that are over, which no device is asked about
+  // any more
+  export function settled(tools: Tools, over: (c: Sent) => boolean): Array<Sent & { mon: MonId }> {
+    return [...tools.mons].flatMap(([mon, { mem }]) => {
+      const gone = mem.sent.filter(over);
+      if (gone.length > 0) {
+        keep_sent(mem, mem.sent.filter((c) => !gone.includes(c)));
+      }
+      return gone.map((c) => ({ ...c, mon }));
+    });
+  }
+
+  // a mon's own command noted before it's sent, so one that isn't noted
+  // never started; null: done, else why not
+  function sending(tools: Tools, d: Device, request: DeviceRequest, id: string): string | null {
+    const mem = sender(tools, request);
+    return mem === null || mem.sent.some((c) => c.id === id) ? null : keep_sent(mem, [...mem.sent, { id, login: d.login, host: d.host }]);
+  }
+
+  function never_sent(tools: Tools, { request, noted }: Kept, id: string): boolean {
+    return noted && sender(tools, request)?.sent.every((c) => c.id !== id) === true;
+  }
+
+  function sender(tools: Tools, request: DeviceRequest): Memory | null {
+    return request.name !== "shell" || request.submon !== undefined ? null : [...tools.mons].find(([mon]) => mon === request.cwd)?.[1].mem ?? null;
+  }
+
+  function keep_sent(mem: Memory, sent: Sent[]): string | null {
+    mem.sent = sent;
+    try {
+      Memory.save(mem);
+      return null;
+    } catch (err) {
+      console.error("monland: the commands sent weren't noted: " + err_why(err));
+      return err_why(err);
+    }
   }
 
   export function opened(tools: Tools): [DeviceName, Device][] {
@@ -663,13 +788,67 @@ export namespace Tools {
   export function on_device(tools: Tools, device: DeviceName, request: DeviceRequest, signal: AbortSignal, id: string): Promise<Out> {
     const kept = tools.kept.get(id);
     tools.kept.delete(id);
-    const run = tools.devices.get(device)?.requests.get(id) ?? kept ?? start_request(tools, device, request, id);
+    const known = tools.devices.get(device)?.requests.get(id) ?? kept;
+    if (known === undefined && signal.aborted) {
+      return Promise.resolve(NOT_STARTED);
+    }
+    const run = known ?? start_request(tools, device, request, id);
     if (typeof run === "string") {
       return Promise.resolve({ text: run, fail: true });
     }
-    const stop = () => run.end({ text: "Stopped.", fail: true });
+    const stop = () => {
+      if (is_command(request) && signal.reason !== TURN_OVER) {
+        stop_command(tools, device, id, request.submon === undefined ? "owner" : "mon");
+      }
+      run.end({ text: "Stopped.", fail: true });
+    };
     signal.aborted ? stop() : signal.addEventListener("abort", stop, { once: true });
     return run.out;
+  }
+
+  function stop_command(tools: Tools, device: DeviceName, id: string, by: StoppedBy): void {
+    if (tools.stops.has(id)) {
+      return;
+    }
+    tools.stops.set(id, { device, by });
+    save_stops(tools);
+    settled(tools, (c) => c.id === id);
+    tools.devices.get(device)?.links.forEach((link) => link.send({ $: "stop", id, by }));
+  }
+
+  function save_stops(tools: Tools): void {
+    try {
+      write_whole(STOPS_FILE, tools.stops.size === 0 ? null : JSON.stringify([...tools.stops] satisfies z.input<typeof STOPS>));
+    } catch (err) {
+      console.error("monland: " + STOPS_FILE + ": " + err_why(err));
+    }
+  }
+
+  export function stop_kept(tools: Tools, who: MonId, asked: Asked): void {
+    const device = command_on(tools, who, asked);
+    if (device !== null) {
+      stop_command(tools, device, asked.id, "owner");
+      const kept = tools.kept.get(asked.id);
+      if (kept?.tracked === false) {
+        tools.kept.delete(asked.id);
+        kept.settled = true;
+        kept.end({ text: "Stopped.", fail: true });
+      }
+    }
+  }
+
+  // a job of who's stopped by the user; null: done, else why not
+  export function stop_job(tools: Tools, who: MonId, device: DeviceName, id: string): string | null {
+    const d = tools.devices.get(device);
+    const job = d?.bg.jobs.find((j) => j.mon === who && j.id === id);
+    if (d === undefined || job === undefined) {
+      return "Job " + id + " no longer runs.";
+    }
+    if (!live(d)) {
+      return "The device " + device + " is offline, so it can't be stopped now.";
+    }
+    stop_command(tools, device, job.request, "owner");
+    return null;
   }
 
   function start_request(tools: Tools, device: DeviceName, request: DeviceRequest, id: string): Running | string {
@@ -679,6 +858,11 @@ export namespace Tools {
     }
     const links = [...d.links];
     const [link_id] = links.filter(([, l]) => l.live()).at(-1) ?? links[links.length - 1];
+    const why = sending(tools, d, request, id);
+    if (why !== null) {
+      settled(tools, (c) => c.id === id);
+      return "Not run: the call couldn't be noted (" + why + ").";
+    }
     const run = track(d, id, link_id, request);
     sync(d, link_id, (x) => x === id);
     return run;
@@ -697,14 +881,19 @@ export namespace Tools {
     return run;
   }
 
-  // a request's answer from its device: a run timer's run it couldn't start
-  // ends with it, as no word of its end follows
-  export function done(tools: Tools, device: DeviceName, id: string, out: Out): void {
+  // a request's answer from its device, and whether it was waited for: a run
+  // timer's run it couldn't start ends with it, as no word of its end follows
+  export function done(tools: Tools, device: DeviceName, id: string, out: Out): boolean {
     const run = tools.devices.get(device)?.requests.get(id);
     if (run?.request.name === "run" && out.fail) {
       [...tools.mons].find(([mon]) => mon === run.request.cwd)?.[1].ran(text_of(run.request.input.tag), "gone", out.text);
     }
-    run?.end(out);
+    if (run !== undefined) {
+      run.end(out);
+      // once its turn has noted the answer
+      setImmediate(() => settled(tools, (c) => c.id === id));
+    }
+    return run !== undefined;
   }
 
   // a job's report goes to the submon that started it if it can take

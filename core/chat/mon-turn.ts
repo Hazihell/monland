@@ -19,13 +19,13 @@ import { z } from "zod";
 import { type Ask, broke, type End, type Event, type Out, type Said, type ModelCall } from "../../protocol/model.ts";
 import { AskAI, Limit, Models } from "../model/model.ts";
 import { err_why } from "../../lib/err.ts";
-import { START, HOLDER, Holders, type Holder } from "../holders/holders.ts";
+import { Hold, START, HOLDER, Holders, type Holder } from "../holders/holders.ts";
 import type { MonId } from "../../lib/ids.ts";
-import { parse, rec } from "../../lib/json.ts";
-import { Tools } from "../tools/tools.ts";
+import { parse, rec, str } from "../../lib/json.ts";
+import { type Asked, TURN_OVER, Tools } from "../tools/tools.ts";
 import { Disk } from "../disk/disk.ts";
 import { read_json } from "../write/write.ts";
-import { Wire, type Told, type ToHold } from "../../protocol/hold.ts";
+import { type Calling, Wire, type Told, type ToHold } from "../../protocol/hold.ts";
 
 // what a chat lends its held calls: its id, name and memory folder, its
 // tools; count, its memory's messages now; begin: a call's memory messages
@@ -33,7 +33,8 @@ import { Wire, type Told, type ToHold } from "../../protocol/hold.ts";
 // messages waiting, each with its act (one given to a message with none);
 // hear, the one with act logged, taken by the call; idle, whether the
 // memory has all the chat took in; used, the tokens of a request of the
-// model's; unsaved: why part of a call that is now over isn't in the memory
+// model's; cut: what became of a command the turn didn't see the end of;
+// unsaved: why part of a call that is now over isn't in the memory
 export type Port = {
   id     : MonId;
   name   : string;
@@ -46,6 +47,7 @@ export type Port = {
   hear   : (act: string) => Promise<void>;
   idle   : () => boolean;
   used   : (model: string, tokens: number) => void;
+  cut    : (text: string) => void;
   unsaved: (why: string) => void;
 };
 
@@ -56,15 +58,19 @@ const KEPT = z.looseObject({ holder: HOLDER, ack: z.number(), from: z.number(), 
 
 type Kept = z.infer<typeof KEPT>;
 
+// a call of Monland's tools the holder sent. of: the model's use it is;
+// out: its result (null: none yet); stop: ends it (null: over, or started
+// by a server before); left: its command goes on without the turn
+type Called = { asked: Asked; of: string | undefined; out: Out | null; stop: AbortController | null; left: boolean };
+
 // a held call in this server: its chat, record and events' sink; done
 // once ended; the last event taken in; the messages sent it and not yet
-// heard, by act; the calls of Monland's tools it sent, with
-// their results once in (null: running here; kept from a server before:
-// started there, no result); the chain its events are taken in on; the
-// timer that halts it once stopped; when turn.json was last written; why
-// the first of its events that failed to be taken in did; what
-// counts its tools' notes told, once its holder gave them for a prefix (a
-// server before this one counted them, or not)
+// heard, by act; the calls of Monland's tools it sent, till the model has
+// their results; whether its holder ended with the server before; the
+// chain its events are taken in on; the timer that halts it once stopped;
+// when turn.json was last written; why the first of its events that failed
+// to be taken in did; what counts its tools' notes told, once its holder
+// gave them for a prefix (a server before this one counted them, or not)
 type Doing = {
   port    : Port;
   rec     : Kept;
@@ -73,7 +79,8 @@ type Doing = {
   ended   : boolean;
   last    : number;
   says    : Map<string, ToHold>;
-  calls   : Map<string, { out: Out | null; stop: AbortController | null }>;
+  calls   : Map<string, Called>;
+  restarted : boolean;
   chain   : Promise<void>;
   halt    : Timer | null;
   saved   : number;
@@ -119,6 +126,9 @@ export namespace MonTurn {
       },
       welcome : (id) => {
         const t = DOING.get(id);
+        if (t !== undefined) {
+          t.restarted = false;
+        }
         const stop: ToHold[] = t?.rec.stopped === true ? [{ $: "stop" }] : [];
         [...stop, ...(t?.says.values() ?? [])].forEach((msg) => Holders.send(id, msg));
       },
@@ -128,15 +138,16 @@ export namespace MonTurn {
           t.chain = t.chain.then(() => gone(t));
         }
       },
-      call    : (id, c, tool, input) => {
+      call    : (id, calling) => {
         const t = DOING.get(id);
         if (t !== undefined) {
-          call(t, tools, c, tool, input);
+          call(t, tools, calling);
         }
       },
       took    : (id, c) => {
         const t = DOING.get(id);
-        if (t?.calls.get(c)?.out !== null) {
+        const taken = t?.calls.get(c);
+        if (taken?.of === undefined && taken?.out !== null) {
           t?.calls.delete(c);
         }
       },
@@ -157,7 +168,7 @@ export namespace MonTurn {
     return (ask, on) => {
       const n = Date.now();
       const holder = Holders.named({ id: ID + port.id + "-" + n, dir: path.join(port.dir, "turns", String(n)), n });
-      const { t, call } = doing(port, { holder, ack: 0, from: port.count(), model: ask.model, stopped: false }, on, new Map());
+      const { t, call } = doing(port, { holder, ack: 0, from: port.count(), model: ask.model, stopped: false }, on, new Map(), false);
       void launch(t, ask).catch((err: unknown) => {
         finish(t, broke(err_why(err)));
         drop(t);
@@ -177,15 +188,14 @@ export namespace MonTurn {
       return null;
     }
     const made = (on: (ev: Event) => void): ModelCall => {
-      const { t, call } = doing(port, kept, on, calls_of(kept.holder.dir));
+      const { t, call } = doing(port, kept, on, calls_of(kept.holder.dir), true);
       DOING.set(kept.holder.id, t);
       port.begin(kept.from);
-      for (const [id, c] of t.calls) {
-        if (c.out === null) {
-          const input = calls_input(kept.holder.dir, id);
-          if (input !== null) {
-            Tools.adopt(port.tools, port.id, { id, name: input.tool, args: input.input }, { as: "mon" });
-          }
+      for (const c of t.calls.values()) {
+        if (c.out === null && kept.stopped) {
+          Tools.stop_kept(port.tools, port.id, c.asked);
+        } else if (c.out === null) {
+          void Tools.adopt(port.tools, port.id, c.asked, { as: "mon" })?.then((out) => answered(t, c, out));
         }
       }
       Holders.adopt(kept.holder.id);
@@ -194,9 +204,9 @@ export namespace MonTurn {
     return { made, stopped: kept.stopped };
   }
 
-  function doing(port: Port, rec: Kept, on: (ev: Event) => void, calls: Doing["calls"]): { t: Doing; call: ModelCall } {
+  function doing(port: Port, rec: Kept, on: (ev: Event) => void, calls: Doing["calls"], restarted: boolean): { t: Doing; call: ModelCall } {
     const { promise, resolve } = Promise.withResolvers<End>();
-    const t: Doing = { port, rec, on, done: resolve, ended: false, last: 0, says: new Map(), calls, chain: Promise.resolve(), halt: null, saved: 0, unsaved: null, count: () => {} };
+    const t: Doing = { port, rec, on, done: resolve, ended: false, last: 0, says: new Map(), calls, restarted, chain: Promise.resolve(), halt: null, saved: 0, unsaved: null, count: () => {} };
     return { t, call: { wake: () => wake(t), stop: () => stop(t), done: promise } };
   }
 
@@ -232,6 +242,8 @@ export namespace MonTurn {
     t.last = told.seq;
     const ev = told.ev;
     if (ev.k === "event") {
+      const of = result_of(ev.ev);
+      [...t.calls].filter(([, c]) => of !== undefined && c.of === of).forEach(([id]) => t.calls.delete(id));
       t.on(ev.ev.$ === "Entry" || ev.ev.$ === "Run" ? { ...ev.ev, key: "e" + told.seq } : ev.ev);
     } else if (ev.k === "heard") {
       t.says.delete(ev.id);
@@ -272,7 +284,7 @@ export namespace MonTurn {
   // the holder gone (its log taken in): a call it didn't end is to be
   // made again, by its chat
   function gone(t: Doing): void {
-    finish(t, { ok: false, text: "its holder ended before the call did", failure: { $: "gone" } });
+    finish(t, { ok: false, text: "its holder ended before the call did", failure: { $: "gone", restarted: t.restarted } });
     drop(t);
   }
 
@@ -284,7 +296,8 @@ export namespace MonTurn {
     fs.rmSync(holder.dir, { recursive: true, force: true });
   }
 
-  // the call's end: its calls here stopped, all it told acked, its record
+  // the call's end: its calls here stopped, but a command, which goes on as
+  // a job unless the user stopped the turn; all it told acked, its record
   // dropped
   function finish(t: Doing, end: End): void {
     if (t.ended) {
@@ -292,7 +305,14 @@ export namespace MonTurn {
     }
     t.ended = true;
     clearTimeout(t.halt ?? undefined);
-    t.calls.forEach((c) => c.stop?.abort());
+    for (const c of t.rec.stopped ? [] : t.calls.values()) {
+      if (c.out === null) {
+        leave(t, c);
+      } else if (c.of !== undefined) {
+        unheard(t, c, c.out);
+      }
+    }
+    t.calls.forEach((c) => c.stop?.abort(TURN_OVER));
     Holders.ack(t.rec.holder.id, t.last);
     fs.rmSync(path.join(t.port.dir, FILE), { force: true });
     t.port.end();
@@ -300,6 +320,24 @@ export namespace MonTurn {
       t.port.unsaved(t.unsaved);
     }
     t.done(end);
+  }
+
+  function leave(t: Doing, c: Called): void {
+    const { tools, id: who } = t.port;
+    const device = Tools.command_on(tools, who, c.asked);
+    const job = device === null ? null : Tools.leave(tools, device, c.asked.id);
+    if (job !== null) {
+      c.left = true;
+      t.port.cut("Your command on " + device + " goes on as job " + job + ", which reports back when it ends: don't start it again.");
+    }
+  }
+
+  // a result the model didn't get before its turn was over
+  function unheard(t: Doing, c: Called, out: Out): void {
+    const device = Tools.command_on(t.port.tools, t.port.id, c.asked);
+    if (device !== null) {
+      t.port.cut("Your command on " + device + " answered as your turn was cut:\n" + out.text);
+    }
   }
 
   // the messages waiting sent to the holder, each once (again after each
@@ -330,7 +368,13 @@ export namespace MonTurn {
       return;
     }
     save(t);
-    t.calls.forEach((c) => c.stop?.abort());
+    for (const c of t.calls.values()) {
+      // now, as a call that waits for its device only stops in a moment
+      if (c.out === null) {
+        Tools.stop_kept(t.port.tools, t.port.id, c.asked);
+      }
+      c.stop?.abort();
+    }
     Holders.send(t.rec.holder.id, { $: "stop" });
     const halted = () => {
       Holders.stop(t.rec.holder);
@@ -349,10 +393,10 @@ export namespace MonTurn {
   // as soon as it's in, and again each time the holder tells the call again
   // till it took it; one a server before this one started runs again as
   // Tools.held_call says
-  function call(t: Doing, tools: Tools, c: string, tool: string, input: Record<string, unknown>): void {
-    const kept = t.calls.get(c);
+  function call(t: Doing, tools: Tools, { id, tool, input, of }: Calling): void {
+    const kept = t.calls.get(id);
     if (kept?.out !== null && kept !== undefined) {
-      Holders.send(t.rec.holder.id, { $: "result", id: c, out: kept.out });
+      Holders.send(t.rec.holder.id, { $: "result", id, out: kept.out });
       return;
     }
     if (kept?.stop !== null && kept !== undefined) {
@@ -360,48 +404,64 @@ export namespace MonTurn {
     }
     // a stopped call's holder runs no more of them (TurnCalls.stop in the server)
     if (t.rec.stopped) {
-      Holders.send(t.rec.holder.id, { $: "result", id: c, out: { text: "Stopped.", fail: true } });
+      Holders.send(t.rec.holder.id, { $: "result", id, out: { text: "Stopped.", fail: true } });
       return;
     }
     // a call that can't be noted isn't run, so a restart can't run it twice
     if (kept === undefined) {
       try {
-        fs.appendFileSync(path.join(t.rec.holder.dir, CALLS), JSON.stringify({ id: c, tool, input }) + "\n");
+        fs.appendFileSync(path.join(t.rec.holder.dir, CALLS), JSON.stringify({ id, tool, input, of, noted: true }) + "\n");
       } catch (err) {
-        Holders.send(t.rec.holder.id, { $: "result", id: c, out: { text: "Not run: the call couldn't be noted (" + err_why(err) + ").", fail: true } });
+        Holders.send(t.rec.holder.id, { $: "result", id, out: { text: "Not run: the call couldn't be noted (" + err_why(err) + ").", fail: true } });
         return;
       }
     }
     const stop = new AbortController();
-    t.calls.set(c, { out: null, stop });
-    void Tools.held_call(tools, t.port.id, { id: c, name: tool, args: input }, kept !== undefined, stop.signal, { as: "mon" }).catch((err: unknown) => ({ text: err_why(err), fail: true })).then((out) => {
-      t.calls.set(c, { out, stop: null });
-      if (!t.ended) {
-        Holders.send(t.rec.holder.id, { $: "result", id: c, out });
-        try {
-          fs.appendFileSync(path.join(t.rec.holder.dir, CALLS), JSON.stringify({ id: c, out }) + "\n");
-        } catch (err) {
-          console.error("monland: held call " + c + ": its result wasn't noted: " + err_why(err));
-        }
-      }
-    });
+    const c = kept ?? { asked: { id, name: tool, args: input, noted: true }, of, out: null, stop, left: false };
+    c.stop = stop;
+    t.calls.set(id, c);
+    void Tools.held_call(tools, t.port.id, c.asked, kept !== undefined, stop.signal, { as: "mon" }).catch((err: unknown) => ({ text: err_why(err), fail: true })).then((out) => answered(t, c, out));
   }
 
-  // the calls a server before this one was sent: each with its result, or
-  // none (started there, cut by its end)
+  function answered(t: Doing, c: Called, out: Out): void {
+    if (c.out !== null) {
+      return;
+    }
+    const { id } = c.asked;
+    [c.out, c.stop] = [out, null];
+    if (t.ended) {
+      if (!t.rec.stopped && !c.left) {
+        unheard(t, c, out);
+      }
+      return;
+    }
+    Holders.send(t.rec.holder.id, { $: "result", id, out });
+    try {
+      fs.appendFileSync(path.join(t.rec.holder.dir, CALLS), JSON.stringify({ id, out }) + "\n");
+    } catch (err) {
+      console.error("monland: held call " + id + ": its result wasn't noted: " + err_why(err));
+    }
+  }
+
+  // which use of the model's an event has the result of
+  function result_of(ev: Event): string | undefined {
+    return ev.$ === "Entry" && ev.kind === "echo" ? ev.of : undefined;
+  }
+
+  // the calls a server before this one was sent and the model hasn't the
+  // results of: each with its result, or none (started there, cut by its end)
   function calls_of(dir: string): Doing["calls"] {
-    const out: Doing["calls"] = new Map();
-    for (const x of lines(dir)) {
-      if (typeof x.id === "string") {
-        out.set(x.id, { out: x.out === undefined ? null : Wire.out(x.out), stop: null });
+    const heard = new Set(Hold.told(dir).map(({ ev }) => (ev.k === "event" ? result_of(ev.ev) : undefined)));
+    const calls: Doing["calls"] = new Map();
+    for (const { id, tool, input, of, noted, out } of lines(dir)) {
+      const c = typeof id === "string" ? calls.get(id) : undefined;
+      if (c !== undefined) {
+        c.out = Wire.out(out);
+      } else if (typeof id === "string" && typeof tool === "string") {
+        calls.set(id, { asked: { id, name: tool, args: rec(input) ? input : {}, noted: noted === true }, of: str(of), out: null, stop: null, left: false });
       }
     }
-    return out;
-  }
-
-  function calls_input(dir: string, id: string): { tool: string; input: Record<string, unknown> } | null {
-    const x = lines(dir).find((l) => l.id === id && typeof l.tool === "string");
-    return x === undefined ? null : { tool: String(x.tool), input: rec(x.input) ? x.input : {} };
+    return new Map([...calls].filter(([, c]) => c.of === undefined || !heard.has(c.of)));
   }
 
   function lines(dir: string): Array<Record<string, unknown>> {

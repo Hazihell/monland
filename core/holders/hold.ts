@@ -7,13 +7,13 @@ import type { Ask as Given, End, Event, Img, Out, Said, Spec, Steer } from "../.
 import { AskAI, LAUNCH, LIFTED, Limit, Model } from "../model/model.ts";
 import type { Inbox, Io, Launch } from "../model/model.ts";
 import { err_why } from "../../lib/err.ts";
-import { get, rec } from "../../lib/json.ts";
+import { get, rec, str } from "../../lib/json.ts";
 import { until } from "../../lib/wait.ts";
 import { MCP_VERSION, NAME_MOST } from "../devices/devices.ts";
 import { reap } from "../service/service.ts";
 import { read_json } from "../write/write.ts";
 import { Setup } from "../workspace/workspace.ts";
-import { IMG, LIMITS, MCP, PICK, SHARED, Wire, type Calling, type Ev, type Outbox, type Told, type ToHold } from "../../protocol/hold.ts";
+import { IMG, LIMITS, MCP, PICK, SHARED, TOOL_USE, Wire, type Calling, type Ev, type Outbox, type Told, type ToHold } from "../../protocol/hold.ts";
 
 type Asked = Omit<Given, "server" | "steer" | "used" | "window" | "repick" | "cached">;
 
@@ -297,7 +297,7 @@ export namespace Hold {
       case "tools/call": {
         const name = String(params.name);
         const args = rec(params.arguments) ? params.arguments : {};
-        return Wire.content(await call(h, kit, { id, tool: name, input: args }));
+        return Wire.content(await call(h, kit, { id, tool: name, input: args, of: str(get(get(params, "_meta"), TOOL_USE)) }));
       }
       case "ping": {
         return {};

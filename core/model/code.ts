@@ -24,7 +24,7 @@ import { Limit } from "./limit.ts";
 import { Loop } from "./loop.ts";
 import type { Spec } from "../../protocol/model.ts";
 import { Prompts } from "../team/team.ts";
-import { MCP, Wire, type Ev } from "../../protocol/hold.ts";
+import { MCP, TOOL_USE, Wire, type Ev } from "../../protocol/hold.ts";
 
 // it doesn't act past the holder's control or its own run: no workflows,
 // teammates or messages to other sessions, no schedules, wakeups, remote
@@ -261,7 +261,7 @@ export namespace Code {
       const name = str(get(params, "name")) ?? "";
       const args = get(params, "arguments");
       const input = rec(args) ? args : {};
-      const id = str(get(get(params, "_meta"), "claudecode/toolUseId")) ?? crypto.randomUUID();
+      const id = str(get(get(params, "_meta"), TOOL_USE)) ?? crypto.randomUUID();
       const out = !tools.some((t) => t.name === name) ? { text: "No tool " + name + ".", fail: true } : await io.call({ id, tool: name, input }).catch((err: unknown) => ({ text: err_why(err), fail: true, imgs: [] }));
       const imgs = (out.imgs ?? []).map((img) => ({ type: "image", data: img.data, mimeType: img.type }));
       return { content: [{ type: "text", text: out.text || "(no output)" }, ...imgs], isError: out.fail };

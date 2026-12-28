@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { type Ask, type Back, type Block, broke, BUSY, type Emit, type End, type Entry, type Event, type Failure, type Item, type Out, type Say, type Spec, type Step, TOO_LONG, TRIES, type ModelCall, type Use, type VendorApi } from "../../protocol/model.ts";
+import { TOOL_USE } from "../../protocol/hold.ts";
 import { Anthropic } from "./anthropic.ts";
 import { OpenAI } from "./openai.ts";
 import { ChatGPT } from "./chatgpt.ts";
@@ -433,7 +434,7 @@ export namespace Api {
       return { text: "The input is not a JSON object.", fail: true };
     }
     try {
-      const out = await call(run, use.name, use.input);
+      const out = await call(run, use);
       return { ...out, text: out.text || "(no output)" };
     } catch (err) {
       const why = run.abort.signal.aborted ? "(stopped)" : err_why(err);
@@ -470,8 +471,8 @@ export namespace Api {
     return (Array.isArray(content) ? content : []).map((part: unknown) => text_of(get(part, "text"), "[" + text_of(get(part, "type"), "undefined") + "]")).join("\n");
   }
 
-  async function call(run: Doing, name: string, input: unknown): Promise<Out> {
-    const res = await rpc(run.ask.server, run.abort.signal, "tools/call", { name, arguments: input }, CALLED);
+  async function call(run: Doing, { id, name, input }: Use): Promise<Out> {
+    const res = await rpc(run.ask.server, run.abort.signal, "tools/call", { name, arguments: input, _meta: { [TOOL_USE]: id } }, CALLED);
     const imgs = res.content.flatMap((part) => (part.type === "image" ? [{ type: part.mimeType ?? "", data: part.data ?? "" }] : []));
     return { text: show(res.content), fail: res.isError, imgs };
   }

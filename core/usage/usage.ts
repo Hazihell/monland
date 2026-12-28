@@ -9,7 +9,8 @@ import * as path from "node:path";
 import { MON_MARK, SUBMON_MARK } from "../../lib/env.ts";
 import type { Use } from "../../protocol/addon.ts";
 import type { Spent } from "../../protocol/app.ts";
-import { HZ, in_cgroup, PIDS, readings, running_pids, spent, stat_read, status_memory, unit_pids, UNIT_MARK, type Reading, type Stat, type Unit } from "../service/service.ts";
+import { in_cgroup, PIDS, readings, spent, status_memory, unit_pids, type Reading, type Unit } from "../service/service.ts";
+import { HZ, running_pids, stat_read, UNIT_MARK, type Stat } from "../../lib/proc.ts";
 
 export type Worker = Omit<Use, "cpu" | "memory"> & { units: Unit[] };
 

@@ -1,6 +1,6 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { sweep } from "../service/service.ts";
+import { sweep } from "../../lib/proc.ts";
 import { move_over, write_whole } from "../write/write.ts";
 import { DATA_DIR } from "../../lib/env.ts";
 import { err_why } from "../../lib/err.ts";

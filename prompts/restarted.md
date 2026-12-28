@@ -1,1 +1,1 @@
-The server restarted, cutting your turn; nothing was lost: go on.
+The server restarted, cutting your turn: go on.

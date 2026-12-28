@@ -6,6 +6,10 @@ import { err_why } from "../lib/err.ts";
 import type { Part } from "../core/service/service.ts";
 import { VERSION } from "../lib/version.ts";
 
+if (process.argv[2] === "keep" && process.argv[3] !== undefined) {
+  await (await import("../core/commands/keeper.ts")).keep(process.argv[3]);
+}
+
 const SET = /^--env=(MONLAND_DIR|XDG_CONFIG_HOME)=(.+)$/;
 // "--account NAME" reads as NAME, the argument of `monland serve claude login`
 const ARGS = process.argv.slice(2).filter((a) => !SET.test(a) && a !== "--account");
@@ -63,7 +67,7 @@ function unset(...names: string[]): void {
 }
 
 function unmark_from_parent_shell(): void {
-  unset("MONLAND_MARK", MON_MARK, SUBMON_MARK, "INVOCATION_ID");
+  unset(MON_MARK, SUBMON_MARK, "INVOCATION_ID");
 }
 
 function refused(err: unknown): never {
@@ -156,6 +160,7 @@ const TREE: Cmd = { use: "monland", about: "Monland: open your server's address 
     plan("chatgpt", "your ChatGPT plan (openai-sub)"),
   ] },
   { use: "hold <dir>", about: "a submon's holder (the server starts it)", arg: /^[/~]/, need: true, run: async (dir) => (await import("../core/holders/holders.ts")).Hold.main(dir ?? "") },
+  { use: "keep <dir>", about: "a command's keeper (the device starts it)" },
   { use: "message <mon> <text>", about: "a script's message to a mon (as MONLAND_TOKEN's mon, at MONLAND_URL; - reads stdin)" },
   { use: "notify <text> [--url U]", about: "a script's notification to your browsers" },
   { use: "submon", about: "a script's submons, as its token's mon's", kids: [

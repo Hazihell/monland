@@ -28,6 +28,15 @@ export function parse(text: string | null): unknown {
   }
 }
 
+export function by_line(on: (line: string) => void): (chunk: string) => void {
+  let rest = "";
+  return (chunk) => {
+    const lines = (rest + chunk).split("\n");
+    rest = lines.pop() ?? "";
+    lines.forEach(on);
+  };
+}
+
 export function list(x: unknown): unknown[] {
   return Array.isArray(x) ? x : [];
 }

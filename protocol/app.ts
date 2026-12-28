@@ -3,6 +3,7 @@ import type { Listed, Offer, SentPick, Vendor } from "../lib/pick.ts";
 import type { DeviceName, MonId, SubmonId, TokenId } from "../lib/ids.ts";
 import type { StoredTimer } from "../lib/timer.ts";
 import type { Ask, AddonId, AddonsPage, Piece, PreviewPage, ShownCard } from "./addon.ts";
+import type { By } from "./command.ts";
 import type { Told } from "./hold.ts";
 import type { Again, Kind, Out, Parked, SignInState, Whose } from "./model.ts";
 
@@ -145,7 +146,10 @@ export type Server =
   | { $: "error"; text: string; build?: string; wire?: number }
   | ({ $: "ack"; id: string } & Answer)
   | { $: "requests"; ids: string[] }
-  | { $: "request"; id: string; request: DeviceRequest };
+  | { $: "request"; id: string; request: DeviceRequest }
+  | { $: "stop"; id: string; by: By }
+  | { $: "sent"; id: string; mon: MonId }
+  | { $: "keep"; days: number; gb: number; gone: MonId[] };
 
 export type Answer = { error?: string; status?: number; text?: string; going?: boolean };
 
@@ -156,7 +160,8 @@ type Act =
   | { $: "pick"; to: SentPick }
   | { $: "mcp"; name: string; on: boolean }
   | { $: "conversation"; on: boolean }
-  | { $: "unschedule"; id: string };
+  | { $: "unschedule"; id: string }
+  | { $: "stop_job"; device: DeviceName; job: string };
 
 export type Posted = { $: "say"; sizes: number[] } | { $: "import" } | { $: "voice"; type: string };
 
@@ -165,16 +170,21 @@ export type Client = Act | { $: "open"; mon: string } | { $: "zoom"; part: Part 
 export type FromDevice =
   | { $: "servers"; mcp: unknown }
   | { $: "running"; jobs: Bg[] }
-  | { $: "done"; mon: MonId; text: string; tag?: string; ok?: boolean; submon?: SubmonId }
-  | { $: "out"; request: string; out: Out }
+  | { $: "done" } & JobEnd
+  | { $: "out"; request: string; out: Out; job?: JobEnd }
   | { $: "spent" } & Spent;
+
+// a command's end as its mon hears it; tag: the run timer's that started it;
+// cut: it was stopped, or its computer or its keeper ended first. In an out
+// it's for a request no one waits for any more
+export type JobEnd = { mon: MonId; text: string; tag?: string; ok: boolean; cut?: boolean; submon?: SubmonId };
 
 // a command of a mon's or a submon's that ended on a device; pid: its id among
 // pids (Service.PIDS); cpu: the time it and the children it waited for took,
 // in µs; ms: how long it ran
 export type Spent = { pids: string; pid: number; mon: MonId; submon?: SubmonId; cpu: number; ms: number };
 
-export const WIRE = 11;
+export const WIRE = 12;
 
 export const PING  = 10000;
 
@@ -192,11 +202,11 @@ export const IDLE     = "idle";
 
 export const FRAME = 2 ** 22;
 
-// tag: what the server started a run timer's job with, told back as it
-// ends; none: a call's shell that outlasted it; submon, task_index: the
-// submon that made that call and for which of its tasks, none for its
-// mon
-export type Bg = { id: string; mon: MonId; command: string; since: number; tag?: string; submon?: SubmonId; task_index?: number };
+// request: the one that started it; tag: what the server started a run
+// timer's job with, told back as it ends; none: a call's shell that outlasted
+// it; submon, task_index: the submon that made that call and for which of its
+// tasks, none for its mon
+export type Bg = { id: string; request: string; mon: MonId; command: string; since: number; tag?: string; submon?: SubmonId; task_index?: number };
 
 // cwd: the mon whose scratch folder it runs in (main: none's; "": an MCP
 // server's); submon: the one of that mon's that started it, whose report a

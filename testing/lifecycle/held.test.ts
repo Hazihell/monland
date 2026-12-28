@@ -124,7 +124,7 @@ async function busy(k: Monland): Promise<boolean> {
 
 // (the search's result has the message, so the request after it takes the
 // stall)
-test.concurrent("a mon's turn whose holder is killed starts again, told the server restarted, what it logged kept once", async () => {
+test.concurrent("a mon's turn whose holder is killed starts again, told its process died, what it logged kept once", async () => {
   const k = await Monland.up();
   const t = tag();
   await fake.next(t + ": go", { what: "tool", calls: [["search", { query: t }]] });
@@ -136,7 +136,7 @@ test.concurrent("a mon's turn whose holder is killed starts again, told the serv
 
   await replied(k, t);
   const got = (await since(k, t + ": go")).map((m) => [m.kind, m.text.split("\n")[0]]);
-  expect(got).toEqual([["user", t + ": go"], ["tool", 'search {"query":"' + t + '"}'], ["note", "The server restarted, cutting your turn; nothing was lost: go on."], ["reply", "ok"]]);
+  expect(got).toEqual([["user", t + ": go"], ["tool", 'search {"query":"' + t + '"}'], ["note", "The process running your turn died, cutting your turn: go on."], ["reply", "ok"]]);
 }, 60e3);
 
 // (its second request runs within the minute that holds back the lift it
@@ -370,41 +370,27 @@ test.concurrent("claude code: a server restart while a mon's chat waits on a usa
   expect(got.at(-1)).toEqual(["reply", "ok"]);
 }, 150e3);
 
-// a device's command of the test's own that runs till it's stopped
-function sleeper(t: string): string {
-  return "sleep 60; echo " + t + "-woke";
-}
-
-function sleeping(t: string): boolean {
-  return procs().some((p) => p.cmd.includes("sleep 60; echo " + t + "-woke"));
-}
-
-test.concurrent("a mon's turn whose holder is killed mid device call has the command stopped, and starts again told the server restarted", async () => {
-  const k = await Monland.up();
-  const t = tag();
-  await k.device("box");
-  await fake.next(t + ": go", { what: "tool", calls: [["shell", { device: "box", command: sleeper(t) }]] });
-  await k.tell(t + ": go");
-  await until("the command running", () => sleeping(t));
-  process.kill(turns(k)[0], "SIGKILL");
-
-  await replied(k, t);
-  await until("the command stopped", () => !sleeping(t));
-  expect((await since(k, t + ": go")).map((m) => [m.kind, m.text.split("\n")[0]])).toEqual([["user", t + ": go"], ["tool", "shell " + JSON.stringify({ device: "box", command: sleeper(t) })], ["note", "The server restarted, cutting your turn; nothing was lost: go on."], ["reply", "ok"]]);
-}, 60e3);
-
-test.concurrent("claude code: its process killed mid device call under a mon's turn stops the command and ends the turn", async () => {
+test.concurrent("claude code: its process killed mid device call under a mon's turn ends the turn, and the command goes on as a job", async () => {
   const got = await shown(SUB, async (k, t) => {
-    await k.device("box");
-    await fake.next(t + ": go", { what: "tool", calls: [["shell", { device: "box", command: sleeper(t) }]] });
+    const box = await k.device("box");
+    await fake.next(t + ": go", { what: "tool", calls: [["shell", { device: "box", command: gate(t) }]] });
     await k.tell(t + ": go");
-    await until("the command running", () => sleeping(t));
+    await until("the command running", () => waiting(t));
     const parents = [k.proc?.pid, ...turns(k)];
     process.kill((await until("its Claude Code", () => procs().find((p) => /\/claude\s.*--model/.test(p.cmd) && parents.includes(p.ppid)))).pid, "SIGKILL");
-    await until("its end", async () => (await since(k, t + ": go")).some((m) => m.kind === "note"), 25000);
-    await until("the command stopped", () => !sleeping(t));
+    await until("its end", async () => (await since(k, t + ": go")).some((m) => m.text.startsWith("No reply")), 25000);
+    await until("it in Running", async () => (await k.state()).bg.length === 1);
+    fs.writeFileSync(path.join(box.scratch, k.mon, t), "");
+    await replied(k, t);
   });
-  expect(got).toEqual([["user", "T: go"], ["tool", "shell " + JSON.stringify({ device: "box", command: sleeper("T") })], ["note", "No reply: Claude Code process terminated by signal SIGKILL. Send a message to try again."]]);
+  expect(got.map(([kind, text]) => [kind, text.replace(/\bj\d+\b/, "J").replace(/in \d+ s, .*/, "")])).toEqual([
+    ["user", "T: go"],
+    ["tool", "shell " + JSON.stringify({ device: "box", command: gate("T") })],
+    ["note", "Your command on box goes on as job J, which reports back when it ends: don't start it again."],
+    ["note", "No reply: Claude Code process terminated by signal SIGKILL. Send a message to try again."],
+    ["work", "[Job J] box: exit 0 "],
+    ["reply", "ok"],
+  ]);
 }, 60e3);
 
 // a device's MCP tool whose name Claude Code's prefix leaves out (with its
@@ -436,7 +422,7 @@ test.concurrent("claude code: a mon's turn whose holder keeps dying is started a
   }
 
   await until("its end", async () => (await since(k, t + ": go")).some((m) => m.text.startsWith("No reply")), 25000);
-  const restarted = "The server restarted, cutting your turn; nothing was lost: go on.";
+  const restarted = "The process running your turn died, cutting your turn: go on.";
   expect((await since(k, t + ": go")).map((m) => m.text)).toEqual([t + ": go", restarted, restarted, restarted, "No reply: its holder ended before the call did. Send a message to try again."]);
   await until("no holder", () => turns(k).length === 0);
 }, 60e3);

@@ -9,15 +9,14 @@
 // runner's business, told through the hooks each runner gives at boot.
 
 import * as fs from "node:fs";
-import * as net from "node:net";
 import * as path from "node:path";
 import { z } from "zod";
 import { Limit } from "../model/model.ts";
 import { tool_def } from "../tools/tools.ts";
-import { err_why } from "../../lib/err.ts";
+import { links } from "../links/links.ts";
 import { Hold, START, type Begin, type Start } from "./hold.ts";
 import { active, command, halt, transient } from "../service/service.ts";
-import { Wire, type FromHold, type Told, type ToHold } from "../../protocol/hold.ts";
+import { Wire, type Calling, type FromHold, type Told, type ToHold } from "../../protocol/hold.ts";
 import { DATA_DIR, variables_set } from "../../lib/env.ts";
 export { Hold, START } from "./hold.ts";
 
@@ -39,26 +38,18 @@ type Runner = {
   told    : (id: string, t: Told) => () => void;
   welcome : (id: string) => void;
   gone    : (id: string, holder: Holder) => void;
-  call    : (id: string, call: string, tool: string, input: Record<string, unknown>) => void;
+  call    : (id: string, call: Calling) => void;
   took    : (id: string, call: string) => void;
   mine    : (id: string) => boolean;
   acks?   : boolean;
   live?   : (id: string, ev: Extract<FromHold, { $: "live" }>["ev"]) => void;
 };
 
-// a link to a holder: the socket (null: none now), the tries to connect
-// since it last did, the next try's timer
-type Link = { sock: net.Socket | null; tries: number; timer: Timer | null };
-
 // how long, at most, between tries to reach a holder that runs
 const RETRY = 5000;
 
-const FAILED_RETRY = 1000;
-
 // the variables a holder works with, from the server's
 const PASSED = ["PATH", "LANG", "SHELL", "SSH_AUTH_SOCK", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "NODE_EXTRA_CA_CERTS"];
-
-const LINKS = new Map<string, Link>();
 
 const RUNNERS: Runner[] = [];
 
@@ -66,6 +57,28 @@ const RUNNERS: Runner[] = [];
 const NONE: Runner = { holder: () => null, told: () => () => {}, welcome: () => {}, gone: () => {}, call: () => {}, took: () => {}, mine: () => true };
 
 export namespace Holders {
+
+  const LINKS = links<FromHold, ToHold>({
+    what  : "holder",
+    sock  : (id) => runner(id).holder(id)?.holder.sock ?? null,
+    hello : (id) => ({ $: "hello", ack: runner(id).holder(id)?.ack ?? 0 }),
+    read  : Wire.from_hold,
+    got,
+    alive : (id) => {
+      const linked = runner(id).holder(id);
+      return linked !== null && alive(linked.holder);
+    },
+    gone,
+    wait  : (n) => Math.min(RETRY, 100 * n),
+  });
+
+  // a holder found at the server's start: linked to again if it runs,
+  // else taken as gone
+  export const adopt = LINKS.adopt;
+
+  // a message for it, if linked (if not, the next link's welcome has its
+  // runner send what it still needs)
+  export const send = LINKS.send;
 
   // a runner of holders, at the server's start, before any of its holders
   // is adopted or launched
@@ -80,34 +93,19 @@ export namespace Holders {
   // what a holder told is taken in as far as seq, by a runner that acks
   // itself
   export function ack(id: string, seq: number): void {
-    Wire.send(LINKS.get(id)?.sock, { $: "ack", seq });
+    LINKS.send(id, { $: "ack", seq });
   }
 
   // every holder linked told the usage limits were reset; how many
   function poke(): number {
-    const linked = [...LINKS.values()].filter((l) => l.sock !== null);
-    linked.forEach((l) => Wire.send(l.sock, { $: "poke" }));
+    const linked = LINKS.linked();
+    linked.forEach((id) => LINKS.send(id, { $: "poke" }));
     return linked.length;
   }
 
   // the unit and socket of a holder's launch n
   export function named({ id, dir, n }: { id: string; dir: string; n: number }): Holder {
     return { id, dir, unit: "monland-hold-" + id + "-" + n, sock: path.join(dir, "hold-" + n + ".sock") };
-  }
-
-  // a holder found at the server's start: linked to again if it runs,
-  // else taken as gone
-  export function adopt(id: string): void {
-    try {
-      const linked = runner(id).holder(id);
-      if (linked !== null && alive(linked.holder)) {
-        link(id);
-      } else {
-        gone(id);
-      }
-    } catch (err) {
-      relink_later(id, err);
-    }
   }
 
   // its unit started on start, and linked to. null: started; else why not
@@ -117,8 +115,8 @@ export namespace Holders {
     const env = { ...variables_set(PASSED), MONLAND_DIR: DATA_DIR };
     const why = transient({ name: h.unit, dir: h.dir }, about, [...command(), "hold", h.dir], env);
     if (why === null) {
-      unlink(h.id);
-      link(h.id);
+      LINKS.unlink(h.id);
+      LINKS.link(h.id);
     }
     return why;
   }
@@ -127,15 +125,9 @@ export namespace Holders {
     return h.unit !== "" && active({ name: h.unit, dir: h.dir });
   }
 
-  // a message for it, if linked (if not, the next link's welcome has its
-  // runner send what it still needs)
-  export function send(id: string, msg: ToHold): void {
-    Wire.send(LINKS.get(id)?.sock, msg);
-  }
-
   // unlinked, and its unit and everything it started ended
   export function stop(h: Holder): void {
-    unlink(h.id);
+    LINKS.unlink(h.id);
     if (h.unit !== "") {
       halt({ name: h.unit, dir: h.dir });
     }
@@ -143,86 +135,8 @@ export namespace Holders {
 
   // no longer kept in mind
   export function forget(h: Holder): void {
-    unlink(h.id);
-    LINKS.delete(h.id);
+    LINKS.forget(h.id);
     Hold.forget(h.dir);
-  }
-
-  function link_of(id: string): Link {
-    const l = LINKS.get(id) ?? { sock: null, tries: 0, timer: null };
-    LINKS.set(id, l);
-    return l;
-  }
-
-  function link(id: string): void {
-    const linked = runner(id).holder(id);
-    const l = link_of(id);
-    if (linked === null || l.sock !== null) {
-      return;
-    }
-    const sock = net.createConnection(linked.holder.sock);
-    l.sock = sock;
-    sock.setEncoding("utf8");
-    sock.on("connect", () => {
-      l.tries = 0;
-      Wire.send(sock, { $: "hello", ack: runner(id).holder(id)?.ack ?? 0 });
-    });
-    sock.on("data", Wire.lines(Wire.from_hold, (msg) => {
-      if (l.sock !== sock) {
-        return;
-      }
-      try {
-        got(id, sock, msg);
-      } catch (err) {
-        relink_later(id, err);
-      }
-    }));
-    sock.on("error", () => {});
-    sock.on("close", () => {
-      if (l.sock === sock) {
-        l.sock = null;
-        lost(id);
-      }
-    });
-  }
-
-  function unlink(id: string): void {
-    const l = LINKS.get(id);
-    if (l === undefined) {
-      return;
-    }
-    clearTimeout(l.timer ?? undefined);
-    const sock = l.sock;
-    l.sock = null;
-    sock?.destroy();
-  }
-
-  // the link fell or never came: tried again while the holder runs, else
-  // it's gone
-  function lost(id: string): void {
-    const l = LINKS.get(id);
-    if (l === undefined || runner(id).holder(id) === null) {
-      return;
-    }
-    l.tries += 1;
-    adopt_in(id, Math.min(RETRY, 100 * l.tries));
-  }
-
-  function relink_later(id: string, err: unknown): void {
-    console.error("monland: holder " + id + ": " + err_why(err));
-    unlink(id);
-    adopt_in(id, FAILED_RETRY);
-  }
-
-  function adopt_in(id: string, wait: number): void {
-    const l = link_of(id);
-    clearTimeout(l.timer ?? undefined);
-    l.timer = setTimeout(() => {
-      l.timer = null;
-      if (l.sock === null) {
-        adopt(id);
-      }
-    }, wait);
   }
 
   // what its log holds past the last ack taken in, then its runner told
@@ -239,7 +153,7 @@ export namespace Holders {
     on.gone(id, linked.holder);
   }
 
-  function got(id: string, sock: net.Socket, msg: FromHold): void {
+  function got(id: string, msg: FromHold): void {
     const on = runner(id);
     if (msg.$ === "welcome") {
       on.welcome(id);
@@ -247,11 +161,11 @@ export namespace Holders {
       const { seq, at, ev } = msg;
       const then = ev === null ? () => {} : on.told(id, { seq, at, ev });
       if (on.acks !== true) {
-        Wire.send(sock, { $: "ack", seq });
+        LINKS.send(id, { $: "ack", seq });
       }
       then();
     } else if (msg.$ === "call") {
-      on.call(id, msg.id, msg.tool, msg.input);
+      on.call(id, msg);
     } else if (msg.$ === "took") {
       on.took(id, msg.id);
     } else if (msg.$ === "live") {
