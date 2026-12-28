@@ -8,7 +8,7 @@ import type { Launch } from "../../core/model/model.ts";
 import type { Spec } from "../../protocol/model.ts";
 import { Setup } from "../../core/workspace/workspace.ts";
 import type { Ev, Told } from "../../protocol/hold.ts";
-import { account_signed, connect, fake, flags_asked, hold, repo, signed, tag, tell } from "../rig.ts";
+import { account_signed, connect, fake, flags_asked, gate, hold, kill, procs, repo, signed, tag, tell, until, waiting } from "../rig.ts";
 import { mon_id } from "../ids.ts";
 
 signed(DIR);
@@ -157,7 +157,7 @@ test.concurrent("claude-code, native: a task and the server's latest word on its
 // a server of the test's own for a holder: each call of Monland's tools
 // answered with what out makes of its input, says sent to the run just
 // before the first result
-async function serve(dir: string, out: (input: Record<string, unknown>) => string, says: object[] = []): Promise<void> {
+async function serve(dir: string, out: (input: Record<string, unknown>) => string | Promise<string>, says: object[] = []): Promise<void> {
   const send = (c: { write: (s: string) => unknown }, msg: object) => c.write(JSON.stringify(msg) + "\n");
   let rest = "";
   await connect(dir, {
@@ -168,12 +168,103 @@ async function serve(dir: string, out: (input: Record<string, unknown>) => strin
       for (const msg of lines.map((l) => JSON.parse(l) as { $: string; id: string; input: Record<string, unknown> })) {
         if (msg.$ === "call") {
           says.splice(0).forEach((say) => send(c, say));
-          send(c, { $: "result", id: msg.id, out: { text: out(msg.input), fail: false } });
+          void Promise.resolve(out(msg.input)).then((text) => send(c, { $: "result", id: msg.id, out: { text, fail: false } }));
         }
       }
     },
   });
 }
+
+// a holder's variables for the Agent SDK to wait 1 s, not 10 minutes, before
+// it takes a turn for over with no word of it; waited: whether it began to
+function hasty(): { env: Record<string, string>; waited: () => boolean } {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "hasty-")), "hasty.ts");
+  fs.writeFileSync(file, `
+    const wait = globalThis.setTimeout;
+    globalThis.setTimeout = (f, ms, ...rest) => {
+      if (ms === 600000) {
+        require("node:fs").writeFileSync(${JSON.stringify(file + ".waited")}, "");
+      }
+      return wait(f, ms === 600000 ? 1000 : ms, ...rest);
+    };
+    delete process.env.BUN_OPTIONS;
+  `);
+  return { env: { BUN_OPTIONS: "--preload=" + file }, waited: () => fs.existsSync(file + ".waited") };
+}
+
+const slowly = async (input: Record<string, unknown>) => {
+  await Bun.sleep(2000);
+  return String(input.text);
+};
+
+test.concurrent("claude-code, native: a run that goes on after a cut that stopped its background commands keeps its tools through a long call", async () => {
+  const t = tag();
+  const home = signed(fs.mkdtempSync(path.join(os.tmpdir(), "home-")));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "hold-"));
+  const job = { ...DRIVERS["claude-code, native"](home), tools: [ECHO] };
+  const { env, waited } = hasty();
+  const left = [t + "-a", t + "-b"];
+  await fake.next(t + ": work", { what: "tool", calls: [...left.map((name): [string, unknown] => ["Bash", { command: gate(name), run_in_background: true }]), ["Bash", { command: gate(t) }]] });
+  const cut = evs(await hold(home, job, t + ": work", async () => {
+    await until("its commands running", () => [...left, t].every(waiting));
+    // (what it reads of them once it goes on)
+    await until("its transcript telling of them", () => {
+      const kept = fs.globSync(path.join(home, ".claude", "projects", "*", "*.jsonl")).map((f) => fs.readFileSync(f, "utf8")).join("");
+      return kept.split('"content":"Command running in background').length > left.length;
+    });
+    // (a gate's own sleeps end by themselves)
+    const all = procs().filter((p) => !p.cmd.startsWith("sleep "));
+    const under = (pid: number | undefined): number[] => all.filter((p) => p.ppid === pid).flatMap((p) => [p.pid, ...under(p.pid)]);
+    under(all.find((p) => p.cmd.endsWith("hold " + dir))?.pid).forEach(kill);
+  }, dir));
+  const sdk = cut.flatMap((e) => (e.k === "began" ? [e.sdk] : []))[0];
+
+  await fake.next(t + ": go on", { what: "tool", calls: [["echo", { text: t + " first" }]] });
+  await fake.next(t + " first", { what: "tool", calls: [["echo", { text: t + " second" }]] });
+  await fake.next(t + " second", { what: "reply", text: t + " finished" });
+  const told = evs(await hold(home, { ...job, context: { ...job.context, resume: sdk } }, t + ": go on", (at) => serve(at, slowly), dir, env)).slice(cut.length);
+  // (the commands' ends come first, in a turn with no answer)
+  expect(told.filter((e) => e.k === "turn").map((e) => e.text)).toEqual(["", t + " finished"]);
+  expect(told.filter((e) => e.k === "result")).toMatchObject([{ text: t + " first", error: false }, { text: t + " second", error: false }]);
+  expect(told.at(-1)).toEqual({ k: "end", ok: true, text: t + " finished" });
+  expect(waited()).toBe(true);
+});
+
+test.concurrent("claude-code, native: the turn a background command's end starts keeps its tools through a long call, though the command ended as the turn before gave its answer", async () => {
+  const t = tag();
+  const home = signed(fs.mkdtempSync(path.join(os.tmpdir(), "home-")));
+  const job = { ...DRIVERS["claude-code, native"](home), tools: [ECHO] };
+  const { env, waited } = hasty();
+  await fake.next(t + ": work", { what: "tool", calls: [["Bash", { command: gate(t), run_in_background: true }], ["echo", { text: t + " started" }]] });
+  await fake.next(t + " started", { what: "reply", text: [t + " waits", " for it"] });
+  await fake.next(t + "-done", { what: "tool", calls: [["echo", { text: t + " first" }]] });
+  await fake.next(t + " first", { what: "tool", calls: [["echo", { text: t + " second" }]] });
+  await fake.next(t + " second", { what: "reply", text: t + " finished" });
+
+  const told = evs(await hold(home, job, t + ": work", async (dir) => {
+    await serve(dir, (input) => (input.text === t + " started" ? t + " started" : slowly(input)));
+    await until("its answer begun", async () => (await fake.seen(t + " started")).length > 0);
+    fs.writeFileSync(path.join(String(job.cwd), t), "");
+    await until("the command's end", () => !waiting(t));
+    await Bun.sleep(500);
+    await fake.release(t + " started");
+  }, undefined, env));
+  expect(told.filter((e) => e.k === "turn").map((e) => e.text)).toEqual([t + " waits for it", t + " finished"]);
+  expect(told.filter((e) => e.k === "result").slice(-2)).toMatchObject([{ text: t + " first", error: false }, { text: t + " second", error: false }]);
+  expect(told.at(-1)).toEqual({ k: "end", ok: true, text: t + " finished" });
+  expect(waited()).toBe(true);
+});
+
+test.concurrent("claude-code, native: a run ends after a turn that took more messages than its result names", async () => {
+  const t = tag();
+  const home = signed(fs.mkdtempSync(path.join(os.tmpdir(), "home-")));
+  await fake.next(t + ": work", { what: "tool", calls: [["echo", { text: t + " first" }]] });
+  const says = Array.from({ length: 70 }, (_, i) => ({ $: "say", id: t + "-" + i, text: t + " also " + i }));
+
+  const told = evs(await hold(home, { ...DRIVERS["claude-code, native"](home), tools: [ECHO] }, t + ": work", (dir) => serve(dir, slowly, says)));
+  expect(told.filter((e) => e.k === "heard")).toHaveLength(70);
+  expect(told.at(-1)).toEqual({ k: "end", ok: true, text: "ok" });
+});
 
 test.concurrent("anthropic api: a later holder resumes the conversation from its transcript", async () => {
   const t = tag();
