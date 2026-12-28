@@ -11,6 +11,8 @@ process.env.PATH = pc.bin + ":" + process.env.PATH;
 
 afterAll(down);
 
+const ANOTHER_COMPUTER = ["unshare", "-Urpf", "--mount-proc", "--kill-child"];
+
 const OUT = fs.mkdtempSync(path.join(os.tmpdir(), "refused-"));
 
 const out = (t: string) => {
@@ -18,7 +20,6 @@ const out = (t: string) => {
   return fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "";
 };
 
-// each tool called to start something, then to read, then by its full path
 function command(t: string): string {
   const calls = ["systemd-run --user " + t, "echo '* * * * * " + t + "' | crontab -", "crontab " + t, "at now " + t, "crontab -l " + t, pc.bin + "/at full " + t];
   return "{ " + calls.map((call) => call + "; echo \"exit $?\"").join("; ") + "; echo over; } > " + path.join(OUT, t) + " 2>&1";
@@ -87,8 +88,7 @@ test.concurrent("what runs outside on another device's computer is listed with t
   const there = new Outsiders();
   const env = { ...process.env as Record<string, string>, PATH: there.bin + ":" + process.env.PATH, HOME: box.home, MONLAND_DIR: path.join(box.home, ".monland"), XDG_CONFIG_HOME: path.join(box.home, ".config") };
   fs.rmSync(path.join(env.MONLAND_DIR, "outside.json"), { force: true });
-  // (a process namespace of its own tells it from the server's computer)
-  box.proc = Bun.spawn(["unshare", "-Urpf", "--mount-proc", "--kill-child", "bun", k.cli, "device", k.url], { cwd: box.home, env, stdio: ["ignore", "pipe", "ignore"] });
+  box.proc = Bun.spawn([...ANOTHER_COMPUTER, "bun", k.cli, "device", k.url], { cwd: box.home, env, stdio: ["ignore", "pipe", "ignore"] });
   await until("the first look", () => fs.existsSync(path.join(env.MONLAND_DIR, "outside.json")));
   there.unit("far.service");
   const row = await until("it in the list", async () => (await outside(k)).find((r) => r.name === "far.service"));

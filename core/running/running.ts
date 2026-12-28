@@ -31,8 +31,7 @@ const START = z.object({ at: z.number(), build: z.string() });
 let on: Hooks | null = null;
 const figures = computer("/", DATA_DIR);
 const KNOWN = new Map<DeviceName, RunningRow[]>();
-// the devices on the server's own computer, which the server looks at itself
-const HERE = new Set<DeviceName>();
+const ON_THIS_COMPUTER = new Set<DeviceName>();
 let counts = new Map<MonId, number>();
 
 export namespace Running {
@@ -173,7 +172,7 @@ export namespace Running {
   async function asked(tools: Tools, device: DeviceName): Promise<RunningRow[]> {
     const got = await Tools.look_at(tools, device, null);
     if (got !== null) {
-      got.pids === PIDS ? HERE.add(device) : HERE.delete(device);
+      got.pids === PIDS ? ON_THIS_COMPUTER.add(device) : ON_THIS_COMPUTER.delete(device);
       const rows = got.running.map((c) => row_of(c, here(device, got.pids)));
       KNOWN.set(device, rows);
       return rows;
@@ -186,7 +185,7 @@ export namespace Running {
   }
 
   async function outsides(): Promise<OutsideRow[]> {
-    const names = on === null ? [] : Tools.names(on.tools).filter((name) => !HERE.has(name));
+    const names = on === null ? [] : Tools.names(on.tools).filter((name) => !ON_THIS_COMPUTER.has(name));
     const all = await Promise.all(["", ...names].map(async (device) => (await outside_on(device, { $: "list" }))?.rows.map((row) => ({ ...row, device })) ?? []));
     return all.flat();
   }

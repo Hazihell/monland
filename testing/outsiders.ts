@@ -1,7 +1,3 @@
-// A computer's systemd, crontab, at and Docker, faked: programs first in PATH
-// that keep what they run as files in one folder, so a test can start some,
-// and see what is left. Each also writes down how it was called.
-
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -47,8 +43,6 @@ export class Outsiders {
     }
   }
 
-  // a unit's file, and it running unless state says else; by: the timer that
-  // starts it; link: where its file really is
   unit(name: string, { scope = "--user", state = "running", enabled = false, by = "", link, text = "" }: Unit = {}): void {
     const file = path.join(this.dir, scope, "config", name);
     if (!fs.existsSync(file) && !fs.lstatSync(file, { throwIfNoEntry: false })) {
@@ -77,7 +71,6 @@ export class Outsiders {
     return fs.readFileSync(path.join(this.dir, name), "utf8");
   }
 
-  // the units that run
   up(scope: Scope = "--user"): string[] {
     return fs.readdirSync(path.join(this.dir, scope, "up")).sort();
   }

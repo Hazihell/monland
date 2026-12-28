@@ -16,7 +16,6 @@ async function ask(a: OutsideAsk): Promise<string | null> {
   return (await Lookout.answer(a)).why;
 }
 
-// (after a stop it looks again at once)
 async function listed(): Promise<Outside[]> {
   return (await Lookout.answer({ $: "stop", id: "none" })).rows;
 }

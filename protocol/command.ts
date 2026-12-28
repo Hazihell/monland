@@ -69,12 +69,9 @@ export type Part = z.infer<typeof PART>;
 export const OPENED = z.object({ part: PART.nullable(), programs: z.array(z.string()) });
 export type Opened = z.infer<typeof OPENED>;
 
-// one that runs on a computer, started outside Monland; since: null where the
-// computer doesn't tell. id: its kind and name there, the same after a restart
 const OUTSIDE = z.object({ id: z.string(), kind: z.enum(["service", "timer", "cron", "at", "container"]), name: z.string(), since: z.number().nullable() });
 export type Outside = z.infer<typeof OUTSIDE>;
 
-// mine: its user says it is theirs, so it isn't listed again
 export const OUTSIDE_ASK = z.discriminatedUnion("$", [
   z.object({ $: z.literal("list") }),
   z.object({ $: z.literal("stop"), id: z.string() }),
@@ -82,7 +79,6 @@ export const OUTSIDE_ASK = z.discriminatedUnion("$", [
 ]);
 export type OutsideAsk = z.infer<typeof OUTSIDE_ASK>;
 
-// why: it wasn't done
 export const OUTSIDE_SAID = z.object({ rows: z.array(OUTSIDE), why: z.string().nullable() });
 export type OutsideSaid = z.infer<typeof OUTSIDE_SAID>;
 

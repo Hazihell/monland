@@ -79,12 +79,10 @@ export function take(name: string): string | undefined {
   return value;
 }
 
-// the folder of what a command is refused (core/commands/lookout.ts), first in
-// its PATH; a Monland started by another one's command goes without it
-export const REFUSING = "refused-commands";
+export const REFUSING_DIR = "refused-commands";
 
 export function without_refusing(PATH: string): string {
-  return PATH.split(path.delimiter).filter((dir) => path.basename(dir) !== REFUSING).join(path.delimiter);
+  return PATH.split(path.delimiter).filter((dir) => path.basename(dir) !== REFUSING_DIR).join(path.delimiter);
 }
 
 export function environment(): Record<string, string | undefined> {
