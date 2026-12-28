@@ -404,8 +404,11 @@ let sudo_refused = false;
 
 // (a sudo that says no, or hangs, isn't asked again till Monland restarts)
 async function roots_crontab(): Promise<Found[] | null> {
-  if (as_root().length === 0 || sudo_refused || !CRON_SPOOLS.some((dir) => fs.existsSync(dir))) {
+  if (as_root().length === 0 || sudo_refused) {
     return null;
+  }
+  if (!CRON_SPOOLS.some((dir) => fs.existsSync(dir))) {
+    return [];
   }
   return await when_changed("root's crontab", CRON_SPOOLS, async () => {
     const rows = await crontab(as_root());

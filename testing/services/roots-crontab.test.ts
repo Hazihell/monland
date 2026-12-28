@@ -40,3 +40,20 @@ test("a sudo that wants a password is asked once", async () => {
   await listed();
   expect(asked() - before).toBe(1);
 });
+
+test("where cron is installed after the first look, a command's line in root's crontab is listed", () => {
+  if (!fs.existsSync("/var/spool")) {
+    return;
+  }
+  const script = `
+    process.getuid = () => 1000;
+    const { Lookout } = await import(process.argv[1]);
+    const fs = await import("node:fs");
+    Lookout.boot();
+    while (!fs.existsSync(process.env.MONLAND_DIR + "/outside.json")) await Bun.sleep(20);
+    fs.mkdirSync("/var/spool/cron");
+    fs.writeFileSync(process.argv[2], "8 8 * * * late\\n");
+    console.log((await Lookout.answer({ $: "stop", id: "none" })).rows.map((r) => r.id).filter((id) => id.startsWith("cron root")).join());`;
+  const { stdout } = Bun.spawnSync(["unshare", "-m", "sh", "-c", "mount -t tmpfs tmpfs /var/spool && exec \"$@\"", "sh", "bun", "-e", script, path.resolve("core/commands/commands.ts"), ROOTS], { env: { ...process.env, MONLAND_DIR: fs.mkdtempSync(path.join(DIR, "late-")) }, stdout: "pipe", stderr: "inherit" });
+  expect(stdout.toString()).toBe("cron root's 8 8 * * * late\n");
+});
