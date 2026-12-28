@@ -629,6 +629,7 @@ test.concurrent.each<[string, (page: Page) => Promise<void>]>([
   await page.getByLabel("Note").waitFor();
   await page.getByLabel("Theirs").waitFor();
   await writes(page);
+  await KEYS.frames(page);
   await page.evaluate(() => (document.activeElement as HTMLElement).blur());
   await page.getByLabel("Note").focus();
   await page.keyboard.type("goon");
