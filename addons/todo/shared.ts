@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, type ComponentType } from "react";
-import type { Item, Shown, Spec, State } from "./item.ts";
+import { asked_ids, type Item, type Shown, type State } from "./item.ts";
 import { shared_state } from "./state.ts";
 
 export type Piece = {
@@ -79,10 +79,6 @@ export function useTodo({ monland, state, submon }: Piece): [Shown[], Send] {
   return [items, send];
 }
 
-function asking(spec: Spec | undefined): string[] {
-  return spec === undefined ? [] : spec.$ === "asked" ? [spec.id] : spec.asks.map((a) => a.id);
-}
-
 const OF_ITEM = /^\/(\d+)\/?(?=$|[?#])/;
 
 export function item_of(path: string): number | null {
@@ -126,7 +122,7 @@ export function useOpening({ monland }: Piece, id: number, { shown, item }: Open
   useLayoutEffect(() => {
     const { open } = SHARED.now();
     if (item !== undefined && open?.at === at && open.read === null) {
-      SHARED.share({ open: { ...open, read: new Set(asking(item.spec)) } });
+      SHARED.share({ open: { ...open, read: new Set(asked_ids(item.spec)) } });
     }
   }, [at, item]);
   const less = shown?.less === undefined ? undefined : shown;

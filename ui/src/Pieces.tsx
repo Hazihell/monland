@@ -119,6 +119,10 @@ export function load({ addon, src }: Piece): void {
   });
 }
 
+export function is_loaded({ addon }: Piece): boolean {
+  return useLoaded.getState()[addon] !== undefined;
+}
+
 const NONE: Piece[] = [];
 
 export function usePieces(place: Place): Piece[] {
@@ -169,9 +173,9 @@ function useVisit(): Visit {
   return { ...visit, fresh };
 }
 
-type Drawing = { piece: Piece; place: Place; mon: string; path?: string; visit?: Visit; submon?: { id: string; state: unknown }; className?: string; wait?: ReactNode; fallback?: ReactNode; frame?: (drawn: ReactNode) => ReactNode };
+type Drawing = { piece: Piece; place: Place; mon: string; path?: string; visit?: Visit; submon?: { id: string; state: unknown }; className?: string; wait?: ReactNode; fallback?: ReactNode; frame?: (drawn: ReactNode) => ReactNode; onFirst?: () => void };
 
-export function Drawn({ piece, place, mon, path = "", visit, submon, className, wait = null, fallback = null, frame = (drawn) => drawn }: Drawing): ReactNode {
+export function Drawn({ piece, place, mon, path = "", visit, submon, className, wait = null, fallback = null, frame = (drawn) => drawn, onFirst }: Drawing): ReactNode {
   const loaded = useLoaded((s) => s[piece.addon]);
   const [crashed, setCrashed] = useState<typeof loaded>(undefined);
   const name = useMonland((s) => s.team.find((m) => m.id === mon)?.name ?? "");
@@ -228,7 +232,7 @@ export function Drawn({ piece, place, mon, path = "", visit, submon, className, 
   }
   const Part = loaded.module?.[EXPORT[place]];
   return Part === undefined || crashed === loaded ? fallback : frame(
-    <Apart key={loaded.src} addon={piece.addon} className={className} wait={place === "menu" ? piece.name : wait} onCrash={(err) => {
+    <Apart key={loaded.src} addon={piece.addon} className={className} wait={place === "menu" ? piece.name : wait} onFirst={onFirst} onCrash={(err) => {
       console.error("The addon " + piece.addon + "'s " + EXPORT[place] + " crashed:", err);
       place === "menu" && forget(piece.addon);
       setCrashed(loaded);
@@ -243,9 +247,15 @@ function checked(path: unknown): string {
   return path;
 }
 
+function First({ onFirst }: { onFirst: (() => void) | undefined }): ReactNode {
+  const first = useRef(onFirst);
+  useLayoutEffect(() => first.current?.(), []);
+  return null;
+}
+
 // a React root of its own: in the app's, a piece that waits hides the app,
 // and one that throws as it leaves ends it
-function Apart({ addon, className, wait, onCrash, children }: { addon: AddonId; className: string | undefined; wait: ReactNode; onCrash: (err: unknown) => void; children: ReactNode }): ReactNode {
+function Apart({ addon, className, wait, onFirst, onCrash, children }: { addon: AddonId; className: string | undefined; wait: ReactNode; onFirst: (() => void) | undefined; onCrash: (err: unknown) => void; children: ReactNode }): ReactNode {
   const box = useRef<HTMLDivElement>(null);
   const root = useRef<Root>(null);
   const crash = useRef(onCrash);
@@ -262,7 +272,7 @@ function Apart({ addon, className, wait, onCrash, children }: { addon: AddonId; 
       queueMicrotask(() => made.unmount());
     };
   }, [addon]);
-  useLayoutEffect(() => root.current?.render(<Suspense fallback={wait}>{children}</Suspense>), [wait, children]);
+  useLayoutEffect(() => root.current?.render(<><Suspense fallback={wait}>{children}</Suspense><First onFirst={onFirst} /></>), [wait, children, onFirst]);
   return <div ref={box} data-addon={addon} className={className} />;
 }
 
