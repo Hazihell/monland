@@ -7,7 +7,7 @@ import { takes_answer, to_check, wanting } from "../../lib/answers.ts";
 import type { AddonRow } from "../../protocol/addon.ts";
 import type { Waiting } from "../../protocol/app.ts";
 import { kept, sightings } from "../addons.ts";
-import { chat, down, Monland, until } from "../rig.ts";
+import { chat, down, fake, kill, Monland, procs, tag, until } from "../rig.ts";
 import { feature } from "../spec.ts";
 import { app_call, mon_lists } from "../todo.ts";
 
@@ -115,6 +115,26 @@ test.concurrent("a message the server was killed before telling reaches its mon 
   await k.start();
   await Bun.sleep(300);
   expect(await users(k)).toEqual(["> One?\n\nYes"]);
+});
+
+test.concurrent("answers queued for a mon at work reach it once each after the server and the mon's call are killed", async () => {
+  const k = await Monland.up();
+  const t = tag();
+  const keys = Array.from({ length: 20 }, (_, n) => String(n + 1));
+  await mon_lists(k, { action: "add", items: keys.map((key) => ({ text: "Question " + key + "?", state: "waiting" })) });
+  const answers = await Promise.all(keys.map((key) => given(k, key, { words: "Answer " + key })));
+  await fake.next(t, { what: "stall", ms: 60000 });
+  await k.tell(t);
+  await until("at work", async () => (await fake.seen(t)).length > 0);
+  for (const answer of answers) {
+    expect((await send(k, crypto.randomUUID(), [answer])).status).toBe(200);
+  }
+  await k.crash();
+  procs().filter((p) => p.cmd.includes(k.dir) && p.cmd.includes("hold")).forEach((p) => kill(p.pid));
+  await k.start();
+  await until("all told", async () => (await users(k)).length >= keys.length);
+  await Bun.sleep(500);
+  expect((await users(k)).map((text) => text.split("\n").at(-1))).toEqual(answers.map((a) => a.words));
 });
 
 // a mon's pictures can't be kept while a file stands where their folder goes
@@ -273,6 +293,26 @@ test.concurrent("a server killed as an addon is given an answer gives it again w
   expect(heard(k)).toHaveLength(2);
   expect(new Set(heard(k).map((x) => x.request)).size).toBe(1);
 }, 40000);
+
+test.concurrent("answers an addon took for a mon at work reach it once each after the server and the mon's call are killed", async () => {
+  const k = await Monland.up();
+  const keys = ["1", "2", "3", "4", "5"];
+  await to_look_at(k, ...keys.map((key) => "finch " + key));
+  const answers = await Promise.all(keys.map((key) => not_right(k, key, "Answer " + key)));
+  const t = tag();
+  await fake.next(t, { what: "stall", ms: 60000 });
+  await k.tell(t);
+  await until("the mon at work", async () => (await fake.seen(t)).length > 0);
+  for (const answer of answers) {
+    expect((await send(k, crypto.randomUUID(), [answer])).status).toBe(200);
+  }
+  await k.crash();
+  procs().filter((p) => p.cmd.includes(k.dir) && p.cmd.includes("hold")).forEach((p) => kill(p.pid));
+  await k.start();
+  await until("all told", async () => (await users(k)).length >= keys.length);
+  await Bun.sleep(800);
+  expect((await users(k)).map((text) => text.split("\n").at(-1))).toEqual(keys.map((key) => "Answer " + key));
+});
 
 test.concurrent("an answer to an addon that is down isn't sent, at once, and goes once it is back", async () => {
   const k = await Monland.up();

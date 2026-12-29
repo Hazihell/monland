@@ -209,7 +209,8 @@ export function open(id: MonId, tools: Tools, hello = false): Chat {
     log    : (_, post) => writing(chat, () => Promise.try(() => posted(chat, post))),
     ask    : (_, take) => call(chat, take),
     asker  : () => MonTurn.asker(port(chat)),
-    queued : (run) => queued(chat, run),
+    save   : () => save_queue(chat),
+    queued : () => queued(chat),
     again  : (post) => post.kind === "user",
     ended  : (_, end) => ended(chat, end),
     failed : (_, why) => failed(chat, why),
@@ -281,7 +282,7 @@ function account(id: MonId): { account?: string } {
 }
 
 async function say(chat: Chat, id: string, sizes: number[], body: Body): Promise<Answer> {
-  if (chat.turn.queue.some((x) => x.q.act === id)) {
+  if (TurnCalls.unlogged(chat.turn).some((q) => q.act === id)) {
     return {};
   }
   if (archived(chat)) {
@@ -340,10 +341,16 @@ function posted(chat: Chat, post: Pending): Msg {
   return post.call === undefined ? msg : { id: msg.id, end: put(chat, { kind: "tool", tool: "skill", ...post.call }, true).end };
 }
 
-function queued(chat: Chat, run: TurnCalls<Pending, Msg>): void {
-  chat.check?.call.stop();
-  chat.mem.queue = run.queue.map((x) => x.q);
+// each with an act, so a restart logs none twice
+function save_queue(chat: Chat): void {
+  chat.mem.queue = TurnCalls.unlogged(chat.turn);
+  chat.mem.queue.forEach((q) => (q.act ??= "said-" + crypto.randomUUID()));
   Memory.save_queue(chat.mem);
+}
+
+function queued(chat: Chat): void {
+  chat.check?.call.stop();
+  save_queue(chat);
   all(chat, state(chat));
 }
 
@@ -429,17 +436,10 @@ function keyed(chat: Chat, from: number): Map<string, number> {
   return keys;
 }
 
-// the messages queued, each as the call gets it, with an act (one given
-// to one that had none, kept with the queue) a held call is told it by
+// the messages queued, each as the call gets it, with the act a held call
+// is told it by
 function steering(chat: Chat): Array<{ act: string; said: Said }> {
-  const queue = chat.turn.queue;
-  const fresh = queue.filter((x) => x.q.act === undefined);
-  fresh.forEach((x) => (x.q.act = "said-" + crypto.randomUUID()));
-  if (fresh.length > 0) {
-    chat.mem.queue = queue.map((x) => x.q);
-    Memory.save_queue(chat.mem);
-  }
-  return queue.map((x) => ({ act: x.q.act ?? "", said: said_of(chat, x.q) }));
+  return chat.turn.queue.map((x) => ({ act: x.q.act ?? "", said: said_of(chat, x.q) }));
 }
 
 // a message queued as the model gets it once logged (said)
@@ -1060,7 +1060,7 @@ function report(chat: Chat, text: string): void {
 }
 
 function has(chat: Chat, id: string): boolean {
-  return chat.turn.queue.some((x) => x.q.act === id) || chat.mem.parked.some((q) => q.act === id) || Owner.act_get(id) !== null;
+  return TurnCalls.unlogged(chat.turn).some((q) => q.act === id) || chat.mem.parked.some((q) => q.act === id) || Owner.act_get(id) !== null;
 }
 
 export async function answered(chat: Chat, id: string, text: string, how: "new" | "again" | "taken"): Promise<string | null> {
@@ -1287,14 +1287,15 @@ function resume(chat: Chat, work: string[]): void {
       interrupt(chat, STOPPED);
     }
   }
-  const posts: Pending[] = [...(work.includes(TURN) && held === null ? [{ kind: "note" as const, text, images: [] }] : []), ...queued];
+  const told = queued.some((post) => post.kind === "note" && post.text === text);
+  const posts: Pending[] = [...(work.includes(TURN) && held === null && !told ? [{ kind: "note" as const, text, images: [] }] : []), ...queued];
   if (archived(chat)) {
     chat.mem.parked = [...posts, ...chat.mem.parked];
     chat.mem.queue = [];
     Memory.save_queue(chat.mem);
     return;
   }
-  posts.forEach((post) => void TurnCalls.take(chat.turn, post));
+  TurnCalls.take_all(chat.turn, posts);
 }
 
 // the bell for the next timer due, or (retry) RING on; a run owed rings
@@ -1325,13 +1326,13 @@ function fire(chat: Chat, now: number): void {
       }
       if (dues.length > 0) {
         const act = (t: Timer.Timer) => "timer " + t.id + " " + t.at;
-        const fresh = dues.filter((t) => Owner.act_get(act(t)) === null && !chat.turn.queue.some((x) => x.q.act === act(t)));
+        const fresh = dues.filter((t) => Owner.act_get(act(t)) === null && !TurnCalls.unlogged(chat.turn).some((q) => q.act === act(t)));
         mem.timers = mem.timers.flatMap((t) => (dues.includes(t) ? (Timer.timer_fired(t, at, fresh.includes(t)) ?? []) : [t]));
         // the messages saved queued before the timers are saved fired, as
         // the run may take them off its queue at once; a restart then logs
         // each once, by the act it carries
         const says: Pending[] = fresh.filter((t) => t.$ === "wake").map((t) => ({ kind: "work", text: Timer.timer_say(t, at), images: [], act: act(t) }));
-        mem.queue = [...chat.turn.queue.map((x) => x.q), ...says];
+        mem.queue = [...TurnCalls.unlogged(chat.turn), ...says];
         Memory.save_queue(mem);
         Memory.save(mem);
         TurnCalls.take_all(chat.turn, says);
@@ -1862,10 +1863,7 @@ export function manages(chat: Chat): boolean {
 export function archive(chat: Chat, on: boolean): Answer {
   Team.archive(chat.id, on);
   if (!on) {
-    const held = chat.mem.parked.splice(0);
-    chat.mem.queue = [...chat.turn.queue.map((x) => x.q), ...held];
-    Memory.save_queue(chat.mem);
-    held.forEach((post) => void TurnCalls.take(chat.turn, post));
+    TurnCalls.take_all(chat.turn, chat.mem.parked.splice(0));
     timed(chat);
   }
   change_all();
