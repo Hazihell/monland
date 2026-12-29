@@ -174,6 +174,7 @@ const SLASH_WAIT = 10e3;
 // the message of a call that only asks whether an account's usage limit
 // is gone (ask_limit)
 const PROBE      = "Reply with ok.";
+const PROBE_WAIT = 60e3;
 
 const HELLO_LINE = "reply: hello: Monland, one endless chat kept in a memory tree, recent days in more detail; build anything for years; recalls the past (ad2cat.py); a chatbot with a memory system; monland device on the user's computers.";
 
@@ -605,7 +606,7 @@ function check(chat: Chat, goal: string): Check {
     return Memory.line({ l: 0, i }, msg.kind + ": " + msg.text) + "\n";
   });
   const blocks = [...Memory.view(mem, at, Memory.fitted(mem)), ...overview_block(chat.overview), { text: tail.join("") + "\n" + Prompts.prompt("goal-ask") + "\n\n" + goal, mark: true }];
-  return { call: AskAI.ask({ ...share(chat, { system: Prompts.prompt("goal", { Name: name(chat) }) }), blocks, no_wait: true, limits: limits(chat), who: "goal" }, () => {}), goal };
+  return { call: AskAI.ask({ ...share(chat, { system: Prompts.prompt("goal", { Name: name(chat) }) }), blocks, no_wait: true, limits: limits(chat), who: "goal" }, (ev) => ev.$ === "Offline" && on(chat, ev)), goal };
 }
 
 async function checked(chat: Chat, check: Check, halt: AbortController): Promise<boolean> {
@@ -917,12 +918,17 @@ function on(chat: Chat, ev: Heard): void {
   const run = chat.turn;
   if (ev.$ === "Ended") {
     run.limit = null;
+    run.offline = null;
     run.live = [];
     unanswered(chat);
     return;
   }
   if (ev.$ === "Limit") {
     return limit(chat, ev.limit);
+  }
+  if (ev.$ === "Offline") {
+    run.offline = ev.vendor;
+    return change(chat);
   }
   if (ev.$ === "Again") {
     run.live = [];
@@ -1384,7 +1390,7 @@ function state(chat: Chat): Out {
   const queue: Queued[] = run.queue.map(({ q }) => ({ kind: q.kind, text: shown(q.text) }));
   const sent = run.sent.flatMap(({ m }) => Array.from({ length: m.end - m.id }, (_, k) => m.id + k));
   const bg = Tools.bg(chat.tools, (j) => j.mon === chat.id);
-  return { $: "state", mon: chat.id, busy: run.busy, wait: waits(chat), pick: Pick.sent(chat.pick), ...offered(chat), importing, limit: run.limit, queue, sent, sums: sums(chat), again: chat.mem.again, timers, mcp, skills: Tools.slashes(chat.tools), conversation, bg, cards: Addons.cards(chat.id), pieces: Addons.pieces(), build: Http.BUILD, thinking: config.section("chat").thinking };
+  return { $: "state", mon: chat.id, busy: run.busy, wait: waits(chat), pick: Pick.sent(chat.pick), ...offered(chat), importing, limit: run.limit, offline: run.offline, queue, sent, sums: sums(chat), again: chat.mem.again, timers, mcp, skills: Tools.slashes(chat.tools), conversation, bg, cards: Addons.cards(chat.id), pieces: Addons.pieces(), build: Http.BUILD, thinking: config.section("chat").thinking };
 }
 
 function puts(chat: Chat): Out {
@@ -2162,7 +2168,10 @@ function ask_limit(chat: Chat, vendor: Vendor, nap: AbortController): void {
   if (run === undefined) {
     return;
   }
-  void AskAI.ask({ ...run, falls: [], system: PROBE, blocks: [{ text: PROBE, mark: false }], searches: 0, server: "", no_wait: true, ...account(chat.id), who: "probe" }, () => {}).done.then((end) => {
+  const call = AskAI.ask({ ...run, falls: [], system: PROBE, blocks: [{ text: PROBE, mark: false }], searches: 0, server: "", no_wait: true, ...account(chat.id), who: "probe" }, () => {});
+  const late = setTimeout(() => call.stop(), PROBE_WAIT);
+  void call.done.then((end) => {
+    clearTimeout(late);
     if (end.ok) {
       nap.abort();
     }

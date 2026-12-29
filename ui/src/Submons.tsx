@@ -81,6 +81,7 @@ function plain(said: string): string {
 
 function submon_state(w: SubmonRow, now: number): string {
   return w.limited === "limit" ? "Usage limit · " + (w.until === null || w.until <= now ? "trying again" : "resets " + clock(w.until, now))
+    : w.limited === "offline" ? "No connection · goes on once it's back"
     : w.status === "running" ? ""
     : STATES[w.status];
 }

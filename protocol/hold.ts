@@ -28,6 +28,7 @@ const EVENT: z.ZodType<Exclude<Event, { $: "Delta" }>> = z.discriminatedUnion("$
   z.looseObject({ $: z.literal("Entry"), kind: KIND, text: z.string(), of: z.string().optional(), queued: z.boolean().optional(), key: z.string().optional(), notice: z.boolean().optional() }),
   z.looseObject({ $: z.literal("Start"), of: z.string() }),
   z.looseObject({ $: z.literal("Limit"), limit: z.looseObject({ until: z.number(), known: z.boolean(), vendor: VENDOR, extra: z.boolean().optional() }).nullable() }),
+  z.looseObject({ $: z.literal("Offline"), vendor: VENDOR.nullable() }),
   z.looseObject({ $: z.literal("Again"), again: z.looseObject({ why: z.string(), until: z.number(), limit: z.boolean() }).nullable() }),
   z.looseObject({ $: z.literal("Run"), run: PICK, from: PICK.nullable(), why: z.string(), key: z.string().optional() }),
 ]);
@@ -68,8 +69,8 @@ export type Limits = z.infer<typeof LIMITS>;
 // what a run did. began: the provider's session id, which resumes it;
 // heard: a message the server sent went in; turn: the model finished a turn; limit: a usage limit stopped it,
 // till until (ms since 1970), when it goes on by itself (extra: it's extra
-// usage, not a refusal); used: the tokens
-// of its latest request, and the window its provider measures them
+// usage, not a refusal); offline: whether it waits for the connection
+// to its AI service; used: the tokens of its latest request, and the window its provider measures them
 // against when it tells one; lifted: a call ran within the plan of the
 // account of key (Limit.lift); setup: its new worktree's setup began (ok null,
 // text: its command) or ended (text: its output's last lines); end: the
@@ -83,6 +84,7 @@ const EV = z.union([
   z.object({ k: z.literal("compacted") }),
   z.object({ k: z.literal("turn"), ok: z.boolean(), text: z.string() }),
   z.object({ k: z.literal("limit"), until: z.number(), extra: z.boolean().optional() }),
+  z.object({ k: z.literal("offline"), on: z.boolean() }),
   z.object({ k: z.literal("used"), tokens: z.number(), window: z.number().optional(), line: z.string().optional() }),
   z.object({ k: z.literal("window"), vendor: VENDOR, model: z.string(), tokens: z.number() }),
   z.object({ k: z.literal("lifted"), key: z.string() }),
@@ -98,7 +100,7 @@ const TOLD = z.object({ seq: z.number(), at: z.number(), ev: EV });
 export type Told = z.infer<typeof TOLD>;
 
 // raised with each change to the messages: the upgrade test runs the holders of the version before
-export const VERSION = 17;
+export const VERSION = 18;
 
 const CLIP = 2000;
 
