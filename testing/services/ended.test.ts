@@ -21,6 +21,7 @@ const old = new Database(DIR + "/monland.db", { create: true });
 old.run("create table ended_commands (id text primary key, mon text not null, at integer not null, device text not null, ran text not null)");
 const theirs = ran("before", OLA, { submon: submon("old"), how: { $: "cut" } });
 old.query("insert into ended_commands values (?, ?, ?, ?, ?)").run(theirs.id, theirs.mon, theirs.at, "", JSON.stringify(theirs));
+old.query("insert into ended_commands values ('half', 'words', ?, '', '{\"id\": \"half\", \"name\": \"Half a price')").run(NOW - HOUR);
 old.close();
 
 Team.open();
@@ -73,7 +74,7 @@ test("a day of 1,107 ended commands of 21 is counted by who ran them, in an answ
   expect(Object.keys(rows[0]).filter((key) => key === "command" || key === "cwd")).toEqual([]);
 });
 
-test("what an earlier version kept is counted too, by who ran it and as cut off", async () => {
+test("what an earlier version kept is counted too, by who ran it and as cut off, beside a row whose text broke off", async () => {
   expect((await listed(NOW - 2 * HOUR, OLA)).counts).toEqual([{ mon: OLA, submon: submon("old"), submon_name: "submon old", n: 1, cut: 1, last: NOW - HOUR }]);
 });
 
@@ -103,6 +104,7 @@ test("a command is found by words in its name or its text, in either case and wi
   expect([await find("PREÇO", WORDS), await find("são", WORDS), await find("é", WORDS), await find("preÿo", WORDS)]).toEqual([["w3"], ["w3"], ["w3"], []]);
   expect([await find("50%", WORDS), await find("of_", WORDS)]).toEqual([["w4"], ["w4"]]);
   expect(await find("nowhere", WORDS)).toEqual([]);
+  expect([await find("price ".repeat(900) + "old", WORDS), await find("price ".repeat(900) + "new", WORDS)]).toEqual([["w1"], []]);
   expect((await ended({ words: "price" })).days).toBe(14);
   expect((await get("/api/ended?ask=" + encodeURIComponent(JSON.stringify({ words: "  " })))).status).toBe(400);
 });

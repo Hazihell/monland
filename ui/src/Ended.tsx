@@ -1,19 +1,20 @@
 import { CaretDownIcon, CaretRightIcon, ClockCounterClockwiseIcon, MagnifyingGlassIcon, TerminalWindowIcon, XIcon } from "@phosphor-icons/react";
 import { Link, type LinkProps } from "@tanstack/react-router";
 import { cn } from "cn";
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { lasted } from "../../lib/figures.ts";
-import { midnight, past_said } from "../../lib/time.ts";
+import { past_said } from "../../lib/time.ts";
 import type { SubmonRow } from "../../protocol/app.ts";
-import type { EndedAsk, EndedCount, EndedRow, RunningPage } from "../../protocol/command.ts";
+import type { EndedAsk, EndedCount, EndedRow } from "../../protocol/command.ts";
 import { failure } from "./api.ts";
 import { Face } from "./Avatar.tsx";
 import { Dots } from "./Dots.tsx";
 import { useFold } from "./folds.ts";
 import { Button, Collapsible, CollapsibleContent, CollapsibleTrigger, InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput, Spinner } from "./kit/kit.ts";
 import { useMonland } from "./monland.ts";
-import { ended, ending, usePoll } from "./running.ts";
+import { ended, ending, type Page, usePoll } from "./running.ts";
 import { useSettled } from "./settled.ts";
+import { useSteady } from "./steady.ts";
 import { STATES, submon_live, submon_over, submon_seed, submon_troubled, useNow } from "./Submons.tsx";
 
 export type Open = (id: string) => LinkProps;
@@ -86,6 +87,7 @@ function List({ ask, n, who, foot, shown }: { ask: Whole; n?: number; who?: (row
   const [state, setState] = useState<"asks" | "rests" | { why: string }>("asks");
   const loaded = useContext(Loaded);
   const [asked] = useState(ask);
+  const [whole] = useState(n);
   const load = useCallback(async (rows: EndedRow[]) => {
     const last = rows.at(-1);
     const more = await ended(last === undefined ? asked : { ...asked, before: { at: last.at, id: last.id } });
@@ -103,7 +105,7 @@ function List({ ask, n, who, foot, shown }: { ask: Whole; n?: number; who?: (row
     setState("asks");
     void load(rows);
   };
-  const left = n === undefined ? PAGE : Math.min(PAGE, n - rows.length);
+  const left = whole === undefined ? PAGE : Math.min(PAGE, whole - rows.length);
   return (
     <>
       {rows.map((row) => <CommandLine key={row.id} row={row} who={who?.(row)} shown={shown} />)}
@@ -156,13 +158,13 @@ function SubmonLink({ mon, w, name, parts, face }: { mon: string; w: SubmonRow |
 
 const Head = ({ children, end }: { children: string; end?: number }) => <h3 className="flex px-5.5 pt-2.5 pb-0.5 font-sans text-sm font-semibold text-muted-foreground tabular-nums"><span className="min-w-0 flex-1 truncate">{children}</span>{end === undefined ? null : <span className="pe-9 font-normal">{end.toLocaleString("en-US")}</span>}</h3>;
 
-function Groups({ page, submons, shown }: { page: RunningPage; submons: SubmonRow[]; shown: Shown }): ReactNode {
+function Groups({ page, submons, shown }: { page: Page; submons: SubmonRow[]; shown: Shown }): ReactNode {
   const team = useMonland((s) => s.team);
   const name = (id: string) => team.find((m) => m.id === id)?.name ?? "A deleted mon";
   const over = submons.filter((w) => submon_over(submons, w));
-  const [{ since, all, before }] = useState(() => {
-    const today = midnight();
-    return { since: today, all: whose(page.counts, over.filter((w) => (w.ended ?? 0) >= today)), before: over.filter((w) => (w.ended ?? 0) < today && !page.counts.some((c) => c.submon === w.id)).sort((a, b) => (b.ended ?? 0) - (a.ended ?? 0)).map((w) => w.id) };
+  const [{ since, cut, cuts, all, before }] = useState(() => {
+    const today = page.midnight;
+    return { since: today, cut: page.cut.filter((row) => row.at < today), cuts: page.cuts - page.counts.reduce((sum, c) => sum + c.cut, 0), all: whose(page.counts, over.filter((w) => (w.ended ?? 0) >= today)), before: over.filter((w) => (w.ended ?? 0) < today && !page.counts.some((c) => c.submon === w.id)).sort((a, b) => (b.ended ?? 0) - (a.ended ?? 0)).map((w) => w.id) };
   });
   const [most, setMost] = useState(EARLIER);
   const count_of = (who: Who) => page.counts.find((c) => c.mon === who.mon && c.submon === who.submon);
@@ -171,6 +173,7 @@ function Groups({ page, submons, shown }: { page: RunningPage; submons: SubmonRo
   const earlier = before.flatMap((id) => submons.find((w) => w.id === id) ?? []);
   return (
     <>
+      {cuts > 0 ? <Cuts rows={cut} n={cuts} since={since} shown={shown} /> : null}
       {shown.mon !== null ? rows(all) : mons.map((mon) => (
         <section key={mon} aria-label={name(mon)}>
           <Head end={page.counts.reduce((n, c) => n + (c.mon === mon ? c.n : 0), 0)}>{name(mon)}</Head>
@@ -184,11 +187,11 @@ function Groups({ page, submons, shown }: { page: RunningPage; submons: SubmonRo
   );
 }
 
-function Find({ words, find }: { words: string; find: (words: string) => void }): ReactNode {
+function Find({ words, find, asks }: { words: string; find: (words: string) => void; asks: boolean }): ReactNode {
   return (
     <InputGroup className="mx-5.5 mt-1 mb-1.5 h-11 w-auto">
-      <InputGroupAddon><MagnifyingGlassIcon className="size-5" /></InputGroupAddon>
-      <InputGroupInput className="h-full" type="text" enterKeyHint="search" aria-label="Find a command" placeholder="Find a command" value={words} onChange={(ev) => find(ev.target.value)} onKeyDown={(ev) => ev.key === "Escape" && find("")} />
+      <InputGroupAddon>{asks ? <Spinner className="size-5" /> : <MagnifyingGlassIcon className="size-5" />}</InputGroupAddon>
+      <InputGroupInput className="h-full" type="text" enterKeyHint="search" aria-label="Find a command" placeholder="Find a command" value={words} onChange={(ev) => find(ev.target.value)} onKeyDown={(ev) => (ev.key === "Escape" ? find("") : ev.key === "Enter" ? ev.currentTarget.blur() : undefined)} />
       {words === "" ? null : <InputGroupAddon align="inline-end" className="py-0 pe-0"><InputGroupButton size="icon-sm" className="size-11" aria-label="Clear" onClick={() => find("")}><XIcon /></InputGroupButton></InputGroupAddon>}
     </InputGroup>
   );
@@ -203,50 +206,74 @@ function useTyped(words: string): string {
   return words === "" ? "" : typed;
 }
 
-function Cuts({ rows, n, shown }: { rows: EndedRow[]; n: number; shown: Shown }): ReactNode {
+function Found({ words, mon, hidden, ready, shown }: { words: string; mon: SubmonRow["mon"] | undefined; hidden: boolean; ready: (words: string) => void; shown: Shown }): ReactNode {
+  const team = useMonland((s) => s.team);
+  const here = useRef(false);
+  const loaded = useContext(Loaded);
+  useEffect(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
+    };
+  }, []);
+  const done = useCallback(() => {
+    here.current && ready(words);
+    loaded();
+  }, [words, ready, loaded]);
+  const who = (row: EndedRow) => row.submon_name ?? team.find((m) => m.id === row.mon)?.name;
+  return <Loaded value={done}><div hidden={hidden} className="mx-3.5"><List ask={{ words, mon }} who={who} foot={found_said} shown={shown} /></div></Loaded>;
+}
+
+function Cuts({ rows, n, since, shown }: { rows: EndedRow[]; n: number; since: number; shown: Shown }): ReactNode {
   const team = useMonland((s) => s.team);
   const [all, setAll] = useState(false);
   const mon_of = (row: EndedRow) => team.find((m) => m.id === row.mon)?.name;
   const who = (row: EndedRow) => [row.submon_name, shown.mon !== null && row.submon_name !== undefined ? undefined : mon_of(row)].filter((x) => x !== undefined).join(", ");
   const last = rows.at(-1);
+  const before = last === undefined ? { at: since, id: "" } : { at: last.at, id: last.id };
   return (
     <Rail wide>
       {rows.map((row) => <CommandLine key={row.id} row={row} who={who(row)} shown={shown} />)}
-      {last === undefined || n <= rows.length ? null
-        : all ? <List ask={{ cut: true, mon: shown.mon === null ? undefined : last.mon, before: { at: last.at, id: last.id } }} n={n - rows.length} who={who} shown={shown} />
-        : <Button variant="ghost" className="h-11 px-2 font-normal text-destructive" onClick={() => setAll(true)}>{(n - rows.length).toLocaleString("en-US")} more cut off<CaretDownIcon weight="bold" /></Button>}
+      {n <= rows.length ? null
+        : all ? <List key={before.id} ask={{ cut: true, mon: team.find((m) => m.id === shown.mon)?.id, before }} n={n - rows.length} who={who} shown={shown} />
+        : <Button variant="ghost" className="h-11 px-2 font-normal text-destructive" onClick={() => setAll(true)}>{(n - rows.length).toLocaleString("en-US")} {last === undefined ? "cut off before today" : "more cut off"}<CaretDownIcon weight="bold" /></Button>}
     </Rail>
   );
 }
 
-export function EndedToday({ mon, page, arrival, submons, open, on }: { mon: string | null; page: RunningPage; arrival: RunningPage | null; submons: SubmonRow[]; open: Open; on: string | undefined }): ReactNode {
+export function EndedToday({ mon, page, arrival, submons, open, on }: { mon: string | null; page: Page; arrival: Page | null; submons: SubmonRow[]; open: Open; on: string | undefined }): ReactNode {
   const now = useNow(true);
   const team = useMonland((s) => s.team);
   const [fold, turn] = useFold("ended");
   const [words, find] = useState("");
   const typed = useTyped(words).trim();
+  const [found, setFound] = useState("");
+  if (typed === "" && found !== "") {
+    setFound("");
+  }
+  const steady = useSteady(typed !== "");
   const [loads, setLoads] = useState(0);
   const loaded = useCallback(() => setLoads((n) => n + 1), []);
   const known = useMonland((s) => mon === null || s.greeted);
   const shown = { mon, open, on, now };
-  const today = midnight();
   const n = page.counts.reduce((sum, c) => sum + c.n, 0);
-  const over = submons.filter((w) => submon_over(submons, w) && (w.ended ?? 0) >= today).length;
+  const chosen_for = page.midnight + (n === 0 ? " none yet" : "");
+  const over = submons.filter((w) => submon_over(submons, w) && (w.ended ?? 0) >= page.midnight).length;
   const count = [over === 0 ? "" : n_of(over, "submon"), n === 0 ? "" : n_of(n, "command")].filter((x) => x !== "").join(", ");
   const parts = [count, cut_off(page.cuts)];
   const mine = team.find((m) => m.id === mon)?.id;
-  const last_night = arrival?.cut.filter((row) => row.at < today) ?? [];
-  const who = (row: EndedRow) => row.submon_name ?? team.find((m) => m.id === row.mon)?.name;
   return (
     <Loaded value={loaded}>
       <Fold icon={<ClockCounterClockwiseIcon size={20} />} name="Ended today" parts={count === "" && page.cuts === 0 ? ["Nothing yet"] : parts} open={fold === "open"} turn={turn}>
-        <Still at={[String(loads)]}>
-          <Find words={words} find={find} />
-          {typed !== "" ? <div className="mx-3.5"><List key={typed} ask={{ words: typed, mon: mine }} who={who} foot={found_said} shown={shown} /></div>
-            : arrival === null || !known ? null : <>{last_night.length === 0 ? null : <Cuts rows={last_night} n={arrival.cuts - arrival.counts.reduce((sum, c) => sum + c.cut, 0)} shown={shown} />}<Groups key={today} page={page} submons={submons} shown={shown} /></>}
+        <Still at={[chosen_for, String(loads)]}>
+          <Find words={words} find={find} asks={typed !== found} />
+          <div ref={steady}>
+            {found !== "" || arrival === null || !known ? null : <Groups key={chosen_for} page={page} submons={submons} shown={shown} />}
+            {[...new Set([found, typed])].filter((x) => x !== "").map((x) => <Found key={x} words={x} mon={mine} hidden={x !== found} ready={setFound} shown={shown} />)}
+          </div>
         </Still>
       </Fold>
-      {fold === undefined && arrival !== null && arrival.cuts > 0 ? <Cuts rows={arrival.cut} n={arrival.cuts} shown={shown} /> : null}
+      {fold === undefined && arrival !== null && arrival.cuts > 0 ? <Cuts rows={arrival.cut} n={arrival.cuts} since={arrival.midnight} shown={shown} /> : null}
     </Loaded>
   );
 }

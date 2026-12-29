@@ -12,9 +12,13 @@ const CUT_SHOWN = 3;
 const ROW = z.object({ device: z.string(), ran: Disk.json(RAN) });
 const COUNT = z.object({ mon: RAN.shape.mon, submon: RAN.shape.submon.nullable(), n: z.number(), cut: z.number(), last: z.number() });
 
-const MADE = { submon: "text generated always as (json_extract(ran, '$.submon')) virtual", cut: "integer generated always as (json_extract(ran, '$.how.\"$\"') = 'cut') virtual" };
+const WORDS_ASKED = 20;
 
-const SAID = "coalesce(json_extract(ran, '$.name'), '') || char(10) || json_extract(ran, '$.command')";
+const from_json = (sql: string) => "(case when json_valid(ran) then " + sql + " end)";
+
+const MADE = { submon: "text generated always as " + from_json("json_extract(ran, '$.submon')") + " virtual", cut: "integer generated always as " + from_json("json_extract(ran, '$.how.\"$\"') = 'cut'") + " virtual" };
+
+const SAID = from_json("coalesce(json_extract(ran, '$.name'), '') || char(10) || json_extract(ran, '$.command')");
 
 export namespace Ended {
 
@@ -85,7 +89,7 @@ function asked(ask: Exclude<EndedAsk, { ids: string[] }>): [Where[], ((ran: Ran)
   }
   const words = ask.words.split(/\s+/).filter((word) => word !== "");
   // the first is only quicker: most rows aren't unpacked for the second
-  const where = words.flatMap((word) => [{ sql: "ran like ? escape '\\'", with: [like(JSON.stringify(word).slice(1, -1))] }, { sql: "(" + SAID + ") like ? escape '\\'", with: [like(word)] }]);
+  const where = words.slice(0, WORDS_ASKED).flatMap((word) => [{ sql: "ran like ? escape '\\'", with: [like(JSON.stringify(word).slice(1, -1))] }, { sql: SAID + " like ? escape '\\'", with: [like(word)] }]);
   return [[theirs, ...where], ({ name = "", command }) => words.every((word) => (name + "\n" + command).toLowerCase().includes(word.toLowerCase()))];
 }
 

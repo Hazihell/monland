@@ -8,7 +8,7 @@ import { timer_every, timer_read, timer_runs, type StoredTimer } from "../../lib
 import { text_of } from "../../lib/json.ts";
 import { post } from "../../lib/post.ts";
 import type { SubmonRow } from "../../protocol/app.ts";
-import type { OutsideRow, Reading, RunningPage, Shares } from "../../protocol/command.ts";
+import type { OutsideRow, Reading, Shares } from "../../protocol/command.ts";
 import { Ask } from "./Ask.tsx";
 import { Face } from "./Avatar.tsx";
 import { Back } from "./Back.tsx";
@@ -19,7 +19,7 @@ import { EndedToday, type Open, Still } from "./Ended.tsx";
 import { Button, Item, ItemContent, ItemDescription, ItemMedia, ItemTitle, Spinner } from "./kit/kit.ts";
 import { BESIDE, useMedia } from "./media.ts";
 import { act, note, useMonland } from "./monland.ts";
-import { ending, ran, useRunning, type Row } from "./running.ts";
+import { ending, ran, type Page, useRunning, type Row } from "./running.ts";
 import { StopCommand } from "./StopCommand.tsx";
 import { SubmonRows, submon_live, submon_troubled, useNow, useSubmons } from "./Submons.tsx";
 
@@ -141,7 +141,7 @@ function Computer({ pc, parts }: { pc: Reading; parts: Part[] }): ReactNode {
 
 const NO_SUBMONS: SubmonRow[] = [];
 
-function TeamList({ page, arrival, rows, open, on, again }: { page: RunningPage; arrival: RunningPage | null; rows: Row[]; open: Open; on: string | undefined; again: () => Promise<void> }): ReactNode {
+function TeamList({ page, arrival, rows, open, on, again }: { page: Page; arrival: Page | null; rows: Row[]; open: Open; on: string | undefined; again: () => Promise<void> }): ReactNode {
   const team = useMonland((s) => s.team);
   const now = useNow(true);
   const [seen, setSeen] = useState<Set<string>>(new Set());

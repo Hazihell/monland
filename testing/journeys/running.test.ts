@@ -137,6 +137,55 @@ test.concurrent("no row moves while the page is open: one that ends stays in its
   await k.kill();
 });
 
+test.concurrent("an end that is told late still stays in its place, and one that never comes takes its row away", async () => {
+  const k = await Monland.up();
+  const { check, tests, server } = rows(...await two(k));
+  let [its, asks] = [NOT_YET, 0];
+  const page = await open(k, PHONE, "/pc", async (p) => {
+    await p.clock.install();
+    its = await listed(p, { running: [server, check, tests] }, () => ({ rows: ++asks < 5 ? [] : [ended(check, { $: "exit", code: 1 })] }));
+  });
+  await page.getByRole("link", { name: "Full check" }).waitFor();
+  its.page = { ...its.page, running: [server] };
+  await until("the tests' row gone", async () => {
+    await page.clock.runFor(2000);
+    return await page.getByRole("link", { name: "Browser tests" }).count() === 0;
+  });
+  const asked = its.asked;
+  await until("two more answers", async () => {
+    await page.clock.runFor(2000);
+    return its.asked > asked + 2;
+  });
+  expect(words(await page.getByRole("link", { name: "Full check" }).innerText())).toContain("Exit code 1");
+  await k.kill();
+});
+
+test.concurrent("a page hidden while an answer is on its way is a new visit when it comes back: what ended meanwhile isn't kept in the list", async () => {
+  const k = await Monland.up();
+  const { check, server } = rows(...await two(k));
+  let its = NOT_YET;
+  const page = await open(k, PHONE, "/pc", async (p) => (its = await listed(p, { running: [server, check] }, () => ({ rows: [ended(check, { $: "exit", code: 1 })] }))));
+  await page.getByRole("link", { name: "Full check" }).waitFor();
+  const [asks, answer] = [Promise.withResolvers<true>(), Promise.withResolvers<true>()];
+  await page.route("**/api/running?*", async (route) => {
+    const json = its.page;
+    asks.resolve(true);
+    await answer.promise;
+    await route.fulfill({ json });
+  }, { times: 1 });
+  await asks.promise;
+  const look = (state: string) => page.evaluate((s) => {
+    Object.defineProperty(document, "visibilityState", { get: () => s, configurable: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+  }, state);
+  await look("hidden");
+  its.page = { ...its.page, running: [server] };
+  await look("visible");
+  answer.resolve(true);
+  await until("only what still runs", async () => await page.getByRole("link", { name: "Full check" }).count() === 0);
+  await k.kill();
+});
+
 test.concurrent("rows that come before the team wait for it: none is shown as of a deleted mon meanwhile", async () => {
   const k = await Monland.up();
   const { check, server } = rows(...await two(k));

@@ -9,17 +9,20 @@ const EVERY = 2000;
 
 export function usePoll(ask: () => Promise<void>, every: number | null, nudge?: unknown): void {
   useEffect(() => {
-    let [over, asking] = [false, false];
+    let [over, asking, due] = [false, false, false];
     let timer: ReturnType<typeof setTimeout> | undefined;
     const go = async () => {
       clearTimeout(timer);
+      due = asking;
       if (over || asking || document.visibilityState !== "visible") {
         return;
       }
       asking = true;
       await ask();
       asking = false;
-      if (!over && every !== null) {
+      if (due) {
+        void go();
+      } else if (!over && every !== null) {
         timer = setTimeout(() => void go(), every);
       }
     };
@@ -72,9 +75,11 @@ export async function ended(ask: EndedAsk): Promise<Got<EndedPage>> {
   return await api("/api/ended", { query: { ask: JSON.stringify(ask) } });
 }
 
-type Held = { page: RunningPage | null; arrival: RunningPage | null; rows: Row[]; why: string | null };
+export type Page = RunningPage & { midnight: number };
 
-const SHOWN = new Map<string, RunningPage>();
+type Held = { page: Page | null; arrival: Page | null; rows: Row[]; why: string | null };
+
+const SHOWN = new Map<string, Page>();
 
 // how often an end that isn't there yet is asked for: it can come later than the list without its command
 const ASKED = 5;
@@ -83,7 +88,7 @@ function kept(was: Row[], page: RunningPage, ends: Row[], lost: Set<string>): Ro
   const now = new Map<string, Row>([...ends, ...page.running].map((row) => [row.id, row]));
   const stay = was.flatMap((row): Row[] => {
     const its = now.get(row.id);
-    return its !== undefined ? [{ last: row.last, ...its }] : lost.has(row.id) ? [] : [row];
+    return its !== undefined ? [{ last: row.last, ...its }] : ran(row) || !lost.has(row.id) ? [row] : [];
   });
   return [...stay, ...page.running.filter((row) => !was.some((x) => x.id === row.id))].sort((a, b) => a.since - b.since);
 }
@@ -95,10 +100,11 @@ export function useRunning(mon: string | null): Held & { again: () => Promise<vo
     return { page, arrival: null, rows: page?.running ?? [], why: null };
   });
   const going = useMonland((s) => s.team.reduce((n, m) => n + (mon === null || m.id === mon ? m.going ?? 0 : 0), 0));
-  const latest = useRef<{ arrival: RunningPage | null; rows: Row[]; asked: Map<string, number> }>({ arrival: null, rows: [], asked: new Map() });
+  const latest = useRef<{ visit: number; arrival: Page | null; rows: Row[]; asked: Map<string, number> }>({ visit: 0, arrival: null, rows: [], asked: new Map() });
   useEffect(() => {
     const left = () => {
       if (document.visibilityState !== "visible") {
+        latest.current.visit++;
         latest.current.arrival = null;
       }
     };
@@ -106,15 +112,19 @@ export function useRunning(mon: string | null): Held & { again: () => Promise<vo
     return () => document.removeEventListener("visibilitychange", left);
   }, []);
   const again = useCallback(async () => {
-    const got = await api("/api/running", { query: { since: String(midnight()), ...(mon === null ? {} : { mon }) } });
+    const [{ visit }, since] = [latest.current, midnight()];
+    const got = await api("/api/running", { query: { since: String(since), ...(mon === null ? {} : { mon }) } });
     if (!got.ok) {
       setHeld((was) => ({ ...was, why: failure(got) }));
       return;
     }
-    const page = got.data;
+    const page = { ...got.data, midnight: since };
     const missing = latest.current.arrival === null ? [] : latest.current.rows.filter((row) => !ran(row) && !page.running.some((x) => x.id === row.id)).map((row) => row.id);
     const ends = missing.length === 0 ? null : await ended({ ids: missing });
     const its = latest.current;
+    if (its.visit !== visit) {
+      return;
+    }
     if (its.arrival === null) {
       [its.arrival, its.rows, its.asked] = [page, page.running, new Map<string, number>()];
     } else {

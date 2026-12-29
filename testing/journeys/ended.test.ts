@@ -19,12 +19,13 @@ const PHONE: BrowserContextOptions = { viewport: { width: 390, height: 844 }, is
 const DESK: BrowserContextOptions = { viewport: { width: 1440, height: 900 } };
 const HOUR = 3600e3;
 
-async function open(k: Monland, as: BrowserContextOptions, at: string): Promise<Page> {
+async function open(k: Monland, as: BrowserContextOptions, at: string, before?: (page: Page) => Promise<unknown>): Promise<Page> {
   const ctx = await k.context(browser, as);
   await ctx.addCookies([{ name: "monland", value: k.cookie.slice("monland=".length), url: k.url }]);
   await ctx.addInitScript(() => ["monland.intro", "monland.welcomed"].forEach((x) => localStorage.setItem(x, "1")));
   const page = await ctx.newPage();
   page.setDefaultTimeout(15000);
+  await before?.(page);
   await page.goto(k.url + at);
   return page;
 }
@@ -37,6 +38,18 @@ function kept(k: Monland, rows: Array<Partial<Ran> & { id: string }>): void {
     db.query("insert into ended_commands (id, mon, at, device, ran) values (?, ?, ?, '', ?)").run(ran.id, ran.mon, ran.at, JSON.stringify(ran));
   }
   db.close();
+}
+
+function zone_where_it_is(hour: number, at: number): string {
+  const off = (hour - new Date(at).getUTCHours() + 24) % 24;
+  return off === 0 ? "UTC" : off <= 12 ? "Etc/GMT-" + off : "Etc/GMT+" + (24 - off);
+}
+
+async function look(page: Page, state: "visible" | "hidden"): Promise<void> {
+  await page.evaluate((s) => {
+    Object.defineProperty(document, "visibilityState", { get: () => s, configurable: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+  }, state);
 }
 
 const words = (text: string) => text.replace(/\s+/g, " ").trim();
@@ -146,6 +159,9 @@ test.concurrent("what was cut off stands under the closed row as the page opens,
   await fold(page, "2 more cut off").tap();
   await until("the others", async () => await cuts.count() === 5);
   expect(await page.getByRole("link", { name: "Import old" }).count()).toBe(0);
+  await look(page, "hidden");
+  await look(page, "visible");
+  await until("all six on a new visit", async () => (await cuts.allInnerTexts()).map((x) => x.split("\n")[0].slice(7)).join() === "new,a,b,c,d,e");
 
   await fold(page, "Ended today").tap();
   await page.getByRole("textbox", { name: "Find a command" }).waitFor();
@@ -180,3 +196,67 @@ test.concurrent("in Running what ended has the submons that ended too, each with
   await page.waitForURL("**/s/" + idle.id);
   await k.kill();
 }, 60000);
+
+test.concurrent("last night's cuts can be opened in the open row though today has three of its own", async () => {
+  const k = await Monland.up();
+  const cut = (id: string, hours: number) => ({ id, name: "Import " + id, how: { $: "cut" as const }, at: Date.now() - hours * HOUR });
+  kept(k, [cut("a", 0), cut("b", 1), cut("c", 2), cut("night-1", 14), cut("night-2", 15)]);
+  const page = await open(k, { ...PHONE, timezoneId: zone_where_it_is(12, Date.now()) }, "/pc");
+  await fold(page, "Ended today").tap();
+  await fold(page, "2 cut off before today").tap();
+  const cuts = page.getByRole("link", { name: /^Import/ });
+  await until("both", async () => await cuts.count() === 2);
+  expect((await cuts.allInnerTexts()).map((x) => x.split("\n")[0])).toEqual(["Import night-1", "Import night-2"]);
+  await k.kill();
+});
+
+test.concurrent("at midnight the open row starts over with the new day, empty until the first command of it ends", async () => {
+  const k = await Monland.up();
+  const heron = mon_id(((await k.api("POST", "/api/mons", { name: "Heron", about: "Waits.", prompt: "You are Heron." })).json.mon as { id: string }).id);
+  const midnight = Math.ceil(Date.now() / HOUR) * HOUR;
+  kept(k, [{ id: "evening" }]);
+  const page = await open(k, { ...PHONE, timezoneId: zone_where_it_is(0, midnight) }, "/pc", (p) => p.clock.install({ time: midnight - 20e3 }));
+  await fold(page, "Ended today").tap();
+  await fold(page, "Monland itself").tap();
+  await page.getByRole("link", { name: "Look at evening" }).waitFor();
+  await page.clock.fastForward(21e3);
+  await until("the new day", async () => words(await fold(page, "Ended today").innerText()) === "Ended today Nothing yet");
+  expect(await fold(page, "Monland itself").count()).toBe(0);
+  kept(k, [{ id: "night", mon: heron, at: midnight + 1000, since: midnight - HOUR }]);
+  await fold(page, "Heron itself").waitFor();
+  expect(words(await fold(page, "Ended today").innerText())).toBe("Ended today 1 command");
+  await k.kill();
+});
+
+test.concurrent("the field stays where it is at every letter, however slow the answers and few the finds, and the keyboard's Search puts the keyboard away", async () => {
+  const k = await Monland.up();
+  kept(k, [...Array.from({ length: 40 }, (_, i) => ({ id: "price-" + i })), { id: "prix" }]);
+  const page = await open(k, { ...PHONE, viewport: { width: 390, height: 460 } }, "/pc", (p) => p.route("**/api/ended?*", async (r) => {
+    await Bun.sleep(300);
+    await r.continue();
+  }));
+  await fold(page, "Ended today").tap();
+  await fold(page, "Monland itself").tap();
+  const rows = page.getByRole("link", { name: /^Look at/ });
+  await until("the list", async () => await rows.count() === 30);
+  const field = page.getByRole("textbox", { name: "Find a command" });
+  await field.evaluate((el) => el.closest(".scroll")?.scrollBy(0, el.getBoundingClientRect().top - 60));
+  await field.focus();
+  const seen = await page.evaluateHandle(() => {
+    const [el, tops] = [document.activeElement, new Set<number>()];
+    const go = () => {
+      tops.add(Math.round(el?.getBoundingClientRect().top ?? 0));
+      requestAnimationFrame(go);
+    };
+    go();
+    return tops;
+  });
+  for (const [letters, found] of [["pri", 30], ["x", 1], ["y", 0]] as const) {
+    await page.keyboard.type(letters);
+    await until(found + " found", async () => await rows.filter({ visible: true }).count() === found);
+  }
+  expect((await seen.evaluate((tops) => [...tops])).length).toBe(1);
+  await page.keyboard.press("Enter");
+  expect(await field.evaluate((el) => el === document.activeElement)).toBe(false);
+  await k.kill();
+});
