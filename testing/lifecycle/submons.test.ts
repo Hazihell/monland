@@ -290,8 +290,9 @@ for (const via of ["submon", "codex"] as const) {
 async function backgrounded(k: Monland, t: string, more: Record<string, unknown> = {}): Promise<{ s: Submon; go: () => void }> {
   const box = await k.device("box");
   await fake.next(t + ": work", { what: "tool", calls: [["shell", { device: "box", command: "echo " + t + "-bg; " + gate(t), timeout: 1 }]] });
-  await fake.next(t + "-bg", { what: "reply", text: t + " waiting" });
+  // first, as the report has both words
   await fake.next(t + "-done", { what: "reply", text: t + " job over" });
+  await fake.next(t + "-bg", { what: "reply", text: t + " waiting" });
   const [s] = await k.submons({ task: t + ": work", name: "jb", memory: false, ...more });
   await until("its run over, its job at work", async () => (await s.page()).status === "done" && waiting(t));
   return { s, go: () => fs.writeFileSync(path.join(box.scratch, k.mon, t), "") };

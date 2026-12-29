@@ -85,8 +85,23 @@ export type OutsideSaid = z.infer<typeof OUTSIDE_SAID>;
 // what the pages show. device: "" is the server's computer; away: it can't be
 // asked now, so its figures are not known
 type Shown = { name: string; device: string; submon_name?: string };
-export type RunningRow = Shown & { [K in keyof Pick<Going, "id" | "mon" | "submon" | "command" | "cwd" | "since">]: Going[K] } & { use: { cpu: number; memory: number } | null; last: string; away?: boolean };
-export type EndedRow = Shown & Pick<Ran, "id" | "mon" | "submon" | "command" | "cwd" | "since" | "at" | "how">;
+export type RunningRow = Shown & { [K in keyof Pick<Going, "id" | "mon" | "submon" | "since">]: Going[K] } & { use: { cpu: number; memory: number } | null; last: string; away?: boolean };
+export type EndedRow = Shown & Pick<Ran, "id" | "mon" | "submon" | "since" | "at" | "how">;
+
+export type EndedCount = Pick<Ran, "mon" | "submon"> & { submon_name?: string; n: number; cut: number; last: number };
+
+// before: the last row shown; submon: null for the mon's own
+const BEFORE = z.object({ at: z.number(), id: z.string() }).optional();
+export const ENDED_ASK = z.union([
+  z.object({ ids: z.array(z.string()) }),
+  z.object({ by: z.object({ mon: RECORD.shape.mon, submon: RECORD.shape.submon.unwrap().nullable() }), since: z.number(), before: BEFORE }),
+  z.object({ words: z.string().trim().min(1), mon: RECORD.shape.mon.optional(), before: BEFORE }),
+  z.object({ cut: z.literal(true), mon: RECORD.shape.mon.optional(), before: BEFORE }),
+]);
+export type EndedAsk = z.infer<typeof ENDED_ASK>;
+
+// days: how long an ended command is kept, 0 for ever
+export type EndedPage = { rows: EndedRow[]; more: boolean; days: number };
 
 // in bytes, °C and fractions; null: the computer doesn't tell
 export type Reading = {
@@ -102,8 +117,9 @@ export type Shares = { cpu: number; mons: Array<{ mon: Going["mon"]; cpu: number
 
 export type OutsideRow = Outside & { device: string };
 
-export type RunningPage = { pc: Reading; shares: Shares | null; running: RunningRow[]; outside: OutsideRow[]; ended: EndedRow[] };
+// cut: the newest of the cuts in the last 24 hours
+export type RunningPage = { pc: Reading; shares: Shares | null; running: RunningRow[]; outside: OutsideRow[]; counts: EndedCount[]; cut: EndedRow[]; cuts: number };
 
 export type Passed = { at: number; updated: boolean };
 
-export type CommandPage = Opened & { row: RunningRow | EndedRow; passed: Passed[] };
+export type CommandPage = Opened & { row: RunningRow | EndedRow; command: string; cwd: string; passed: Passed[] };

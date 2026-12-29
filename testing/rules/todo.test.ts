@@ -1,7 +1,7 @@
 import { expect, setSystemTime, test } from "bun:test";
 import { formats_of, FRESH } from "../../addons/todo/format.ts";
 import type { Item } from "../../addons/todo/item.ts";
-import { answered, changed, item_said, list_said, named, state_of, text_of, told, type Args, type List } from "../../addons/todo/list.ts";
+import { answered, changed, item_said, list_said, named, next_said, state_of, text_of, told, type Args, type List } from "../../addons/todo/list.ts";
 import { STATE_MOST } from "../../protocol/addon.ts";
 import { feature } from "../spec.ts";
 
@@ -95,7 +95,7 @@ test("a list keeps at most 100 items, each up to 500 characters, whatever their 
 test("the fullest list there can be still fits what an addon may show", () => {
   const items = Array.from({ length: 100 }, (_, k): Item => ({ id: k + 1, text: "水".repeat(500), topic: "水".repeat(40), note: "水".repeat(2000), state: "waiting", since: Date.now(), options: Array.from({ length: 4 }, () => "水".repeat(80)) }));
   const state = state_of(items);
-  expect(state?.items.length).toBe(100);
+  expect(state.items.length).toBe(100);
   expect(Buffer.byteLength(JSON.stringify(state))).toBeLessThan(STATE_MOST);
 });
 
@@ -395,4 +395,32 @@ test("what a spec, a change, a result or a file lacks is said, and nothing chang
   expect(on({ asks: [1, 1].map((line) => ({ line, text: "x", why: "y" })) })).toBe("Line 1 is asked for twice.");
   expect(on({ asks: ["y", "z"].map((why) => ({ part: "Design", text: "Back closes it.", why })) })).toBe("The same new line is asked for twice.");
   expect(on({ asks: [1, 2, 3].map((line) => ({ line, text: null, why: "y" })) })).toBe("The part How it works keeps at least one line.");
+});
+
+function told_next(whose: string, body: object): string {
+  const was = items(whose);
+  expect(calls(whose, body).fail).toBe(false);
+  return next_said(whose, was, items(whose));
+}
+
+const CARD = "\nThe user reads and approves on the item's page. Lead them there with its card: this link on a line of its own in your message. A yes in the chat approves nothing, so point them to the card then.\n";
+
+test("a mon that asks for a yes is told the link that is the item's card, once for each thing asked, and nothing when it asks for none", () => {
+  expect(told_next("n1", { action: "add", items: [{ text: "Buy bread" }] })).toBe("");
+  expect(told_next("n1", { action: "add", items: [{ text: "Sign in **fast**", spec: feature(LINES) }, { text: "Sign out", spec: feature(LINES) }] })).toBe(CARD + "[Todo 2: Sign in fast](/m/n1/todo/2)\n[Todo 3: Sign out](/m/n1/todo/3)");
+  expect(told_next("n1", { action: "update", items: [{ id: 2, topic: "door" }] })).toBe("");
+  says("n1", waits("n1", 2), true, 2);
+  const asks = [{ line: 1, text: "Open fills the window.", why: "Tablets." }];
+  expect(told_next("n1", { action: "update", items: [{ id: 2, asks }] })).toBe(CARD + "[Todo 2: Sign in fast](/m/n1/todo/2)");
+  expect(told_next("n1", { action: "update", items: [{ id: 2, asks }] })).toBe("");
+  expect(told_next("n1", { action: "update", items: [{ id: 2, asks: [] }] })).toBe("");
+});
+
+test("a mon that sets an approved spec done is told which lines nobody checked, and that one who didn't build it checks them", () => {
+  agreed("n2");
+  calls("n2", { action: "update", items: [{ id: 1, results: [{ line: 2, result: "done", proof: "It did." }] }] });
+  expect(told_next("n2", { action: "update", items: [{ id: 1, state: "done" }] })).toBe("\nNot checked yet in the spec of item 1: line 1, 3. Have a submon that didn't build it check them, and record what it finds with results.");
+  expect(told_next("n2", { action: "update", items: [{ id: 1, topic: "door" }] })).toBe("");
+  calls("n2", { action: "update", items: [{ id: 1, state: "doing", results: [1, 3].map((line) => ({ line, result: "done", proof: "It did." })) }] });
+  expect(told_next("n2", { action: "update", items: [{ id: 1, state: "done" }] })).toBe("");
 });

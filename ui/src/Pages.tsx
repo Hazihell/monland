@@ -144,6 +144,7 @@ export function Running({ mon }: { mon: string }): ReactNode {
   useHold(mon);
   return (
     <Commands
+      key={mon}
       mon={mon}
       head={(
         <>

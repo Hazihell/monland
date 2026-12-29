@@ -1,7 +1,7 @@
 import type { CalledOut, Known, ToAddon } from "../../protocol/addon.ts";
 import { brought_back, changed as reformed, dropped, format_said, formats_of, formats_said, is_original, is_shipped, made, recorded, records, rule_of, type Given, type Setup, type When } from "./format.ts";
 import { refuse } from "./line.ts";
-import { answered, changed, item_said, list_said, named, state_of, text_of, told, waits_of, type Args, type By, type GivenItem } from "./list.ts";
+import { answered, changed, item_said, list_said, named, next_said, state_of, text_of, told, waits_of, type Args, type By, type GivenItem } from "./list.ts";
 import type { Answer } from "./spec.ts";
 import { adopt, id_of, is_readable, kept, load, read, save, set_up, setup, sweep, type Kept, type Whose } from "./store.ts";
 
@@ -60,7 +60,7 @@ function about_list(call: Call, stored: By["stored"]): CalledOut {
     case "steps": {
       const args = call.input as Args;
       const items = told(kept_as(call.tool === "steps" ? { ...args, items: args.items?.map(basics) } : args, "mon").items);
-      return said(args.action === "show" && args.id !== undefined ? item_said(named(items, args.id)) : list_said(items, args.action === "show"));
+      return said(args.action === "show" && args.id !== undefined ? item_said(named(items, args.id)) : list_said(items, args.action === "show") + next_said(call.mon, told(was.items), items));
     }
     case "change": {
       const args = call.input as Args;

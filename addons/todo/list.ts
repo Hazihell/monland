@@ -1,4 +1,4 @@
-import { spec_count, spec_stand, spec_waits, type File, type Item, type Shown, type State } from "./item.ts";
+import { READS, asked_ids, spec_count, spec_stand, spec_waits, type File, type Item, type Shown, type State } from "./item.ts";
 import { one_line, refuse } from "./line.ts";
 import { spec_answered, spec_changed, spec_told, type Answer, type Given, type Means } from "./spec.ts";
 
@@ -143,10 +143,10 @@ export function answered(list: List, mon: string, { item: id, ...given }: Answer
   return { list: { ...list, items: list.items.map((i) => (i !== item ? i : item.spec?.$ === "asked" ? approved(after) : after)) }, told };
 }
 
-function linked(mon: string, { id, text }: Item): string {
+function linked(mon: string, { id, text }: Item, at: "#" | "/" = "#"): string {
   const plain = text.replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/(?:\b(?:https?:\/\/|www\.)|(?<!\S)\/media\/)\S*/g, "").replace(/[[\]\\`]|\*\*|~~|(?<!\w)[*_]|[*_](?!\w)/g, "").replace(/\s+/g, " ").replace(/[\s:,;]+$/, "").trim();
   const label = plain.length > LABEL ? plain.slice(0, LABEL - 1).trimEnd() + "…" : plain;
-  return "[Todo " + id + (label === "" ? "" : ": " + label) + "](/m/" + mon + "/todo#" + id + ")";
+  return "[Todo " + id + (label === "" ? "" : ": " + label) + "](/m/" + mon + "/todo" + at + id + ")";
 }
 
 // an item is told as waiting while its spec waits for a yes; the state it
@@ -167,6 +167,18 @@ export function list_said(items: Item[], notes: boolean): string {
   return items.length === 0 ? "Your todo list is empty." : "Your todo list, as id|state|text:\n" + items.map(shown).join("\n");
 }
 
+const CARD = "The user reads and approves on the item's page. Lead them there with its card: this link on a line of its own in your message. A yes in the chat approves nothing, so point them to the card then.";
+
+export function next_said(mon: string, before: Item[], items: Item[]): string {
+  const was = (item: Item) => before.find((i) => i.id === item.id);
+  const cards = items.filter((i) => asked_ids(i.spec).some((id) => !asked_ids(was(i)?.spec).includes(id)));
+  const unchecked = items.flatMap((i) => {
+    const lines = i.spec?.$ === "approved" && i.state === "done" && was(i)?.state !== "done" ? i.spec.lines.filter((l) => l.result === undefined) : [];
+    return lines.length === 0 ? [] : ["Not checked yet in the spec of item " + i.id + ": line " + lines.map((l) => l.n).join(", ") + ". Have a submon that didn't build it check them, and record what it finds with results."];
+  });
+  return [...(cards.length === 0 ? [] : [CARD, ...cards.map((i) => linked(mon, i, "/"))]), ...unchecked].map((x) => "\n" + x).join("");
+}
+
 export function item_said(item: Item): string {
   return [
     line(item),
@@ -181,8 +193,6 @@ export function text_of(items: Item[], tool: string, rule = ""): string {
   return [...(rule === "" ? [] : [rule]), ...(left.length === 0 ? [] : [HEAD.replace("TOOL", tool) + "\n" + left.map(line).join("\n")])].join("\n\n");
 }
 
-const waits_for = { line: "Read and approve", change: "Read and answer" };
-
 export function waits_of(items: Item[]): object[] {
   return items.flatMap((i) => {
     if (i.state !== "waiting") {
@@ -193,13 +203,13 @@ export function waits_of(items: Item[]): object[] {
     return [{
       key: String(i.id), text: i.text, since: i.since, name: "Todo " + i.id, ...spec,
       ...(i.note === undefined ? {} : { note: i.note }), ...(i.options === undefined ? {} : { options: i.options }),
-      ...(stand?.asks == null ? { path: "#" + i.id, done: "done" } : { path: "/" + i.id, open: waits_for[stand.asks] }),
+      ...(stand?.asks == null ? { path: "#" + i.id, done: "done" } : { path: "/" + i.id, open: READS[stand.asks] }),
     }];
   });
 }
 
 // the heaviest go without their note, files and spec until it fits
-export function state_of(items: Item[], most = STATE_MOST): { items: Shown[] } | null {
+export function state_of(items: Item[], most = STATE_MOST): { items: Shown[] } {
   const size = (i: Shown) => new TextEncoder().encode(JSON.stringify(i)).length + 1;
   let over = items.reduce((sum, i) => sum + size(i), 0) - most;
   const less = new Map<Item, Shown>();
@@ -211,5 +221,5 @@ export function state_of(items: Item[], most = STATE_MOST): { items: Shown[] } |
       over -= size(item) - size(shown);
     }
   }
-  return items.length === 0 ? null : { items: items.map((i) => less.get(i) ?? i) };
+  return { items: items.map((i) => less.get(i) ?? i) };
 }

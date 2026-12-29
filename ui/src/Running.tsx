@@ -1,5 +1,5 @@
 import { CaretRightIcon, ClockClockwiseIcon, AlarmIcon, StopIcon, TerminalWindowIcon, WarningCircleIcon } from "@phosphor-icons/react";
-import { Link, useParams, type LinkProps } from "@tanstack/react-router";
+import { Link, useParams } from "@tanstack/react-router";
 import { cn } from "cn";
 import { useState, type ReactNode } from "react";
 import { figures, lasted, percents, size, uses } from "../../lib/figures.ts";
@@ -7,22 +7,21 @@ import { clock } from "../../lib/time.ts";
 import { timer_every, timer_read, timer_runs, type StoredTimer } from "../../lib/timer.ts";
 import { text_of } from "../../lib/json.ts";
 import { post } from "../../lib/post.ts";
-import type { OutsideRow, Reading, RunningPage, Shares } from "../../protocol/command.ts";
+import type { SubmonRow } from "../../protocol/app.ts";
+import type { OutsideRow, Reading, Shares } from "../../protocol/command.ts";
 import { Ask } from "./Ask.tsx";
 import { Face } from "./Avatar.tsx";
 import { Back } from "./Back.tsx";
 import { Blank } from "./Blank.tsx";
 import { Command } from "./Command.tsx";
 import { Dots } from "./Dots.tsx";
+import { EndedToday, type Open, Still } from "./Ended.tsx";
 import { Button, Item, ItemContent, ItemDescription, ItemMedia, ItemTitle, Spinner } from "./kit/kit.ts";
 import { BESIDE, useMedia } from "./media.ts";
 import { act, note, useMonland } from "./monland.ts";
-import { ending, ran, useRunning, type Row } from "./running.ts";
-import { useSettled } from "./settled.ts";
+import { ending, ran, type Page, useRunning, type Row } from "./running.ts";
 import { StopCommand } from "./StopCommand.tsx";
-import { SubmonRows, submon_live, useNow, useSubmons } from "./Submons.tsx";
-
-type Open = (id: string) => LinkProps;
+import { SubmonRows, submon_live, submon_troubled, useNow, useSubmons } from "./Submons.tsx";
 
 const of_team: Open = (command) => ({ to: "/pc/$command", params: { command } });
 const of_mon = (mon: string): Open => (command) => ({ to: "/m/$mon/running/$command", params: { mon, command } });
@@ -36,7 +35,7 @@ const Whose = ({ children }: { children: string }) => <span className="inline-bl
 function CommandRow({ row, now, mine, open, on, again }: { row: Row; now: number; mine: boolean; open: Open; on: boolean; again: () => Promise<void> }): ReactNode {
   const mon = useMonland((s) => s.team.find((m) => m.id === row.mon)?.name ?? "");
   const over = ran(row);
-  const end = over ? ending(row) : null;
+  const end = over ? ending(row, now) : null;
   const who = row.submon_name ?? (over && !mine ? mon : undefined);
   const place = row.device === "" ? null : "on " + row.device;
   const parts = over
@@ -140,7 +139,9 @@ function Computer({ pc, parts }: { pc: Reading; parts: Part[] }): ReactNode {
   );
 }
 
-function TeamList({ page, rows, open, on, again }: { page: RunningPage; rows: Row[]; open: Open; on: string | undefined; again: () => Promise<void> }): ReactNode {
+const NO_SUBMONS: SubmonRow[] = [];
+
+function TeamList({ page, arrival, rows, open, on, again }: { page: Page; arrival: Page | null; rows: Row[]; open: Open; on: string | undefined; again: () => Promise<void> }): ReactNode {
   const team = useMonland((s) => s.team);
   const now = useNow(true);
   const [seen, setSeen] = useState<Set<string>>(new Set());
@@ -153,13 +154,12 @@ function TeamList({ page, rows, open, on, again }: { page: RunningPage; rows: Ro
     return <Spinner className="mx-5.5 my-2 text-muted-foreground" />;
   }
   const parts = page.shares === null ? [] : parts_of(page.shares, new Map(team.map((m) => [m.id, m.name])), seen);
-  const ended = page.ended.filter((row) => !rows.some((x) => x.id === row.id));
   const row_of = (row: Row) => <CommandRow key={row.id} row={row} now={now} mine={false} open={open} on={row.id === on} again={again} />;
   const orphans = rows.filter((r) => !team.some((m) => m.id === r.mon));
   return (
-    <Still at={[...parts.map((p) => p.key), ...rows.map((r) => r.id), "", ...page.outside.map((r) => r.id), "", ...ended.map((r) => r.id)]}>
+    <Still at={[...parts.map((p) => p.key), ...rows.map((r) => r.id), "", ...page.outside.map((r) => r.id), "", ...arrival?.cut.map((r) => r.id) ?? []]}>
       <Computer pc={page.pc} parts={parts} />
-      {rows.length + page.outside.length + ended.length === 0 ? <Blank>Nothing runs right now.</Blank> : null}
+      {rows.length + page.outside.length === 0 ? <Blank>Nothing runs right now.</Blank> : null}
       {team.filter((m) => rows.some((r) => r.mon === m.id)).map((m) => {
         const use = page.shares?.mons.find((x) => x.mon === m.id);
         return (
@@ -175,16 +175,9 @@ function TeamList({ page, rows, open, on, again }: { page: RunningPage; rows: Ro
       })}
       {orphans.length === 0 ? null : <Group name="Of a deleted mon">{orphans.map(row_of)}</Group>}
       {page.outside.length === 0 ? null : <Group name="Started outside Monland">{page.outside.map((row) => <OutsideRowOf key={row.device + " " + row.id} row={row} now={now} again={again} />)}</Group>}
-      {ended.length === 0 ? null : <Group name="Ended today">{ended.map(row_of)}</Group>}
+      <EndedToday mon={null} page={page} arrival={arrival} submons={NO_SUBMONS} open={open} on={on} />
     </Still>
   );
-}
-
-function Still({ at, children }: { at: string[]; children: ReactNode }): ReactNode {
-  const place = at.join(" ");
-  const [first] = useState(place);
-  const settled = useSettled(place);
-  return <div className={place === first || settled ? undefined : "pointer-events-none"}>{children}</div>;
 }
 
 function TimerRow({ timer: stored }: { timer: StoredTimer }): ReactNode {
@@ -214,28 +207,34 @@ function next(at: number): string {
 
 const NO_TIMERS: StoredTimer[] = [];
 
-function MonList({ mon, held: { page, rows, why, again }, open, on }: { mon: string; held: ReturnType<typeof useRunning>; open: Open; on: string | undefined }): ReactNode {
+// as tall as a list with nothing in it, so what stands under it doesn't move when the answer comes
+function Waiting(): ReactNode {
+  return (
+    <div className="relative">
+      <Spinner className="absolute mx-5.5 my-2 text-muted-foreground" />
+      <div className="invisible"><Blank>Nothing runs right now.</Blank><div className="h-14" /></div>
+    </div>
+  );
+}
+
+function MonList({ mon, held: { page, arrival, rows, why, again }, open, on }: { mon: string; held: ReturnType<typeof useRunning>; open: Open; on: string | undefined }): ReactNode {
   const submons = useSubmons(mon);
   const mine = useMonland((s) => s.mon === mon && s.loaded);
   const all = useMonland((s) => s.timers);
   const timers = mine ? all : NO_TIMERS;
   const now = useNow(rows.length > 0);
   if (!mine || (page === null && why === null)) {
-    return <Spinner className="mx-5.5 my-2 text-muted-foreground" />;
+    return <Waiting />;
   }
-  const ended = (page?.ended ?? []).filter((row) => !rows.some((x) => x.id === row.id));
   const row_of = (row: Row) => <CommandRow key={row.id} row={row} now={now} mine open={open} on={row.id === on} again={again} />;
-  if (submons.length + rows.length + ended.length + timers.length === 0) {
-    return <Blank>Nothing runs right now.</Blank>;
-  }
-  const live = submons.filter(submon_live).map((w) => w.id);
+  const live = submons.filter((w) => submon_live(w) || submon_troubled(w, now)).map((w) => w.id);
   return (
-    <Still at={[...live, "", ...rows.map((r) => r.id), "", ...timers.map((t) => t.id), "", ...ended.map((r) => r.id)]}>
-      <SubmonRows mon={mon} ended={false} />
+    <Still at={[...live, "", ...rows.map((r) => r.id), "", ...timers.map((t) => t.id), "", ...arrival?.cut.map((r) => r.id) ?? []]}>
+      {live.length + rows.length + timers.length === 0 ? <Blank>Nothing runs right now.</Blank> : null}
+      <SubmonRows mon={mon} />
       {rows.length === 0 ? null : <Group name="Commands">{rows.map(row_of)}</Group>}
       {timers.length === 0 ? null : <Group name="Timers">{timers.map((t) => <TimerRow key={t.id} timer={t} />)}</Group>}
-      {ended.length === 0 ? null : <Group name="Ended today">{ended.map(row_of)}</Group>}
-      <SubmonRows mon={mon} ended />
+      {page === null ? null : <EndedToday mon={mon} page={page} arrival={arrival} submons={submons} open={open} on={on} />}
     </Still>
   );
 }
@@ -249,29 +248,32 @@ export function Commands({ mon, head }: { mon: string | null; head: ReactNode })
   const beside = useMedia(BESIDE);
   const held = useRunning(mon);
   const [first, setFirst] = useState<string | null>(null);
-  const { page, rows, why, again } = held;
-  const top = rows.at(0)?.id ?? page?.ended.at(0)?.id;
+  const { page, arrival, rows, why, again } = held;
+  const top = rows.at(0)?.id;
   if (first === null && top !== undefined) {
     setFirst(top);
   }
   const back = mon === null ? "/pc" : "/m/" + mon + "/running";
-  if (!beside && id !== undefined) {
-    return <section className="page"><Command key={id} id={id} back={back} /></section>;
-  }
   const open = mon === null ? of_team : of_mon(mon);
   const on = beside ? id ?? first ?? undefined : undefined;
   const list = mon !== null ? <MonList mon={mon} held={held} open={open} on={on} />
-    : page !== null ? <TeamList page={page} rows={rows} open={open} on={on} again={again} />
+    : page !== null ? <TeamList page={page} arrival={arrival} rows={rows} open={open} on={on} again={again} />
     : why !== null ? <Blank>{why}</Blank>
     : <Spinner className="mx-5.5 my-2 text-muted-foreground" />;
   if (!beside) {
-    return <section className="page">{head}<div className="scroll">{list}</div></section>;
+    // the list stays, so it is where it was on the way back
+    return (
+      <>
+        <section className={cn("page", id !== undefined && "hidden")}>{head}<div className="scroll">{list}</div></section>
+        {id === undefined ? null : <section className="page"><Command key={id} id={id} back={back} /></section>}
+      </>
+    );
   }
   return (
     <section className="page pb-0!">
       <div className="grid min-h-0 flex-1 grid-cols-[27rem_minmax(0,1fr)] grid-rows-[minmax(0,1fr)]">
         <div className="flex min-h-0 flex-col border-r border-border">{head}<div className="scroll">{list}</div></div>
-        <div className="flex min-h-0 min-w-0 flex-col">{on === undefined ? null : <Command key={on} id={on} back={null} />}</div>
+        <div className="flex min-h-0 min-w-0 flex-col">{on !== undefined ? <Command key={on} id={on} back={null} /> : page === null ? null : <p className="m-auto text-muted-foreground">Choose a command to see its output.</p>}</div>
       </div>
     </section>
   );

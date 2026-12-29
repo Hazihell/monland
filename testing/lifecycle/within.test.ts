@@ -1,7 +1,7 @@
 import { afterAll, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { END, RECORD, type CommandPage, type RunningPage } from "../../protocol/command.ts";
+import { END, RECORD, type CommandPage, type EndedPage, type RunningPage } from "../../protocol/command.ts";
 import { down, fake, gate, last_before_submon_commands, Monland, procs, repo, ROOT, tag, until, waiting, type Submon } from "../rig.ts";
 
 afterAll(down);
@@ -21,7 +21,9 @@ async function working(k: Monland, t: string, command: string, more: object = {}
 
 const row = (k: Monland, t: string) => until("it in the list", async () => (await list(k)).running.find((r) => r.name.includes(t)), 15000);
 
-const gone = (k: Monland, t: string) => until("its end in the list", async () => (await list(k)).ended.find((r) => r.name.includes(t)), 15000);
+const over = async (k: Monland, words: string) => (await k.api("GET", "/api/ended?ask=" + encodeURIComponent(JSON.stringify({ words })))).json as EndedPage;
+
+const gone = (k: Monland, t: string) => until("its end in the list", async () => (await over(k, t)).rows.at(0), 15000);
 
 // how often a submon has read a text, by the latest call that brought it
 const read_of = async (text: string) => (await fake.last(text)).map((m) => m.text).join("\n").split(text).length - 1;
@@ -143,8 +145,8 @@ test.concurrent("a command in the background keeps its own name and text, also w
     await fake.next("running in background", { what: "tool", calls: [["Bash", { command: gate(after), description: "Then wait" }]] });
     const s = await working(k, t, command, { run_in_background: true });
     await until("its next command", () => waiting(after));
-    const { id, name, command: shown } = await row(k, t);
-    expect([name, shown]).toEqual(["Wait at the gate " + t, command]);
+    const { id, name } = await row(k, t);
+    expect([name, (await open(k, id)).command]).toEqual(["Wait at the gate " + t, command]);
     await k.api("POST", "/api/running/" + id + "/stop");
     expect((await gone(k, t)).how).toEqual({ $: "stopped", by: "owner" });
     s.open(after);
@@ -254,7 +256,7 @@ test.concurrent("codex: a submon's command is listed with its output as it comes
   const child = "sleep 7" + String(Bun.hash.crc32(t) % 1e6);
   await fake.next(t + ": work", { what: "tool", calls: [["exec_command", { sandbox_permissions: "require_escalated", justification: "It serves.", cmd: "echo first-" + t + "; (setsid " + child + " > /dev/null 2>&1 &); sleep 1; echo second-" + t + "; " + gate(t) }]] });
   const s = await k.work("codex", "worker-" + t, t + ": work", repo());
-  const row = await until("it in the list", async () => (await list(k)).running.find((r) => r.command.includes(t)), 20000);
+  const row = await until("it in the list", async () => (await list(k)).running.find((r) => r.name.startsWith("echo first-" + t)), 20000);
   expect(row).toMatchObject({ submon: s.id, submon_name: s.name, device: "" });
   await until("its output", async () => (await open(k, row.id)).part?.text.endsWith("second-" + t + "\n"));
   await k.kill("SIGKILL");
@@ -264,7 +266,7 @@ test.concurrent("codex: a submon's command is listed with its output as it comes
 
   expect((await k.api("POST", "/api/running/" + encodeURIComponent(row.id) + "/stop")).json).toEqual({});
   await until("it ended", () => !waiting(t) && !procs().some((p) => p.cmd === child));
-  expect((await until("its end", async () => (await list(k)).ended.at(0))).how).toEqual({ $: "stopped", by: "owner" });
+  expect((await gone(k, t)).how).toEqual({ $: "stopped", by: "owner" });
   expect((await open(k, row.id)).part?.text).toContain("first-" + t + "\nsecond-" + t + "\n");
   await until("the submon told", async () => await read_of("stopped by the user: echo first-" + t) === 1);
   await s.status("done");

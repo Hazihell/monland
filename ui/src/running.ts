@@ -1,24 +1,28 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { create } from "zustand";
-import type { EndedRow, Reading, RunningPage, RunningRow } from "../../protocol/command.ts";
-import { api, failure } from "./api.ts";
+import { DAY, midnight, next_midnight } from "../../lib/time.ts";
+import type { EndedAsk, EndedPage, EndedRow, Reading, RunningPage, RunningRow } from "../../protocol/command.ts";
+import { api, failure, type Got } from "./api.ts";
 import { useMonland } from "./monland.ts";
 
 const EVERY = 2000;
 
 export function usePoll(ask: () => Promise<void>, every: number | null, nudge?: unknown): void {
   useEffect(() => {
-    let [over, asking] = [false, false];
+    let [over, asking, due] = [false, false, false];
     let timer: ReturnType<typeof setTimeout> | undefined;
     const go = async () => {
       clearTimeout(timer);
+      due = asking;
       if (over || asking || document.visibilityState !== "visible") {
         return;
       }
       asking = true;
       await ask();
       asking = false;
-      if (!over && every !== null) {
+      if (due) {
+        void go();
+      } else if (!over && every !== null) {
         timer = setTimeout(() => void go(), every);
       }
     };
@@ -56,46 +60,92 @@ export function ran<T extends Row>(row: T): row is Extract<T, EndedRow> {
   return "at" in row;
 }
 
-export function ending({ how }: EndedRow): { said: string; bad: boolean } | null {
+export function ending({ how, at }: EndedRow, now: number): { said: string; bad: boolean } | null {
   switch (how.$) {
     case "exit":
-      return how.code === 0 && how.signal === undefined ? null : { said: "Failed", bad: true };
+      return how.signal !== undefined ? { said: "Killed (" + how.signal + ")", bad: false } : how.code === 0 ? null : { said: "Exit code " + how.code, bad: false };
     case "stopped":
       return { said: how.by === "owner" ? "You stopped it" : "Stopped", bad: false };
     case "cut":
-      return { said: how.restart === true ? "Cut by a PC restart" : "Cut off", bad: true };
+      return { said: how.restart === true ? "Cut by a PC restart" : "Cut off", bad: now - at < DAY };
   }
 }
 
-type Held = { page: RunningPage | null; rows: Row[]; why: string | null };
+export async function ended(ask: EndedAsk): Promise<Got<EndedPage>> {
+  return await api("/api/ended", { query: { ask: JSON.stringify(ask) } });
+}
 
-const SHOWN = new Map<string, RunningPage>();
+export type Page = RunningPage & { midnight: number };
 
-function kept(was: Row[], page: RunningPage): Row[] {
-  const now = new Map<string, Row>([...page.ended, ...page.running].map((row) => [row.id, row]));
+type Held = { page: Page | null; arrival: Page | null; rows: Row[]; why: string | null };
+
+const SHOWN = new Map<string, Page>();
+
+// how often an end that isn't there yet is asked for: it can come later than the list without its command
+const ASKED = 5;
+
+function kept(was: Row[], page: RunningPage, ends: Row[], lost: Set<string>): Row[] {
+  const now = new Map<string, Row>([...ends, ...page.running].map((row) => [row.id, row]));
   const stay = was.flatMap((row): Row[] => {
     const its = now.get(row.id);
-    return its === undefined ? [] : [{ last: row.last, ...its }];
+    return its !== undefined ? [{ last: row.last, ...its }] : ran(row) || !lost.has(row.id) ? [row] : [];
   });
   return [...stay, ...page.running.filter((row) => !was.some((x) => x.id === row.id))].sort((a, b) => a.since - b.since);
 }
 
+function useDay(): number {
+  const [day, setDay] = useState(midnight);
+  useEffect(() => {
+    const timer = setTimeout(() => setDay(midnight()), next_midnight() - Date.now() + 100);
+    return () => clearTimeout(timer);
+  }, [day]);
+  return day;
+}
+
 export function useRunning(mon: string | null): Held & { again: () => Promise<void> } {
   const key = mon ?? "";
-  const [held, setHeld] = useState<Held & { asked: boolean }>(() => {
+  const [held, setHeld] = useState<Held>(() => {
     const page = SHOWN.get(key) ?? null;
-    return { page, rows: page?.running ?? [], why: null, asked: false };
+    return { page, arrival: null, rows: page?.running ?? [], why: null };
   });
   const going = useMonland((s) => s.team.reduce((n, m) => n + (mon === null || m.id === mon ? m.going ?? 0 : 0), 0));
+  const latest = useRef<{ visit: number; asks: number; told: number; arrival: Page | null; rows: Row[]; asked: Map<string, number> }>({ visit: 0, asks: 0, told: 0, arrival: null, rows: [], asked: new Map() });
+  useEffect(() => {
+    const left = () => {
+      if (document.visibilityState !== "visible") {
+        latest.current.visit++;
+        latest.current.arrival = null;
+      }
+    };
+    document.addEventListener("visibilitychange", left);
+    return () => document.removeEventListener("visibilitychange", left);
+  }, []);
   const again = useCallback(async () => {
-    const got = await api("/api/running", { query: { since: String(new Date().setHours(0, 0, 0, 0)), ...(mon === null ? {} : { mon }) } });
+    const [{ visit }, since, ask] = [latest.current, midnight(), ++latest.current.asks];
+    const got = await api("/api/running", { query: { since: String(since), ...(mon === null ? {} : { mon }) } });
     if (!got.ok) {
       setHeld((was) => ({ ...was, why: failure(got) }));
       return;
     }
-    SHOWN.set(key, got.data);
-    setHeld((was) => ({ page: got.data, rows: was.asked ? kept(was.rows, got.data) : got.data.running, why: null, asked: true }));
+    const page = { ...got.data, midnight: since };
+    const missing = latest.current.arrival === null ? [] : latest.current.rows.filter((row) => !ran(row) && !page.running.some((x) => x.id === row.id)).map((row) => row.id);
+    const ends = missing.length === 0 ? null : await ended({ ids: missing });
+    const its = latest.current;
+    if (its.visit !== visit || ask < its.told) {
+      return;
+    }
+    its.told = ask;
+    if (its.arrival === null) {
+      [its.arrival, its.rows, its.asked] = [page, page.running, new Map<string, number>()];
+    } else {
+      ends?.ok === true && missing.forEach((id) => its.asked.set(id, (its.asked.get(id) ?? 0) + 1));
+      its.rows = kept(its.rows, page, ends?.ok === true ? ends.data.rows : [], new Set([...its.asked].filter(([, n]) => n >= ASKED).map(([id]) => id)));
+    }
+    SHOWN.set(key, page);
+    setHeld({ page, arrival: its.arrival, rows: its.rows, why: null });
   }, [key, mon]);
-  usePoll(again, mon !== null && going === 0 ? null : EVERY, going);
+  const unsure = held.rows.some((row) => !ran(row) && held.page?.running.some((x) => x.id === row.id) === false);
+  const day = useDay();
+  usePoll(again, mon !== null && going === 0 && !unsure ? null : EVERY, going + " " + day);
   return { ...held, again };
 }
