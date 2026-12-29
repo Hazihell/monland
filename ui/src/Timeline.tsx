@@ -3,6 +3,7 @@ import { ArrowDownIcon } from "@phosphor-icons/react";
 import { cn } from "cn";
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type TouchEvent, type WheelEvent } from "react";
 import { createPortal, flushSync } from "react-dom";
+import { CameWhileHeld, LinksHeld } from "./AddonLink.tsx";
 import { useCardStep } from "./Back.tsx";
 import { Cards } from "./Cards.tsx";
 import { Hint } from "./Hint.tsx";
@@ -141,6 +142,12 @@ export function Timeline({ head }: { head: HTMLElement | null }): ReactNode {
     back && setLeft(false);
     setCame({ keys, last, greeted, fresh: new Set(fresh.length > FEW ? [] : fresh.map((item) => item.key)), waited: live.some(said), back });
   }
+  const reads_up = left || away;
+  const [last_met, setLastMet] = useState(last);
+  if (!reads_up && last_met !== last) {
+    setLastMet(last);
+  }
+  const since = new Set(reads_up ? after(chat.items, last_met).map((item) => item.key) : []);
   useLayoutEffect(() => {
     came.back && void list.current?.scrollToEnd({ animated: false });
   }, [came]);
@@ -314,7 +321,7 @@ export function Timeline({ head }: { head: HTMLElement | null }): ReactNode {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per row count, and once the list has its box: higher reads the list as it is then
   }, [count, view]);
   return (
-    <>
+    <LinksHeld value={reads_up}>
       <MessageScrollerProvider defaultScrollPosition="end" scrollEdgeThreshold={NEAR}>
         <MessageScroller className="talk [--clear:calc(var(--head-top)+5.625rem)] in-[:has([data-slot=toast])]:[--clear:calc(var(--head-top)+10rem)] mask-[linear-gradient(transparent_var(--clear),color-mix(in_srgb,black_12%,transparent)_calc(var(--clear)+1rem),color-mix(in_srgb,black_50%,transparent)_calc(var(--clear)+2rem),black_calc(var(--clear)+3rem))]" onTouchStart={lands} onTouchMove={drags} onWheel={wheels} onPointerDown={touched} onKeyDown={touched}>
           {/* a phone shows its scrollbar at each jump of a chat that holds its end on its own */}
@@ -326,7 +333,7 @@ export function Timeline({ head }: { head: HTMLElement | null }): ReactNode {
                   scrollElement={view}
                   data={items}
                   keyExtractor={(item) => item.key}
-                  renderItem={({ item }) => <Row item={item} rise={came.fresh.has(item.key)} />}
+                  renderItem={({ item }) => <CameWhileHeld value={since.has(item.key)}><Row item={item} rise={came.fresh.has(item.key)} /></CameWhileHeld>}
                   ListHeaderComponent={<div ref={top} className="h-[calc(var(--head-top)+8.625rem)]" />}
                   ListFooterComponent={foot}
                   estimatedItemSize={72}
@@ -352,6 +359,6 @@ export function Timeline({ head }: { head: HTMLElement | null }): ReactNode {
         </MessageScroller>
       </MessageScrollerProvider>
       {count === 0 && bare && about !== "" ? <Empty data-about className="pointer-events-none absolute inset-x-0 top-[calc(var(--head-top)+6.75rem)] px-(--side) py-0"><EmptyDescription className="max-w-[36ch] wrap-anywhere">{about}</EmptyDescription></Empty> : null}
-    </>
+    </LinksHeld>
   );
 }

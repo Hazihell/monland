@@ -181,8 +181,6 @@ const NUMBER = "before:absolute before:left-(--mark) before:text-dim before:tabu
 
 export const PROSE = "[&>*+*:not(h2,h3,h4)]:mt-2.5";
 
-export const LinkCards = createContext(false);
-
 function alone(x: Md.Span[]): string | null {
   const [one, ...more] = x.filter((s) => s.$ !== "Text" || s.x.trim() !== "");
   return more.length === 0 && one?.$ === "Link" ? one.k : null;
@@ -193,13 +191,12 @@ function chip_lines_joined(x: Md.Span[]): Md.Span[] {
 }
 
 export function Blocks({ x, tight = false }: { x: Md.Block[]; tight?: boolean }): ReactNode {
-  const cards = useContext(LinkCards);
   const chips = useContext(ShowChips);
   return x.map((b, k) => {
     switch (b.$) {
       case "Para": {
         const Tag = b.x.some((s) => s.$ === "Pict") ? "div" : "p";
-        const to = cards ? alone(b.x) : null;
+        const to = alone(b.x);
         const drawn = <Tag key={k}><Spans x={chips ? chip_lines_joined(b.x) : b.x} /></Tag>;
         return tight ? <Spans key={k} x={b.x} /> : to === null ? drawn : <LinkCard key={k} to={to}>{drawn}</LinkCard>;
       }

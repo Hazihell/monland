@@ -8,16 +8,20 @@ import { command as program, PIDS } from "../service/service.ts";
 import { Tools } from "../tools/tools.ts";
 import type { Meter } from "../usage/usage.ts";
 import { computer } from "../../lib/computer.ts";
+import { Ended } from "./ended.ts";
 import { delivery_text } from "../../lib/delivery.ts";
 import { DATA_DIR } from "../../lib/env.ts";
 import type { DeviceName, MonId, SubmonId } from "../../lib/ids.ts";
 import { plain } from "../../lib/plain.ts";
 import { VERSION } from "../../lib/version.ts";
+import { parse } from "../../lib/json.ts";
 import type { Use } from "../../protocol/addon.ts";
 import type { Answer, Api } from "../../protocol/app.ts";
-import { type At, type EndedRow, type Going, type Opened, type OutsideAsk, type OutsideRow, type OutsideSaid, type Passed, RAN, type Ran, type RunningRow } from "../../protocol/command.ts";
+import { type At, ENDED_ASK, type EndedRow, type Going, type Opened, type OutsideAsk, type OutsideRow, type OutsideSaid, type Passed, type Ran, type RunningRow } from "../../protocol/command.ts";
 
 type Hooks = { tools: Tools; meter: Meter; submon: (id: SubmonId) => string | undefined; tell: (id: SubmonId, message: { key: string; text: string }) => void; recounted: () => void };
+
+type Listed = { row: RunningRow; command: string; cwd: string };
 
 const NAME = 100;
 
@@ -25,13 +29,12 @@ const STARTS = 1000;
 
 const COUNTED = 1000;
 
-const ENDED = z.object({ device: z.string(), ran: Disk.json(RAN) });
 const OUT = z.object({ device: z.string(), id: z.string(), do: z.enum(["stop", "mine"]) });
 const START = z.object({ at: z.number(), build: z.string() });
 
 let on: Hooks | null = null;
 const figures = computer("/", DATA_DIR);
-const KNOWN = new Map<DeviceName, RunningRow[]>();
+const KNOWN = new Map<DeviceName, Listed[]>();
 const ON_THIS_COMPUTER = new Set<DeviceName>();
 let counts = new Map<MonId, number>();
 
@@ -40,7 +43,7 @@ export namespace Running {
   export function boot(hooks: Hooks): void {
     on = hooks;
     const db = opened();
-    db.run("create table if not exists ended_commands (id text primary key, mon text not null, at integer not null, device text not null, ran text not null)");
+    Ended.boot();
     db.run("create table if not exists starts (at integer not null, build text not null)");
     db.query("insert into starts (at, build) values (?, ?)").run(Date.now(), build());
     db.query("delete from starts where rowid <= (select max(rowid) from starts) - ?").run(STARTS);
@@ -77,24 +80,20 @@ export namespace Running {
   export function limit(): void {
     const { command_days: days, command_gb: gb } = config.section("cleanup");
     Commands.limit({ days, gb });
-    if (days > 0) {
-      opened().query("delete from ended_commands where at < ?").run(Date.now() - days * 864e5);
-    }
+    Ended.limit(days);
   }
 
   export function ended(ran: Ran, device: string): void {
     if (long(ran, ran.at)) {
-      opened().query("insert or replace into ended_commands (id, mon, at, device, ran) values (?, ?, ?, ?, ?)").run(ran.id, ran.mon, ran.at, device, JSON.stringify(ran));
+      Ended.add(ran, device);
     }
   }
 
-  export function drop(mon: MonId): void {
-    opened().query("delete from ended_commands where mon = ?").run(mon);
-  }
+  export const { drop, runs } = Ended;
 
   export async function uses(): Promise<Use[] | null> {
     const [uses, rows] = await Promise.all([on?.meter.uses() ?? null, going()]);
-    return uses?.map((use) => ({ ...use, commands: rows.filter((r) => r.device === "" && r.mon === use.mon && r.submon === use.submon).map((r) => ({ name: r.name, ...(r.use ?? { cpu: 0, memory: 0 }) })) })) ?? null;
+    return uses?.map((use) => ({ ...use, commands: rows.map((x) => x.row).filter((r) => r.device === "" && r.mon === use.mon && r.submon === use.submon).map((r) => ({ name: r.name, ...(r.use ?? { cpu: 0, memory: 0 }) })) })) ?? null;
   }
 
   export const ROUTES: Route[] = [
@@ -106,8 +105,20 @@ export namespace Running {
         const mon = q.get("mon");
         const mine = (row: { mon: string }) => mon === null || row.mon === mon;
         const [pc, shares, running, outside] = await Promise.all([figures(), mon === null ? on?.meter.shares() ?? null : null, going(), mon === null ? outsides() : []]);
-        const ended = Disk.readable(opened().query("select device, ran from ended_commands where at >= ? order by at desc").all(Number(q.get("since") ?? 0)), (x) => shown(ENDED.parse(x))).filter((row) => mine(row) && !running.some((r) => r.id === row.id));
-        return Response.json({ pc: shares === null ? pc : { ...pc, cpu: shares.cpu }, shares, running: running.filter(mine), outside, ended } satisfies Api["/api/running"]);
+        const { cut, cuts } = Ended.cut(mon);
+        const counts = Ended.counts(Number(q.get("since") ?? 0), mon).map((count) => ({ ...count, ...called(count.submon) }));
+        return Response.json({ pc: shares === null ? pc : { ...pc, cpu: shares.cpu }, shares, running: running.map((x) => x.row).filter(mine), outside, counts, cut: cut.map(shown), cuts } satisfies Api["/api/running"]);
+      },
+    },
+    {
+      path : /^\/api\/ended$/,
+      run  : (req) => {
+        const ask = ENDED_ASK.safeParse(parse(new URL(req.url).searchParams.get("ask") ?? ""));
+        if (!ask.success) {
+          return new Response("no such ask", { status: 400 });
+        }
+        const { rows, more } = Ended.rows(ask.data);
+        return Response.json({ rows: rows.map(shown), more, days: config.section("cleanup").command_days } satisfies Api["/api/ended"]);
       },
     },
     {
@@ -158,20 +169,20 @@ export namespace Running {
     }
   }
 
-  async function going(): Promise<RunningRow[]> {
+  async function going(): Promise<Listed[]> {
     if (on === null) {
       return [];
     }
     const { tools } = on;
     const [own, ...theirs] = await Promise.all([within(), ...Tools.names(tools).map((device) => asked(tools, device))]);
-    return [...own, ...theirs.flat()].filter((row) => long(row)).sort((a, b) => (a.asked ?? a.since) - (b.asked ?? b.since));
+    return [...own, ...theirs.flat()].filter((x) => long(x.row)).sort((a, b) => (a.row.asked ?? a.row.since) - (b.row.asked ?? b.row.since));
   }
 
-  async function within(): Promise<RunningRow[]> {
+  async function within(): Promise<Listed[]> {
     return Commands.going(await Commands.uses()).map((c) => row_of(c, ""));
   }
 
-  async function asked(tools: Tools, device: DeviceName): Promise<RunningRow[]> {
+  async function asked(tools: Tools, device: DeviceName): Promise<Listed[]> {
     const got = await Tools.look_at(tools, device, null);
     if (got !== null) {
       got.pids === PIDS ? ON_THIS_COMPUTER.add(device) : ON_THIS_COMPUTER.delete(device);
@@ -182,8 +193,8 @@ export namespace Running {
     const sent = Tools.going(tools, device);
     const known = KNOWN.get(device) ?? [];
     const away = !Tools.links(tools, device);
-    const still = away ? known : known.filter((row) => sent.some((c) => c.id === row.id));
-    return [...still, ...sent.filter((c) => !still.some((row) => row.id === c.id)).map((c) => row_of({ ...c, ...NONE }, device))].map((row) => ({ ...row, use: null, ...(away ? { away } : {}) }));
+    const still = away ? known : known.filter((x) => sent.some((c) => c.id === x.row.id));
+    return [...still, ...sent.filter((c) => !still.some((x) => x.row.id === c.id)).map((c) => row_of({ ...c, ...NONE }, device))].map((x) => ({ ...x, row: { ...x.row, use: null, ...(away ? { away } : {}) } }));
   }
 
   async function outsides(): Promise<OutsideRow[]> {
@@ -212,12 +223,12 @@ export namespace Running {
     return pids === PIDS ? "" : device;
   }
 
-  function row_of({ id, mon, submon, name, command, cwd, since, asked, stays, waits, port, cpu, memory, last }: Going, device: string): RunningRow {
-    return { id, mon, submon, name: named(name, command), command, cwd, since, asked, stays, waits, port, use: { cpu, memory }, last, ...called(submon), device };
+  function row_of({ id, mon, submon, name, command, cwd, since, asked, stays, waits, port, cpu, memory, last }: Going, device: string): Listed {
+    return { row: { id, mon, submon, name: named(name, command), since, asked, stays, waits, port, use: { cpu, memory }, last, ...called(submon), device }, command, cwd };
   }
 
-  function shown({ device, ran: { id, mon, submon, name, command, cwd, since, asked, stays, waits, at, how } }: z.infer<typeof ENDED>): EndedRow {
-    return { id, mon, submon, name: named(name, command), command, cwd, since, asked, stays, waits, at, how, ...called(submon), device };
+  function shown({ device, ran: { id, mon, submon, name, command, since, asked, stays, waits, at, how } }: { device: string; ran: Ran }): EndedRow {
+    return { id, mon, submon, name: named(name, command), since, asked, stays, waits, at, how, ...called(submon), device };
   }
 
   function called(submon: SubmonId | undefined): { submon_name?: string } {
@@ -231,14 +242,15 @@ export namespace Running {
   }
 
   async function opened_page(id: string, at: At): Promise<Api["/api/running/:id"] | null> {
-    const row = (await going()).find((r) => r.id === id) ?? ended_row(id);
-    if (row === null || on === null) {
+    const listed = (await going()).find((x) => x.row.id === id) ?? ended_row(id);
+    if (listed === null || on === null) {
       return null;
     }
+    const { row, command, cwd } = listed;
     const device = Tools.names(on.tools).find((name) => name === row.device) ?? null;
     const own = Commands.part(id, at);
     const got: Opened | null = own !== null ? { part: own, programs: Commands.programs(id) } : await opened_on(on.tools, device === null ? Tools.names(on.tools) : [device], id, at);
-    return { row, passed: passed(row.asked ?? row.since, "at" in row ? row.at : Date.now()), part: got?.part ?? null, programs: got?.programs ?? [] };
+    return { row, command, cwd, passed: passed(row.asked ?? row.since, "at" in row ? row.at : Date.now()), part: got?.part ?? null, programs: got?.programs ?? [] };
   }
 
   async function opened_on(tools: Tools, devices: DeviceName[], id: string, at: At): Promise<Opened | null> {
@@ -246,9 +258,9 @@ export namespace Running {
     return all.find((got) => got?.opened?.part != null)?.opened ?? null;
   }
 
-  function ended_row(id: string): EndedRow | null {
-    const row = opened().query("select device, ran from ended_commands where id = ?").get(id);
-    return row === null ? null : shown(Disk.row("ended_commands", ENDED, row));
+  function ended_row(id: string): { row: EndedRow; command: string; cwd: string } | null {
+    const got = Ended.row(id);
+    return got === null ? null : { row: shown(got), command: got.ran.command, cwd: got.ran.cwd };
   }
 
   function passed(from: number, to: number): Passed[] {
@@ -271,7 +283,7 @@ export namespace Running {
     }
     const { tools } = on;
     for (const device of Tools.names(tools)) {
-      const runs = [...Tools.going(tools, device), ...(KNOWN.get(device) ?? [])].some((c) => c.id === id);
+      const runs = [...Tools.going(tools, device), ...(KNOWN.get(device) ?? []).map((x) => x.row)].some((c) => c.id === id);
       if (runs) {
         return theirs(tools, device, id);
       }

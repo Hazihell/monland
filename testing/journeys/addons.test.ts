@@ -1229,20 +1229,18 @@ test.concurrent("on a slow link, neither what the user does nor a newer picture 
   await field("Name").click();
   await page.keyboard.type("4");
   await typed(1);
-  const picture = () => page.getByRole("group", { name: "Page, live" }).locator("img").getAttribute("src");
-  await Bun.sleep(300);
-  const before = await picture();
+  const shows_typed = async (letter: string) => (await page.getByRole("group", { name: "Page, live" }).locator("img").evaluate((img: HTMLImageElement) => fetch(img.src).then((x) => x.text()))).includes(";" + letter + " on ");
+  await until("the picture of 4", () => shows_typed("4"));
 
   slow = true;
   await page.keyboard.type("5");
   await until("both answers on their way", () => on_its_way.size === 2);
   await page.keyboard.type("6");
-  await until("a newer picture", async () => await picture() !== before, 3000);
+  await until("the picture of 6", () => shows_typed("6"), 3000);
   expect(await typed(3)).toEqual(["456 in Name"]);
-  const newer = await picture();
   arrives(undefined);
   await Bun.sleep(300);
-  expect(await picture()).toBe(newer);
+  expect(await shows_typed("6")).toBe(true);
   await page.unrouteAll({ behavior: "ignoreErrors" });
   await k.kill();
 });

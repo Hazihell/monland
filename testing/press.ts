@@ -172,6 +172,31 @@ export async function server_held(page: Page): Promise<{ heard: (text: string) =
   };
 }
 
+export async function look(page: Page, state: "visible" | "hidden"): Promise<void> {
+  await page.evaluate((s) => {
+    Object.defineProperty(document, "visibilityState", { get: () => s, configurable: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+  }, state);
+}
+
 export async function drawn(page: Page): Promise<void> {
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+}
+
+// whether link name takes no press in the very moment that link comes is there
+export async function dead_once_there(page: Page, comes: string, name: string): Promise<() => Promise<boolean>> {
+  const got = await page.evaluateHandle((names) => {
+    const [there, link] = names.map((words) => () => [...document.querySelectorAll("a")].find((a) => a.textContent.includes(words)));
+    const { promise, resolve } = Promise.withResolvers<boolean>();
+    const watch = new MutationObserver(() => {
+      const [it, other] = [there(), link()];
+      if (it !== undefined && other !== undefined) {
+        watch.disconnect();
+        resolve(getComputedStyle(other).pointerEvents === "none");
+      }
+    });
+    watch.observe(document.body, { childList: true, subtree: true });
+    return { promise };
+  }, [comes, name]);
+  return () => got.evaluate(({ promise }) => promise);
 }

@@ -726,7 +726,7 @@ test.concurrent("the owner adds an open item of a mon's todo list to its chat, a
 test.concurrent("on a wide screen the owner's tick holds while it is sent though the list changes meanwhile, and the list growing moves nothing under it", async () => {
   const k = await Monland.up();
   await mon_lists(k, { action: "add", items: [{ text: "Write the report" }, { text: "Check the tests" }, { text: "Ship the build" }] });
-  const ctx = await k.context(browser, { viewport: { width: 1280, height: 800 } });
+  const ctx = await k.context(browser, { viewport: { width: 1280, height: 1000 } });
   await ctx.addCookies([{ name: "monland", value: k.cookie.slice("monland=".length), url: k.url }]);
   await ctx.addInitScript(() => ["monland.intro", "monland.welcomed"].forEach((k) => localStorage.setItem(k, "1")));
   const page = await ctx.newPage();
@@ -809,6 +809,7 @@ test.concurrent("on a wide screen what the owner ticks and what the mon removes 
 
   await page.getByRole("link", { name: /^Waiting on you/ }).click();
   await page.waitForURL("**/waiting");
+  await page.locator(".head").getByRole("heading", { name: "Waiting on you" }).waitFor();
   await page.goBack();
   await panel.getByRole("button", { name: "Done 1" }).waitFor();
   expect(await shown()).toEqual(["Open: Write the report", "Open: Tag the release"]);

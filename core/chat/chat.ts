@@ -2008,6 +2008,7 @@ function device_act(link: Http.Device, device: DeviceName, id: string, act: From
     }
     case "running": {
       Tools.running(tools, device, link.tab, act.jobs);
+      Running.runs(act.jobs.map((job) => job.request));
       // a run started before this link that this device runs no more
       // and never told the end of (it came back as a new process): its
       // token revoked

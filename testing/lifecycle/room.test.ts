@@ -2,7 +2,7 @@ import { afterAll, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as net from "node:net";
 import * as path from "node:path";
-import type { RunningPage } from "../../protocol/command.ts";
+import type { EndedAsk, EndedPage, RunningPage } from "../../protocol/command.ts";
 import { Load } from "../load.ts";
 import { chat, down, fake, gate, Monland, procs, repo, ROOT, tag, until, waiting } from "../rig.ts";
 
@@ -24,6 +24,7 @@ async function rig(): Promise<Rig> {
 const texts = async (k: Monland) => (await chat(k)).map((m) => m.text);
 const told = async (k: Monland, words: string) => (await texts(k)).filter((x) => x.startsWith("[Job ") && x.includes(words)).length;
 const rows = async (k: Monland) => ((await k.api("GET", "/api/running?")).json as RunningPage).running;
+const ends = async (k: Monland, ask: EndedAsk) => ((await k.api("GET", "/api/ended?ask=" + encodeURIComponent(JSON.stringify(ask)))).json as EndedPage).rows;
 const row = (k: Monland, name: string) => until(name + " in the list", async () => (await rows(k)).find((r) => r.name === name), 15000);
 const open = ({ k, box }: Rig, t: string) => fs.writeFileSync(path.join(box.scratch, k.mon, t), "");
 const idle = (k: Monland) => until("nothing at work", async () => !(await k.state()).busy);
@@ -143,7 +144,7 @@ test.concurrent("the user starts one that waits at once, and stops one, which ne
   expect((await rows(k)).map((r) => r.name)).toContain(go);
   expect((await k.api("POST", "/api/running/" + (await row(k, no)).id + "/stop")).json).toEqual({});
   await until("the stop told", async () => await told(k, "stopped by the user before it started") === 1);
-  const page = await until("its end in the list", async () => ((await k.api("GET", "/api/running?")).json as RunningPage).ended.find((r) => r.name === no));
+  const page = await until("its end in the list", async () => (await ends(k, { words: no })).at(0));
   expect(page).toMatchObject({ waits: true, how: { $: "stopped", by: "owner" } });
   expect((await k.api("GET", "/api/running/" + page.id)).status).toBe(200);
   load.free = 12;
@@ -293,6 +294,7 @@ test.concurrent("a server set to stay on is listed so with its port, starts agai
   await restarted();
   await until("it back again", () => server() === 1);
   expect(starts()).toBe(3);
+  await until("it no longer listed as cut off", async () => (await ends(k, { cut: true })).length === 0);
 
   const { id } = await until("it in the list", async () => (await rows(k)).find((r) => r.name === "Preview " + t && r.use !== null));
   expect((await k.api("POST", "/api/running/" + id + "/stop")).json).toEqual({});
@@ -365,7 +367,7 @@ test.concurrent("a submon's command told to stop and to start in the same instan
   const sock = net.createConnection(path.join(k.dir, "submon-commands", id, "sock"));
   await new Promise((ok) => sock.on("connect", ok));
   sock.write([{ $: "hello" }, { $: "stop", by: "owner" }, { $: "start" }].map((msg) => JSON.stringify(msg) + "\n").join(""));
-  const end = await until("its end in the list", async () => ((await k.api("GET", "/api/running?")).json as RunningPage).ended.find((r) => r.id === id));
+  const end = await until("its end in the list", async () => (await ends(k, { ids: [id] })).at(0));
   expect(end).toMatchObject({ waits: true, how: { $: "stopped", by: "owner" } });
   expect(fs.existsSync(path.join(s.worktree, "ran-" + t))).toBe(false);
   sock.destroy();
@@ -383,6 +385,7 @@ test.concurrent("one that waited, then ran, and was cut while Monland was down, 
   box.end();
   box.start();
   await until("its cut told", async () => await told(k, "cut off: the computer restarted or something killed it") === 1, 15000);
-  const { ended } = (await k.api("GET", "/api/running?")).json as RunningPage;
-  expect(ended.find((r) => r.name === t)?.waits).not.toBe(true);
+  const [end] = await ends(k, { words: t });
+  expect(end).toMatchObject({ name: t, how: { $: "cut" } });
+  expect(end.waits).not.toBe(true);
 }, 60e3);

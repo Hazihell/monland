@@ -4,9 +4,9 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { chromium, type Browser, type BrowserContextOptions, type Page } from "playwright-core";
 import { example, placed, sightings } from "../addons.ts";
-import { rests } from "../press.ts";
+import { drawn, rests } from "../press.ts";
 import { mon_lists } from "../todo.ts";
-import { chat, down, fake, Monland, ROOT, tag, until } from "../rig.ts";
+import { chat, down, fake, Monland, ROOT, since, tag, until } from "../rig.ts";
 
 let browser: Browser;
 
@@ -147,6 +147,126 @@ test.concurrent.each(SCREENS)("on %s a reply's line that is a link to an addon's
   await said(page, "The chat goes on.");
   await k.kill();
 });
+
+async function painted(page: Page, line: string): Promise<() => Promise<string[]>> {
+  const seen = await page.evaluateHandle((line) => {
+    const all: string[] = [];
+    const look = () => {
+      const at = [...document.querySelectorAll("[data-slot=message-scroller-viewport] p")].find((p) => p.textContent.startsWith(line))?.getBoundingClientRect().top;
+      const now = at === undefined ? "gone" : "at " + Math.round(at);
+      all.at(-1) === now || all.push(now);
+      requestAnimationFrame(() => {
+        const after = new MessageChannel();
+        after.port1.onmessage = look;
+        after.port2.postMessage(null);
+      });
+    };
+    look();
+    return all;
+  }, line);
+  return () => seen.jsonValue();
+}
+
+async function stayed(path: () => Promise<string[]>): Promise<void> {
+  const places = await path();
+  expect(places[0]).toMatch(/^at /);
+  expect(places).toEqual([places[0]]);
+}
+
+const lines = (name: string) => Array.from({ length: 12 }, (_, n) => name + " " + n + ": " + "the heron stands in the reeds and waits for the tide to turn. ".repeat(3)).join("\n\n");
+
+async function writes(k: Monland, n: number, rest?: string): Promise<{ goes_on: () => Promise<void>; ends: () => Promise<unknown> }> {
+  const t = tag();
+  const day = "Day " + n + "\n\n[The heron](/m/" + k.mon + "/sightings/1)\n\n" + lines("Note " + n);
+  await fake.next(t, { what: "reply", text: rest === undefined ? day : [day, "\n\n" + rest] });
+  await k.tell(t);
+  return { goes_on: () => fake.release(t), ends: () => until("the end of day " + n, async () => (await since(k, t)).some((m) => m.kind === "reply")) };
+}
+
+async function reads_up_to(page: Page, line: string): Promise<() => Promise<string[]>> {
+  await page.locator("[data-slot=message-scroller-viewport]").hover();
+  await until(line + " in view", async () => {
+    const [at] = await page.getByRole("region", { name: "Messages" }).getByText(line).evaluateAll((all) => all.map((el) => el.getBoundingClientRect().top));
+    if (at > 200) {
+      return true;
+    }
+    await page.mouse.wheel(0, -100);
+    await drawn(page);
+    return false;
+  });
+  await rests(page);
+  await page.getByRole("button", { name: "Latest messages" }).waitFor();
+  return await painted(page, line);
+}
+
+test.concurrent("what the user reads further up stays where it is as an addon's cards load late, and they are there once the user is back at the chat's end", async () => {
+  const k = await up("heron");
+  for (let n = 1; n <= 2; n++) {
+    await (await writes(k, n)).ends();
+  }
+  await Promise.all(SCREENS.map(async ([, as]) => {
+    const page = await open(k, "/settings", as);
+    const loads = Promise.withResolvers<null>();
+    await page.route("**/api/addons/sightings/piece/**", async (route) => {
+      await loads.promise;
+      await route.continue();
+    });
+    await page.goto(k.url + "/m/" + k.mon);
+    const messages = page.getByRole("region", { name: "Messages" });
+    await messages.getByText("Note 2 11").waitFor();
+    const path = await reads_up_to(page, "Note 1 0");
+    const loaded = page.waitForResponse("**/api/addons/sightings/piece/**");
+    loads.resolve(null);
+    await (await loaded).finished();
+    await rests(page);
+    await stayed(path);
+
+    await page.getByRole("button", { name: "Latest messages" }).click();
+    await messages.getByRole("group", { name: "Sighting 1" }).last().waitFor();
+  }));
+  await k.kill();
+}, 60000);
+
+test.concurrent("what the user reads further up stays where it is as an addon gets what a link is to, and its card is there once the user is back at the chat's end", async () => {
+  const k = await up();
+  for (let n = 1; n <= 2; n++) {
+    await (await writes(k, n)).ends();
+  }
+  const pages = await Promise.all(SCREENS.map(([, as]) => open(k, "/m/" + k.mon, as)));
+  const paths = await Promise.all(pages.map(async (page) => {
+    await page.getByRole("region", { name: "Messages" }).getByText("Note 2 11").waitFor();
+    return await reads_up_to(page, "Note 1 0");
+  }));
+  await call(k, "mine", { bird: "heron" });
+  await Promise.all(pages.map(async (page, n) => {
+    await page.getByRole("group", { name: "Sighting 1", includeHidden: true }).first().waitFor({ state: "attached" });
+    await rests(page);
+    await stayed(paths[n]);
+    await page.getByRole("button", { name: "Latest messages" }).click();
+    await page.getByRole("group", { name: "Sighting 1" }).last().waitFor();
+  }));
+  await k.kill();
+}, 60000);
+
+test.concurrent("what the user reads in a reply stays where it is as the reply ends and its links become cards, which they are once the user is back at the chat's end", async () => {
+  const k = await up("heron");
+  const pages = await Promise.all(SCREENS.map(([, as]) => open(k, "/m/" + k.mon, as)));
+  const reply = await writes(k, 1, "The end of day 1");
+  const paths = await Promise.all(pages.map(async (page) => {
+    await page.getByRole("region", { name: "Messages" }).getByText("Note 1 11").waitFor();
+    return await reads_up_to(page, "Note 1 0");
+  }));
+  await reply.goes_on();
+  await reply.ends();
+  await Promise.all(pages.map(async (page, n) => {
+    await page.getByText("The end of day 1").last().waitFor();
+    await rests(page);
+    await stayed(paths[n]);
+    await page.getByRole("button", { name: "Latest messages" }).click();
+    await page.getByRole("group", { name: "Sighting 1" }).waitFor();
+  }));
+  await k.kill();
+}, 60000);
 
 test.concurrent.each(SCREENS)("on %s what an addon puts for the user stands in Waiting on you: its note, Add to chat, which takes its link there, and Done, which is the user's own press", async (_, as) => {
   const k = await up("heron", "owl");
