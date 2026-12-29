@@ -45,8 +45,8 @@ function submon_waits(submons: SubmonRow[], w: SubmonRow, now: number): string[]
 }
 
 // what a submon's face is drawn from: the same face wherever it shows
-export function submon_seed(w: SubmonRow): string {
-  return "session/" + w.id;
+export function submon_seed(id: string): string {
+  return "session/" + id;
 }
 
 // the time now, again each second while on
@@ -68,7 +68,7 @@ function submon_span(w: SubmonRow, now: number): string {
 }
 
 export function SubmonFace({ w, size }: { w: SubmonRow; size: number }): ReactNode {
-  return <Face picture="" id={submon_seed(w)} mood={submon_mood(w) ?? "idle"} size={size} />;
+  return <Face picture="" id={submon_seed(w.id)} mood={submon_mood(w) ?? "idle"} size={size} />;
 }
 
 export const STATES: Record<SubmonRow["status"], string> = { running: "Running", done: "Done", failed: "Failed", stopped: "Stopped" };

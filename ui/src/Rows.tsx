@@ -6,6 +6,8 @@ import { cn } from "cn";
 import { memo, useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { create } from "zustand";
 import * as Call from "../../lib/call.ts";
+import { chip_of } from "../../lib/chip.ts";
+import type { Block } from "../../lib/md.ts";
 import type { Whose } from "../../protocol/model.ts";
 import * as View from "./view.ts";
 import type { Item, Work } from "./items.ts";
@@ -15,7 +17,7 @@ import {
   Badge, Bubble, BubbleContent, CodeBlockCopyButton, Marker, MarkerContent, Message, MessageContent, MessageFooter, MessageHeader, Spinner,
   TraceCollapsible, TraceCollapsibleContent, TraceCollapsibleTrigger, TraceDescription, TraceIcon, TraceLine, TraceTitle,
 } from "./kit/kit.ts";
-import { Blocks, LinkCards, PROSE } from "./Markdown.tsx";
+import { Blocks, Chips, LinkCards, PROSE } from "./Markdown.tsx";
 import { SignIn, useSigning } from "./SignIn.tsx";
 import { Picture } from "./Viewer.tsx";
 import { STATES, useSubmons, SubmonFace } from "./Submons.tsx";
@@ -135,12 +137,17 @@ export function Said({ why = "", children }: { why?: string; children: ReactNode
     <Message align="end">
       <MessageContent>
         <Bubble align="end" variant={taken ? "default" : "outline"} className={taken ? undefined : "*:data-[slot=bubble-content]:border-dashed *:data-[slot=bubble-content]:border-act *:data-[slot=bubble-content]:bg-act/12"}>
-          <BubbleContent className={cn(PROSE, "**:data-[slot=code-block]:bg-card **:data-[slot=code-block]:text-foreground", taken && "selection:bg-primary-foreground/30 [&_:not(pre)>code]:bg-primary-foreground/15 [&_a:not([data-slot=badge])]:text-inherit")}>{children}</BubbleContent>
+          <BubbleContent className={cn(PROSE, "leading-7 **:data-[slot=code-block]:bg-card **:data-[slot=code-block]:text-foreground", taken && "selection:bg-primary-foreground/30 [&_:not(pre)>code]:bg-primary-foreground/15 [&_a:not([data-slot=badge])]:text-inherit")}>{children}</BubbleContent>
         </Bubble>
         {taken ? null : <MessageFooter>{why}</MessageFooter>}
       </MessageContent>
     </Message>
   );
+}
+
+function one_picture(body: Block[]): boolean {
+  const [spans, ...more] = body.map((b) => (b.$ === "Para" ? b.x : []));
+  return more.length === 0 && spans?.length === 1 && chip_of(spans[0])?.$ === "picture";
 }
 
 function Msg({ row }: { row: Of<"Msg"> }): ReactNode {
@@ -149,7 +156,7 @@ function Msg({ row }: { row: Of<"Msg"> }): ReactNode {
   }
   const body = row.call === null ? <Blocks x={row.body} /> : <CallBody call={row.call} />;
   if (row.kind === "user") {
-    return <Said why={row.queued === true ? "Queued" : ""}>{body}<Pics names={row.images} /></Said>;
+    return <Said why={row.queued === true ? "Queued" : ""}><Chips value={!one_picture(row.body)}>{body}</Chips><Pics names={row.images} /></Said>;
   }
   return (
     <Message>
