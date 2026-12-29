@@ -9,8 +9,7 @@ export type Row = (RunningRow | EndedRow) & { last?: string };
 
 type Submon = SubmonRow & { archived?: boolean };
 
-// uses: null where they can't be told; rest: what is left of them beside what
-// is in it, null for nothing
+// uses: null where they can't be told; rest: what is left of them beside what is in it
 type Of<Id> = { id: Id; uses: Uses | null; rest: Uses | null; submons: SubmonGroup[]; commands: Row[] };
 export type MonGroup = Of<MonId>;
 export type SubmonGroup = Of<SubmonId> & { row: Submon };
@@ -72,18 +71,16 @@ function sized<G extends Group>(group: G, uses: Uses): G {
   };
 }
 
-const none = (use: Uses) => EACH.every((what) => use[what] / SHOWN_IN[what] < FLOAT_ERROR);
-
 const less = (use: Uses, by: Uses): Uses => ({ cpu: Math.max(0, use.cpu - by.cpu), memory: Math.max(0, use.memory - by.memory) });
 
 function grouped<Id>(id: Id, own: Uses | undefined, commands: Row[], submons: SubmonGroup[]): Of<Id> {
   const theirs = submons.flatMap((s) => s.uses ?? []);
   const each = own === undefined ? [] : capped(own, commands.map((row) => here(row) ?? NONE));
-  const rest = own === undefined ? NONE : less(own, added(each));
+  const rest = own === undefined ? null : less(own, added(each));
   return {
     id,
     uses     : own === undefined && theirs.length === 0 ? null : added([own ?? NONE, ...theirs]),
-    rest     : none(rest) ? null : rest,
+    rest,
     submons,
     commands : commands.map((row, i) => (here(row) === null ? row : { ...row, use: each.at(i) ?? null })),
   };
@@ -169,7 +166,7 @@ function most({ mons, monland, others }: Tree, pc: Reading): Trouble[] {
   const { temp, memory } = figures(pc);
   return ([["cpu", temp], ["memory", memory]] as const).flatMap(([of, figure]): Trouble[] => {
     const top = figure?.hot === true ? heaviest(mons, of) : undefined;
-    return top?.uses == null || top.uses[of] <= Math.max(monland?.[of] ?? 0, others?.[of] ?? 0) ? [] : [{ $: "most", of, mon: top.id, id: heavy(top, of) }];
+    return top?.uses == null || top.uses[of] === 0 || top.uses[of] < Math.max(monland?.[of] ?? 0, others?.[of] ?? 0) ? [] : [{ $: "most", of, mon: top.id, id: heavy(top, of) }];
   });
 }
 
@@ -178,6 +175,6 @@ export function failed(submons: Submon[], now: number): Trouble[] {
 }
 
 export function trouble_said(all: Trouble[]): string {
-  const said = [...new Set(all.map((t) => (t.$ === "failed" ? t.name + " failed" : "Uses the most " + (t.of === "cpu" ? "CPU" : "memory"))))];
+  const said = all.map((t) => (t.$ === "failed" ? t.name + " failed" : "Uses the most " + (t.of === "cpu" ? "CPU" : "memory")));
   return (said.at(0) ?? "") + (said.length > 1 ? " and " + (said.length - 1) + " more" : "");
 }

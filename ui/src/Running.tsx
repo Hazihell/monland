@@ -151,7 +151,7 @@ const cut_ids = (arrival: Page | null) => arrival?.cut.map((r) => r.id) ?? [];
 
 function List({ at, seen, children }: { at: string[]; seen: Seen; children: ReactNode }): ReactNode {
   return (
-    <div onPointerLeave={(ev) => ev.pointerType === "mouse" && ev.currentTarget.querySelector(":focus-visible") === null && seen.let_go(null)}>
+    <div onPointerLeave={(ev) => ev.pointerType === "mouse" && ev.currentTarget.querySelector(":focus-visible:not(input)") === null && seen.let_go(null)}>
       <Still at={at} by_hand={seen.folds}>{children}</Still>
     </div>
   );
@@ -270,8 +270,8 @@ export function Commands({ mon, head }: { mon: string | null; head: ReactNode })
   const seen = useLook(runs);
   const [first, setFirst] = useState<string | null>(null);
   const [read, setRead] = useState<Row>();
-  const { page, rows, why } = runs;
-  const longest = rows.at(0)?.id;
+  const { page, arrival, rows, why } = runs;
+  const longest = arrival === null ? undefined : rows.at(0)?.id;
   if (first === null && longest !== undefined) {
     setFirst(longest);
   }
@@ -295,7 +295,7 @@ export function Commands({ mon, head }: { mon: string | null; head: ReactNode })
     <section className="page pb-0!">
       <div className="grid min-h-0 flex-1 grid-cols-[27rem_minmax(0,1fr)] grid-rows-[minmax(0,1fr)]">
         <div className="flex min-h-0 flex-col border-r border-border">{head}<div className="scroll">{list}</div></div>
-        <div className="flex min-h-0 min-w-0 flex-col">{on !== undefined ? <Command key={on} id={on} back={null} read={setRead} /> : page === null ? null : <p className="m-auto text-muted-foreground">Choose a command to see its output.</p>}</div>
+        <div className="flex min-h-0 min-w-0 flex-col">{on !== undefined ? <Command key={on} id={on} back={null} read={setRead} /> : arrival === null && why === null ? null : <p className="m-auto text-muted-foreground">Choose a command to see its output.</p>}</div>
       </div>
     </section>
   );

@@ -46,9 +46,9 @@ test("figures that don't come out whole are rounded so that they still add up, a
   expect(said(got.monland)).toBe("33% 0.3");
 });
 
-test("commands measured above who runs them are cut to it, and leave nothing of its own", () => {
+test("commands measured above who runs them are cut to it, and leave its own at nothing", () => {
   const got = made({ ...use(50, 8), mons: [{ mon: NOVA, ...use(20, 2), submons: [] }], monland: use(1, 1), others: use(29, 5) }, [command("a", NOVA, use(30, 1)), command("b", NOVA, use(10, 3))], [crew(NOVA)]);
-  expect(got.mons.map(drawn)).toEqual([{ nova: "20% 2.0", in: [["a", "15% 0.5"], ["b", "5% 1.5"]], rest: null }]);
+  expect(got.mons.map(drawn)).toEqual([{ nova: "20% 2.0", in: [["a", "15% 0.5"], ["b", "5% 1.5"]], rest: "<1% <0.1" }]);
 });
 
 test("a lead has its submons' and their commands' figures in its own", () => {
@@ -124,10 +124,12 @@ test("a mon that only answers has a row while it uses the most, after the others
   expect(names(looked(first, [crew(NOVA), crew(ATLAS)], [command("check", ATLAS, null)], { shares, pc: pc(88) }, NOW))).toEqual([[ATLAS, NOVA], []]);
 });
 
-test("no mon is trouble when Monland or other programs use more, or when nothing tells who uses what", () => {
+test("no mon is trouble when Monland or other programs show more than it does, when none uses anything, or when nothing tells who uses what", () => {
   const mons = [{ mon: ATLAS, ...use(30, 9), submons: [] }];
   expect(heavy(share(mons, use(31, 1)), [], pc(90))).toEqual([]);
   expect(heavy(share(mons, use(4, 1), use(60, 2)), [], pc(90))).toEqual([]);
+  expect(heavy(share([{ mon: ATLAS, ...use(30.4, 9), submons: [] }], use(4, 1), use(29.6, 2)), [], pc(90)).map((x) => x.id)).toEqual([ATLAS]);
+  expect(heavy({ ...use(0, 12), mons: [{ mon: ATLAS, ...use(0, 9), submons: [] }], monland: use(0, 1), others: use(0, 2) }, [], pc(90))).toEqual([]);
   expect(heavy(null, [command("check", ATLAS, null)], pc(90, 0.95))).toEqual([]);
 });
 
@@ -140,5 +142,6 @@ test("a group says what is at work in it, a lead's submons and theirs too, and i
   const all = failed([its.submons[1].row, its.submons[0].submons[1].row], NOW);
   expect(trouble_said(all)).toBe("gone failed and 1 more");
   expect(trouble_said(all.slice(1))).toBe("change failed");
+  expect(trouble_said(all.map((t) => ({ ...t, name: "again" })))).toBe("again failed and 1 more");
   expect(trouble_said([{ $: "most", of: "cpu", mon: ATLAS, id: "a" }, ...all])).toBe("Uses the most CPU and 2 more");
 });
