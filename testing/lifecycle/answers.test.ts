@@ -1,5 +1,6 @@
 import { Database } from "bun:sqlite";
 import { afterAll, expect, test } from "bun:test";
+import * as fs from "node:fs";
 import * as path from "node:path";
 import { z } from "zod";
 import { takes_answer } from "../../lib/answers.ts";
@@ -113,6 +114,47 @@ test.concurrent("a message the server was killed before telling reaches its mon 
   await k.start();
   await Bun.sleep(300);
   expect(await users(k)).toEqual(["> One?\n\nYes"]);
+});
+
+// a mon's pictures can't be kept while a file stands where their folder goes
+async function pictured(k: Monland): Promise<{ words: string; blocked: string }> {
+  const res = await fetch(k.url + "/api/media?mon=" + k.mon + "&name=room.png", { method: "POST", headers: { cookie: k.cookie }, body: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGM4wcAAAAJcAMlDyBJGAAAAAElFTkSuQmCC", "base64") });
+  const blocked = path.join(k.dir, "mons", k.mon, "images");
+  fs.rmSync(blocked, { recursive: true, force: true });
+  fs.writeFileSync(blocked, "");
+  return { words: "Like ![room.png](" + z.object({ url: z.string() }).parse(await res.json()).url + ")", blocked };
+}
+
+test.concurrent("a Send that fails on its way to the mon is not taken for sent when it is made again, and tells the mon once it can", async () => {
+  const k = await Monland.up();
+  await mon_lists(k, { action: "add", items: [PHOTO] });
+  const { words, blocked } = await pictured(k);
+  const photo = await given(k, "1", { words });
+  const id = crypto.randomUUID();
+  expect([(await send(k, id, [photo])).status, (await send(k, id, [photo])).status]).toEqual([400, 400]);
+  expect((await asks(k))[0].sent).toBeUndefined();
+  expect(await users(k)).toEqual([]);
+  fs.rmSync(blocked);
+  expect(await send(k, id, [photo])).toMatchObject({ status: 200, json: { sent: [{ key: "1" }], left: [] } });
+  expect((await users(k)).map((text) => text.split("\n").at(-1))).toEqual([words]);
+});
+
+test.concurrent("an answer that can't be told as the server starts is asked again, not shown as sent", async () => {
+  const k = await Monland.up();
+  await mon_lists(k, { action: "add", items: [PHOTO] });
+  const { words, blocked } = await pictured(k);
+  const photo = await given(k, "1", { words });
+  const [w] = await asks(k);
+  await send(k, crypto.randomUUID(), [{ ...photo, key: "9" }]);
+  await k.crash();
+  const db = new Database(path.join(k.dir, "monland.db"));
+  db.query("insert into answers (id, mon, at, text, sent, reply) values (?, ?, ?, ?, ?, '{\"sent\":[],\"left\":[]}')").run(crypto.randomUUID(), k.mon, Date.now(), "> One?\n\n" + words, JSON.stringify([{ ...photo, since: w.since }]));
+  db.close();
+  await k.start();
+  await until("the question asked again", async () => (await asks(k))[0]?.sent === undefined);
+  fs.rmSync(blocked);
+  expect(await send(k, crypto.randomUUID(), [photo])).toMatchObject({ status: 200, json: { sent: [{ key: "1" }], left: [] } });
+  expect(await users(k)).toHaveLength(1);
 });
 
 test.concurrent("an answer to a question changed or withdrawn since goes nowhere and is said to be left, the others still go", async () => {
