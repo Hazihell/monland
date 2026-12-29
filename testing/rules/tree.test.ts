@@ -75,7 +75,7 @@ test("where a computer can't tell who uses what, the groups are there without fi
 
 const HOUR = 3600e3;
 const NOW = 100 * HOUR;
-const EMPTY: Look = { mons: [], submons: [], most: [] };
+const EMPTY: Look = { mons: [], submons: [], most: [], own: [] };
 const pc = (temp: number, taken = 0.5): Reading => ({ temp, cpu: 0.9, memory: { total: 32 * GB, free: 32 * GB * (1 - taken) }, disk: { total: 100, used: 99, free: 1 } });
 const COOL = { shares: null, pc: pc(60) };
 const names = ({ mons, submons }: Look): unknown => [mons, submons.map((w) => w.id)];
@@ -99,6 +99,7 @@ test("while someone looks each keeps its place, what comes is last, and what is 
   expect(then.submons.map((w) => w.archived === true)).toEqual([false, true, false]);
   expect(names(let_go(then, [], NOW, () => false))).toEqual([[ATLAS], [FORM]]);
   expect(names(let_go(then, [], NOW, (id) => id === LEAD))).toEqual([[ATLAS], [LEAD, FORM]]);
+  expect(names(let_go(then, [], NOW, (id) => id === NOVA))).toEqual([[ATLAS, NOVA], [FORM]]);
 });
 
 const share = (mons: Shares["mons"], monland = use(4, 1), others = use(7, 2)): Shares => ({ ...use(97, 29), mons, monland, others });
