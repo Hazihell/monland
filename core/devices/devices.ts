@@ -111,10 +111,10 @@ export async function run(given: string | undefined): Promise<void> {
     }
   };
   const tell_rans = () => {
-    for (const { state, ...c } of Commands.list()) {
-      if (state.$ === "ended" && !rans.has(c.id)) {
-        rans.add(c.id);
-        put({ $: "ran", id: "ran " + c.id, ran: { ...c, since: state.since, at: state.at, how: state.how } });
+    for (const ran of Commands.list().map(Commands.ran)) {
+      if (ran !== null && !rans.has(ran.id)) {
+        rans.add(ran.id);
+        put({ $: "ran", id: "ran " + ran.id, ran });
       }
     }
   };

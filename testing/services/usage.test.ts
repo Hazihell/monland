@@ -33,8 +33,9 @@ function write(file: string, text: string): void {
 }
 
 // a computer whose CPUs had this many ticks in all, half of them at rest
-function computer(proc: string, ticks: number, all: P[]): void {
+function computer(proc: string, ticks: number, all: P[], used_mb = 0): void {
   fs.rmSync(proc, { recursive: true, force: true });
+  write(path.join(proc, "meminfo"), "MemTotal:       16384000 kB\nMemFree:          100000 kB\nMemAvailable:   " + (16384000 - used_mb * 1024) + " kB\n");
   write(path.join(proc, "stat"), "cpu  " + ticks / 2 + " 0 0 " + ticks / 2 + " 0 0 0 0 0 0\ncpu0 1 1 1 1\n");
   for (const { pid, parent = 1, start = pid, cpu = 0, reaped = 0, mb = 0, env = [], cmd = [], state = "S", ids = [] } of all) {
     write(path.join(proc, String(pid), "stat"), [pid, "(a b) c)", state, parent, pid, pid, 0, -1, 0, 0, 0, 0, 0, cpu, 0, reaped, 0, 20, 0, 1, 0, start, 0].join(" "));
@@ -158,10 +159,10 @@ test("a look goes from the one before: what ran for long before it was first see
   clock.mockReturnValue(later + 4000);
   const third = await now();
   clock.mockRestore();
-  expect([brief(second), brief(third)]).toEqual([[["Kai", "Kai", 0, 0]], [["Kai", "Kai", 20, 0]]]);
+  expect([brief(second), brief(third)]).toEqual([[["Kai", "Kai", 10, 0]], [["Kai", "Kai", 20, 0]]]);
 });
 
-test("a command that ended between two looks counts whole, or for what no look had told of it, when its end is told a look late too; not one that ended before the first, nor another computer's, nor an archived submon's", async () => {
+test("a command that ended between two looks counts whole, or for what no look had told of it, when its end is told a look late too; not one that ended before the first, nor another computer's; an archived submon's is its mon's", async () => {
   const proc = folder();
   const device = { pid: 60 };
   const KIS = { env: ["MONLAND_MON=ki"] };
@@ -191,7 +192,7 @@ test("a command that ended between two looks counts whole, or for what no look h
   ended(72, 30, 900, { submon: LEAD });
   ended(73, 90, 900, { submon: HAND });
   ended(74, 90, 900, { pids: "another" });
-  expect(await look({ pid: 70, parent: 60, cpu: 6010, reaped: 20, ...KIS }, { pid: 75, parent: 70, cpu: 100, ...KIS })).toEqual([["Ki", 16], ["lead", 3]]);
+  expect(await look({ pid: 70, parent: 60, cpu: 6010, reaped: 20, ...KIS }, { pid: 75, parent: 70, cpu: 100, ...KIS })).toEqual([["Ki", 25], ["lead", 3]]);
   // seen at 6130 ticks in all, with its child
   ended(70, 6180, 60000);
   expect(await look({ pid: 76, parent: 60, cpu: 200, ...KIS })).toEqual([["Ki", 25]]);
@@ -221,21 +222,25 @@ test("all who ask at once get one measure, and a computer with no /proc says tha
   expect(await Usage.meter(path.join(proc, "none"), () => [mon(KI, "Ki")]).uses()).toBeNull();
 });
 
-test("the CPU's use is split between the mons, their submons with them, Monland's own programs and the rest, which add up to it", async () => {
+test("one look tells what the mons, each of their submons, Monland's own programs and the rest use, which add up to the computer's CPU and memory", async () => {
   const proc = folder();
   const procs = (n: number): P[] => [
-    { pid: 60, cpu: n * 40, cmd: ["/usr/bin/monland", "serve"] },
-    { pid: 61, cpu: n * 10, cmd: ["bun", "/src/ops/cli.ts", "device"] },
+    { pid: 60, cpu: n * 40, mb: 300, cmd: ["/usr/bin/monland", "serve"] },
+    { pid: 61, cpu: n * 10, mb: 50, cmd: ["bun", "/src/ops/cli.ts", "device"] },
     { pid: 62, parent: 61, cpu: n * 100, mb: 30, env: ["MONLAND_MON=ki"] },
     { pid: 63, parent: 61, cpu: n * 50, mb: 20, env: ["MONLAND_MON=ki", "MONLAND_SUBMON=0000aaaa"] },
-    { pid: 64, cpu: n * 60, cmd: ["vim", "monland"] },
+    { pid: 66, parent: 61, cpu: n * 30, mb: 15, env: ["MONLAND_MON=ki", "MONLAND_SUBMON=0000cccc"] },
+    { pid: 64, cpu: n * 60, mb: 500, cmd: ["vim", "monland"] },
     { pid: 65, cpu: n * 25, mb: 10, env: ["MONLAND_MON=ola"] },
   ];
-  computer(proc, 10000, procs(1));
-  const got = Usage.meter(proc, () => [mon(KI, "Ki"), mon(OLA, "OLA"), submon(LEAD, "lead")]).shares();
-  computer(proc, 11000, procs(2));
-  const shares = await got;
-  const percent = (x = 0) => Math.round(x * 1000) / 10;
-  expect(shares?.mons.map((x) => [x.mon, percent(x.cpu), x.memory / MB])).toEqual([[KI, 15, 50], [OLA, 2.5, 10]]);
-  expect([shares?.cpu, shares?.monland, shares?.others].map(percent)).toEqual([50, 5, 27.5]);
+  const look = async (used: number) => {
+    computer(proc, 10000, procs(1), used);
+    const got = Usage.meter(proc, () => [mon(KI, "Ki"), mon(OLA, "OLA"), submon(LEAD, "lead")]).shares();
+    computer(proc, 11000, procs(2), used);
+    const shares = await got;
+    const brief = (x = { cpu: 0, memory: 0 }) => [Math.round(x.cpu * 1000) / 10, x.memory / MB];
+    return { all: brief(shares ?? undefined), mons: shares?.mons.map((x) => [x.mon, ...brief(x), ...x.submons.map((s) => [s.submon, ...brief(s)])]), monland: brief(shares?.monland), others: brief(shares?.others) };
+  };
+  expect(await look(1000)).toEqual({ all: [50, 1000], mons: [[KI, 18, 65, [LEAD, 5, 20]], [OLA, 2.5, 10]], monland: [5, 350], others: [24.5, 575] });
+  expect(await look(400)).toEqual({ all: [50, 425], mons: [[KI, 18, 65, [LEAD, 5, 20]], [OLA, 2.5, 10]], monland: [5, 350], others: [24.5, 0] });
 });

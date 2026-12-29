@@ -42,6 +42,8 @@ const Line = ({ parts }: { parts: ReactNode[] }) => <div className="text-sm text
 
 const Go = () => <span className="grid size-8 shrink-0 place-items-center text-dim"><CaretRightIcon size={16} /></span>;
 
+export const Down = () => <span className="grid size-8 shrink-0 place-items-center text-muted-foreground"><CaretDownIcon size={16} weight="bold" className="group-data-panel-open:rotate-180" /></span>;
+
 const Rail = ({ wide = false, children }: { wide?: boolean; children: ReactNode }) => <div className={cn("relative ps-3 before:absolute before:inset-y-1 before:start-0 before:w-0.5 before:rounded-full before:bg-border", wide ? "ms-10.25 me-1.5 mb-1" : "ms-9.25 me-1.5")}>{children}</div>;
 
 export function Still({ at, children }: { at: string[]; children: ReactNode }): ReactNode {
@@ -58,7 +60,7 @@ function Fold({ icon, name, parts, end, open, turn, children }: { icon: ReactNod
         <span className="grid w-8 shrink-0 place-items-center text-dim">{icon}</span>
         <span className="min-w-0 flex-1"><span className={cn("block", NAME)}>{name}</span><Line parts={parts} /></span>
         {end === undefined ? null : <span className="text-sm text-muted-foreground tabular-nums">{end.toLocaleString("en-US")}</span>}
-        <span className="grid size-8 shrink-0 place-items-center text-muted-foreground"><CaretDownIcon size={16} weight="bold" className="group-data-panel-open:rotate-180" /></span>
+        <Down />
       </CollapsibleTrigger>
       <CollapsibleContent>{children}</CollapsibleContent>
     </Collapsible>
@@ -286,5 +288,19 @@ export function EndedToday({ mon, page, arrival, submons, open, on }: { mon: str
       </Fold>
       {fold === undefined && arrival !== null && arrival.cuts > 0 ? <Cuts rows={arrival.cut} n={arrival.cuts} since={arrival.midnight} shown={shown} /> : null}
     </Loaded>
+  );
+}
+
+export function EndedOf({ mon, submon, count, since, open }: { mon: EndedCount["mon"]; submon: SubmonRow["id"]; count: EndedCount; since: number; open: Open }): ReactNode {
+  const now = useNow(true);
+  const [fold, turn] = useFold("ended " + submon);
+  return (
+    <Collapsible open={fold === "open"} onOpenChange={turn}>
+      <CollapsibleTrigger className="group flex min-h-11 w-full items-center gap-3 ps-2 pe-0.5 text-start text-sm tabular-nums">
+        <span className="min-w-0 flex-1"><Dots parts={[count.n.toLocaleString("en-US") + " ended today", cut_off(count.cut)]} /></span>
+        <Down />
+      </CollapsibleTrigger>
+      <CollapsibleContent><List key={since} ask={{ by: { mon, submon }, since }} n={count.n} shown={{ mon, open, on: undefined, now }} /></CollapsibleContent>
+    </Collapsible>
   );
 }

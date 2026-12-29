@@ -25,6 +25,7 @@ import { Blocks, PROSE } from "./Markdown.tsx";
 import { SubmonParts } from "./Pieces.tsx";
 import { CallBody, Place, Said, ToolLine, Working } from "./Rows.tsx";
 import { Picture, Video } from "./Viewer.tsx";
+import { SubmonUse } from "./SubmonUse.tsx";
 import { useNow, useSubmons, submon_act, submon_live, submon_stoppable, led_by, STATES, SubmonFace, SubmonLine, SubmonState, SubmonStop } from "./Submons.tsx";
 
 // one submon's page: what it is and does now, how it runs, its log as
@@ -366,6 +367,7 @@ export function SubmonPage({ mon, id }: { mon: string; id: string }): ReactNode 
         {d === null || d.branch === "" ? null : <p><bdi className="block truncate font-mono text-xs leading-5.5">{d.branch}</bdi></p>}
       </div>
       {row === undefined ? null : <Kin mon={mon} row={row} submons={submons} timers={d?.timers ?? []} now={now} />}
+      {row === undefined ? null : <SubmonUse mon={row.mon} w={row} submons={submons} />}
       {d === null || d.archived ? null : <SubmonParts mon={mon} submon={id} puts={d.puts} />}
       <div ref={scroll} className="scroll pb-3" onScroll={scrolled}>
         <div>

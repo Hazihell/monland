@@ -2,7 +2,7 @@ import { ArrowDownIcon, ArrowsClockwiseIcon, CaretDownIcon, CaretRightIcon, Care
 import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { lasted, uses } from "../../lib/figures.ts";
+import { cpu_said, lasted, size, uses } from "../../lib/figures.ts";
 import { plain } from "../../lib/plain.ts";
 import { clock } from "../../lib/time.ts";
 import type { CommandPage, Part, Passed } from "../../protocol/command.ts";
@@ -210,7 +210,7 @@ export function Command({ id, back }: { id: string; back: string | null }): Reac
         <div className="mt-1.5 flex flex-wrap items-center gap-x-2 text-muted-foreground tabular-nums">
           <Face picture={mon?.picture ?? ""} id={row.mon} mood={over ? "idle" : "working"} size={22} />
           <span className="text-foreground">{mon?.name ?? "A mon"}{row.submon_name === undefined ? "" : ", " + row.submon_name}</span>
-          <Dots parts={ran(row) ? ["took " + lasted(row.at - row.since), row.device === "" ? null : "on " + row.device] : ["running " + lasted(now - row.since), ...(row.use === null ? [] : uses(row.use)), row.away === true ? row.device + " is offline" : row.device === "" ? null : "on " + row.device]} />
+          <Dots parts={ran(row) ? ["took " + lasted(row.at - row.since), told.average === undefined ? null : cpu_said(told.average) + " on average", told.most === undefined ? null : size(told.most) + " at most", row.device === "" ? null : "on " + row.device] : ["running " + lasted(now - row.since), ...(row.use === null ? [] : uses(row.use)), told.most === undefined ? null : size(told.most) + " at most so far", row.away === true ? row.device + " is offline" : row.device === "" ? null : "on " + row.device]} />
         </div>
         <Story row={row} passed={told.passed} now={now} />
         <div className="mt-4 flex h-6 shrink-0 items-center gap-3">

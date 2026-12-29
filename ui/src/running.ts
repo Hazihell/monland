@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { create } from "zustand";
 import { DAY, midnight, next_midnight } from "../../lib/time.ts";
+import type { SubmonRow } from "../../protocol/app.ts";
 import type { EndedAsk, EndedPage, EndedRow, Reading, RunningPage, RunningRow } from "../../protocol/command.ts";
 import { api, failure, type Got } from "./api.ts";
 import { useMonland } from "./monland.ts";
@@ -102,7 +103,7 @@ function useDay(): number {
   return day;
 }
 
-export function useRunning(mon: string | null): Held & { again: () => Promise<void> } {
+export function useRunning(mon: string | null, only?: SubmonRow[]): Held & { again: () => Promise<void> } {
   const key = mon ?? "";
   const [held, setHeld] = useState<Held>(() => {
     const page = SHOWN.get(key) ?? null;
@@ -146,6 +147,7 @@ export function useRunning(mon: string | null): Held & { again: () => Promise<vo
   }, [key, mon]);
   const unsure = held.rows.some((row) => !ran(row) && held.page?.running.some((x) => x.id === row.id) === false);
   const day = useDay();
-  usePoll(again, mon !== null && going === 0 && !unsure ? null : EVERY, going + " " + day);
+  const at_work = mon === null || (only === undefined ? going > 0 : only.some((w) => w.status === "running" || held.rows.some((row) => !ran(row) && row.submon === w.id)));
+  usePoll(again, at_work || unsure ? EVERY : null, going + " " + day);
   return { ...held, again };
 }

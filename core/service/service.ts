@@ -4,7 +4,7 @@ import * as path from "node:path";
 import { err_code, err_why } from "../../lib/err.ts";
 import { quoted } from "../../lib/shell.ts";
 import { until } from "../../lib/wait.ts";
-import { birth_of, BOOT, cgroup_dir, cgroup_pids, group_pids, mark_of, running_pids, stat_read, sweep, UNIT_MARK, unit_others, type Group } from "../../lib/proc.ts";
+import { birth_of, BOOT, cgroup_dir, cgroup_pids, cgroup_reading, mark_of, procs_reading, running_pids, sweep, UNIT_MARK, unit_others, type Reading } from "../../lib/proc.ts";
 import { CONFIG_HOME, DATA_DIR, ENV, environment, variables_set, variable } from "../../lib/env.ts";
 
 export type Part = "serve" | "device";
@@ -829,13 +829,6 @@ export function reap(): void {
 // whose ids may be the same
 export const PIDS = BOOT + " " + (fs.existsSync("/proc/self/ns/pid") ? fs.readlinkSync("/proc/self/ns/pid") : "");
 
-// what a unit's processes hold and have spent: memory their own, in
-// bytes (anonymous and shared, not the page cache, which the computer can
-// drop); CPU time in µs, by counter: a systemd unit's cgroup counts all
-// its processes ever had in one, a detached unit's each process that runs
-// (by its pid and start) its own, as one that ends takes its time with it
-export type Reading = { memory: number; cpu: Map<string, number> };
-
 // a systemd unit's cgroup folder, by unit name, once systemd told it; and
 // when systemd last found no such unit (one not started yet), asked again
 // only AGAIN later
@@ -874,10 +867,6 @@ export function readings(units: Unit[]): Map<string, Reading> {
   return out;
 }
 
-export function group_reading(id: string, group: Group): Reading | null {
-  return group.cgroup === undefined ? procs_reading(group_pids(id, group)) : cgroup_reading(group.cgroup);
-}
-
 export function in_cgroup(u: Unit): boolean {
   return kind(u) === SYSTEMD_UNIT;
 }
@@ -890,13 +879,6 @@ export function unit_pids(u: Unit): number[] {
 
 export function pids_of(u: Unit): number[] {
   return in_cgroup(u) ? unit_pids(u) : unit_others(u.name)();
-}
-
-// the CPU time spent between two readings' counters: what each grew, one
-// new since counted whole (its process started since), one gone not at
-// all (its process ended)
-export function spent(then: Map<string, number>, now: Map<string, number>): number {
-  return [...now].reduce((n, [k, us]) => n + Math.max(0, us - (then.get(k) ?? 0)), 0);
 }
 
 function cgroup(name: string): string | null {
@@ -912,51 +894,6 @@ function cgroup(name: string): string | null {
   }
   CGROUPS.set(name, dir);
   return dir;
-}
-
-// a cgroup's: its CPU time from cpu.stat and its memory from memory.stat
-// (v2); what cgroup v1 or a controller not on for it leaves out, its
-// processes' (those in it and under it)
-function cgroup_reading(dir: string): Reading | null {
-  const cpu = read(path.join(dir, "cpu.stat"));
-  const memory = read(path.join(dir, "memory.stat"));
-  const usec = cpu === null ? null : stat_field(cpu, "usage_usec");
-  const procs = usec === null || memory === null ? procs_reading(cgroup_pids(dir)) : null;
-  if (usec === null && procs?.cpu.size === 0) {
-    return null;
-  }
-  return {
-    memory : memory === null ? procs?.memory ?? 0 : (stat_field(memory, "anon") ?? 0) + (stat_field(memory, "shmem") ?? 0),
-    cpu    : usec === null ? procs?.cpu ?? new Map<string, number>() : new Map([["", usec]]),
-  };
-}
-
-// a "key value" line's value in a cgroup's stat file; null: none
-function stat_field(text: string, key: string): number | null {
-  const v = new RegExp("^" + key + " (\\d+)$", "m").exec(text)?.[1];
-  return v === undefined ? null : Number(v);
-}
-
-// processes' memory (status' RssAnon and RssShmem, so memory two of them
-// share counts in each) and CPU time (stat's utime and stime), each keyed
-// by its pid and start time
-function procs_reading(list: number[]): Reading {
-  const out: Reading = { memory: 0, cpu: new Map() };
-  for (const pid of list) {
-    const stat = read("/proc/" + pid + "/stat");
-    const status = read("/proc/" + pid + "/status");
-    if (stat === null || status === null) {
-      continue;
-    }
-    const { start, cpu } = stat_read(stat);
-    out.cpu.set(pid + "@" + start, cpu);
-    out.memory += status_memory(status);
-  }
-  return out;
-}
-
-export function status_memory(status: string): number {
-  return ["RssAnon", "RssShmem"].reduce((n, k) => n + Number(new RegExp("^" + k + ":\\s+(\\d+) kB", "m").exec(status)?.[1] ?? 0) * 1024, 0);
 }
 
 export function run(cmd: string[], env: Record<string, string> = {}): { code: number; out: string; err: string } {

@@ -6,8 +6,9 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { err_why } from "../../lib/err.ts";
 import { by_line, get, list, parse, rec, text_of } from "../../lib/json.ts";
-import { end_all, UNIT_MARK, unit_others } from "../../lib/proc.ts";
+import { end_all, own_reading, UNIT_MARK, unit_others } from "../../lib/proc.ts";
 import type { By, End, FromKeeper, Start } from "../../protocol/command.ts";
+import { metered } from "./meter.ts";
 
 type Keeping = { conn: net.Socket | null; proc: Bun.Subprocess | null; end: End | null; stopped: By | null };
 
@@ -31,12 +32,14 @@ export async function keep(dir: string): Promise<never> {
   const acked = Promise.withResolvers<null>();
   const halted = Promise.withResolvers<null>();
   const tell = (msg: FromKeeper) => k.conn?.write(JSON.stringify(msg) + "\n");
+  const meter = metered(own_reading(start.unit), (memory) => tell({ $: "most", memory }));
   const heard = (sock: net.Socket, msg: unknown) => {
     const kind = get(msg, "$");
     if (kind === "hello") {
       k.conn?.destroy();
       k.conn = sock;
       tell({ $: "welcome", pid: k.proc?.pid ?? null });
+      meter.tell();
       if (k.end !== null) {
         tell({ $: "end", end: k.end });
       }
@@ -59,6 +62,7 @@ export async function keep(dir: string): Promise<never> {
   await new Promise<void>((ok) => server.listen(start.sock, ok));
 
   const since = Date.now();
+  meter.start();
   let how: End["how"];
   try {
     const proc = Bun.spawn(start.argv, { cwd: start.cwd, env: { ...start.env, [UNIT_MARK]: start.unit }, stdin: "ignore", stdout: "pipe", stderr: WIN ? "pipe" : "ignore", detached: !WIN, windowsHide: true });
@@ -74,8 +78,10 @@ export async function keep(dir: string): Promise<never> {
     await halted.promise;
     how = { $: "stopped", by: k.stopped };
   }
-  const cpu = k.proc?.resourceUsage()?.cpuTime.total;
-  k.end = { since, at: Date.now(), how, unsaved: !out.whole(), pid: k.proc?.pid, cpu: cpu === undefined ? undefined : Number(cpu) };
+  const took = k.proc?.resourceUsage()?.cpuTime.total;
+  const cpu = took === undefined ? undefined : Number(took);
+  const at = Date.now();
+  k.end = { since, at, how, unsaved: !out.whole(), pid: k.proc?.pid, cpu, used: meter.end(at - since, cpu) };
   await save(path.join(dir, "end.json"), k.end);
   tell({ $: "end", end: k.end });
   if (k.conn !== null) {

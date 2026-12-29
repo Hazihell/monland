@@ -4,9 +4,10 @@ import * as fs from "node:fs";
 import * as net from "node:net";
 import * as path from "node:path";
 import { by_line, get, parse, str, text_of } from "../../lib/json.ts";
-import { cgroup_make, cgroup_remove, COMMAND_MARK, end_all, group_pids, marked, process_name, process_runs, type Group } from "../../lib/proc.ts";
+import { cgroup_make, cgroup_remove, COMMAND_MARK, end_all, group_pids, group_reading, marked, process_name, process_runs, type Group } from "../../lib/proc.ts";
 import type { By, End, FromKeeper } from "../../protocol/command.ts";
 import { copied, exit_of, logged, STOP } from "./keeper.ts";
+import { metered, SHOWN } from "./meter.ts";
 
 type Whose = { top: string; mon: string; submon: string };
 
@@ -15,8 +16,6 @@ type Call = { id: string; command: string; name?: string };
 type Run = { cwd: string; since: number; group: () => Group | null; file?: string; waited?: () => boolean };
 
 type Watched = { add: (chunk: string) => void; stop: (by: By) => void; stopping: (by: By) => void; ended: (how: End["how"], all?: string) => Promise<End> };
-
-export const SHOWN = 2000;
 
 const WHOSE = "commands.json";
 const CALLS = "calls";
@@ -51,6 +50,10 @@ function watched({ top, ...whose }: Whose, call: Call, its: Run): Watched {
     return group === null ? [] : group_pids(call.id, group);
   };
 
+  const tell = (msg: FromKeeper) => conn?.write(JSON.stringify(msg) + "\n");
+  const meter = metered(() => (group === null ? null : group_reading(call.id, group)), (memory) => tell({ $: "most", memory }));
+  meter.start();
+
   const make = async (end: End | null, all = ""): Promise<void> => {
     pids();
     if (group === null) {
@@ -84,7 +87,8 @@ function watched({ top, ...whose }: Whose, call: Call, its: Run): Watched {
       if (get(msg, "$") === "hello") {
         conn?.destroy();
         conn = sock;
-        sock.write(JSON.stringify({ $: "welcome", pid: group === null ? null : parseInt(group.root, 10) } satisfies FromKeeper) + "\n");
+        tell({ $: "welcome", pid: group === null ? null : parseInt(group.root, 10) });
+        meter.tell();
       } else if (sock === conn && get(msg, "$") === "stop") {
         stop(get(msg, "by") === "mon" ? "mon" : "owner");
       }
@@ -134,8 +138,9 @@ function watched({ top, ...whose }: Whose, call: Call, its: Run): Watched {
     ended    : async (how, all = "") => {
       const at = Date.now();
       clearTimeout(timer);
+      const used = meter.end(at - its.since);
       await halted;
-      const end: End = { since: its.since, at, how: by === null ? how : { $: "stopped", by }, ...(by === "owner" && its.waited?.() === true ? { said: true } : {}) };
+      const end: End = { since: its.since, at, used, how: by === null ? how : { $: "stopped", by }, ...(by === "owner" && its.waited?.() === true ? { said: true } : {}) };
       try {
         await making;
         if (making !== null && door !== null) {

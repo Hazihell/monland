@@ -2,25 +2,26 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import type { z } from "zod";
-import { active, command, group_reading, kill, pids_of, readings, spent, transient, type Reading } from "../service/service.ts";
+import { active, command, kill, pids_of, readings, transient } from "../service/service.ts";
 import { links } from "../links/links.ts";
 import { read_json, write_whole } from "../write/write.ts";
 import { clip } from "../../lib/clip.ts";
 import { err_code, err_why } from "../../lib/err.ts";
 import { DATA_DIR } from "../../lib/env.ts";
 import { plain } from "../../lib/plain.ts";
-import { cgroup_remove, end_all, group_pids, process_runs, words_of } from "../../lib/proc.ts";
+import { cgroup_remove, end_all, group_pids, group_reading, process_runs, type Reading, spent, words_of } from "../../lib/proc.ts";
 import { until } from "../../lib/wait.ts";
 import { folder_of } from "./within.ts";
-import { type At, type By, type Command, END, type End, from_keeper, type FromKeeper, type Part, RECORD, type Start, type ToKeeper } from "../../protocol/command.ts";
+import { type At, type By, type Command, END, type End, from_keeper, type FromKeeper, type Part, type Ran, RECORD, type Start, type ToKeeper } from "../../protocol/command.ts";
 export { Lookout, refusing } from "./lookout.ts";
-export { SHOWN, stopped_by, within, type Within } from "./within.ts";
+export { SHOWN } from "./meter.ts";
+export { stopped_by, within, type Within } from "./within.ts";
 
 type Asked = Omit<Command, "state" | "since" | "unit">;
 
-type Kept = { record: z.infer<typeof RECORD>; dir: string; end: End | null; pid: number | null; fresh: boolean; silent_since: number | null; stopped_by: By | null; waiters: Set<() => void> };
+type Kept = { record: z.infer<typeof RECORD>; dir: string; end: End | null; pid: number | null; fresh: boolean; silent_since: number | null; stopped_by: By | null; most: number | undefined; waiters: Set<() => void> };
 
-export type Use = { id: string; cpu: number; memory: number; last: string };
+export type Use = { id: string; cpu: number; memory: number; most?: number; last: string };
 
 type Hooks = { changed: () => void; ended: (c: Command, end: End) => void };
 
@@ -195,6 +196,14 @@ export namespace Commands {
     return [...ALL.values()].map(shown);
   }
 
+  export function ran({ state, ...c }: Command): Ran | null {
+    if (state.$ === "running") {
+      return null;
+    }
+    const { since, at, how, used } = state;
+    return { ...c, since, at, how, used: used === undefined ? undefined : { cpu: Math.min(1, used.cores / os.availableParallelism()), memory: used.memory } };
+  }
+
   export function pid(id: string): number | null {
     return ALL.get(id)?.pid ?? null;
   }
@@ -217,7 +226,7 @@ export namespace Commands {
     const whole = Math.max(1, now.at - then.at) * 1000 * os.availableParallelism();
     return [...now.by].map(([id, { cpu, memory }]) => {
       const before = then.by.get(id);
-      return { id, cpu: before === undefined ? 0 : Math.min(1, spent(before.cpu, cpu) / whole), memory, last: last_line(id) };
+      return { id, cpu: before === undefined ? 0 : Math.min(1, spent(before.cpu, cpu) / whole), memory, most: ALL.get(id)?.most, last: last_line(id) };
     });
   }
 
@@ -360,7 +369,7 @@ export namespace Commands {
   }
 
   function keep(dir: string, record: Kept["record"], end: End | null, fresh: boolean): Kept {
-    const c: Kept = { record, dir, end, pid: null, fresh, silent_since: null, stopped_by: null, waiters: new Set() };
+    const c: Kept = { record, dir, end, pid: null, fresh, silent_since: null, stopped_by: null, most: undefined, waiters: new Set() };
     ALL.set(record.id, c);
     return c;
   }
@@ -368,7 +377,13 @@ export namespace Commands {
   function found(dir: string): Kept | null {
     const record = read(path.join(dir, "command.json"), RECORD);
     const left = record?.group !== undefined && group_pids(record.id, record.group).length > 0;
-    return record === null ? null : keep(dir, record, left ? null : read(path.join(dir, "end.json"), END), false);
+    if (record === null) {
+      return null;
+    }
+    const end = read(path.join(dir, "end.json"), END);
+    const c = keep(dir, record, left ? null : end, false);
+    c.most = end?.used?.memory;
+    return c;
   }
 
   function shown(c: Kept): Command {
@@ -387,6 +402,8 @@ export namespace Commands {
         LINKS.send(id, { $: "stop", by: c.stopped_by });
       }
       changed(c);
+    } else if (msg.$ === "most") {
+      c.most = msg.memory;
     } else {
       LINKS.send(id, { $: "ack" });
       ended(c, msg.end);

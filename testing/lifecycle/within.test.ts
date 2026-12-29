@@ -1,5 +1,6 @@
 import { afterAll, expect, test } from "bun:test";
 import * as fs from "node:fs";
+import * as os from "node:os";
 import * as path from "node:path";
 import { END, RECORD, type CommandPage, type EndedPage, type RunningPage } from "../../protocol/command.ts";
 import { down, fake, gate, last_before_submon_commands, Monland, procs, repo, ROOT, tag, until, waiting, type Submon } from "../rig.ts";
@@ -296,5 +297,51 @@ for (const [from, to] of [["before", "this"], ["this", "before"]] as const) {
       await k.login();
       expect(await gone(k, t)).toMatchObject({ submon: s.id, how: { $: "exit", code: 0 } });
     }
+  }, 90e3);
+}
+
+for (const [whose, restarted] of [["a submon's own", "server"], ["a mon's on a device", "device"]] as const) {
+  test.concurrent("the page of " + whose + " command tells the most memory it has had, also after what took it ended and the " + restarted + " was started again, and once it ended how much CPU it used on average", async () => {
+    const k = await Monland.up();
+    const box = await k.device("box");
+    const [t, eats] = [tag(), tag()];
+    // two seconds of CPU, then 200 MB held in one line without an end
+    const command = "(ulimit -t 2; while :; do :; done); { head -c 200000000 /dev/zero; until [ -f " + eats + " ]; do sleep 0.05; done; } | tail -n 1 | wc -c; " + gate(t);
+    let dir = path.join(box.scratch, k.mon);
+    if (restarted === "server") {
+      dir = (await working(k, t, command)).worktree;
+    } else {
+      await fake.next(t + ": go", { what: "tool", calls: [["shell", { device: "box", command, name: "Eat " + t, timeout: 1 }]] });
+      await k.tell(t + ": go");
+    }
+    const { id } = await row(k, t);
+    const before = await until("the most it has had", async () => {
+      const page = await open(k, id);
+      return (page.most ?? 0) >= 200e6 ? page : undefined;
+    }, 30e3);
+    expect(before.average).toBeUndefined();
+    fs.writeFileSync(path.join(dir, eats), "");
+    await until("the memory given back", async () => ((await row(k, t)).use?.memory ?? Infinity) < 150e6, 15e3);
+    if (restarted === "server") {
+      await k.kill();
+      await k.start();
+      await k.login();
+    } else {
+      box.proc?.kill();
+      await box.proc?.exited;
+      box.start();
+    }
+    const after = await until("the most still told", async () => (await open(k, id)).most, 20e3);
+    expect(after).toBeGreaterThanOrEqual(200e6);
+    expect(after).toBeLessThan(500e6);
+
+    fs.writeFileSync(path.join(dir, t), "");
+    const { at, since } = await gone(k, t);
+    const { most, average = 0 } = await open(k, id);
+    expect(most).toBeGreaterThanOrEqual(after);
+    const seconds = average * os.availableParallelism() * (at - since) / 1000;
+    expect(seconds).toBeGreaterThan(1.9);
+    expect(seconds).toBeLessThan(8);
+    await k.kill();
   }, 90e3);
 }

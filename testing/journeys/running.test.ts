@@ -5,9 +5,9 @@ import { chromium, type Browser, type BrowserContextOptions, type Page } from "p
 import { parse } from "../../lib/json.ts";
 import { ENDED_ASK, type EndedAsk } from "../../protocol/command.ts";
 import type { EndedPage, EndedRow, OutsideRow, Reading, RunningPage, RunningRow } from "../../protocol/command.ts";
-import { mon_id } from "../ids.ts";
+import { mon_id, submon_id } from "../ids.ts";
 import { dead_once_there, look } from "../press.ts";
-import { chat, fake, gate, Monland, tag, until, waiting } from "../rig.ts";
+import { chat, fake, gate, Monland, repo, tag, until, waiting } from "../rig.ts";
 
 let browser: Browser;
 
@@ -239,7 +239,7 @@ test.concurrent("a command of a deleted mon is listed too; red is only what was 
   for (const colorScheme of ["light", "dark"] as const) {
     let its = NOT_YET;
     const page = await open(k, { ...PHONE, colorScheme }, "/pc", async (p) => (its = await listed(p, {
-      shares: { cpu: 0.76, mons: [{ mon: mon_id(ki), cpu: 0.506, memory: GB }, { mon: mon_id(ola), cpu: 0.108, memory: GB }], monland: 0.042, others: 0.104 },
+      shares: { cpu: 0.76, memory: 5 * GB, mons: [{ mon: mon_id(ki), cpu: 0.506, memory: GB, submons: [] }, { mon: mon_id(ola), cpu: 0.108, memory: GB, submons: [] }], monland: { cpu: 0.042, memory: GB }, others: { cpu: 0.104, memory: 2 * GB } },
       pc: PC,
       running: [server, { ...late, id: "c6", mon: mon_id("a0000000"), name: "Left behind" }],
       counts: [{ mon: mon_id(ki), n: 4, cut: 1, last: Date.now() }],
@@ -530,5 +530,81 @@ test.concurrent("the computer is measured only while someone looks: again and ag
   expect(await asked(4500)).toBe(0);
   await look(page, "visible");
   await until("asked at once", () => looks.asked >= 3);
+  await k.kill();
+});
+
+for (const [size, as] of [["phone", PHONE], ["wide screen", DESK]] as const) {
+  test.concurrent("on a " + size + " a submon's page has one closed line with what it runs and uses; opened, its commands and the rest of its own add up to that, each command with its Stop, and what ended today opens too", async () => {
+    const k = await Monland.up();
+    const t = tag();
+    await fake.next(t + ": work", { what: "tool", calls: [["Bash", { command: gate(t), description: "Wait at the gate" }]] });
+    const s = await k.work("submon", "worker", t + ": work", repo());
+    await until("its command", () => waiting(t));
+    const mon = mon_id(k.mon);
+    const { check, tests } = rows(k.mon, k.mon);
+    const own = { submon: submon_id(s.id), submon_name: "worker" };
+    const far = { ...check, id: "far", name: "Photo export", ...own, device: "laptop", use: null, away: true };
+    const its_tests = { ...tests, ...own, use: { cpu: 0.146, memory: 1.52 * GB } };
+    let its = NOT_YET;
+    const asks: EndedAsk[] = [];
+    const page = await open(k, as, "/m/" + k.mon + "/s/" + s.id, async (p) => (its = await listed(p, {
+      shares: { cpu: 0.4, memory: 8 * GB, mons: [{ mon, cpu: 0.3, memory: 4 * GB, submons: [{ submon: own.submon, cpu: 0.172, memory: 2.14 * GB }] }], monland: { cpu: 0.05, memory: GB }, others: { cpu: 0.05, memory: 3 * GB } },
+      running: [far, its_tests, { ...check, use: { cpu: 0.05, memory: GB } }],
+      counts: [{ mon, submon: own.submon, submon_name: "worker", n: 152, cut: 0, last: Date.now() }, { mon, n: 9, cut: 0, last: Date.now() }],
+    }, (ask) => {
+      asks.push(ask);
+      return { rows: [ended({ ...its_tests, id: "old", name: "Types and lint" }, { $: "exit", code: 0 })] };
+    })));
+    const line = page.getByRole("region", { name: "What it runs" });
+    const top = line.getByRole("button", { name: "2 commands · 17% CPU · 2.1 GB" });
+    await top.waitFor();
+    expect(await top.getAttribute("aria-expanded")).toBe("false");
+    expect(await line.getByRole("link").count()).toBe(0);
+
+    await top.click();
+    expect(words(await line.getByRole("link", { name: "Browser tests" }).innerText())).toMatch(/^Browser tests 2 min ·15% CPU ·1\.5 GB line of c2$/);
+    expect(words(await line.getByRole("link", { name: "Photo export" }).innerText())).toMatch(/^Photo export 9 min ·laptop is offline/);
+    expect(words(await line.getByText("worker itself").locator("xpath=ancestor::p").innerText())).toBe("worker itself ·2% CPU ·0.6 GB");
+    expect(await line.getByRole("button", { name: /^Stop / }).count()).toBe(2);
+    expect(await line.getByRole("link", { name: "Full check" }).count()).toBe(0);
+    await line.getByRole("button", { name: "152 ended today" }).click();
+    await line.getByRole("link", { name: "Types and lint" }).waitFor();
+    expect(asks).toMatchObject([{ by: { mon, submon: s.id } }]);
+    expect(await sideways(page)).toBe(0);
+    for (const button of await line.getByRole("button").all()) {
+      expect((await button.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+    }
+
+    const asked = its.asked;
+    await until("asked again while it works", () => its.asked > asked);
+    its.page = { ...its.page, running: [] };
+    s.open(t);
+    await s.status("done");
+    await until("no command counted", async () => !(await line.innerText()).includes("commands"));
+    await Bun.sleep(2500);
+    const last = its.asked;
+    await Bun.sleep(2500);
+    expect(its.asked).toBe(last);
+    await k.kill();
+  }, 60000);
+}
+
+test.concurrent("a command's page says the most memory it has had so far, once it ended its average CPU too, and neither when they aren't known", async () => {
+  const k = await Monland.up();
+  const [ki, ola] = await two(k);
+  const { check, server } = rows(ki, ola);
+  const page = await open(k, PHONE, "/pc/c1", async (p) => {
+    await listed(p, { running: [check] });
+    await p.route("**/api/running/*", (route) => {
+      const told = { command: "make", cwd: "", passed: [], programs: [], part: null };
+      return route.fulfill({ json: route.request().url().includes("/c1") ? { row: check, ...told, most: 4.8 * GB } : route.request().url().includes("/over") ? { row: { ...ended(check, { $: "exit", code: 0 }), id: "over" }, ...told, most: 4.8 * GB, average: 0.12 } : { row: server, ...told } });
+    });
+  });
+  const line = async (id: string) => {
+    await page.goto(k.url + "/pc/" + id);
+    await page.getByRole("heading", { level: 1 }).waitFor();
+    return words(await page.getByText(/^(running|took)/).first().locator("xpath=..").innerText());
+  };
+  expect([await line("c1"), await line("over"), await line("c3")]).toEqual(["running 9 min ·20% CPU ·1.0 GB ·4.8 GB at most so far", "took 9 min ·12% CPU on average ·4.8 GB at most", "running 3 h ·20% CPU ·1.0 GB"]);
   await k.kill();
 });

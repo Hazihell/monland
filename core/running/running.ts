@@ -16,11 +16,11 @@ import { VERSION } from "../../lib/version.ts";
 import { parse } from "../../lib/json.ts";
 import type { Use } from "../../protocol/addon.ts";
 import type { Answer, Api } from "../../protocol/app.ts";
-import { type At, ENDED_ASK, type EndedRow, type Going, type Opened, type OutsideAsk, type OutsideRow, type OutsideSaid, type Passed, type Ran, type RunningRow } from "../../protocol/command.ts";
+import { type At, type CommandPage, ENDED_ASK, type EndedRow, type Going, type Opened, type OutsideAsk, type OutsideRow, type OutsideSaid, type Passed, type Ran, type RunningRow } from "../../protocol/command.ts";
 
 type Hooks = { tools: Tools; meter: Meter; submon: (id: SubmonId) => string | undefined; tell: (id: SubmonId, message: { key: string; text: string }) => void; recounted: () => void };
 
-type Listed = { row: RunningRow; command: string; cwd: string };
+type Listed = { row: RunningRow; command: string; cwd: string; most?: number };
 
 const NAME = 100;
 
@@ -103,7 +103,7 @@ export namespace Running {
         const q = new URL(req.url).searchParams;
         const mon = q.get("mon");
         const mine = (row: { mon: string }) => mon === null || row.mon === mon;
-        const [pc, shares, running, outside] = await Promise.all([figures(), mon === null ? on?.meter.shares() ?? null : null, going(), mon === null ? outsides() : []]);
+        const [pc, shares, running, outside] = await Promise.all([figures(), on?.meter.shares() ?? null, going(), mon === null ? outsides() : []]);
         const { cut, cuts } = Ended.cut(mon);
         const counts = Ended.counts(Number(q.get("since") ?? 0), mon).map((count) => ({ ...count, ...called(count.submon) }));
         return Response.json({ pc: shares === null ? pc : { ...pc, cpu: shares.cpu }, shares, running: running.map((x) => x.row).filter(mine), outside, counts, cut: cut.map(shown), cuts } satisfies Api["/api/running"]);
@@ -156,8 +156,9 @@ export namespace Running {
 
   function ends_kept(): void {
     for (const { state, ...c } of Commands.list()) {
-      if (state.$ === "ended") {
-        ended({ ...c, since: state.since, at: state.at, how: state.how }, "");
+      const ran = Commands.ran({ ...c, state });
+      if (ran !== null && state.$ === "ended") {
+        ended(ran, "");
         if (c.submon !== undefined && state.how.$ === "stopped" && state.how.by === "owner" && state.said !== true) {
           on?.tell(c.submon, { key: "stopped " + c.id, text: delivery_text("job", Bun.hash(c.id).toString(36), "your command was " + stopped_by("owner") + ": " + c.command) });
         }
@@ -221,8 +222,8 @@ export namespace Running {
     return pids === PIDS ? "" : device;
   }
 
-  function row_of({ id, mon, submon, name, command, cwd, since, cpu, memory, last }: Going, device: string): Listed {
-    return { row: { id, mon, submon, name: named(name, command), since, use: { cpu, memory }, last, ...called(submon), device }, command, cwd };
+  function row_of({ id, mon, submon, name, command, cwd, since, cpu, memory, most, last }: Going, device: string): Listed {
+    return { row: { id, mon, submon, name: named(name, command), since, use: memory === 0 ? null : { cpu, memory }, last, ...called(submon), device }, command, cwd, most };
   }
 
   function shown({ device, ran: { id, mon, submon, name, command, since, at, how } }: { device: string; ran: Ran }): EndedRow {
@@ -240,15 +241,15 @@ export namespace Running {
   }
 
   async function opened_page(id: string, at: At): Promise<Api["/api/running/:id"] | null> {
-    const listed = (await going()).find((x) => x.row.id === id) ?? ended_row(id);
+    const listed = (await going()).find((x) => x.row.id === id) ?? over(id);
     if (listed === null || on === null) {
       return null;
     }
-    const { row, command, cwd } = listed;
+    const { row, ...its } = listed;
     const device = Tools.names(on.tools).find((name) => name === row.device) ?? null;
     const own = Commands.part(id, at);
     const got: Opened | null = own !== null ? { part: own, programs: Commands.programs(id) } : await opened_on(on.tools, device === null ? Tools.names(on.tools) : [device], id, at);
-    return { row, command, cwd, passed: passed(row.since, "at" in row ? row.at : Date.now()), part: got?.part ?? null, programs: got?.programs ?? [] };
+    return { row, ...its, passed: passed(row.since, "at" in row ? row.at : Date.now()), part: got?.part ?? null, programs: got?.programs ?? [] };
   }
 
   async function opened_on(tools: Tools, devices: DeviceName[], id: string, at: At): Promise<Opened | null> {
@@ -256,9 +257,13 @@ export namespace Running {
     return all.find((got) => got?.opened?.part != null)?.opened ?? null;
   }
 
-  function ended_row(id: string): { row: EndedRow; command: string; cwd: string } | null {
+  function over(id: string): Pick<CommandPage, "command" | "cwd" | "most" | "average"> & { row: EndedRow } | null {
     const got = Ended.row(id);
-    return got === null ? null : { row: shown(got), command: got.ran.command, cwd: got.ran.cwd };
+    if (got === null) {
+      return null;
+    }
+    const { command, cwd, used } = got.ran;
+    return { row: shown(got), command, cwd, most: used?.memory, average: used?.cpu };
   }
 
   function passed(from: number, to: number): Passed[] {
