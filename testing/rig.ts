@@ -351,13 +351,12 @@ export class Monland {
     return d;
   }
 
-  // what became of the turn on a message with t, for a failure's text
-  private async told_of(t: string): Promise<string> {
+  private async turn_report(said_with: string): Promise<string> {
     const asked = async (what: Promise<unknown>) => JSON.stringify(await Promise.race([what.catch(String), Bun.sleep(3000).then(() => "no answer in 3 s")]));
     const [said, turn, calls] = await Promise.all([
-      asked(chat(this).then((all) => all.slice(all.findIndex((m) => m.text.includes(t))))),
+      asked(chat(this).then((all) => all.slice(all.findIndex((m) => m.text.includes(said_with))))),
       asked(this.state().then(({ busy, wait, queue }) => ({ busy, wait, queue }))),
-      asked(fake.seen(t).then((all) => all.map(({ at, answer }) => ({ at, answer })))),
+      asked(fake.seen(said_with).then((all) => all.map(({ at, answer }) => ({ at, answer })))),
     ]);
     return ["chat: " + said, "turn: " + turn, "model calls: " + calls, "serve.log: " + fs.readFileSync(path.join(this.home, "serve.log"), "utf8").slice(-2000)].join("\n");
   }
@@ -370,7 +369,7 @@ export class Monland {
     await this.tell(t + ": start");
     return await Promise.all(tasks.map(async (task) => {
       const row = await until("submon " + String(task.name), async () => (await this.listed()).find((x) => x.name === task.name)).catch(async (err: unknown) => {
-        throw new Error((err as Error).message + "\n" + await this.told_of(t), { cause: err });
+        throw new Error((err as Error).message + "\n" + await this.turn_report(t), { cause: err });
       });
       const s = new Submon(this, row.id, row.name);
       s.worktree = (await s.page()).worktree;
