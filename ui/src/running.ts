@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { create } from "zustand";
 import { DAY, midnight, next_midnight } from "../../lib/time.ts";
+import { submon_live, type Row } from "../../lib/tree.ts";
 import type { SubmonRow } from "../../protocol/app.ts";
-import type { EndedAsk, EndedPage, EndedRow, Reading, RunningPage, RunningRow } from "../../protocol/command.ts";
+import type { EndedAsk, EndedPage, EndedRow, Reading, RunningPage } from "../../protocol/command.ts";
 import { api, failure, type Got } from "./api.ts";
 import { useMonland } from "./monland.ts";
 
@@ -55,8 +56,6 @@ export function useComputer(): Reading | null {
   return useReading((s) => s.now);
 }
 
-export type Row = (RunningRow | EndedRow) & { last?: string };
-
 export function ran<T extends Row>(row: T): row is Extract<T, EndedRow> {
   return "at" in row;
 }
@@ -80,6 +79,8 @@ export type Page = RunningPage & { midnight: number };
 
 type Held = { page: Page | null; arrival: Page | null; rows: Row[]; why: string | null };
 
+const IDLE = "false 0 0";
+
 const SHOWN = new Map<string, Page>();
 
 // how often an end that isn't there yet is asked for: it can come later than the list without its command
@@ -91,7 +92,7 @@ function kept(was: Row[], page: RunningPage, ends: Row[], lost: Set<string>): Ro
     const its = now.get(row.id);
     return its !== undefined ? [{ last: row.last, ...its }] : ran(row) || !lost.has(row.id) ? [row] : [];
   });
-  return [...stay, ...page.running.filter((row) => !was.some((x) => x.id === row.id))].sort((a, b) => a.since - b.since);
+  return [...stay, ...page.running.filter((row) => !was.some((x) => x.id === row.id))];
 }
 
 function useDay(): number {
@@ -103,14 +104,16 @@ function useDay(): number {
   return day;
 }
 
-export function useRunning(mon: string | null, only?: SubmonRow[]): Held & { again: () => Promise<void> } {
+export type Runs = Held & { again: () => Promise<void>; let_go: (over: (row: Row) => boolean) => void };
+
+export function useRunning(mon: string | null, only?: SubmonRow[]): Runs {
   const key = mon ?? "";
   const [held, setHeld] = useState<Held>(() => {
     const page = SHOWN.get(key) ?? null;
     return { page, arrival: null, rows: page?.running ?? [], why: null };
   });
-  const going = useMonland((s) => s.team.reduce((n, m) => n + (mon === null || m.id === mon ? m.going ?? 0 : 0), 0));
   const latest = useRef<{ visit: number; asks: number; told: number; arrival: Page | null; rows: Row[]; asked: Map<string, number> }>({ visit: 0, asks: 0, told: 0, arrival: null, rows: [], asked: new Map() });
+  const works = useMonland((s) => s.team.filter((m) => mon === null || m.id === mon).map((m) => [m.busy, m.going ?? 0, m.submons?.filter(submon_live).length ?? 0].join(" ")).join());
   useEffect(() => {
     const left = () => {
       if (document.visibilityState !== "visible") {
@@ -145,10 +148,15 @@ export function useRunning(mon: string | null, only?: SubmonRow[]): Held & { aga
     SHOWN.set(key, page);
     setHeld({ page, arrival: its.arrival, rows: its.rows, why: null });
   }, [key, mon]);
+  const let_go = useCallback((over: (row: Row) => boolean) => {
+    const rows = latest.current.rows.filter((row) => !ran(row) || !over(row));
+    latest.current.rows = rows;
+    setHeld((was) => ({ ...was, rows }));
+  }, []);
   const unsure = held.rows.some((row) => !ran(row) && held.page?.running.some((x) => x.id === row.id) === false);
   const day = useDay();
   const measured = held.page?.shares?.mons.flatMap((m) => m.submons.map((s) => s.submon)) ?? [];
-  const at_work = mon === null || (only === undefined ? going > 0 : only.some((w) => w.status === "running" || measured.includes(w.id) || held.rows.some((row) => !ran(row) && row.submon === w.id)));
-  usePoll(again, at_work || unsure ? EVERY : null, going + " " + day);
-  return { ...held, again };
+  const at_work = mon === null || (only === undefined ? works !== IDLE : only.some((w) => w.status === "running" || measured.includes(w.id) || held.rows.some((row) => !ran(row) && row.submon === w.id)));
+  usePoll(again, at_work || unsure ? EVERY : null, works + " " + day);
+  return { ...held, again, let_go };
 }

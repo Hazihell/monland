@@ -1,18 +1,17 @@
-import { CaretRightIcon, StopIcon } from "@phosphor-icons/react";
-import { Link } from "@tanstack/react-router";
-import { cn } from "cn";
+import { StopIcon } from "@phosphor-icons/react";
 import { useEffect, useState, type ReactNode } from "react";
 import { n_of } from "../../lib/figures.ts";
 import { text_of } from "../../lib/json.ts";
 import * as Md from "../../lib/md.ts";
 import * as View from "./view.ts";
 import { post } from "../../lib/post.ts";
-import { clock, DAY } from "../../lib/time.ts";
+import { clock, past_said } from "../../lib/time.ts";
+import { led_by, submon_live, submon_troubled } from "../../lib/tree.ts";
 import type { Meter, SubmonRow } from "../../protocol/app.ts";
 import type { RunningRow } from "../../protocol/command.ts";
 import { Ask } from "./Ask.tsx";
 import { Face } from "./Avatar.tsx";
-import { Button, Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle, Progress } from "./kit/kit.ts";
+import { Button, Progress } from "./kit/kit.ts";
 import { note, useMonland, submon_mood } from "./monland.ts";
 import { Dots } from "./Dots.tsx";
 
@@ -22,18 +21,7 @@ export function useSubmons(mon: string): SubmonRow[] {
   return useMonland((s) => s.team.find((m) => m.id === mon)?.submons ?? NO_SUBMONS);
 }
 
-export function submon_live(w: SubmonRow): boolean {
-  return w.status === "running";
-}
-
-// the submons a lead started, newest first
-export function led_by(submons: SubmonRow[], w: SubmonRow): SubmonRow[] {
-  return submons.filter((x) => x.lead === w.id);
-}
-
-export function submon_troubled(w: SubmonRow, now: number): boolean {
-  return w.status === "failed" && now - (w.ended ?? now) < DAY;
-}
+export const RED = "font-semibold text-destructive";
 
 export function submon_stoppable(submons: SubmonRow[], w: SubmonRow, rows: RunningRow[] | null): boolean {
   return submon_live(w) || w.next !== null || led_by(submons, w).some(submon_live) || commands_of(submons, w, rows).some((row) => row.away !== true);
@@ -46,11 +34,6 @@ export function submon_over(submons: SubmonRow[], w: SubmonRow, rows: RunningRow
 function commands_of(submons: SubmonRow[], w: SubmonRow, rows: RunningRow[] | null): RunningRow[] {
   const mine = [w, ...led_by(submons, w)];
   return (rows ?? []).filter((row) => mine.some((x) => x.id === row.submon));
-}
-
-function submon_waits(submons: SubmonRow[], w: SubmonRow, now: number): string[] {
-  const n = led_by(submons, w).filter(submon_live).length;
-  return [n === 0 ? "" : n + (n === 1 ? " submon" : " submons") + " at work", w.next === null ? "" : "timer " + clock(w.next, now)];
 }
 
 // what a submon's face is drawn from: the same face wherever it shows
@@ -82,7 +65,7 @@ export function SubmonFace({ w, size }: { w: SubmonRow; size: number }): ReactNo
 
 export const STATES: Record<SubmonRow["status"], string> = { running: "Running", done: "Done", failed: "Failed", stopped: "Stopped" };
 
-function plain(said: string): string {
+export function plain(said: string): string {
   const bare = Md.md_flat(said.replace(/^#{1,6}\s+/, ""));
   const before = bare.slice(0, bare.indexOf("|")).trim();
   return !/\|\s*:?-{3,}/.test(bare) ? bare : before !== "" ? before : bare.replace(/\s*\|[\s|:-]*/g, " · ").replace(/^ · | · $/g, "");
@@ -105,9 +88,12 @@ function submon_how(w: SubmonRow): ReactNode[] {
   return [w.model, w.effort, w.script === "" ? "" : "script " + w.script, w.meter === null ? null : <SubmonMeter m={w.meter} />];
 }
 
-export function SubmonLine({ w, now, waits = [], how = false }: { w: SubmonRow; now: number; waits?: string[]; how?: boolean }): ReactNode {
-  const parts = [submon_state(w, now) === "" ? null : <SubmonState w={w} now={now} />, <span className="tabular-nums">{submon_span(w, now)}</span>, ...waits];
-  return <Dots parts={how ? [...parts, ...submon_how(w)] : parts} />;
+export function submon_said(w: SubmonRow, now: number): ReactNode {
+  return <span className={submon_troubled(w, now) ? RED : undefined}>{(w.status === "running" ? "Ended" : STATES[w.status]) + " " + past_said(w.ended ?? w.started, now)}</span>;
+}
+
+export function SubmonLine({ w, now }: { w: SubmonRow; now: number }): ReactNode {
+  return <Dots parts={[submon_state(w, now) === "" ? null : <SubmonState w={w} now={now} />, <span className="tabular-nums">{submon_span(w, now)}</span>, ...submon_how(w)]} />;
 }
 
 // how full its context was at its latest request, as a small bar
@@ -146,7 +132,7 @@ export function SubmonStop({ submons, w, rows }: { submons: SubmonRow[]; w: Subm
       verb="Stop"
       yes={() => void submon_act(w.id, "stop")}
     >
-      <Button variant="outline" size="icon-lg" className="in-[.offline]:opacity-45" aria-label={"Stop " + w.name}><StopIcon weight="fill" /></Button>
+      <Button variant="outline" size="icon-lg" className="size-11 shrink-0 in-[.offline]:opacity-45" aria-label={"Stop " + w.name}><StopIcon weight="fill" /></Button>
     </Ask>
   );
 }
@@ -161,34 +147,3 @@ export async function submon_act(id: string, act: "say" | "stop" | "resume" | "a
   return out;
 }
 
-function SubmonLineRow({ mon, submons, w, rows, now }: { mon: string; submons: SubmonRow[]; w: SubmonRow; rows: RunningRow[] | null; now: number }): ReactNode {
-  const sub = submons.some((x) => x.id === w.lead);
-  const stoppable = submon_stoppable(submons, w, rows);
-  const how = submon_how(w);
-  return (
-    <div className={cn("relative flex items-center gap-1 ps-3.5 pe-5.5", sub && "ps-11.5 before:absolute before:inset-y-0 before:start-9.25 before:w-0.5 before:rounded-full before:bg-border")}>
-      <Item size="xs" className="min-w-0 flex-1 flex-nowrap items-start gap-3 px-2 py-1.25" render={<Link to="/m/$mon/s/$submon" params={{ mon, submon: w.id }} />}>
-        <ItemMedia><SubmonFace w={w} size={sub ? 28 : 32} /></ItemMedia>
-        <ItemContent className="min-w-0">
-          <ItemTitle className="line-clamp-none flex max-w-full flex-wrap items-center gap-x-2 wrap-anywhere in-[.panel]:flex-col in-[.panel]:items-start in-[.panel]:text-sm">
-            {w.name}
-            <span className="text-sm font-normal text-muted-foreground"><SubmonLine w={w} now={now} waits={submon_waits(submons, w, now)} /></span>
-          </ItemTitle>
-          {w.task === "" ? null : <ItemDescription className="text-foreground wrap-anywhere">{w.task}</ItemDescription>}
-          {w.last === "" ? null : <ItemDescription className={cn("line-clamp-1 break-all in-[.panel]:hidden", w.tool && "font-mono text-xs")}>{w.tool ? w.last : plain(w.last)}</ItemDescription>}
-          {how.every((p) => p === null || p === "") ? null : <div className="text-xs text-muted-foreground in-[.panel]:hidden"><Dots parts={how} /></div>}
-        </ItemContent>
-        {stoppable ? null : <ItemActions className="self-center text-dim"><CaretRightIcon size={16} /></ItemActions>}
-      </Item>
-      {stoppable ? <SubmonStop submons={submons} w={w} rows={rows} /> : null}
-    </div>
-  );
-}
-
-export function SubmonRows({ mon, commands }: { mon: string; commands: RunningRow[] | null }): ReactNode {
-  const submons = useSubmons(mon);
-  const now = useNow(submons.some(submon_live));
-  const leads = submons.filter((w) => !submons.some((x) => x.id === w.lead));
-  const rows = leads.filter((w) => submon_stoppable(submons, w, commands) || submon_troubled(w, now)).flatMap((w) => [w, ...led_by(submons, w)]).map((w) => <SubmonLineRow key={w.id} mon={mon} submons={submons} w={w} rows={commands} now={now} />);
-  return rows.length === 0 ? null : <><h2 className="px-5.5 pt-2.5 pb-0.5 font-sans text-sm font-semibold text-muted-foreground">Submons</h2>{rows}</>;
-}

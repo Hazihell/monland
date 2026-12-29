@@ -3,7 +3,7 @@ import { text_of } from "../../lib/json.ts";
 import { post } from "../../lib/post.ts";
 import { Ask } from "./Ask.tsx";
 import { note, useMonland } from "./monland.ts";
-import type { Row } from "./running.ts";
+import type { Row } from "../../lib/tree.ts";
 
 export function StopCommand({ row, stopped, children }: { row: Row; stopped: () => Promise<void>; children: ReactElement }): ReactNode {
   const mon = useMonland((s) => s.team.find((m) => m.id === row.mon)?.name ?? "its mon");

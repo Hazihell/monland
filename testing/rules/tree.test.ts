@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
 import { uses } from "../../lib/figures.ts";
-import { type Group, tree } from "../../lib/tree.ts";
-import type { EndedRow, RunningRow, Shares, Uses } from "../../protocol/command.ts";
+import { failed, going, going_said, type Group, inside, let_go, type Look, looked, tree, trouble_said } from "../../lib/tree.ts";
+import type { SubmonRow } from "../../protocol/app.ts";
+import type { EndedRow, Reading, RunningRow, Shares, Uses } from "../../protocol/command.ts";
 import { mon_id, submon_id } from "../ids.ts";
 
 const [ATLAS, NOVA] = [mon_id("atlas"), mon_id("nova")];
@@ -10,8 +11,11 @@ const GB = 2 ** 30;
 
 const use = (percent: number, gb: number): Uses => ({ cpu: percent / 100, memory: gb * GB });
 const command = (id: string, mon: typeof ATLAS, its: Uses | null, more: Partial<RunningRow> = {}): RunningRow => ({ id, mon, name: id, device: "", since: 0, use: its, last: "", ...more });
-const crew = (id: typeof ATLAS, ...submons: Array<{ id: typeof LEAD; lead: typeof LEAD | "" }>) => ({ id, submons });
-const alone = (id: typeof LEAD) => ({ id, lead: "" as const });
+const alone = (id: typeof LEAD, more: Partial<SubmonRow> = {}): SubmonRow => ({
+  id, name: id, mon: ATLAS, lead: "", branch: "", task: "", model: "", effort: "", script: "", status: "running", limited: null, until: null, meter: null, last: "", tool: false, started: 0, ended: null, at: 0, untold: false, next: null, ...more,
+});
+const crew = (id: typeof ATLAS, ...submons: SubmonRow[]) => ({ id, submons });
+const made = (shares: Shares | null, rows: Array<RunningRow | EndedRow>, crews: Array<ReturnType<typeof crew>>) => tree(shares, rows, crews.map((c) => c.id), crews.flatMap((c) => c.submons));
 
 const said = (its: Uses | null | undefined) => (its === null || its === undefined ? null : uses(its).join(" ").replace(/ CPU| GB/g, ""));
 const shown = (row: RunningRow | EndedRow) => [row.id, "use" in row ? said(row.use) : "ended"];
@@ -23,7 +27,7 @@ test("what is in a group adds up to it: its submons, its commands and the rest o
     mons    : [{ mon: ATLAS, ...use(49, 6.5), submons: [{ submon: CHANGE, ...use(17, 2.1) }] }, { mon: NOVA, ...use(6, 1.5), submons: [] }],
     monland : use(4, 0.4), others: use(19, 4),
   };
-  const got = tree(shares, [command("tests", ATLAS, use(15, 1.5), { submon: CHANGE }), command("check", ATLAS, use(28, 3.1))], [crew(ATLAS, alone(CHANGE)), crew(NOVA)]);
+  const got = made(shares, [command("tests", ATLAS, use(15, 1.5), { submon: CHANGE }), command("check", ATLAS, use(28, 3.1))], [crew(ATLAS, alone(CHANGE)), crew(NOVA)]);
   expect(got.mons.map(drawn)).toEqual([
     { atlas: "49% 6.5", in: [{ change: "17% 2.1", in: [["tests", "15% 1.5"]], rest: "2% 0.6" }, ["check", "28% 3.1"]], rest: "4% 1.3" },
     { nova: "6% 1.5", in: [], rest: "6% 1.5" },
@@ -33,7 +37,7 @@ test("what is in a group adds up to it: its submons, its commands and the rest o
 
 test("figures that don't come out whole are rounded so that they still add up, at every depth", () => {
   const third = use(100 / 3, 1 / 3);
-  const got = tree({ ...use(100, 1), mons: [{ mon: ATLAS, ...third, submons: [{ submon: CHANGE, ...use(100 / 6, 1 / 6) }] }, { mon: NOVA, ...third, submons: [] }], monland: third, others: use(0, 0) },
+  const got = made({ ...use(100, 1), mons: [{ mon: ATLAS, ...third, submons: [{ submon: CHANGE, ...use(100 / 6, 1 / 6) }] }, { mon: NOVA, ...third, submons: [] }], monland: third, others: use(0, 0) },
     [command("a", ATLAS, use(5.4, 0.04), { submon: CHANGE }), command("b", ATLAS, use(5.4, 0.04), { submon: CHANGE })], [crew(ATLAS, alone(CHANGE)), crew(NOVA)]);
   expect(got.mons.map(drawn)).toEqual([
     { atlas: "34% 0.4", in: [{ change: "17% 0.2", in: [["a", "6% 0.1"], ["b", "5% <0.1"]], rest: "6% 0.1" }], rest: "17% 0.2" },
@@ -43,13 +47,13 @@ test("figures that don't come out whole are rounded so that they still add up, a
 });
 
 test("commands measured above who runs them are cut to it, and leave nothing of its own", () => {
-  const got = tree({ ...use(50, 8), mons: [{ mon: NOVA, ...use(20, 2), submons: [] }], monland: use(1, 1), others: use(29, 5) }, [command("a", NOVA, use(30, 1)), command("b", NOVA, use(10, 3))], [crew(NOVA)]);
+  const got = made({ ...use(50, 8), mons: [{ mon: NOVA, ...use(20, 2), submons: [] }], monland: use(1, 1), others: use(29, 5) }, [command("a", NOVA, use(30, 1)), command("b", NOVA, use(10, 3))], [crew(NOVA)]);
   expect(got.mons.map(drawn)).toEqual([{ nova: "20% 2.0", in: [["a", "15% 0.5"], ["b", "5% 1.5"]], rest: null }]);
 });
 
 test("a lead has its submons' and their commands' figures in its own", () => {
-  const got = tree({ ...use(40, 4), mons: [{ mon: ATLAS, ...use(14, 2.2), submons: [{ submon: FORM, ...use(8, 1.1) }, { submon: LEAD, ...use(1, 0.6) }] }], monland: use(6, 0.8), others: use(20, 1) },
-    [command("form-tests", ATLAS, use(6, 0.6), { submon: FORM })], [crew(ATLAS, { id: FORM, lead: LEAD }, alone(LEAD))]);
+  const got = made({ ...use(40, 4), mons: [{ mon: ATLAS, ...use(14, 2.2), submons: [{ submon: FORM, ...use(8, 1.1) }, { submon: LEAD, ...use(1, 0.6) }] }], monland: use(6, 0.8), others: use(20, 1) },
+    [command("form-tests", ATLAS, use(6, 0.6), { submon: FORM })], [crew(ATLAS, alone(FORM, { lead: LEAD }), alone(LEAD))]);
   expect(got.mons.map(drawn)).toEqual([
     { atlas: "14% 2.2", in: [{ lead: "9% 1.7", in: [{ form: "8% 1.1", in: [["form-tests", "6% 0.6"]], rest: "2% 0.5" }], rest: "1% 0.6" }], rest: "5% 0.5" },
   ]);
@@ -58,13 +62,83 @@ test("a lead has its submons' and their commands' figures in its own", () => {
 test("a command on another computer and one that ended count in no sum, and one whose submon is gone is its mon's", () => {
   const ended: EndedRow = { id: "over", mon: NOVA, name: "over", device: "", since: 0, at: 1, how: { $: "exit", code: 0 } };
   const rows = [command("far", NOVA, use(90, 9), { device: "laptop" }), command("off", NOVA, null, { device: "laptop", away: true }), command("left", NOVA, use(5, 1), { submon: GONE }), ended];
-  const got = tree({ ...use(10, 3), mons: [{ mon: NOVA, ...use(6, 1.5), submons: [{ submon: GONE, ...use(2, 0.5) }] }], monland: use(0, 0), others: use(4, 1.5) }, rows, [crew(NOVA)]);
+  const got = made({ ...use(10, 3), mons: [{ mon: NOVA, ...use(6, 1.5), submons: [{ submon: GONE, ...use(2, 0.5) }] }], monland: use(0, 0), others: use(4, 1.5) }, rows, [crew(NOVA)]);
   expect(got.mons.map(drawn)).toEqual([{ nova: "6% 1.5", in: [["far", "90% 9.0"], ["off", null], ["left", "5% 1.0"], ["over", "ended"]], rest: "1% 0.5" }]);
 });
 
 test("where a computer can't tell who uses what, the groups are there without figures; one at rest has none either", () => {
   const rows = [command("import", NOVA, null)];
-  expect(tree(null, rows, [crew(NOVA)])).toEqual({ mons: [{ id: NOVA, uses: null, rest: null, submons: [], commands: rows }], monland: null, others: null });
-  const got = tree({ ...use(3, 1), mons: [], monland: use(1, 0.5), others: use(2, 0.5) }, [], [crew(ATLAS, alone(CHANGE))]);
+  expect(made(null, rows, [crew(NOVA)])).toEqual({ mons: [{ id: NOVA, uses: null, rest: null, submons: [], commands: rows }], monland: null, others: null });
+  const got = made({ ...use(3, 1), mons: [], monland: use(1, 0.5), others: use(2, 0.5) }, [], [crew(ATLAS, alone(CHANGE))]);
   expect(got.mons.map(drawn)).toEqual([{ atlas: null, in: [{ change: null, in: [], rest: null }], rest: null }]);
+});
+
+const HOUR = 3600e3;
+const NOW = 100 * HOUR;
+const EMPTY: Look = { mons: [], submons: [], most: [] };
+const pc = (temp: number, taken = 0.5): Reading => ({ temp, cpu: 0.9, memory: { total: 32 * GB, free: 32 * GB * (1 - taken) }, disk: { total: 100, used: 99, free: 1 } });
+const COOL = { shares: null, pc: pc(60) };
+const names = ({ mons, submons }: Look): unknown => [mons, submons.map((w) => w.id)];
+
+test("what stands in the lists: a submon at work, one that failed in the last 24 hours, and a done one while a command, a submon or a timer of its own goes on; a mon that only answers doesn't, nor one with a timer only", () => {
+  const over = { status: "done" as const, ended: NOW - HOUR };
+  const team = [
+    crew(ATLAS, alone(CHANGE, { started: 5 }), alone(LEAD, { ...over, started: 1 }), alone(FORM, { lead: LEAD, started: 7 }), alone(submon_id("rests"), over),
+      alone(submon_id("failed"), { status: "failed", ended: NOW - 23 * HOUR, started: 2 }), alone(submon_id("long ago"), { status: "failed", ended: NOW - 25 * HOUR }), alone(submon_id("left one"), { ...over, started: 3 })),
+    crew(NOVA, alone(submon_id("wakes"), { ...over, mon: NOVA, next: NOW + HOUR, started: 9 })),
+    crew(mon_id("answers")),
+  ];
+  expect(names(looked(EMPTY, team, [command("server", ATLAS, null, { submon: submon_id("left one") })], COOL, NOW))).toEqual([[ATLAS], [LEAD, "failed", "left one", CHANGE, FORM, "wakes"]]);
+});
+
+test("while someone looks each keeps its place, what comes is last, and what is over stays until it is let go of", () => {
+  const first = looked(EMPTY, [crew(ATLAS, alone(CHANGE, { started: 5 }), alone(LEAD, { started: 6 })), crew(NOVA)], [], COOL, NOW);
+  const team = [crew(NOVA), crew(ATLAS, alone(FORM, { started: 2 }), alone(CHANGE, { started: 9, status: "done", ended: NOW }))];
+  const then = looked(first, team, [command("import", NOVA, null)], COOL, NOW);
+  expect(names(then)).toEqual([[ATLAS, NOVA], [CHANGE, LEAD, FORM]]);
+  expect(then.submons.map((w) => w.archived === true)).toEqual([false, true, false]);
+  expect(names(let_go(then, [], NOW, () => false))).toEqual([[ATLAS], [FORM]]);
+  expect(names(let_go(then, [], NOW, (id) => id === LEAD))).toEqual([[ATLAS], [LEAD, FORM]]);
+});
+
+const share = (mons: Shares["mons"], monland = use(4, 1), others = use(7, 2)): Shares => ({ ...use(97, 29), mons, monland, others });
+const heavy = (shares: Shares | null, rows: RunningRow[], reading: Reading) => looked(EMPTY, [crew(ATLAS, alone(CHANGE)), crew(NOVA)], rows, { shares, pc: reading }, NOW).most;
+
+test("from 85 degrees the one thing that uses the most CPU in the mon that does is trouble, from 90% of memory the same for memory: a command, a submon whose use is spread, or the mon itself", () => {
+  const shares = share([{ mon: ATLAS, ...use(80, 9), submons: [{ submon: CHANGE, ...use(30, 6) }] }, { mon: NOVA, ...use(6, 17), submons: [] }]);
+  const rows = [command("check", ATLAS, use(47, 2)), command("a", ATLAS, use(12, 2), { submon: CHANGE }), command("b", ATLAS, use(12, 2), { submon: CHANGE })];
+  expect(heavy(shares, rows, pc(85))).toEqual([{ $: "most", of: "cpu", mon: ATLAS, id: "check" }]);
+  expect(heavy(shares, rows, pc(84))).toEqual([]);
+  expect(heavy(shares, rows, pc(60, 0.9))).toEqual([{ $: "most", of: "memory", mon: NOVA, id: NOVA }]);
+  expect(heavy(shares, rows, pc(90, 0.95)).map((x) => x.id)).toEqual(["check", NOVA]);
+  expect(heavy(shares, rows.slice(1), pc(90))).toEqual([{ $: "most", of: "cpu", mon: ATLAS, id: ATLAS }]);
+  const spread = share([{ mon: ATLAS, ...use(40, 9), submons: [{ submon: CHANGE, ...use(30, 6) }] }]);
+  expect(heavy(spread, rows.slice(1), pc(90))).toEqual([{ $: "most", of: "cpu", mon: ATLAS, id: CHANGE }]);
+  expect(heavy(spread, [command("a", ATLAS, use(25, 2), { submon: CHANGE })], pc(90))).toEqual([{ $: "most", of: "cpu", mon: ATLAS, id: "a" }]);
+});
+
+test("a mon that only answers has a row while it uses the most, after the others", () => {
+  const shares = share([{ mon: NOVA, ...use(60, 2), submons: [] }]);
+  const first = looked(EMPTY, [crew(NOVA), crew(ATLAS)], [command("check", ATLAS, null)], { shares, pc: pc(60) }, NOW);
+  expect(names(first)).toEqual([[ATLAS], []]);
+  expect(names(looked(first, [crew(NOVA), crew(ATLAS)], [command("check", ATLAS, null)], { shares, pc: pc(88) }, NOW))).toEqual([[ATLAS, NOVA], []]);
+});
+
+test("no mon is trouble when Monland or other programs use more, or when nothing tells who uses what", () => {
+  const mons = [{ mon: ATLAS, ...use(30, 9), submons: [] }];
+  expect(heavy(share(mons, use(31, 1)), [], pc(90))).toEqual([]);
+  expect(heavy(share(mons, use(4, 1), use(60, 2)), [], pc(90))).toEqual([]);
+  expect(heavy(null, [command("check", ATLAS, null)], pc(90, 0.95))).toEqual([]);
+});
+
+test("a group says what is at work in it, a lead's submons and theirs too, and its trouble: who uses the most, then the newest that failed, and how many more", () => {
+  const its = made(null, [command("a", ATLAS, null, { submon: FORM }), command("b", ATLAS, null)], [crew(ATLAS, alone(LEAD), alone(FORM, { lead: LEAD }), alone(CHANGE, { status: "failed", ended: NOW - HOUR }), alone(GONE, { status: "failed", ended: NOW, lead: LEAD }))]).mons[0];
+  expect(going_said(going(its))).toBe("2 submons, 2 commands");
+  expect(going_said(going(its.submons[0]))).toBe("1 submon, 1 command");
+  expect([ATLAS, FORM, "a", "b", NOVA].map((id) => inside(its, id))).toEqual([true, true, true, true, false]);
+  expect([LEAD, FORM, "a", "b"].map((id) => inside(its.submons[0], id))).toEqual([false, true, true, false]);
+  const all = failed([its.submons[1].row, its.submons[0].submons[1].row], NOW);
+  expect(trouble_said(all)).toBe("gone failed and 1 more");
+  expect(trouble_said(all.slice(1))).toBe("change failed");
+  expect(trouble_said([{ $: "most", of: "cpu", mon: ATLAS, id: "a" }, ...all])).toBe("Uses the most CPU and 2 more");
 });

@@ -5,6 +5,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { cpu_said, lasted, memory_said, uses } from "../../lib/figures.ts";
 import { plain } from "../../lib/plain.ts";
 import { clock } from "../../lib/time.ts";
+import type { Row } from "../../lib/tree.ts";
 import type { CommandPage, Part, Passed } from "../../protocol/command.ts";
 import { api, failure } from "./api.ts";
 import { Face } from "./Avatar.tsx";
@@ -13,7 +14,7 @@ import { Blank } from "./Blank.tsx";
 import { Dots } from "./Dots.tsx";
 import { Button, buttonVariants, Collapsible, CollapsibleContent, CollapsibleTrigger, InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput, InputGroupText, Spinner } from "./kit/kit.ts";
 import { useMonland } from "./monland.ts";
-import { ending, ran, usePoll, type Row } from "./running.ts";
+import { ending, ran, usePoll } from "./running.ts";
 import { StopCommand } from "./StopCommand.tsx";
 import { useNow } from "./Submons.tsx";
 
@@ -94,7 +95,7 @@ function Marked({ text, found, length, at }: { text: string; found: number[]; le
   );
 }
 
-export function Command({ id, back }: { id: string; back: string | null }): ReactNode {
+export function Command({ id, back, read }: { id: string; back: string | null; read?: (row: Row) => void }): ReactNode {
   const [told, setTold] = useState<Omit<CommandPage, "part"> | null>(null);
   const [why, setWhy] = useState<string | null>(null);
   const [{ parts, kept }, setOutput] = useState<Output>({ parts: [], kept: true });
@@ -121,6 +122,7 @@ export function Command({ id, back }: { id: string; back: string | null }): Reac
       const { part, ...rest } = got.data;
       setWhy(null);
       setTold(rest);
+      read?.(rest.row);
       const far = part !== null && at_end && (part.size - part.to > BEHIND || (was_live && ran(rest.row)));
       setOutput((was) => (far ? { parts: [], kept: true } : added(was, part, at_end)));
       latest.current = { to: far ? undefined : part?.to ?? to, follow: at_end, live: !ran(rest.row) };
@@ -128,7 +130,7 @@ export function Command({ id, back }: { id: string; back: string | null }): Reac
         return;
       }
     }
-  }, [id]);
+  }, [id, read]);
   usePoll(ask, over ? null : EVERY);
 
   const from = parts.at(0)?.from ?? 0;

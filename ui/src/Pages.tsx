@@ -138,20 +138,16 @@ export function useHold(mon: string): void {
 }
 
 export function Running({ mon }: { mon: string }): ReactNode {
-  const name = useMonland((s) => s.team.find((m) => m.id === mon)?.name ?? "");
   useHold(mon);
   return (
     <Commands
       key={mon}
       mon={mon}
       head={(
-        <>
-          <header className="head">
-            <Back to={"/m/" + mon} label="Back to the chat" />
-            <h1>Running</h1>
-          </header>
-          {name === "" ? null : <Lede>What {name} has going, its submons too.</Lede>}
-        </>
+        <header className="head">
+          <Back to={"/m/" + mon} label="Back to the chat" />
+          <h1>Running</h1>
+        </header>
       )}
     />
   );

@@ -35,6 +35,7 @@ async function open(k: Monland, as: BrowserContextOptions, at: string, before: (
   return page;
 }
 
+const fold = (page: Page, name: string) => page.getByRole("button", { name: new RegExp("^" + name) });
 const words = (text: string) => text.replace(/\s+/g, " ").trim();
 const sideways = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
 
@@ -50,7 +51,7 @@ async function reading(page: Page, now: Reading): Promise<Looks> {
 }
 
 for (const [size, as] of [["phone", PHONE], ["wide screen", DESK]] as const) {
-  test.concurrent("on a " + size + " This PC is a row on the home screen, its page lists a mon's command with its last line, the command's own page shows its output as it comes, and Stop there ends it and tells the mon", async () => {
+  test.concurrent("on a " + size + " This PC is a row on the home screen, its page has the mon with its command, whose last line is in it once opened, the command's own page shows its output as it comes, and Stop there ends it and tells the mon", async () => {
     const k = await Monland.up();
     const box = await k.device("box");
     const t = tag();
@@ -60,6 +61,7 @@ for (const [size, as] of [["phone", PHONE], ["wide screen", DESK]] as const) {
     const home = page.getByRole("link", { name: /^This PC/ }).first();
     await until("its numbers", async () => /^This PC (\d+ °C Temp )?\d+% CPU \d+% RAM$/.test(words(await home.innerText())));
     await home.click();
+    await page.getByRole("button", { name: /^Monland Preview / }).click();
     const row = page.getByRole("link", { name: "Preview " + t });
     await until("its row", async () => /^Preview \w+ \d+ s ·(<1|\d+)% CPU ·(<0\.1|[\d.]+) GB first \w+$/.test(words(await row.innerText())), 15000);
     await row.click();
@@ -113,6 +115,8 @@ test.concurrent("no row moves while the page is open: one that ends stays in its
   const { check, tests, server, late } = rows(...await two(k));
   let its = NOT_YET;
   const page = await open(k, PHONE, "/pc", async (p) => (its = await listed(p, { running: [server, check, tests] })));
+  await fold(page, "Monland").tap();
+  await fold(page, "Heron").tap();
   const at = async () => Promise.all(["Full check", "Browser tests", "Preview server"].map(async (name) => Math.round((await page.getByRole("link", { name }).boundingBox())?.y ?? -1)));
   await page.getByRole("link", { name: "Full check" }).waitFor();
   const before = await at();
@@ -147,6 +151,7 @@ test.concurrent("an end that is told late still stays in its place, and one that
     await p.clock.install();
     its = await listed(p, { running: [server, check, tests] }, () => ({ rows: ++asks < 5 ? [] : [ended(check, { $: "exit", code: 1 })] }));
   });
+  await fold(page, "Monland").tap();
   await page.getByRole("link", { name: "Full check" }).waitFor();
   its.page = { ...its.page, running: [server] };
   await until("the tests' row gone", async () => {
@@ -167,6 +172,7 @@ test.concurrent("a page hidden while an answer is on its way is a new visit when
   const { check, server } = rows(...await two(k));
   let its = NOT_YET;
   const page = await open(k, PHONE, "/pc", async (p) => (its = await listed(p, { running: [server, check] }, () => ({ rows: [ended(check, { $: "exit", code: 1 })] }))));
+  await fold(page, "Monland").tap();
   await page.getByRole("link", { name: "Full check" }).waitFor();
   const [asks, answer] = [Promise.withResolvers<true>(), Promise.withResolvers<true>()];
   await page.route("**/api/running?*", async (route) => {
@@ -190,6 +196,7 @@ test.concurrent("an answer that comes after a newer one brings no ended command 
   const { check, server } = rows(...await two(k));
   let its = NOT_YET;
   const page = await open(k, PHONE, "/pc", async (p) => (its = await listed(p, { running: [server, check] }, () => ({ rows: [ended(check, { $: "exit", code: 1 })] }))));
+  await fold(page, "Monland").tap();
   const row = page.getByRole("link", { name: "Full check" });
   await row.waitFor();
   const [asks, answer] = [Promise.withResolvers<true>(), Promise.withResolvers<true>()];
@@ -225,15 +232,15 @@ test.concurrent("rows that come before the team wait for it: none is shown as of
     await p.addInitScript(() => {
       const soon = requestAnimationFrame.bind(window);
       window.requestAnimationFrame = (draw) => (performance.now() > 1500 ? soon(draw) : Number(setTimeout(() => soon(draw), 1500)));
-      new MutationObserver(() => document.body.innerText.includes("Of a deleted mon") && localStorage.setItem("wrong", "1")).observe(document, { childList: true, subtree: true });
+      new MutationObserver(() => document.body.innerText.includes("A deleted mon") && localStorage.setItem("wrong", "1")).observe(document, { childList: true, subtree: true });
     });
   });
-  await page.getByRole("link", { name: "Full check" }).waitFor();
+  await fold(page, "Monland Full check").waitFor();
   expect(await page.evaluate(() => localStorage.getItem("wrong"))).toBeNull();
   await k.kill();
 });
 
-test.concurrent("a command of a deleted mon is listed too; red is only what was cut off and a number that is too high; the bar's parts add up to the CPU's number", async () => {
+test.concurrent("a command of a deleted mon is in a closed row of its own; red is only what was cut off and a number that is too high; the bar's parts add up to the CPU's number", async () => {
   const k = await Monland.up();
   const [ki, ola] = await two(k);
   const { check, tests, server, late } = rows(ki, ola);
@@ -255,7 +262,8 @@ test.concurrent("a command of a deleted mon is listed too; red is only what was 
     await page.getByRole("link", { name: /^Full check .*Exit code 2$/ }).waitFor();
     await page.getByRole("link", { name: /^Killed one .*Killed \(SIGKILL\)$/ }).waitFor();
     expect((await red()).map((x) => x.replace(/\d\d:\d\d$/, ""))).toEqual(["1 cut off", "1 cut off", "Cut by a PC restart "]);
-    await page.getByRole("heading", { name: "Of a deleted mon" }).waitFor();
+    expect(await page.getByRole("link", { name: "Left behind" }).count()).toBe(0);
+    await fold(page, "A deleted mon 1 command").tap();
     expect(await page.getByRole("link", { name: "Left behind" }).count()).toBe(1);
     const used = await page.getByRole("list", { name: "CPU used by" }).getByRole("listitem").allInnerTexts();
     expect(used.map(words)).toEqual(["Monland 51%", "Heron 11%", "Monland itself 4%", "Other programs 10%"]);
@@ -322,6 +330,7 @@ test.concurrent("a command's output wraps on a phone, follows its end until the 
     asked++;
     return route.continue();
   }));
+  await fold(page, "Monland Long ").tap();
   await page.getByRole("link", { name: "Long " + t }).tap();
   const output = page.getByLabel("Output", { exact: true });
   const near = () => output.evaluate((el) => Math.round(el.scrollHeight - el.scrollTop - el.clientHeight));
@@ -381,6 +390,7 @@ test.concurrent("a command's output is whole after its page is looked away from 
       return route.fulfill({ json: { row: server, command: "make", cwd: "/home/ana/shop", passed: [], programs: [], part: { from, to: text.length, size: text.length, text: text.slice(from) } } });
     });
   });
+  await fold(page, "Heron").tap();
   await page.getByRole("link", { name: "Preview server" }).tap();
   await page.getByText("line 1").waitFor();
   printed += "line 2\n";
@@ -407,6 +417,7 @@ test.concurrent("on a wide screen the list stays beside the command, the first o
   });
   await page.getByText("output of c3", { exact: true }).waitFor();
   await page.getByText(/^\d\d:\d\d Monland updated, the command went on$/).waitFor();
+  await fold(page, "Monland").click();
   await page.getByRole("link", { name: "Browser tests" }).click();
   await page.getByText("output of c2", { exact: true }).waitFor();
   const [list, output] = [await page.getByRole("link", { name: "Browser tests" }).boundingBox(), await page.getByLabel("Output", { exact: true }).boundingBox()];
@@ -589,7 +600,7 @@ for (const [size, as] of [["phone", PHONE], ["wide screen", DESK]] as const) {
     its.page = { ...its.page, running: [] };
     s.open(t);
     await s.status("done");
-    await until("no command counted", async () => !(await line.innerText()).includes("commands"));
+    await until("no command counted", async () => !(await line.innerText()).includes("2 commands"));
     const done = its.asked;
     await until("asked again while it is still measured", () => its.asked > done + 1);
     its.page = { ...its.page, shares: { cpu: 0.2, memory: 6 * GB, mons: [], monland: { cpu: 0.05, memory: GB }, others: { cpu: 0.05, memory: 3 * GB } } };
@@ -626,7 +637,7 @@ test.concurrent("a lead's page leads to a submon of its that is done while a com
   answer.resolve(true);
   const line = page.getByRole("region", { name: "What it runs" });
   await line.getByRole("button", { name: "1 command" }).click();
-  await line.getByRole("link", { name: "card-form 1 command" }).waitFor();
+  await line.getByRole("link", { name: /^card-form/ }).waitFor();
   expect(await under()).toBe(0);
   await k.kill();
 });
