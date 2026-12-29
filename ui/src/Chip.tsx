@@ -53,7 +53,7 @@ function Mon({ chip, plain }: Of & { plain: ReactNode }): ReactNode {
 function Submon({ chip, plain }: Of & { plain: ReactNode }): ReactNode {
   const [, , mon, , id] = chip.to.split("/");
   const w = useSubmons(mon).find((x) => x.id === id);
-  return w !== undefined && w.name !== chip.label ? plain : <Faced chip={chip} picture="" id={submon_seed(id)} />;
+  return w?.name === chip.label ? <Faced chip={chip} picture="" id={submon_seed(id)} /> : plain;
 }
 
 function Page({ chip, plain }: Of & { plain: ReactNode }): ReactNode {

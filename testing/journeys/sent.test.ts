@@ -175,6 +175,19 @@ test.concurrent("a comma or a full stop after a chip stays in its line", async (
   await k.kill();
 }, 60000);
 
+test.concurrent("a submon's chip is a plain link once the submon is archived", async () => {
+  const k = await Monland.up();
+  const [submon] = await k.submons({ task: "Look at the page.", name: "review-2" });
+  const page = await open(k);
+  const said = await sent(k, page, `[Question](/m/${k.mon}/s/${submon.id}) for [review-2](/m/${k.mon}/s/${submon.id})`);
+  const drawn = () => said.getByRole("link").evaluateAll((all) => all.map((a) => [a.textContent, getComputedStyle(a).textDecorationLine]));
+  expect(await drawn()).toEqual([["Question", "underline"], ["review-2", "none"]]);
+  await until("it archived", async () => (await k.api("POST", "/api/submons/" + submon.id + "/archive", { force: true })).status === 200);
+  await said.locator("svg, img").waitFor({ state: "detached" });
+  expect(await drawn()).toEqual([["Question", "underline"], ["review-2", "underline"]]);
+  await k.kill();
+}, 60000);
+
 test.concurrent("an item's chip is a plain link while its addon is off", async () => {
   const k = await Monland.up();
   const page = await open(k);
