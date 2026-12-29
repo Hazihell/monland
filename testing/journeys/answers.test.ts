@@ -199,10 +199,17 @@ test.concurrent("Send pressed again and again while it goes, and a server killed
   const k = await Monland.up();
   await mon_lists(k, { action: "add", items: [DAYS] });
   const page = await open(k, "/waiting", SCREENS[1][1]);
+  let cut = false;
+  await page.routeWebSocket("**/ws*", (ws) => {
+    const server = ws.connectToServer();
+    server.onMessage((news) => cut || ws.send(news));
+  });
+  await page.reload();
   await page.getByRole("button", { name: "3 days" }).click();
   const posts: string[] = [];
   await page.route("**/answers", async (r) => {
     posts.push(r.request().postData() ?? "");
+    cut = true;
     await r.fetch();
     await k.crash();
     await r.abort();
@@ -218,6 +225,7 @@ test.concurrent("Send pressed again and again while it goes, and a server killed
   await page.unroute("**/answers");
   await bar(page).getByRole("button", { name: "Try again" }).click();
   await until("still not reached", () => bar(page).getByRole("button", { name: "Try again" }).isEnabled());
+  cut = false;
   await k.start();
   await page.getByText(/^Sent \d\d:\d\d$/).waitFor();
   await bar(page).waitFor({ state: "detached" });
