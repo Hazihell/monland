@@ -295,29 +295,37 @@ test.concurrent("on a wide screen the list stays beside the command, the first o
   await k.kill();
 });
 
-test.concurrent("the home screen's row has the temperature, the CPU and the RAM beside its name at every width, red when hot, and doesn't grow as they come", async () => {
+test.concurrent("the home screen's row has the temperature, the CPU and the RAM beside its name at every width, under it with large browser text, red when hot, and doesn't grow as they come", async () => {
   const k = await Monland.up();
-  for (const [as, width] of [[PHONE, 320], [PHONE, 390], [DESK, 1024], [DESK, 1440]] as const) {
+  for (const [as, width, text, under] of [[PHONE, 320, 16, false], [PHONE, 390, 16, false], [PHONE, 320, 18, true], [PHONE, 390, 20, true], [PHONE, 390, 24, true], [PHONE, 390, 32, true], [DESK, 1024, 16, false], [DESK, 1024, 32, false], [DESK, 1440, 16, false]] as const) {
     const looks = { now: null as Reading | null };
     const page = await open(k, { ...as, viewport: { width, height: 844 } }, "/", (p) => p.route("**/api/computer", async (route) => {
       await until("numbers to give", () => looks.now !== null, 60000).catch(() => {});
       await route.fulfill({ json: looks.now }).catch(() => {});
     }));
+    await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: text } });
     const row = page.getByRole("link", { name: /^This PC/ }).first();
     await until("the row", async () => words(await row.innerText()) === "This PC – Temp – CPU – RAM");
     const high = (await row.boundingBox())?.height;
-    looks.now = { ...PC, temp: 88, cpu: 1, memory: { total: GB, free: 0 } };
-    await until("the numbers", async () => words(await row.innerText()) === "This PC 88 °C Temp 100% CPU 100% RAM");
-    expect(await row.locator(".text-destructive").allInnerTexts()).toEqual(["88 °C", "100%"]);
-    const apart = await row.evaluate((el) => {
-      const boxes = [...el.querySelectorAll("span")].filter((x) => x.childElementCount === 0).map((x) => x.getBoundingClientRect());
-      return boxes[0]?.width !== 0 && boxes.slice(1).every((x) => x.left > (boxes[0]?.right ?? Infinity) && x.right <= el.getBoundingClientRect().right);
+    looks.now = { ...PC, temp: 100, cpu: 1, memory: { total: GB, free: 0 } };
+    await until("the numbers", async () => words(await row.innerText()) === "This PC 100 °C Temp 100% CPU 100% RAM");
+    expect(await row.locator(".text-destructive").allInnerTexts()).toEqual(["100 °C", "100%"]);
+    const seen = await row.evaluate((el) => {
+      const all = document.createRange();
+      const [name, ...figures] = [...el.querySelectorAll("span")].filter((x) => x.childElementCount === 0).map((x) => (all.selectNodeContents(x), all.getBoundingClientRect()));
+      const { right, bottom } = el.getBoundingClientRect();
+      if (name === undefined || name.width === 0) return "no name";
+      const below = figures.every((x) => x.top >= name.bottom);
+      const whole = figures.every((x) => x.right <= right && x.bottom <= bottom && (below || x.left > name.right));
+      const apart = figures.every((a) => figures.every((b) => a === b || b.top !== a.top || b.left < a.left || b.left >= a.right + 2));
+      return { below, whole, apart };
     });
-    expect([width, (await row.boundingBox())?.height, apart, await sideways(page)]).toEqual([width, high, true, 0]);
+    expect([width, text, seen, await sideways(page)]).toEqual([width, text, { below: under, whole: true, apart: true }, 0]);
+    expect([width, text, (await row.boundingBox())?.height]).toEqual([width, text, high]);
     await page.context().close();
   }
   await k.kill();
-}, 60000);
+}, 90000);
 
 const pc_row = (page: Page) => page.getByRole("menuitem", { name: /^This PC/ });
 const menu = async (page: Page) => words(await pc_row(page).innerText());

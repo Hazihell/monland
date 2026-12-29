@@ -91,9 +91,11 @@ function Computer({ side }: { side: boolean }): ReactNode {
   return (
     <Item size="xs" className={cn("mx-[calc(var(--gut,0px)+0.375rem)] mb-1 w-auto flex-nowrap gap-3 pe-3.75 text-base font-semibold aria-[current=page]:bg-muted active:bg-muted", side ? "ps-2.25" : "ps-2")} render={<Link to="/pc" aria-current={on ? "page" : undefined} />}>
       <ItemMedia className={side ? "w-14" : "w-17"}><DesktopIcon size={22} /></ItemMedia>
-      <span className="whitespace-nowrap">This PC</span>
-      <span className="ms-auto flex gap-3 text-end text-sm/[1.3]">
-        {FIGURES.filter(([key]) => key !== "disk" && (all === null || all[key] !== null)).map((of) => <PcFigure key={of[0]} of={of} all={all} />)}
+      <span className="flex min-w-0 flex-1 items-center justify-between gap-3 max-[20rem]:block">
+        <span className="whitespace-nowrap">This PC</span>
+        <span className="flex gap-3 text-end text-sm/[1.3] max-[20rem]:mt-1 max-[20rem]:grid max-[20rem]:grid-cols-[repeat(auto-fill,minmax(3.25rem,1fr))] max-[20rem]:text-start">
+          {FIGURES.filter(([key]) => key !== "disk" && (all === null || all[key] !== null)).map((of) => <PcFigure key={of[0]} of={of} all={all} />)}
+        </span>
       </span>
     </Item>
   );
