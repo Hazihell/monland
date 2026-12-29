@@ -88,7 +88,6 @@ type Shown = { name: string; device: string; submon_name?: string };
 export type RunningRow = Shown & { [K in keyof Pick<Going, "id" | "mon" | "submon" | "since">]: Going[K] } & { use: { cpu: number; memory: number } | null; last: string; away?: boolean };
 export type EndedRow = Shown & Pick<Ran, "id" | "mon" | "submon" | "since" | "at" | "how">;
 
-// how many each one ended since a moment; cut: of them, those cut off
 export type EndedCount = Pick<Ran, "mon" | "submon"> & { submon_name?: string; n: number; cut: number; last: number };
 
 // before: the last row shown; submon: null for the mon's own

@@ -57,7 +57,6 @@ export function ran<T extends Row>(row: T): row is Extract<T, EndedRow> {
   return "at" in row;
 }
 
-// bad: it was cut off, and not long ago
 export function ending({ how, at }: EndedRow, now: number): { said: string; bad: boolean } | null {
   switch (how.$) {
     case "exit":
@@ -73,8 +72,7 @@ export async function ended(ask: EndedAsk): Promise<Got<EndedPage>> {
   return await api("/api/ended", { query: { ask: JSON.stringify(ask) } });
 }
 
-// came: the first answer since the user came to the page
-type Held = { page: RunningPage | null; came: RunningPage | null; rows: Row[]; why: string | null };
+type Held = { page: RunningPage | null; arrival: RunningPage | null; rows: Row[]; why: string | null };
 
 const SHOWN = new Map<string, RunningPage>();
 
@@ -94,14 +92,14 @@ export function useRunning(mon: string | null): Held & { again: () => Promise<vo
   const key = mon ?? "";
   const [held, setHeld] = useState<Held>(() => {
     const page = SHOWN.get(key) ?? null;
-    return { page, came: null, rows: page?.running ?? [], why: null };
+    return { page, arrival: null, rows: page?.running ?? [], why: null };
   });
   const going = useMonland((s) => s.team.reduce((n, m) => n + (mon === null || m.id === mon ? m.going ?? 0 : 0), 0));
-  const latest = useRef<{ came: RunningPage | null; rows: Row[]; asked: Map<string, number> }>({ came: null, rows: [], asked: new Map() });
+  const latest = useRef<{ arrival: RunningPage | null; rows: Row[]; asked: Map<string, number> }>({ arrival: null, rows: [], asked: new Map() });
   useEffect(() => {
     const left = () => {
       if (document.visibilityState !== "visible") {
-        latest.current.came = null;
+        latest.current.arrival = null;
       }
     };
     document.addEventListener("visibilitychange", left);
@@ -114,17 +112,17 @@ export function useRunning(mon: string | null): Held & { again: () => Promise<vo
       return;
     }
     const page = got.data;
-    const missing = latest.current.came === null ? [] : latest.current.rows.filter((row) => !ran(row) && !page.running.some((x) => x.id === row.id)).map((row) => row.id);
+    const missing = latest.current.arrival === null ? [] : latest.current.rows.filter((row) => !ran(row) && !page.running.some((x) => x.id === row.id)).map((row) => row.id);
     const ends = missing.length === 0 ? null : await ended({ ids: missing });
     const its = latest.current;
-    if (its.came === null) {
-      [its.came, its.rows, its.asked] = [page, page.running, new Map<string, number>()];
+    if (its.arrival === null) {
+      [its.arrival, its.rows, its.asked] = [page, page.running, new Map<string, number>()];
     } else {
       ends?.ok === true && missing.forEach((id) => its.asked.set(id, (its.asked.get(id) ?? 0) + 1));
       its.rows = kept(its.rows, page, ends?.ok === true ? ends.data.rows : [], new Set([...its.asked].filter(([, n]) => n >= ASKED).map(([id]) => id)));
     }
     SHOWN.set(key, page);
-    setHeld({ page, came: its.came, rows: its.rows, why: null });
+    setHeld({ page, arrival: its.arrival, rows: its.rows, why: null });
   }, [key, mon]);
   const unsure = held.rows.some((row) => !ran(row) && held.page?.running.some((x) => x.id === row.id) === false);
   usePoll(again, mon !== null && going === 0 && !unsure ? null : EVERY, going);

@@ -18,7 +18,6 @@ function keep(folds: Folds): void {
   storage_put(KEY, JSON.stringify(folds));
 }
 
-// undefined: never touched here
 export function useFold(name: string): [Fold | undefined, (open: boolean) => void] {
   return [useFolds((s) => s[name]), (open) => keep({ ...stored(), [name]: open ? "open" : "closed" })];
 }

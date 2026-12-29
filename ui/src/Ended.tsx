@@ -117,7 +117,6 @@ function List({ ask, n, who, foot, shown }: { ask: Whole; n?: number; who?: (row
 
 const found_said = ({ rows, days }: Got) => (rows.length === 0 ? "Nothing" : rows.length.toLocaleString("en-US")) + " found" + (days === 0 ? "." : " in the last " + n_of(days, "day") + ".");
 
-// name: a submon's
 type Who = { mon: EndedCount["mon"]; submon?: EndedCount["submon"]; name: string; n: number; last: number };
 
 const id_of = ({ mon, submon }: Pick<Who, "mon" | "submon">) => submon ?? mon;
@@ -204,7 +203,6 @@ function useTyped(words: string): string {
   return words === "" ? "" : typed;
 }
 
-// what was cut off and how much of it is not in its rows yet
 function Cuts({ rows, n, shown }: { rows: EndedRow[]; n: number; shown: Shown }): ReactNode {
   const team = useMonland((s) => s.team);
   const [all, setAll] = useState(false);
@@ -221,7 +219,7 @@ function Cuts({ rows, n, shown }: { rows: EndedRow[]; n: number; shown: Shown })
   );
 }
 
-export function EndedToday({ mon, page, came, submons, open, on }: { mon: string | null; page: RunningPage; came: RunningPage | null; submons: SubmonRow[]; open: Open; on: string | undefined }): ReactNode {
+export function EndedToday({ mon, page, arrival, submons, open, on }: { mon: string | null; page: RunningPage; arrival: RunningPage | null; submons: SubmonRow[]; open: Open; on: string | undefined }): ReactNode {
   const now = useNow(true);
   const team = useMonland((s) => s.team);
   const [fold, turn] = useFold("ended");
@@ -237,7 +235,7 @@ export function EndedToday({ mon, page, came, submons, open, on }: { mon: string
   const count = [over === 0 ? "" : n_of(over, "submon"), n === 0 ? "" : n_of(n, "command")].filter((x) => x !== "").join(", ");
   const parts = [count, cut_off(page.cuts)];
   const mine = team.find((m) => m.id === mon)?.id;
-  const last_night = came?.cut.filter((row) => row.at < today) ?? [];
+  const last_night = arrival?.cut.filter((row) => row.at < today) ?? [];
   const who = (row: EndedRow) => row.submon_name ?? team.find((m) => m.id === row.mon)?.name;
   return (
     <Loaded value={loaded}>
@@ -245,10 +243,10 @@ export function EndedToday({ mon, page, came, submons, open, on }: { mon: string
         <Still at={[String(loads)]}>
           <Find words={words} find={find} />
           {typed !== "" ? <div className="mx-3.5"><List key={typed} ask={{ words: typed, mon: mine }} who={who} foot={found_said} shown={shown} /></div>
-            : came === null || !known ? null : <>{last_night.length === 0 ? null : <Cuts rows={last_night} n={came.cuts - came.counts.reduce((sum, c) => sum + c.cut, 0)} shown={shown} />}<Groups key={today} page={page} submons={submons} shown={shown} /></>}
+            : arrival === null || !known ? null : <>{last_night.length === 0 ? null : <Cuts rows={last_night} n={arrival.cuts - arrival.counts.reduce((sum, c) => sum + c.cut, 0)} shown={shown} />}<Groups key={today} page={page} submons={submons} shown={shown} /></>}
         </Still>
       </Fold>
-      {fold === undefined && came !== null && came.cuts > 0 ? <Cuts rows={came.cut} n={came.cuts} shown={shown} /> : null}
+      {fold === undefined && arrival !== null && arrival.cuts > 0 ? <Cuts rows={arrival.cut} n={arrival.cuts} shown={shown} /> : null}
     </Loaded>
   );
 }

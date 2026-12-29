@@ -17,7 +17,6 @@ const [KI, OLA, WORDS, CUTS] = ["ki", "ola", "words", "cuts"].map(mon_id);
 
 const ran = (id: string, mon: MonId, more: Partial<Ran> = {}): Ran => ({ id, mon, name: "Look at " + id, command: "cat " + id, cwd: "/home/ana/shop", since: NOW - HOUR - 5000, at: NOW - HOUR, how: { $: "exit", code: 0 }, ...more });
 
-// the table as versions before the counts made it, with a row of theirs
 const old = new Database(DIR + "/monland.db", { create: true });
 old.run("create table ended_commands (id text primary key, mon text not null, at integer not null, device text not null, ran text not null)");
 const theirs = ran("before", OLA, { submon: submon("old"), how: { $: "cut" } });

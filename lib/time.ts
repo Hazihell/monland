@@ -42,7 +42,6 @@ export function clock(at: number, now = Date.now()): string {
   return new Date(at).toLocaleString(undefined, { ...day, hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 }
 
-// one that is past, as a list tells it: the hour alone today
 export function past_said(at: number, now: number): string {
   const day = (t: number) => new Date(t).toDateString();
   const hour = clock(at, at);

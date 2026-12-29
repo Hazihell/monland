@@ -141,7 +141,7 @@ function Computer({ pc, parts }: { pc: Reading; parts: Part[] }): ReactNode {
 
 const NO_SUBMONS: SubmonRow[] = [];
 
-function TeamList({ page, came, rows, open, on, again }: { page: RunningPage; came: RunningPage | null; rows: Row[]; open: Open; on: string | undefined; again: () => Promise<void> }): ReactNode {
+function TeamList({ page, arrival, rows, open, on, again }: { page: RunningPage; arrival: RunningPage | null; rows: Row[]; open: Open; on: string | undefined; again: () => Promise<void> }): ReactNode {
   const team = useMonland((s) => s.team);
   const now = useNow(true);
   const [seen, setSeen] = useState<Set<string>>(new Set());
@@ -157,7 +157,7 @@ function TeamList({ page, came, rows, open, on, again }: { page: RunningPage; ca
   const row_of = (row: Row) => <CommandRow key={row.id} row={row} now={now} mine={false} open={open} on={row.id === on} again={again} />;
   const orphans = rows.filter((r) => !team.some((m) => m.id === r.mon));
   return (
-    <Still at={[...parts.map((p) => p.key), ...rows.map((r) => r.id), "", ...page.outside.map((r) => r.id), "", ...came?.cut.map((r) => r.id) ?? []]}>
+    <Still at={[...parts.map((p) => p.key), ...rows.map((r) => r.id), "", ...page.outside.map((r) => r.id), "", ...arrival?.cut.map((r) => r.id) ?? []]}>
       <Computer pc={page.pc} parts={parts} />
       {rows.length + page.outside.length === 0 ? <Blank>Nothing runs right now.</Blank> : null}
       {team.filter((m) => rows.some((r) => r.mon === m.id)).map((m) => {
@@ -175,7 +175,7 @@ function TeamList({ page, came, rows, open, on, again }: { page: RunningPage; ca
       })}
       {orphans.length === 0 ? null : <Group name="Of a deleted mon">{orphans.map(row_of)}</Group>}
       {page.outside.length === 0 ? null : <Group name="Started outside Monland">{page.outside.map((row) => <OutsideRowOf key={row.device + " " + row.id} row={row} now={now} again={again} />)}</Group>}
-      <EndedToday mon={null} page={page} came={came} submons={NO_SUBMONS} open={open} on={on} />
+      <EndedToday mon={null} page={page} arrival={arrival} submons={NO_SUBMONS} open={open} on={on} />
     </Still>
   );
 }
@@ -207,7 +207,7 @@ function next(at: number): string {
 
 const NO_TIMERS: StoredTimer[] = [];
 
-function MonList({ mon, held: { page, came, rows, why, again }, open, on }: { mon: string; held: ReturnType<typeof useRunning>; open: Open; on: string | undefined }): ReactNode {
+function MonList({ mon, held: { page, arrival, rows, why, again }, open, on }: { mon: string; held: ReturnType<typeof useRunning>; open: Open; on: string | undefined }): ReactNode {
   const submons = useSubmons(mon);
   const mine = useMonland((s) => s.mon === mon && s.loaded);
   const all = useMonland((s) => s.timers);
@@ -219,12 +219,12 @@ function MonList({ mon, held: { page, came, rows, why, again }, open, on }: { mo
   const row_of = (row: Row) => <CommandRow key={row.id} row={row} now={now} mine open={open} on={row.id === on} again={again} />;
   const live = submons.filter((w) => submon_live(w) || submon_troubled(w, now)).map((w) => w.id);
   return (
-    <Still at={[...live, "", ...rows.map((r) => r.id), "", ...timers.map((t) => t.id), "", ...came?.cut.map((r) => r.id) ?? []]}>
+    <Still at={[...live, "", ...rows.map((r) => r.id), "", ...timers.map((t) => t.id), "", ...arrival?.cut.map((r) => r.id) ?? []]}>
       {live.length + rows.length + timers.length === 0 ? <Blank>Nothing runs right now.</Blank> : null}
       <SubmonRows mon={mon} />
       {rows.length === 0 ? null : <Group name="Commands">{rows.map(row_of)}</Group>}
       {timers.length === 0 ? null : <Group name="Timers">{timers.map((t) => <TimerRow key={t.id} timer={t} />)}</Group>}
-      {page === null ? null : <EndedToday mon={mon} page={page} came={came} submons={submons} open={open} on={on} />}
+      {page === null ? null : <EndedToday mon={mon} page={page} arrival={arrival} submons={submons} open={open} on={on} />}
     </Still>
   );
 }
@@ -238,7 +238,7 @@ export function Commands({ mon, head }: { mon: string | null; head: ReactNode })
   const beside = useMedia(BESIDE);
   const held = useRunning(mon);
   const [first, setFirst] = useState<string | null>(null);
-  const { page, came, rows, why, again } = held;
+  const { page, arrival, rows, why, again } = held;
   const top = rows.at(0)?.id;
   if (first === null && top !== undefined) {
     setFirst(top);
@@ -247,7 +247,7 @@ export function Commands({ mon, head }: { mon: string | null; head: ReactNode })
   const open = mon === null ? of_team : of_mon(mon);
   const on = beside ? id ?? first ?? undefined : undefined;
   const list = mon !== null ? <MonList mon={mon} held={held} open={open} on={on} />
-    : page !== null ? <TeamList page={page} came={came} rows={rows} open={open} on={on} again={again} />
+    : page !== null ? <TeamList page={page} arrival={arrival} rows={rows} open={open} on={on} again={again} />
     : why !== null ? <Blank>{why}</Blank>
     : <Spinner className="mx-5.5 my-2 text-muted-foreground" />;
   if (!beside) {
