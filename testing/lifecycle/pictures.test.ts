@@ -55,3 +55,19 @@ test.concurrent("a picture in the words of an answer comes right after its file 
   await until("its call", async () => (await fake.seen(t)).length > 0);
   expect(pictures_after_text(await fake.body(t))).toEqual([GREEN]);
 });
+
+test.concurrent.each(["message", "answer"])("a picture too big to go as it is and cut short is left out of the user's %s: its words and its other picture reach the model", async (way) => {
+  const k = await Monland.up();
+  const t = tag();
+  const big = await new Bun.Image(Buffer.from(RED.data, "base64")).resize(3000, 2000).png().bytes();
+  const words = t + " this one " + await uploaded(k, { data: Buffer.from(big.slice(0, big.length / 2)).toString("base64") }) + " or " + await uploaded(k, GREEN);
+  if (way === "message") {
+    await k.tell(words);
+  } else {
+    await mon_lists(k, { action: "add", items: [{ text: "Which room?", state: "waiting" }] });
+    const w = await until("the question", async () => (await k.team()).find((m) => m.id === k.mon)?.waiting.find((w) => w.$ === "put"));
+    expect(await k.api("POST", "/api/mons/" + k.mon + "/answers", { id: crypto.randomUUID(), answers: [{ addon: "todo", key: "1", stamp: w.stamp, words }] })).toMatchObject({ status: 200, json: { sent: [{ key: "1" }], left: [] } });
+  }
+  await until("its call", async () => (await fake.seen(t)).length > 0);
+  expect(pictures_after_text(await fake.body(t))).toEqual([GREEN]);
+});
