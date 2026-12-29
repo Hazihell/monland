@@ -135,6 +135,15 @@ test.concurrent.each(["opus-7.1", "claude-api:latest-opus"])("a submon on its mo
   expect((await s.status("done")).model).toBe("opus-7.1");
 });
 
+test.concurrent("a submon named a model of a vendor whose first list takes 14 s starts once it is read", async () => {
+  const key = "sk-ant-api03-test-" + tag();
+  await fake.list("claude-api", key, ["claude-opus-7-1"], 14000);
+  const pick = "openai-api:gpt-9-vega::slow";
+  const k = await Monland.up({ vendors: "openai-api,claude-api", default_model: pick, summary_model: pick }, ROOT, { anthropic: key });
+  const [s] = await k.submons({ task: tag(), name: "late", model: "opus-7.1", memory: false });
+  expect((await s.status("done")).model).toBe("opus-7.1");
+});
+
 test.concurrent.each([
   ["a chat on its models' default effort", ["gpt-9-vega", "gpt-9-lyra"], undefined],
   ["a fallback set to its default effort", ["gpt-9-vega:low", "gpt-9-lyra:default"], "low"],

@@ -40,6 +40,9 @@ import { from_home } from "../../lib/env.ts";
 const SETUP = "setup: what each new worktree of a repo runs before its first turn, so it doesn't start bare (no dependencies, no gitignored env files): repo and command set it, an empty command clears it, no command shows it, no repo lists them all. The command runs in the worktree with your shell, with MONLAND_REPO (the repo's main checkout) and MONLAND_WORKTREE set, for at most " + MINUTES + " minutes, after the gitignored files the repo's .worktreeinclude names are copied in; one that fails is told to the submon in its first message, with its last lines.";
 const COMMAND = "Setup: a shell command, such as cp \"$MONLAND_REPO\"/.env* . 2>/dev/null; bun install --frozen-lockfile";
 
+// a mon's own model can run before its vendor's first list is read
+const OWN_LIST_WAIT = 10e3;
+
 const ACTIONS = ["start", "send", "read", "stop", "list", "archive"] as const;
 
 // a task's own model and effort, null for its mon's
@@ -283,12 +286,12 @@ export namespace SubmonTool {
       return;
     }
     const account = Team.get(mon)?.account;
-    await Models.first([base.vendor], account);
-    const others = tasks.flatMap(({ model }) => {
+    await Promise.race([Models.first([base.vendor], account), Bun.sleep(OWN_LIST_WAIT)]);
+    const named = tasks.flatMap(({ model }) => {
       const to = model === undefined ? base : Pick.to_model(base, model, Models.offer(account));
-      return to === null ? VENDORS : [to.vendor];
+      return to === null ? VENDORS : to.vendor === base.vendor ? [] : [to.vendor];
     });
-    await Models.first(others.filter((v) => v !== base.vendor), account);
+    await Models.first(named, account);
   }
 
   // the mon's pick with the task's model and effort (an effort its model
