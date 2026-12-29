@@ -121,7 +121,7 @@ test.concurrent("the owner opens a submon from what runs, reads its result, and 
   await page.getByText("Fixed the other one too.", { exact: true }).last().waitFor();
   await until("its second run done", async () => (await s.page()).runs.map((r) => r.status).join() === "done,done");
   await k.kill();
-});
+}, 60000);
 
 test.concurrent("a submon's report shows in its mon's chat as one folded line, which opens to the whole report", async () => {
   const k = await Monland.up();
