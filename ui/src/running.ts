@@ -147,7 +147,8 @@ export function useRunning(mon: string | null, only?: SubmonRow[]): Held & { aga
   }, [key, mon]);
   const unsure = held.rows.some((row) => !ran(row) && held.page?.running.some((x) => x.id === row.id) === false);
   const day = useDay();
-  const at_work = mon === null || (only === undefined ? going > 0 : only.some((w) => w.status === "running" || held.rows.some((row) => !ran(row) && row.submon === w.id)));
+  const measured = held.page?.shares?.mons.flatMap((m) => m.submons.map((s) => s.submon)) ?? [];
+  const at_work = mon === null || (only === undefined ? going > 0 : only.some((w) => w.status === "running" || measured.includes(w.id) || held.rows.some((row) => !ran(row) && row.submon === w.id)));
   usePoll(again, at_work || unsure ? EVERY : null, going + " " + day);
   return { ...held, again };
 }

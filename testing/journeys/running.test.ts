@@ -575,7 +575,7 @@ for (const [size, as] of [["phone", PHONE], ["wide screen", DESK]] as const) {
       await page.setViewportSize({ width, height });
       const box = await page.getByPlaceholder(/^Message/).boundingBox();
       expect((box?.y ?? Infinity) + (box?.height ?? 0)).toBeLessThanOrEqual(height);
-      expect((await page.locator("section.page > .scroll").boundingBox())?.height).toBeGreaterThan(90);
+      expect((await page.locator("section.page > .scroll").boundingBox())?.height).toBeGreaterThan(100);
     }
     await page.setViewportSize({ width, height: full });
     expect(asks).toMatchObject([{ by: { mon, submon: s.id } }]);
@@ -590,6 +590,10 @@ for (const [size, as] of [["phone", PHONE], ["wide screen", DESK]] as const) {
     s.open(t);
     await s.status("done");
     await until("no command counted", async () => !(await line.innerText()).includes("commands"));
+    const done = its.asked;
+    await until("asked again while it is still measured", () => its.asked > done + 1);
+    its.page = { ...its.page, shares: { cpu: 0.2, memory: 6 * GB, mons: [], monland: { cpu: 0.05, memory: GB }, others: { cpu: 0.05, memory: 3 * GB } } };
+    await until("no figure left", async () => !(await line.innerText()).includes("CPU"));
     await Bun.sleep(2500);
     const last = its.asked;
     await Bun.sleep(2500);
