@@ -172,6 +172,13 @@ export async function server_held(page: Page): Promise<{ heard: (text: string) =
   };
 }
 
+export async function look(page: Page, state: "visible" | "hidden"): Promise<void> {
+  await page.evaluate((s) => {
+    Object.defineProperty(document, "visibilityState", { get: () => s, configurable: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+  }, state);
+}
+
 export async function drawn(page: Page): Promise<void> {
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
 }

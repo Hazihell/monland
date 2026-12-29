@@ -3,6 +3,7 @@ import { Database } from "bun:sqlite";
 import { chromium, type Browser, type BrowserContextOptions, type Page } from "playwright-core";
 import type { Ran } from "../../protocol/command.ts";
 import { mon_id } from "../ids.ts";
+import { look } from "../press.ts";
 import { fake, Monland, repo, tag, until } from "../rig.ts";
 
 let browser: Browser;
@@ -43,13 +44,6 @@ function kept(k: Monland, rows: Array<Partial<Ran> & { id: string }>): void {
 function zone_where_it_is(hour: number, at: number): string {
   const off = (hour - new Date(at).getUTCHours() + 24) % 24;
   return off === 0 ? "UTC" : off <= 12 ? "Etc/GMT-" + off : "Etc/GMT+" + (24 - off);
-}
-
-async function look(page: Page, state: "visible" | "hidden"): Promise<void> {
-  await page.evaluate((s) => {
-    Object.defineProperty(document, "visibilityState", { get: () => s, configurable: true });
-    document.dispatchEvent(new Event("visibilitychange"));
-  }, state);
 }
 
 const words = (text: string) => text.replace(/\s+/g, " ").trim();

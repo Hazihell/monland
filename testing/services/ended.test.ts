@@ -13,7 +13,7 @@ import { mon_id } from "../ids.ts";
 const HOUR = 3600e3;
 const NOW = Date.now();
 const submon = (id: string) => id as SubmonId;
-const [KI, OLA, WORDS, CUTS] = ["ki", "ola", "words", "cuts"].map(mon_id);
+const [KI, OLA, WORDS, CUTS, BROKEN] = ["ki", "ola", "words", "cuts", "broken"].map(mon_id);
 
 const ran = (id: string, mon: MonId, more: Partial<Ran> = {}): Ran => ({ id, mon, name: "Look at " + id, command: "cat " + id, cwd: "/home/ana/shop", since: NOW - HOUR - 5000, at: NOW - HOUR, how: { $: "exit", code: 0 }, ...more });
 
@@ -22,6 +22,7 @@ old.run("create table ended_commands (id text primary key, mon text not null, at
 const theirs = ran("before", OLA, { submon: submon("old"), how: { $: "cut" } });
 old.query("insert into ended_commands values (?, ?, ?, ?, ?)").run(theirs.id, theirs.mon, theirs.at, "", JSON.stringify(theirs));
 old.query("insert into ended_commands values ('half', 'words', ?, '', '{\"id\": \"half\", \"name\": \"Half a price')").run(NOW - HOUR);
+old.query("insert into ended_commands values ('only', 'broken', ?, '', '{')").run(NOW - HOUR);
 old.close();
 
 Team.open();
@@ -76,6 +77,10 @@ test("a day of 1,107 ended commands of 21 is counted by who ran them, in an answ
 
 test("what an earlier version kept is counted too, by who ran it and as cut off, beside a row whose text broke off", async () => {
   expect((await listed(NOW - 2 * HOUR, OLA)).counts).toEqual([{ mon: OLA, submon: submon("old"), submon_name: "submon old", n: 1, cut: 1, last: NOW - HOUR }]);
+});
+
+test("a mon with nothing but a row that broke off has its count, and no cut", async () => {
+  expect((await listed(NOW - 2 * HOUR, BROKEN)).counts).toEqual([{ mon: BROKEN, n: 1, cut: 0, last: NOW - HOUR }]);
 });
 
 test("a command's end is found by its id whatever its computer's clock said and however late it came, and one that isn't there yet is left out", async () => {

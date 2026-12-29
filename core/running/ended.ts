@@ -45,7 +45,7 @@ export namespace Ended {
   }
 
   export function counts(since: number, mon: string | null): Array<Omit<EndedCount, "submon_name">> {
-    const rows = Disk.open().query("select mon, submon, count(*) n, sum(cut) cut, max(at) last from ended_commands where at >= ?1 and mon = coalesce(?2, mon) group by mon, submon").all(since, mon);
+    const rows = Disk.open().query("select mon, submon, count(*) n, count(*) filter (where cut) cut, max(at) last from ended_commands where at >= ?1 and mon = coalesce(?2, mon) group by mon, submon").all(since, mon);
     return z.array(COUNT).parse(rows).map(({ submon, ...count }) => (submon === null ? count : { ...count, submon }));
   }
 

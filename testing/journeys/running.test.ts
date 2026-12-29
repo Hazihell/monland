@@ -6,7 +6,7 @@ import { parse } from "../../lib/json.ts";
 import { ENDED_ASK, type EndedAsk } from "../../protocol/command.ts";
 import type { EndedPage, EndedRow, OutsideRow, Reading, RunningPage, RunningRow } from "../../protocol/command.ts";
 import { mon_id } from "../ids.ts";
-import { dead_once_there } from "../press.ts";
+import { dead_once_there, look } from "../press.ts";
 import { chat, fake, gate, Monland, tag, until, waiting } from "../rig.ts";
 
 let browser: Browser;
@@ -175,13 +175,9 @@ test.concurrent("a page hidden while an answer is on its way is a new visit when
     await route.fulfill({ json });
   }, { times: 1 });
   await asks.promise;
-  const look = (state: string) => page.evaluate((s) => {
-    Object.defineProperty(document, "visibilityState", { get: () => s, configurable: true });
-    document.dispatchEvent(new Event("visibilitychange"));
-  }, state);
-  await look("hidden");
+  await look(page, "hidden");
   its.page = { ...its.page, running: [server] };
-  await look("visible");
+  await look(page, "visible");
   answer.resolve(true);
   await until("only what still runs", async () => await page.getByRole("link", { name: "Full check" }).count() === 0);
   await k.kill();
@@ -331,6 +327,38 @@ test.concurrent("a command's output wraps on a phone, follows its end until the 
   await k.kill();
 }, 60000);
 
+test.concurrent("a command's output is whole after its page is looked away from and back at while an answer is on its way", async () => {
+  const k = await Monland.up();
+  const { server } = rows(...await two(k));
+  let [printed, asked] = ["line 1\n", 0];
+  const [asks, answer] = [Promise.withResolvers<true>(), Promise.withResolvers<true>()];
+  const page = await open(k, PHONE, "/pc", async (p) => {
+    await listed(p, { running: [server] });
+    await p.route("**/api/running/*", async (route) => {
+      const { searchParams } = new URL(route.request().url());
+      if (searchParams.has("before")) {
+        return route.abort();
+      }
+      const [from, text] = [Number(searchParams.get("from") ?? 0), printed];
+      if (++asked === 2) {
+        asks.resolve(true);
+        await answer.promise;
+      }
+      return route.fulfill({ json: { row: server, command: "make", cwd: "/home/ana/shop", passed: [], programs: [], part: { from, to: text.length, size: text.length, text: text.slice(from) } } });
+    });
+  });
+  await page.getByRole("link", { name: "Preview server" }).tap();
+  await page.getByText("line 1").waitFor();
+  printed += "line 2\n";
+  await asks.promise;
+  await look(page, "hidden");
+  await look(page, "visible");
+  answer.resolve(true);
+  await until("two more answers", () => asked > 4);
+  expect(await page.getByLabel("Output", { exact: true }).textContent()).toBe("line 1\nline 2");
+  await k.kill();
+});
+
 test.concurrent("on a wide screen the list stays beside the command, the first one open until another is picked, and a mon's Running opens its commands the same way", async () => {
   const k = await Monland.up();
   const [ki, ola] = await two(k);
@@ -460,18 +488,14 @@ test.concurrent("the computer is measured only while someone looks: again and ag
     await Bun.sleep(ms);
     return looks.asked - was;
   };
-  const hide = (hidden: boolean) => page.evaluate((to) => {
-    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => to });
-    document.dispatchEvent(new Event("visibilitychange"));
-  }, hidden ? "hidden" : "visible");
   await page.getByRole("textbox", { name: "Message Monland" }).waitFor();
   expect(await asked(2500)).toBe(0);
   await page.getByRole("button", { name: "Monland", exact: true }).tap();
   await until("asked, and again", () => looks.asked >= 2);
-  await hide(true);
+  await look(page, "hidden");
   await Bun.sleep(200);
   expect(await asked(4500)).toBe(0);
-  await hide(false);
+  await look(page, "visible");
   await until("asked at once", () => looks.asked >= 3);
   await k.kill();
 });

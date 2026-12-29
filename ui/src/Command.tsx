@@ -123,10 +123,10 @@ export function Command({ id, back }: { id: string; back: string | null }): Reac
       setTold(rest);
       const far = part !== null && at_end && (part.size - part.to > BEHIND || (was_live && ran(rest.row)));
       setOutput((was) => (far ? { parts: [], kept: true } : added(was, part, at_end)));
+      latest.current = { to: far ? undefined : part?.to ?? to, follow: at_end, live: !ran(rest.row) };
       if (part === null || (!far && part.to >= part.size)) {
         return;
       }
-      latest.current = { to: far ? undefined : part.to, follow: at_end, live: !ran(rest.row) };
     }
   }, [id]);
   usePoll(ask, over ? null : EVERY);
