@@ -52,8 +52,9 @@ test.concurrent("a lead whose submon's device job outlasts the submon's run wake
   const box = await k.device("box");
   await fake.next(t + ": lead", { what: "tool", calls: [["submon", { action: "start", tasks: [{ task: t + ": work", name: "wj", model: "haiku-7.1", memory: false }] }]] });
   await fake.next(t + ": work", { what: "tool", calls: [["shell", { device: "box", command: "echo " + t + "-bg; " + gate(t), timeout: 1 }]] });
-  await fake.next(t + "-bg", { what: "reply", text: t + " waiting" });
+  // first, as the report has both words
   await fake.next(t + "-done", { what: "reply", text: t + " worked" });
+  await fake.next(t + "-bg", { what: "reply", text: t + " waiting" });
   await fake.next(delivery_text("submon", "wj", "done: " + t + " worked"), { what: "reply", text: t + " led" });
   const [lead] = await k.submons({ task: t + ": lead", name: "lj", lead: true, memory: false });
   await until("the lead's and its submon's runs over, the job at work", async () => (await lead.page()).status === "done" && (await named(k, "wj")).status === "done" && waiting(t));
