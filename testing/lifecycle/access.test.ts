@@ -21,7 +21,7 @@ test("a page on another port of the same host, or one that hides its own, can't 
 });
 
 test("a page of another port or name of the owner's site, or one that hides its own, can't change anything as the owner, whether or not the browser says how near it is", async () => {
-  const add = async (headers: Record<string, string>) => (await fetch(k.url + "/api/mons/" + k.mon + "/todo", { method: "POST", headers: { cookie: k.cookie, "content-type": "application/json", ...headers }, body: JSON.stringify({ action: "add", items: [{ text: "Sign in" }] }) })).status;
+  const add = async (headers: Record<string, string>) => (await fetch(k.url + "/api/addons/todo/call", { method: "POST", headers: { cookie: k.cookie, "content-type": "application/json", ...headers }, body: JSON.stringify({ mon: k.mon, name: "change", input: { action: "add", items: [{ text: "Sign in" }] } }) })).status;
   const from = (host: string, origin: string) => add({ host, origin });
   expect([
     await add({ origin: "http://127.0.0.1:1" }),

@@ -142,6 +142,11 @@ async function colours_at(width: number, spots: Array<[data: string | undefined,
   return colours;
 }
 
+// a tap is aimed at the picture it is made on, so one from before the button came is refused
+const shows_the_button = async (b: Browser, x: number, y: number) => {
+  await until("a picture with the button", async () => (await colours_at(480, [[b.picture, x, y]]))[0] === "4,4,4");
+};
+
 const EVENTS = z.array(z.tuple([z.string(), z.boolean(), z.number().nullish(), z.string().nullish(), z.string().nullish(), z.number()]));
 
 test.concurrent("a mon uses a page by hand: it gets a picture, points at it and types, and the page sees a mouse that moves and real keys, and hears no driver", async () => {
@@ -1026,6 +1031,7 @@ test.concurrent("a tap doesn't press a button that shows only once the pointer i
   b.input({ $: "tap", x: 0.5, y: 200 / 640 });
   await Bun.sleep(500);
   expect(site.did).toEqual([]);
+  await shows_the_button(b, 120, 150);
   b.input({ $: "tap", x: 0.5, y: 200 / 640 });
   await until("the tap", () => site.did.length === 1);
   expect(site.did).toEqual(["add"]);
@@ -1873,6 +1879,7 @@ test.concurrent("a tap in another site's frame that jumps while the tap is on it
   const did: string[] = [];
   let top = 200;
   for (const wait of [2, 3, 4, 5, 6, 7, 2, 3, 4, 5, 6, 7]) {
+    await until("a picture of the frame at " + top, async () => (await colours_at(480, [[b.picture, 110, 210], [b.picture, 110, 510]])).join(" ") === (top === 200 ? "0,0,0 4,4,4" : "4,4,4 0,0,0"));
     site.did.length = 0;
     b.input({ $: "tap", ...at(170, top + 80) });
     await Bun.sleep(wait);
@@ -1880,7 +1887,6 @@ test.concurrent("a tap in another site's frame that jumps while the tap is on it
     top = 480 - top;
     await until("the tap", () => site.did.some((d) => d.startsWith("up")));
     did.push(...site.did.filter((d) => d !== "down frame 70x80" && d !== "up frame 70x80"));
-    await Bun.sleep(600);
   }
   expect(did).toEqual([]);
 }, 30e3);
@@ -1898,6 +1904,7 @@ test.concurrent("in another site's frame too, a tap doesn't press a button that 
   b.input({ $: "tap", ...at(200, 380), run: "2" });
   await b.says_nowhere();
   expect(site.did).toEqual([]);
+  await shows_the_button(b, 200, 380);
   b.input({ $: "tap", ...at(200, 380), run: "3" });
   await until("the next tap", () => site.did.length > 0);
   expect(site.did).toEqual(["add"]);

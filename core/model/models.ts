@@ -22,8 +22,6 @@ const FILE = DATA_DIR + "/models.json";
 
 const LIST_WAIT = 30e3;
 
-const FIRST_WAIT = 10e3;
-
 const CHECK = 60e3;
 
 const AGAIN = 10 * 60e3;
@@ -168,7 +166,7 @@ export namespace Models {
 
   export async function first(vendors: Vendor[], claude = ""): Promise<void> {
     const keys = vendors.map((vendor) => vendor + "/" + LISTINGS[vendor].account(claude)).filter((key) => store().accounts[key] === undefined);
-    await Promise.race([Promise.all(keys.flatMap((key) => READING.get(key)?.done ?? [])), Bun.sleep(FIRST_WAIT)]);
+    await Promise.all(keys.flatMap((key) => READING.get(key)?.done ?? []));
   }
 
   export function offer(claude = ""): Offer {

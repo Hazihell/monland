@@ -9,6 +9,10 @@ type Shown = { head: string; blocks: Md.Code[] };
 
 const SHORT = 60;
 
+const LONG = 200;
+
+const WORD = /^[^\s"\\]+$/;
+
 const CALL = /^(\S+)(?: (\{[\s\S]*))?$/;
 
 const MCP = /^mcp__.+?__/;
@@ -26,7 +30,6 @@ const READS = new Map<string, (x: Input) => Shown>([
   ["date",     (x) => ({ head: msg_show(x.id, 1), blocks: [] })],
   ["schedule", (x) => ({ head: (x.cron === undefined ? text_of(x.at) : "cron " + text_of(x.cron, "null")) + " " + text_of(x.zone), blocks: text_block(x.message) })],
   ["submon", submon_shown],
-  ["todo",     todo_shown],
 ]);
 
 // a call streaming in names its tool before its input comes
@@ -69,16 +72,39 @@ function input_shown(input: Input): Shown {
   const blocks : Md.Code[] = [];
   for (const k of keys) {
     const v    = input[k];
+    const list = Array.isArray(v) && v.length > 0 ? v : [];
+    if (list.length > 0 && list.every(rec)) {
+      args.push(list.map(record_shown).join(" · "));
+      if (list.some((x) => Object.values(x).some(large))) {
+        blocks.push({ $: "Code", k, x: list.map((x) => Object.entries(x).map(([name, y]) => name + " " + (typeof y === "string" ? y : JSON.stringify(y))).join(", ")).join("\n") });
+      }
+      continue;
+    }
     const json = JSON.stringify(v);
-    const word = typeof v !== "string" || /^[^\s"\\]*$/.test(v);
+    const word = typeof v !== "string" || WORD.test(v);
     if (json.length <= SHORT && word) {
-      args.push(json);
+      args.push(k === "action" ? text_of(v) : list.length > 0 && !list.some(large) ? list.join(", ") : json);
     } else {
       const x = typeof v === "string" ? v : JSON.stringify(v, null, 2);
       blocks.push({ $: "Code", k: keys.length > 1 ? k : "", x });
     }
   }
   return { head: args.join(" "), blocks };
+}
+
+// what is too much for the line is only named there
+function large(x: unknown): boolean {
+  return typeof x === "string" ? x.length > LONG || x.includes("\n") : typeof x === "object" && x !== null;
+}
+
+// what comes first says which one it is
+function record_shown(x: Input): string {
+  return Object.entries(x).map(([k, v], at) => {
+    if (large(v)) {
+      return k + (Array.isArray(v) ? " (" + v.length + ")" : "");
+    }
+    return at === 0 ? text_of(v) : k + " " + (typeof v === "string" && !WORD.test(v) ? JSON.stringify(v) : text_of(v, "null"));
+  }).join(" ");
 }
 
 // the action, whom it is on and its other options but a message's retry
@@ -90,22 +116,6 @@ function submon_shown(x: Input): Shown {
   const more = input_shown(rest);
   const briefs = given.map(({ task, name: _, ...options }): Md.Code => ({ $: "Code", k: Object.entries(options).map(([k, v]) => k + " " + (typeof v === "string" ? v : JSON.stringify(v))).join(", "), x: text_of(task) }));
   return { head: [text_of(action), whom, more.head].filter((s) => s !== "").join(" "), blocks: [...briefs, ...text_block(text), ...more.blocks] };
-}
-
-function spec_shown({ spec, asks, results }: Input): string[] {
-  const many = (x: unknown, what: string) => (Array.isArray(x) && x.length > 0 ? [x.length + " " + what + (x.length === 1 ? "" : "s")] : []);
-  return [...many(get(spec, "lines"), "spec line"), ...many(asks, "asked change"), ...many(results, "result")];
-}
-
-function todo_shown(x: Input): Shown {
-  const items = Array.isArray(x.items) ? x.items.filter(rec) : [];
-  const fields = (i: Input) => [text_of(i.id), i.state === undefined ? undefined : text_of(i.state), i.text === undefined ? undefined : JSON.stringify(i.text), i.topic === undefined ? undefined : "topic " + JSON.stringify(i.topic), ...spec_shown(i)].filter((f) => f !== undefined).join(" ");
-  const what = x.action === "add" ? items.map((i) => text_of(i.text)).join(" · ")
-    : x.action === "update" ? items.map(fields).join(", ")
-    : x.action === "move" ? text_of(x.id) + " to " + text_of(x.to)
-    : Array.isArray(x.ids) ? x.ids.map((id) => text_of(id)).join(", ")
-    : "";
-  return { head: [text_of(x.action), what].filter((s) => s !== "").join(" "), blocks: [] };
 }
 
 function text_block(x: unknown): Md.Code[] {

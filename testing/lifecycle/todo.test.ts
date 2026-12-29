@@ -1,23 +1,23 @@
+import { Database } from "bun:sqlite";
 import { afterAll, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { z } from "zod";
 import { type MonRow, WIRE } from "../../protocol/app.ts";
-import { chat, down, fake, gate, tag, Monland, until, waiting } from "../rig.ts";
+import { chat, down, fake, gate, kill, procs, tag, Monland, until, waiting } from "../rig.ts";
+import { app_call, items, items_of, mon_lists, puts } from "../todo.ts";
 
 afterAll(down);
 
-const HEAD = "Your todo list's open, doing and waiting items, as id|state|text, done ones left out (the todo tool changes it):";
+const head = (tool: string) => "From the addon todo:\nYour todo list's open, doing and waiting items, as id|state|text, done ones left out (the tool " + tool + " changes it):";
+const HEAD = head("todo__list");
+const STEPS = head("todo__steps");
 
 const inside_json = (text: string) => JSON.stringify(text).slice(1, -1);
 
 const sent = async (match: string) => JSON.stringify(await until("a request with " + match, async () => await fake.body(match)));
 
 const SPEC = z.object({ $: z.enum(["asked", "approved"]), id: z.string().optional(), lines: z.array(z.object({ result: z.unknown().optional() })) });
-
-const TODO = z.array(z.object({ id: z.int(), state: z.string(), since: z.number().optional(), files: z.unknown().optional(), spec: SPEC.optional() }));
-
-const todo = async (k: Monland, mon: string, args: object) => TODO.parse((await k.api("POST", "/api/mons/" + mon + "/todo", args)).json.todo);
 
 const other = async (k: Monland) => z.object({ id: z.string() }).parse((await k.api("POST", "/api/mons", { name: "Other", about: "Another mon.", prompt: "You are Other." })).json.mon).id;
 
@@ -44,14 +44,14 @@ async function turn(k: Monland, text: string): Promise<void> {
 test.concurrent("a mon's todo list lasts across turns and a server restart: each turn carries its open and doing items, with the user's changes, and none done", async () => {
   const k = await Monland.up();
   const t = tag();
-  await fake.next(t + ": plan", { what: "tool", calls: [["todo", { action: "add", items: [{ text: "Rotate the " + t + " keys" }, { text: "Tell the " + t + " team", topic: "ops" }] }]] });
+  await fake.next(t + ": plan", { what: "tool", calls: [["todo__list", { action: "add", items: [{ text: "Rotate the " + t + " keys" }, { text: "Tell the " + t + " team", topic: "ops" }] }]] });
   await turn(k, t + ": plan");
 
   await turn(k, t + ": later");
   expect(await sent(t + ": later")).toContain(inside_json(HEAD + "\n1|open|Rotate the " + t + " keys\n2|open|[ops] Tell the " + t + " team\n\n"));
 
-  const ticked = await k.api("POST", "/api/mons/" + k.mon + "/todo", { action: "update", items: [{ id: 1, state: "done" }] });
-  expect(ticked).toEqual({ status: 200, json: { todo: [{ id: 1, text: "Rotate the " + t + " keys", state: "done", topic: null }, { id: 2, text: "Tell the " + t + " team", state: "open", topic: "ops" }] } });
+  expect((await app_call(k, "change", { action: "update", items: [{ id: 1, state: "done" }] })).status).toBe(200);
+  expect(await items(k)).toEqual([{ id: 1, text: "Rotate the " + t + " keys", state: "done", topic: null }, { id: 2, text: "Tell the " + t + " team", state: "open", topic: "ops" }]);
   await k.kill();
   await k.start();
 
@@ -63,7 +63,7 @@ test.concurrent("a mon's open todo items stay in its turns once the turn that ad
   const k = await Monland.up();
   const t = tag();
   const herons = "Count the " + t + " herons" + " on the far shore of the lake".repeat(12);
-  await fake.next(t + ": plan", { what: "tool", calls: [["todo", { action: "add", items: [{ text: herons, state: "doing" }, { text: "Tell the user", state: "done" }] }]] });
+  await fake.next(t + ": plan", { what: "tool", calls: [["todo__list", { action: "add", items: [{ text: herons, state: "doing" }, { text: "Tell the user", state: "done" }] }]] });
   await turn(k, t + ": plan");
   await until("the summary of the call that added them", async () => (await fake.seen("Summary: Count the " + t + " herons")).length > 0);
 
@@ -77,29 +77,29 @@ test.concurrent("a submon's todo list is its own: its open items open each later
   const k = await Monland.up();
   const t = tag();
   const at = async (id: string) => (await k.listed()).find((r) => r.id === id)?.at ?? 0;
-  await fake.next(t + ": map", { what: "tool", calls: [["todo", { action: "add", items: [{ text: "Map the " + t + " coast" }] }]] });
-  await fake.next(t + ": count", { what: "tool", calls: [["todo", { action: "add", items: [{ text: "Count the " + t + " gulls" }] }]] });
+  await fake.next(t + ": map", { what: "tool", calls: [["todo__steps", { action: "add", items: [{ text: "Map the " + t + " coast" }] }]] });
+  await fake.next(t + ": count", { what: "tool", calls: [["todo__steps", { action: "add", items: [{ text: "Count the " + t + " gulls" }] }]] });
   const [map, count] = await k.submons({ task: t + ": map", name: "map" }, { task: t + ": count", name: "count" });
   await map.status("done");
   await count.status("done");
-  expect((await map.page()).todo).toEqual([{ id: 1, text: "Map the " + t + " coast", state: "open", topic: null }]);
-  expect((await count.page()).todo).toEqual([{ id: 1, text: "Count the " + t + " gulls", state: "open", topic: null }]);
+  expect(items_of((await map.page()).puts)).toEqual([{ id: 1, text: "Map the " + t + " coast", state: "open", topic: null }]);
+  expect(items_of((await count.page()).puts)).toEqual([{ id: 1, text: "Count the " + t + " gulls", state: "open", topic: null }]);
 
   const before = await at(count.id);
-  const ticked = await k.api("POST", "/api/submons/" + count.id + "/todo", { action: "update", items: [{ id: 1, state: "done" }] });
-  expect(ticked.json.todo).toEqual([{ id: 1, text: "Count the " + t + " gulls", state: "done", topic: null }]);
+  await app_call(k, "change", { action: "update", items: [{ id: 1, state: "done" }] }, { submon: count.id });
+  expect(items_of((await count.page()).puts)).toEqual([{ id: 1, text: "Count the " + t + " gulls", state: "done", topic: null }]);
   expect(await at(count.id)).toBeGreaterThan(before);
 
   await fake.next(t + ": go on", { what: "tool", calls: [["Bash", { command: gate(t), run_in_background: true }]] });
   await until("its holder ended", () => map.holder() === null);
   expect((await map.say(t + ": go on", t + "-1")).status).toBe(200);
-  expect(await sent(t + ": go on")).toContain(inside_json(HEAD + "\n1|open|Map the " + t + " coast\n\n"));
+  expect(await sent(t + ": go on")).toContain(inside_json(STEPS + "\n1|open|Map the " + t + " coast\n\n"));
   await until("its command running", () => waiting(t));
-  await k.api("POST", "/api/submons/" + map.id + "/todo", { action: "add", items: [{ text: "Chart the " + t + " reefs" }] });
+  await app_call(k, "change", { action: "add", items: [{ text: "Chart the " + t + " reefs" }] }, { submon: map.id });
   expect((await map.say("/compact", t + "-2")).status).toBe(200);
   await until("its context compacted", () => map.logged().some((x) => x.ev.k === "compacted"));
   expect((await map.say(t + ": then", t + "-3")).status).toBe(200);
-  expect(await sent(t + ": then")).toContain(inside_json(HEAD + "\n1|open|Map the " + t + " coast\n2|open|Chart the " + t + " reefs"));
+  expect(await sent(t + ": then")).toContain(inside_json(STEPS + "\n1|open|Map the " + t + " coast\n2|open|Chart the " + t + " reefs"));
   map.open(t);
   await map.status("done");
   expect(map.logged().flatMap(({ ev }) => (ev.k === "heard" ? [String((ev as { id?: string }).id).split("/").at(-1)] : []))).toEqual([t + "-2", t + "-3"]);
@@ -110,32 +110,37 @@ test.concurrent("the team each browser is told carries each mon's items waiting 
   const t = tag();
   const two = await other(k);
   const seen = team(k);
-  const added = await todo(k, k.mon, { action: "add", items: [{ text: "Approve " + t + " PR 18", state: "waiting", note: "Tests pass." }, { text: "Rotate the keys" }, { text: "Answer: which " + t + " name?", state: "waiting" }] });
-  const its = await todo(k, two, { action: "add", items: [{ text: "Its own " + t, state: "waiting" }] });
+  await mon_lists(k, { action: "add", items: [{ text: "Approve " + t + " PR 18", state: "waiting", note: "Tests pass." }, { text: "Rotate the keys" }, { text: "Answer: which " + t + " name?", state: "waiting" }] });
+  await mon_lists(k, { action: "add", items: [{ text: "Its own " + t, state: "waiting" }] }, two);
   const waits = (mon: string) => seen.told[0]?.find((m) => m.id === mon)?.waiting;
   await until("both lists told", () => waits(k.mon)?.length === 2 && waits(two)?.length === 1);
-  expect(waits(k.mon)).toEqual([{ $: "todo", id: 1, text: "Approve " + t + " PR 18", since: added[0].since ?? -1, noted: true }, { $: "todo", id: 3, text: "Answer: which " + t + " name?", since: added[2].since ?? -1, noted: false }]);
-  expect(waits(two)).toEqual([{ $: "todo", id: 1, text: "Its own " + t, since: its[0].since ?? -1, noted: false }]);
+  const its = { $: "put", addon: "todo", since: expect.any(Number) as number };
+  expect(waits(k.mon)).toEqual([expect.objectContaining({ ...its, key: "1", text: "Approve " + t + " PR 18", noted: true }), expect.objectContaining({ ...its, key: "3", text: "Answer: which " + t + " name?", noted: false })]);
+  expect(JSON.stringify(waits(k.mon))).not.toContain("Tests pass.");
+  expect(waits(two)).toEqual([expect.objectContaining({ ...its, key: "1", text: "Its own " + t, noted: false })]);
 
-  await todo(k, k.mon, { action: "update", items: [{ id: 1, state: "done" }] });
+  await app_call(k, "change", { action: "update", items: [{ id: 1, state: "done" }] });
   await until("the change told", () => waits(k.mon)?.length === 1);
-  expect(waits(k.mon)?.map((w) => w.$ === "todo" && w.id)).toEqual([3]);
+  expect(waits(k.mon)).toEqual([expect.objectContaining({ key: "3" })]);
   seen.close();
 });
 
 test.concurrent("a message of the user's that links a todo item of its mon's waiting on the user leaves it waiting, from the same time, for the mon to change", async () => {
   const k = await Monland.up();
   const t = tag();
-  const added = await todo(k, k.mon, { action: "add", items: [{ text: "Approve " + t + " PR 18", state: "waiting" }, { text: "Ship it", state: "done" }] });
+  await mon_lists(k, { action: "add", items: [{ text: "Approve " + t + " PR 18", state: "waiting" }, { text: "Ship it", state: "done" }] });
+  const before = await items(k);
 
   await turn(k, t + ": is it safe?\n\n[Todo 1: Approve PR 18](/m/" + k.mon + "/todo#1)");
-  expect((await todo(k, k.mon, { action: "show" })).map((i) => [i.id, i.state, i.since])).toEqual([[1, "waiting", added[0].since], [2, "done", undefined]]);
+  expect(await items(k)).toEqual(before);
   expect(await sent(t + ": is it safe?")).toContain(inside_json(HEAD + "\n1|waiting|Approve " + t + " PR 18\n\n"));
 });
 
-const spec_of = async (k: Monland, mon = k.mon) => (await todo(k, mon, { action: "show" }))[0].spec;
+const its = (k: Monland) => procs().filter((p) => p.cmd.includes("main") && fs.existsSync("/proc/" + p.pid) && fs.readlinkSync("/proc/" + p.pid + "/cwd") === path.join(k.dir, "addons/todo/data"));
 
-const spec_id = async (k: Monland, mon = k.mon) => (await spec_of(k, mon))?.id;
+const spec_of = async (k: Monland) => SPEC.parse((await items(k))[0].spec);
+
+const answer = (k: Monland, yes: object, more: object = { pressed: true }) => app_call(k, "answer", { item: 1, yes: true, ...yes }, more);
 
 const with_spec = (t: string) => ({ action: "add", items: [{ text: "Sign in " + t, spec: { lines: ["Open fills the " + t + " screen.", "Close closes it."] } }] });
 
@@ -143,14 +148,15 @@ test.concurrent("the user's yes to a spec its mon wrote starts the mon on it, wi
   const k = await Monland.up();
   const t = tag();
   const seen = team(k);
-  await fake.next(t + ": plan", { what: "tool", calls: [["todo", with_spec(t)]] });
+  await fake.next(t + ": plan", { what: "tool", calls: [["todo__list", with_spec(t)]] });
   await turn(k, t + ": plan");
   await until("the team told", () => seen.told[0]?.[0]?.waiting.length === 1);
-  expect(seen.told[0][0].waiting[0]).toMatchObject({ $: "todo", id: 1, spec: { says: "2 lines", asks: "line" } });
+  expect(seen.told[0][0].waiting[0]).toMatchObject({ $: "put", addon: "todo", key: "1", needs: "Spec, 2 lines", open: "Read and approve" });
+  expect(seen.told[0][0].waiting[0]).not.toHaveProperty("done");
 
-  await fake.next("I approve the spec, go ahead: [Todo 1: Sign in " + t, { what: "tool", calls: [["todo", { action: "show", id: 1 }]] });
+  await fake.next("I approve the spec, go ahead: [Todo 1: Sign in " + t, { what: "tool", calls: [["todo__list", { action: "show", id: 1 }]] });
   await fake.next("1|unchecked|Open fills the " + t, { what: "reply", text: t + " under way" });
-  expect((await k.api("POST", "/api/mons/" + k.mon + "/todo/answer", { item: 1, id: await spec_id(k), yes: true })).status).toBe(200);
+  expect((await answer(k, { id: (await spec_of(k)).id })).status).toBe(200);
   await until("the mon at work on it", async () => (await chat(k)).some((m) => m.text === t + " under way"));
   expect((await chat(k)).filter((m) => m.kind === "user").at(-1)?.text).toBe("I approve the spec, go ahead: [Todo 1: Sign in " + t + "](/m/" + k.mon + "/todo#1)");
   const asked = await sent("I approve the spec, go ahead: [Todo 1: Sign in " + t);
@@ -159,43 +165,120 @@ test.concurrent("the user's yes to a spec its mon wrote starts the mon on it, wi
   seen.close();
 });
 
-test.concurrent("a mon can't say yes with what it can read on a computer, a device's sign-in or a script's token, nor remove an approved spec with it", async () => {
+test.concurrent("a yes whose page goes as it is sent still reaches the mon", async () => {
   const k = await Monland.up();
-  await todo(k, k.mon, with_spec(tag()));
+  const t = tag();
+  await mon_lists(k, with_spec(t));
+  const pid = its(k)[0].pid;
+  process.kill(pid, "SIGSTOP");
+  const page = new AbortController();
+  const gone = fetch(k.url + "/api/addons/todo/call", { method: "POST", signal: page.signal, headers: { cookie: k.cookie, "content-type": "application/json" }, body: JSON.stringify({ mon: k.mon, name: "answer", input: { item: 1, id: (await spec_of(k)).id, yes: true }, pressed: true }) }).catch(() => null);
+  await Bun.sleep(300);
+  page.abort();
+  expect(await gone).toBeNull();
+  await Bun.sleep(300);
+  process.kill(pid, "SIGCONT");
+  await until("the mon told", async () => (await chat(k)).some((m) => m.text.startsWith("I approve the spec, go ahead: [Todo 1: Sign in " + t)));
+});
+
+test.concurrent("a mon can't say yes with what it can read on a computer, a device's sign-in or a script's token, nor with its own tools, and the user's browser says it only as they press", async () => {
+  const k = await Monland.up();
+  const t = tag();
+  await mon_lists(k, with_spec(t));
   const box = await k.device("box");
   const signin = z.object({ token: z.string() }).parse(JSON.parse(fs.readFileSync(path.join(box.home, ".config", "monland", "device.json"), "utf8"))).token;
   const script = String((await k.api("POST", "/api/tokens", { mon: k.mon, name: "own" })).json.secret);
   const as = async (secret: string, p: string, body: object) => (await fetch(k.url + p, { method: "POST", headers: { authorization: "Bearer " + secret, "content-type": "application/json" }, body: JSON.stringify(body) })).status;
-  const answer = "/api/mons/" + k.mon + "/todo/answer";
-  const yes = { item: 1, id: await spec_id(k), yes: true };
+  const { id } = await spec_of(k);
+  const yes = { mon: k.mon, name: "answer", input: { item: 1, id, yes: true }, pressed: true };
 
-  expect([await as(signin, answer, yes), await as(script, answer, yes), await as("", answer, yes)]).toEqual([403, 401, 401]);
-  expect(await as(script, "/api/script/todo", { action: "answer", ...yes })).toBeGreaterThanOrEqual(400);
-  expect((await spec_of(k))?.$).toBe("asked");
-  expect((await k.api("POST", answer, yes)).status).toBe(200);
-  expect(await as(signin, "/api/mons/" + k.mon + "/todo", { action: "remove", ids: [1] })).toBe(400);
-  expect((await spec_of(k))?.$).toBe("approved");
+  expect([await as(signin, "/api/addons/todo/call", yes), await as(script, "/api/addons/todo/call", yes), await as("", "/api/addons/todo/call", yes)]).toEqual([403, 401, 401]);
+  expect(await as(script, "/api/script/todo__answer", yes.input)).toBeGreaterThanOrEqual(400);
+  await fake.next(t + ": sly", { what: "tool", calls: [["todo__answer", yes.input], ["todo__list", { action: "answer", ...yes.input }], ["todo__list", { action: "update", items: [{ id: 1, spec: { $: "approved", lines: ["Open fills it."] } }] }]] });
+  await turn(k, t + ": sly");
+  expect((await answer(k, { id: (await spec_of(k)).id }, {})).status).toBe(400);
+  expect((await spec_of(k)).$).toBe("asked");
+
+  expect((await answer(k, { id })).json.error).toBe("The spec changed since you read it: read it again.");
+  expect((await answer(k, { id: (await spec_of(k)).id })).status).toBe(200);
+  await mon_lists(k, { action: "remove", ids: [1] });
+  expect((await spec_of(k)).$).toBe("approved");
 });
 
-test.concurrent("a mon's result keeps a picture of its media store as proof, an item its files there, and an archived mon's spec takes no yes", async () => {
+test.concurrent("a mon's result keeps a picture of its media store as proof, and an item its files there, no other", async () => {
   const k = await Monland.up();
   const t = tag();
   const kept = async (name: string, body: BodyInit) => z.object({ url: z.string() }).parse(await (await fetch(k.url + "/api/media?mon=" + k.mon + "&name=" + name, { method: "POST", headers: { cookie: k.cookie }, body })).json()).url;
   const [picture, review] = [await kept("shot.png", Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64")), await kept("review.md", "# Review " + t)];
-  await todo(k, k.mon, with_spec(t));
-  await k.api("POST", "/api/mons/" + k.mon + "/todo/answer", { item: 1, id: await spec_id(k), yes: true });
-  await fake.next(t + ": check", { what: "tool", calls: [["todo", { action: "update", items: [{ id: 1, files: [{ name: "Review.md", url: review }], results: [{ line: 1, result: "done", proof: "It did.", picture }] }] }]] });
-  await turn(k, t + ": check");
-  const [item] = await todo(k, k.mon, { action: "show" });
-  expect(item.files).toEqual([{ name: "Review.md", url: review }]);
-  expect(item.spec?.lines[0].result).toMatchObject({ is: "done", proof: "It did.", picture });
-  expect((await k.api("POST", "/api/mons/" + k.mon + "/todo", { action: "update", items: [{ id: 1, results: [{ line: 1, result: "done", proof: "It did.", picture: review }] }] })).status).toBe(400);
+  await mon_lists(k, with_spec(t));
+  await answer(k, { id: (await spec_of(k)).id });
+  await mon_lists(k, { action: "update", items: [{ id: 1, files: [{ name: "Review.md", url: review }], results: [{ line: 1, result: "done", proof: "It did.", picture }] }] });
+  await mon_lists(k, { action: "update", items: [{ id: 1, files: [{ name: "None.md", url: "/media/ffffffffffffffff.md" }] }] });
+  await mon_lists(k, { action: "update", items: [{ id: 1, results: [{ line: 1, result: "missing", proof: "It didn't.", picture: review }] }] });
+  expect((await items(k))[0].files).toEqual([{ name: "Review.md", url: review }]);
+  expect((await spec_of(k)).lines[0].result).toMatchObject({ is: "done", proof: "It did.", picture });
+});
 
-  const two = await other(k);
-  await todo(k, two, with_spec(t));
-  const id = await spec_id(k, two);
-  await k.api("POST", "/api/mons/" + two + "/archive", {});
-  const refused = await k.api("POST", "/api/mons/" + two + "/todo/answer", { item: 1, id, yes: true });
-  expect(refused).toEqual({ status: 400, json: { error: "Other is archived: restore it in Settings to answer it." } });
-  expect((await spec_of(k, two))?.$).toBe("asked");
+test.concurrent("an item's file may be any mon's, by its link with or without the mon, and has to be there", async () => {
+  const k = await Monland.up();
+  const mon = await other(k);
+  const url = z.object({ url: z.string() }).parse(await (await fetch(k.url + "/api/media?mon=" + mon + "&name=plan.md", { method: "POST", headers: { cookie: k.cookie }, body: "# Plan " + tag() })).json()).url;
+  await mon_lists(k, { action: "add", items: [{ text: "Read the plan" }] });
+  for (const link of [url, url.replace("/" + mon, "")]) {
+    await mon_lists(k, { action: "update", items: [{ id: 1, files: [{ name: "Plan", url: link }] }] });
+    expect((await items(k))[0].files).toEqual([{ name: "Plan", url: link }]);
+  }
+  await mon_lists(k, { action: "update", items: [{ id: 1, files: [{ name: "None", url: "/media/" + mon + "/ffffffffffffffff.md" }] }] });
+  expect((await items(k))[0].files).toEqual([{ name: "Plan", url: url.replace("/" + mon, "") }]);
+});
+
+const ROWS = (mon: string) => [
+  [mon, JSON.stringify([{ id: 4, text: "Count the herons", state: "doing", topic: "lake" }]), 6],
+  ["gone", JSON.stringify([{ id: 1, text: "Whose is it?", state: "open", topic: null }]), 2],
+] as const;
+
+test.concurrent("the first start after the update moves each mon's list out of the old table, which stays as it is, and leaves a list whose mon is gone where it was", async () => {
+  const k = await Monland.up();
+  await k.kill();
+  const db = new Database(path.join(k.dir, "monland.db"));
+  db.run("create table todos (whose text primary key, items text not null, next integer not null)");
+  ROWS(k.mon).forEach((r) => db.query("insert into todos values (?, ?, ?)").run(...r));
+  await k.start();
+  expect(await until("its list", async () => (await items(k)).length > 0 && await items(k))).toEqual([{ id: 4, text: "Count the herons", state: "doing", topic: "lake" }]);
+  expect(db.query("select whose, items, next from todos order by next desc").values()).toEqual(ROWS(k.mon).map((r) => [...r]));
+  expect(fs.readdirSync(path.join(k.dir, "addons/todo/data")).filter((name) => name.endsWith(".json"))).toEqual(["mon-" + k.mon + ".json"]);
+  db.close();
+
+  await app_call(k, "change", { action: "update", items: [{ id: 4, state: "done" }] });
+  await k.kill();
+  await k.start();
+  expect((await items(k)).map((i) => i.state)).toEqual(["done"]);
+});
+
+test.concurrent("with the todo off its mon has no tool of it and is told nothing of it, nothing waits, and all is back once it is on again", async () => {
+  const k = await Monland.up();
+  const t = tag();
+  await mon_lists(k, { action: "add", items: [{ text: "Rest " + t, state: "waiting" }] });
+  expect((await k.api("POST", "/api/addons/todo", { do: "off" })).status).toBe(200);
+  await turn(k, t + ": off");
+  const off = await fake.body(t + ": off") as { system: unknown; tools: unknown };
+  expect(JSON.stringify([off.system, off.tools]).toLowerCase()).not.toMatch(/\btodo|\bspecs?\b/);
+  expect(await sent(t + ": off")).not.toContain("From the addon todo");
+  expect(await puts(k)).toEqual([]);
+  expect((await k.team())[0].waiting).toEqual([]);
+
+  await k.api("POST", "/api/addons/todo", { do: "on" });
+  await until("its list back", async () => (await items(k)).length === 1);
+  await turn(k, t + ": on");
+  expect(await sent(t + ": on")).toContain(inside_json(HEAD + "\n1|waiting|Rest " + t));
+});
+
+test.concurrent("a mon answers while the todo's program is down, with its list as it last was", async () => {
+  const k = await Monland.up();
+  const t = tag();
+  await mon_lists(k, { action: "add", items: [{ text: "Rest " + t }] });
+  its(k).forEach((p) => kill(p.pid));
+  await turn(k, t + ": now");
+  expect(await sent(t + ": now")).toContain(inside_json(HEAD + "\n1|open|Rest " + t));
+  expect((await items(k)).map((i) => i.text)).toEqual(["Rest " + t]);
 });

@@ -6,7 +6,7 @@
 // and not acked, the log. Model picks a launch's driver.
 import { z } from "zod";
 import type { Within } from "../commands/commands.ts";
-import type { Out, Spec } from "../../protocol/model.ts";
+import type { Out, ToolShape } from "../../protocol/model.ts";
 import type { Calling, Ev } from "../../protocol/hold.ts";
 
 // the credential a run uses: a plan's sign-in folder, or the server's API
@@ -44,7 +44,7 @@ export const LAUNCH = z.object({
   dropped : z.array(z.string()).default([]),
   whose   : z.object({ mon: z.string(), submon: z.string(), who: z.string().optional() }).optional(),
 });
-export type Launch = z.infer<typeof LAUNCH> & { dir: string; tools: Spec[] };
+export type Launch = z.infer<typeof LAUNCH> & { dir: string; tools: ToolShape[] };
 
 // the messages for the model, each once: pending, whether one waits to be
 // taken; next, the next one, waiting for it (null: closed, no more come);

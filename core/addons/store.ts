@@ -43,6 +43,8 @@ const STATE = z.object({
   sealed   : z.record(z.string(), z.string()).default({}),
   saved    : z.record(z.string(), z.object({ box: z.string(), guarded: z.boolean() })).default({}),
   allows   : z.array(z.object({ for: z.enum(["password", "send", "secret"]), scope: z.string(), at: z.number() })).default([]),
+  // the rows it has taken of the table it adopts, each by whose it is and what was in it
+  adopted  : z.record(z.string(), z.string()).default({}),
   // from: its author's folder; code: the last copy of it that ran; mark: of the files in it
   dev      : z.object({ from: z.string(), code: z.string().nullable(), mark: z.string() }).nullable().default(null),
 });
@@ -276,7 +278,7 @@ export namespace Store {
   }
 
   export function clear(addon: Addon): void {
-    save(addon, STATE.parse({ on: false, commit: addon.state.commit }));
+    save(addon, STATE.parse({ on: false, commit: addon.state.commit, adopted: addon.state.adopted }));
     const gone = fresh();
     fs.renameSync(path.join(addon.dir, "data"), path.join(gone, "code"));
     fs.mkdirSync(path.join(addon.dir, "data"), { mode: 0o700 });

@@ -1,18 +1,14 @@
-import { ListChecksIcon, PaperclipIcon } from "@phosphor-icons/react";
-import { Link } from "@tanstack/react-router";
+import { PaperclipIcon } from "@phosphor-icons/react";
 import { cn } from "cn";
 import { createContext, Fragment, useContext, useEffect, useState, type CSSProperties, type ReactNode } from "react";
-import { MON_ID } from "../../lib/ids.ts";
 import * as Md from "../../lib/md.ts";
 import { media_kind, size_show, store_file } from "../../lib/media.ts";
 import { AddonLink, LinkCard } from "./AddonLink.tsx";
 import { Hint } from "./Hint.tsx";
-import { Badge, Checkbox, CodeBlock, CodeBlockActions, CodeBlockContent, CodeBlockCopyButton, CodeBlockHeader, CodeBlockLine, CodeBlockTitle, Separator, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "./kit/kit.ts";
+import { Checkbox, CodeBlock, CodeBlockActions, CodeBlockContent, CodeBlockCopyButton, CodeBlockHeader, CodeBlockLine, CodeBlockTitle, Separator, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "./kit/kit.ts";
 import { Picture, Video } from "./Viewer.tsx";
 
 const SHORT = 10;
-
-const TODO = new RegExp("^/m/(" + MON_ID + ")/todo#(\\d+)$");
 
 const LONG = /(\S{16,})/;
 const BREAK = /(?<=[^/]\/|\w[-_])(?=\w)|(?=[?&#]\w)/;
@@ -38,7 +34,7 @@ async function size_ask(url: string): Promise<string> {
 }
 
 // how big a stored file is, asked once
-export function useSize(url: string): string {
+function useSize(url: string): string {
   const [text, setText] = useState("");
   useEffect(() => {
     const got = SIZES.get(url) ?? size_ask(url);
@@ -116,11 +112,8 @@ export function Spans({ x }: { x: Md.Span[] }): ReactNode {
         return <del key={k}><Spans x={s.x} /></del>;
       }
       case "Link": {
-        const todo = TODO.exec(s.k);
         const named = media_kind(s.k) !== null && Md.spans_text(s.x) === s.k;
-        return todo !== null
-          ? <Badge key={k} variant="secondary" className="h-auto max-w-full shrink py-1 align-middle no-underline" render={<Link to="/m/$mon/todo" params={{ mon: todo[1] }} hash={todo[2]} />}><ListChecksIcon className="shrink-0" /><span className="truncate"><Spans x={s.x} /></span></Badge>
-          : store_file(s.k)
+        return store_file(s.k)
           ? <Chip key={k} url={s.k} name={Md.spans_text(s.x)} />
           : <AddonLink key={k} to={s.k} away={<Away to={s.k} hint={named ? s.k : s.t}>{named ? s.k.split("/").pop() : <Spans x={s.x} />}</Away>}><Spans x={s.x} /></AddonLink>;
       }

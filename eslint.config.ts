@@ -8,8 +8,6 @@ import tseslint from "typescript-eslint";
 const UNTIL_MOVED: Record<string, string[]> = {
   "features/scripts/scripts.ts": ["features/submons/submons.ts"],
   "features/submons/brief.ts": ["features/pins/pins.ts"],
-  "features/submons/cleanup.ts": ["features/todo/todo.ts"],
-  "features/submons/runs.ts": ["features/todo/todo.ts"],
   "features/timers/timers.ts": ["features/submons/submons.ts"],
 };
 

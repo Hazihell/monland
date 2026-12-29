@@ -171,3 +171,7 @@ export async function server_held(page: Page): Promise<{ heard: (text: string) =
     }),
   };
 }
+
+export async function drawn(page: Page): Promise<void> {
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+}

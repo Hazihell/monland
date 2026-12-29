@@ -3,7 +3,7 @@ import * as fs from "node:fs";
 import * as net from "node:net";
 import * as path from "node:path";
 import { z } from "zod";
-import type { Ask as Given, End, Event, Img, Out, Said, Spec, Steer } from "../../protocol/model.ts";
+import type { Ask as Given, End, Event, Img, Out, Said, ToolShape, Steer } from "../../protocol/model.ts";
 import { AskAI, LAUNCH, LIFTED, Limit, Model } from "../model/model.ts";
 import type { Inbox, Io, Launch } from "../model/model.ts";
 import { err_why } from "../../lib/err.ts";
@@ -29,12 +29,12 @@ const TURN = z.object({ ask: ASKED, notes: z.record(z.string(), z.array(z.string
 
 type Turn = z.infer<typeof TURN>;
 
-const SPECS: z.ZodType<Spec[]> = z.array(z.object({ name: z.string(), info: z.string(), schema: z.looseObject({}), defer: z.boolean().optional() }));
+const SHAPES: z.ZodType<ToolShape[]> = z.array(z.object({ name: z.string(), info: z.string(), schema: z.looseObject({}), defer: z.boolean().optional() }));
 
 // what one holder starts with: the launch its provider's driver runs and its
 // first message, or a mon turn; Monland's tools it's offered, the socket
 // it listens on
-const BEGIN = z.object({ tools: SPECS }).and(z.union([z.object({ launch: LAUNCH, message: z.string() }), z.object({ turn: TURN })]));
+const BEGIN = z.object({ tools: SHAPES }).and(z.union([z.object({ launch: LAUNCH, message: z.string() }), z.object({ turn: TURN })]));
 export type Begin = z.infer<typeof BEGIN>;
 const STARTED = BEGIN.and(z.object({ sock: z.string() }));
 export type Start = z.infer<typeof STARTED>;
@@ -201,7 +201,7 @@ export namespace Hold {
 
   // one of Monland's tools, sent to the server, and again after each
   // hello till its result comes
-  function call(h: Holding, kit: Spec[], calling: Calling): Promise<Out> {
+  function call(h: Holding, kit: ToolShape[], calling: Calling): Promise<Out> {
     if (!kit.some((t) => t.name === calling.tool)) {
       return Promise.resolve({ text: "No tool " + calling.tool + ".", fail: true });
     }
@@ -211,7 +211,7 @@ export namespace Hold {
     });
   }
 
-  async function turn(h: Holding, t: Turn, kit: Spec[]): Promise<End> {
+  async function turn(h: Holding, t: Turn, kit: ToolShape[]): Promise<End> {
     AskAI.share(t.shared.ai, true);
     Limit.share(t.shared.limits, true);
     const mcp = endpoint(h, kit, t.notes);
@@ -252,7 +252,7 @@ export namespace Hold {
   // answers them (Tools.answer) but with each call run through the holder
   // (call); notes: the first listing that asks for notes gets them, and
   // the server counts them told
-  function endpoint(h: Holding, kit: Spec[], notes: Record<string, string[]>): { url: string; stop: () => void } {
+  function endpoint(h: Holding, kit: ToolShape[], notes: Record<string, string[]>): { url: string; stop: () => void } {
     const key = crypto.randomUUID();
     let told = false;
     const said = (prefix: string): string[] => {
@@ -286,7 +286,7 @@ export namespace Hold {
     return { url: "http://127.0.0.1:" + String(server.port) + "/" + key + "/", stop: () => void server.stop(true) };
   }
 
-  async function answered(h: Holding, kit: Spec[], id: string, method: string, params: Record<string, unknown>, prefix: string, notes: (prefix: string) => string[]): Promise<object | null> {
+  async function answered(h: Holding, kit: ToolShape[], id: string, method: string, params: Record<string, unknown>, prefix: string, notes: (prefix: string) => string[]): Promise<object | null> {
     switch (method) {
       case "initialize": {
         return { protocolVersion: params.protocolVersion ?? MCP_VERSION, capabilities: { tools: {} }, serverInfo: { name: MCP, version: "1" } };

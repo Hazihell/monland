@@ -17,7 +17,7 @@ import { DeviceTools } from "../../core/devices/devices.ts";
 import { Submon } from "./submon.ts";
 import { Submons } from "./runs.ts";
 import { Team } from "../../core/team/team.ts";
-import { NOTE, Todo } from "../todo/todo.ts";
+import { NOTE, Waits } from "../../core/waits/waits.ts";
 import { size_show } from "../../lib/media.ts";
 import { day_utc } from "../../lib/time.ts";
 import { Worktree } from "../../core/workspace/workspace.ts";
@@ -25,8 +25,6 @@ import { Worktree } from "../../core/workspace/workspace.ts";
 type Left = { mon: MonId; key: string; line: string };
 
 const FOLDERS = (n: number) => n + " old scratch folder" + (n === 1 ? "" : "s") + " kept: only a clean worktree whose work is on a remote is removed";
-
-const TOPIC = "Cleanup";
 
 const OPTIONS = ["Archive", "Keep"];
 
@@ -65,7 +63,7 @@ export namespace Cleanup {
   export function tick(now: number): void {
     try {
       for (const r of Submons.sweep(now, config.section("cleanup").archive_days).filter((x) => fresh("submon " + x.submon))) {
-        tell(r.mon, ["submon " + r.submon], asked(r), now);
+        tell(r.mon, ["submon " + r.submon], { ...asked(r), to: "/m/" + r.mon + "/s/" + r.submon }, now);
       }
       const row = opened().query("select * from cleanup where key = ?").get(SWEPT);
       const swept = row === null ? null : Disk.row("cleanup", SWEEP_ROW, row);
@@ -73,7 +71,8 @@ export namespace Cleanup {
         const left = scratch(now - config.section("cleanup").worktree_days * DAY).filter((l) => fresh(l.key));
         for (const mon of new Set(left.map((l) => l.mon))) {
           const told = fitted(left.filter((l) => l.mon === mon));
-          tell(mon, told.map((l) => l.key), { text: FOLDERS(told.length), note: told.map((l) => l.line).join("\n") }, now);
+          const note = told.map((l) => l.line).join("\n");
+          tell(mon, told.map((l) => l.key), { text: FOLDERS(told.length), note, to: "/waiting", say: note }, now);
         }
         opened().query("insert or replace into cleanup (key, at) values (?, ?)").run(SWEPT, now);
       }
@@ -86,12 +85,11 @@ export namespace Cleanup {
     return opened().query("select 1 from cleanup where key = ?").get(key) === null;
   }
 
-  function tell(mon: MonId, keys: string[], item: { text: string; note: string; options?: string[] }, now: number): void {
+  function tell(mon: MonId, keys: string[], item: Omit<Parameters<typeof Waits.put>[1], "key">, now: number): void {
     const db = opened();
     db.transaction(() => {
-      if (typeof Todo.change(mon, { action: "add", items: [{ ...item, state: "waiting", topic: TOPIC }] }) !== "string") {
-        keys.forEach((k) => db.query("insert or ignore into cleanup (key, at) values (?, ?)").run(k, now));
-      }
+      Waits.put(mon, { key: keys[0], ...item }, now);
+      keys.forEach((k) => db.query("insert or ignore into cleanup (key, at) values (?, ?)").run(k, now));
     }).immediate();
   }
 

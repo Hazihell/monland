@@ -4,7 +4,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import type { Vendor } from "../../lib/pick.ts";
-import type { Ask, Img, Spec } from "../../protocol/model.ts";
+import type { Ask, Img, ToolShape } from "../../protocol/model.ts";
 import { AskAI } from "../../core/model/model.ts";
 import * as config from "../../core/config/config.ts";
 import { Hold } from "../../core/holders/holders.ts";
@@ -23,7 +23,7 @@ afterAll(() => SERVED.forEach((s) => void s.stop(true)));
 
 const NOTE = "MCP server box_files works again.";
 
-function endpoint(tools: Spec[], prefix: string, out: string): string {
+function endpoint(tools: ToolShape[], prefix: string, out: string): string {
   let noted = false;
   const server = Bun.serve({ port: 0, hostname: "127.0.0.1", async fetch(req) {
     const msg = (await req.json().catch(() => ({}))) as { id?: unknown; method?: string; params?: { protocolVersion?: string; notes?: boolean } };
@@ -42,7 +42,7 @@ function endpoint(tools: Spec[], prefix: string, out: string): string {
   return "http://127.0.0.1:" + server.port + "/";
 }
 
-function hold(ask: Ask, tools: Spec[], shared: Shared = { down: [], views: [] }): { dir: string; p: Bun.Subprocess } {
+function hold(ask: Ask, tools: ToolShape[], shared: Shared = { down: [], views: [] }): { dir: string; p: Bun.Subprocess } {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "turn-"));
   const { server: _server, ...plain } = ask;
   fs.writeFileSync(path.join(dir, "start.json"), JSON.stringify({ tools, sock: path.join(dir, "hold.sock"), turn: { ask: plain, notes: { [ask.vendor === "claude-sub" ? MCP_PREFIX : ""]: [NOTE] }, shared: { ai: shared, limits: [] } } }));
@@ -53,7 +53,7 @@ function hold(ask: Ask, tools: Spec[], shared: Shared = { down: [], views: [] })
 // the test's own linked to it that answers each call out, the process
 // state shared; meanwhile: what the test does while it runs. What it told,
 // once over
-async function held(ask: Ask, tools: Spec[], out: string, meanwhile = (_dir: string) => Promise.resolve(), shared: Shared = { down: [], views: [] }): Promise<ReturnType<typeof Hold.told>> {
+async function held(ask: Ask, tools: ToolShape[], out: string, meanwhile = (_dir: string) => Promise.resolve(), shared: Shared = { down: [], views: [] }): Promise<ReturnType<typeof Hold.told>> {
   const { dir, p } = hold(ask, tools, shared);
   let rest = "";
   await connect(dir, {

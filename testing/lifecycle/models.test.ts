@@ -6,7 +6,7 @@ import { z } from "zod";
 import type { ModelsPage } from "../../protocol/app.ts";
 import { get, parse } from "../../lib/json.ts";
 import type { Vendor } from "../../lib/pick.ts";
-import { chat, claude_at, down, fake, Monland, ROOT, tag, until } from "../rig.ts";
+import { chat, claude_at, down, fake, kill, Monland, procs, ROOT, tag, until } from "../rig.ts";
 
 afterAll(down);
 
@@ -133,6 +133,48 @@ test.concurrent.each(["opus-7.1", "claude-api:latest-opus"])("a submon on its mo
   await fake.list("claude-api", key, ["claude-opus-7-1"]);
   const [s] = await other;
   expect((await s.status("done")).model).toBe("opus-7.1");
+});
+
+test.concurrent.each([["another vendor", "openai-api:gpt-9-vega", "opus-7.1"], ["its mon's own vendor", "claude-api:latest-sonnet", "opus"]])("a submon named a model of %s, whose first list takes 14 s, starts once it is read", async (_, on, model) => {
+  const key = "sk-ant-api03-test-" + tag();
+  await fake.list("claude-api", key, ["claude-opus-7-1", "claude-sonnet-7-1"], 14000);
+  const pick = on + "::slow";
+  const k = await Monland.up({ vendors: "openai-api,claude-api", default_model: pick, summary_model: pick }, ROOT, { anthropic: key });
+  const [s] = await k.submons({ task: tag(), name: "late", model, memory: false });
+  expect((await s.status("done")).model).toBe("opus-7.1");
+});
+
+test.concurrent.each([["its mon's own model", undefined], ["a model of a vendor already listed", "openai-api:gpt-9-lyra"]])("a submon on %s starts within 20 s while its mon's vendor's first list hangs", async (_, model) => {
+  const key = "sk-ant-api03-test-" + tag();
+  await fake.list("claude-api", key, [], 60000);
+  const pick = "claude-api:latest-sonnet::slow";
+  const k = await Monland.up({ vendors: "openai-api,claude-api", default_model: pick, summary_model: pick }, ROOT, { anthropic: key });
+  const [s] = await k.submons({ task: tag(), name: "on", model, memory: false });
+  await s.status("done");
+});
+
+test.concurrent.each([
+  ["never starts once the user stops the turn", async (k: Monland): Promise<void> => { await k.api("POST", "/api/act?$=stop&id=" + crypto.randomUUID() + "&mon=" + k.mon); }, ["after"]],
+  ["starts though the turn's process dies", (k: Monland) => Promise.resolve(kill(procs().find((p) => p.cmd.includes(" hold " + k.dir + "/mons/"))?.pid)), ["after", "waits"]],
+] as const)("a submon whose start waits for a list %s", async (_, ends, names) => {
+  const key = "sk-ant-api03-test-" + tag();
+  await fake.list("claude-api", key, ["claude-opus-7-1"], 60000);
+  const pick = "openai-api:gpt-9-vega::slow";
+  const k = await Monland.up({ vendors: "openai-api,claude-api", default_model: pick, summary_model: pick }, ROOT, { anthropic: key });
+  const t = tag();
+  await fake.next(t + ": start", { what: "tool", calls: [["submon", { action: "start", tasks: [{ task: t + ": waits", name: "waits", model: "opus-7.1", memory: false }] }]] });
+  const ws = k.link("&mon=" + k.mon);
+  const asked = new Promise<void>((ok) => {
+    ws.onmessage = (m) => String(m.data).includes(t + ": waits") && ok();
+  });
+  await k.tell(t + ": start");
+  await asked;
+  ws.close();
+  await ends(k);
+  await until("the turn over", async () => !(await k.state()).busy);
+  await fake.list("claude-api", key, ["claude-opus-7-1"]);
+  await k.submons({ task: tag(), name: "after", model: "opus-7.1", memory: false });
+  expect((await k.listed()).map((s) => s.name).sort()).toEqual([...names]);
 });
 
 test.concurrent.each([

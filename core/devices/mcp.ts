@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { Img, Out, Spec } from "../../protocol/model.ts";
+import type { Img, Out, ToolShape } from "../../protocol/model.ts";
 import { clip } from "../../lib/clip.ts";
 import type * as config from "../config/config.ts";
 import { err_why, misread } from "../../lib/err.ts";
@@ -17,12 +17,12 @@ type Link = {
 };
 
 type Started = {
-  up    : Promise<Spec[] | string> | null;
+  up    : Promise<ToolShape[] | string> | null;
   fail  : { why: string; till: number } | null;
   link  : Link | null;
   names : Map<string, string>;
   stale : boolean;
-  kept  : { specs: Spec[]; at: number } | null;
+  kept  : { shapes: ToolShape[]; at: number } | null;
 };
 
 // left: its tools left out (listed), lefts: what each mon was told of
@@ -131,7 +131,7 @@ export namespace Mcp {
     }
   }
 
-  export async function list(servers: Servers, all: Lease): Promise<Spec[]> {
+  export async function list(servers: Servers, all: Lease): Promise<ToolShape[]> {
     const on = [...all.values()].sort((a, b) => by_name(a.conf.name, b.conf.name));
     const waited = new AbortController();
     const late = DeviceTools.nap(LIST_MS, waited.signal).then(() => null);
@@ -147,13 +147,13 @@ export namespace Mcp {
   // a server's tools once up or failed by `wait`'s end; else it goes on
   // starting, and its tools kept from the last hour stand for it. One with
   // some waits only for `now`, a 0 ms timer, which one already up beats
-  async function tools(servers: Servers, s: Server, wait: Promise<null>): Promise<Spec[]> {
+  async function tools(servers: Servers, s: Server, wait: Promise<null>): Promise<ToolShape[]> {
     const got = await Promise.race([start(servers, s), wait]);
     return got === null ? starting(servers, s) : typeof got === "string" ? kept(s) ?? [] : got;
   }
 
   // the model is told only of tools left out
-  function starting(servers: Servers, s: Server): Spec[] {
+  function starting(servers: Servers, s: Server): ToolShape[] {
     const keeps = kept(s);
     if (keeps === null && s.said === null) {
       tell(servers, s, "is still starting; its tools are left out until it is up", false);
@@ -162,12 +162,12 @@ export namespace Mcp {
   }
 
   // the tools last listed within KEEP_MS, kept a while more
-  export function kept(s: Server): Spec[] | null {
+  export function kept(s: Server): ToolShape[] | null {
     s.kept = s.kept !== null && Date.now() - s.kept.at <= KEEP_MS ? s.kept : null;
     if (s.kept !== null) {
       s.kept.at = Date.now();
     }
-    return s.kept?.specs ?? null;
+    return s.kept?.shapes ?? null;
   }
 
   export function used(servers: Servers): void {
@@ -219,7 +219,7 @@ export namespace Mcp {
     });
   }
 
-  async function start(servers: Servers, s: Server): Promise<Spec[] | string> {
+  async function start(servers: Servers, s: Server): Promise<ToolShape[] | string> {
     if (!servers.open(s.conf.device)) {
       close(s);
       s.fail = null;
@@ -251,12 +251,12 @@ export namespace Mcp {
       return got;
     }
     s.fail = null;
-    s.kept = { specs: got, at: Date.now() };
+    s.kept = { shapes: got, at: Date.now() };
     s.said = null;
     return got;
   }
 
-  async function open(servers: Servers, s: Server): Promise<Spec[] | string> {
+  async function open(servers: Servers, s: Server): Promise<ToolShape[] | string> {
     const timer = AbortSignal.timeout(START_MS);
     const changed = () => (s.stale = true);
     let up = false;
@@ -266,9 +266,9 @@ export namespace Mcp {
       link = s.link = device(s.conf, servers.run, changed, died);
       await link.ask("initialize", INIT, timer);
       await link.tell("notifications/initialized", {}, timer);
-      const specs = await listed(servers, s, timer);
+      const shapes = await listed(servers, s, timer);
       up = true;
-      return specs;
+      return shapes;
     } catch (err) {
       return timer.aborted ? "didn't start within " + START_MS / 1e3 + " s" : "failed to start: " + err_why(err);
     }
@@ -277,8 +277,8 @@ export namespace Mcp {
   // its tools, named for the model; one whose name is over the vendors'
   // NAME_MOST characters or clashes with another's once made theirs, or
   // whose input schema they refuse, left out, logged and told the chat
-  async function listed(servers: Servers, s: Server, signal: AbortSignal): Promise<Spec[]> {
-    const specs: Spec[] = [];
+  async function listed(servers: Servers, s: Server, signal: AbortSignal): Promise<ToolShape[]> {
+    const shapes: ToolShape[] = [];
     const names = new Map<string, string>();
     const left: string[] = [];
     let cursor: string | undefined;
@@ -298,7 +298,7 @@ export namespace Mcp {
         const own = String(get(tool, "name"));
         names.set(name, own);
         const defer = s.conf.defer && !s.conf.keep.includes(own);
-        specs.push({ name, info: text_of(get(tool, "description")), schema, ...(defer ? { defer } : {}) });
+        shapes.push({ name, info: text_of(get(tool, "description")), schema, ...(defer ? { defer } : {}) });
       }
       const more = get(got, "nextCursor");
       cursor = typeof more === "string" ? more : undefined;
@@ -311,7 +311,7 @@ export namespace Mcp {
       }
     }
     s.names = names;
-    return specs.sort((a, b) => by_name(a.name, b.name));
+    return shapes.sort((a, b) => by_name(a.name, b.name));
   }
 
   export function by_name(a: string, b: string): number {
