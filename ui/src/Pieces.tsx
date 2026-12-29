@@ -14,7 +14,7 @@ import { base_of, PATH } from "../../lib/places.ts";
 import type { AddonId, AddonRow, Piece, Place, Put, SHARED } from "../../protocol/addon.ts";
 import { api, failure, posting } from "./api.ts";
 import { Asked, useWaiting } from "./Asked.tsx";
-import { Back, needs_of, type Needs } from "./Back.tsx";
+import { Back, is_over, needs_of, type Needs } from "./Back.tsx";
 import { Blank } from "./Blank.tsx";
 import { DropdownMenuItem, DropdownMenuSeparator, Item, Separator, Spinner } from "./kit/kit.ts";
 import { Blocks, PROSE } from "./Markdown.tsx";
@@ -158,7 +158,7 @@ window.addEventListener("popstate", (ev: PopStateEvent) => {
 function useVisit(): Visit {
   const router = useRouter();
   const [visit, setVisit] = useState(() => ({ no: 1, back: router.state.location.state.__TSR_key === returned }));
-  useEffect(() => router.subscribe("onLoad", ({ toLocation: { state }, pathChanged, hrefChanged }) => pathChanged || setVisit(({ no }) => ({ no: no + 1, back: hrefChanged && state.__TSR_key === returned }))), [router]);
+  useEffect(() => router.subscribe("onLoad", ({ fromLocation, toLocation, pathChanged, hrefChanged }) => pathChanged || is_over(fromLocation) || is_over(toLocation) || setVisit(({ no }) => ({ no: no + 1, back: hrefChanged && toLocation.state.__TSR_key === returned }))), [router]);
   const fresh = useMonland((s) => s.greeted || s.offline);
   return { ...visit, fresh };
 }
