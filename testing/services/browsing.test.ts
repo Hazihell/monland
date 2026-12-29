@@ -2,10 +2,9 @@ import { expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as net from "node:net";
 import * as path from "node:path";
-import { chromium } from "playwright-core";
 import { z } from "zod";
 import type { Input } from "../../protocol/addon.ts";
-import { BOXES, Browser, chrome, chrome_with_windows, COOKIE, crash, files_with, pages, port_of, running, THINGS } from "../browsing.ts";
+import { BOXES, Browser, chrome, chrome_with_windows, COOKIE, crash, files_with, pages, port_of, read_picture, running, THINGS, type Picture } from "../browsing.ts";
 import { relayed } from "../relay.ts";
 import { until } from "../rig.ts";
 
@@ -127,25 +126,29 @@ test.concurrent("a user takes a mon's page and hands it back: no page hears a dr
   expect(await heard_in_a_second()).toBeGreaterThan(10);
 }, 30000);
 
-async function colours_at(width: number, spots: Array<[data: string | undefined, x: number, y: number]>): Promise<string[]> {
-  const browser = await chromium.launch();
-  const page = await browser.newPage();
-  const colours = await page.evaluate(async ([width, spots]) => await Promise.all(spots.map(async ([data, x, y]) => {
-    const img = Object.assign(new Image(), { src: "data:image/jpeg;base64," + data });
-    await img.decode();
-    const height = (width * img.height) / img.width;
-    const on = new OffscreenCanvas(width, height).getContext("2d");
-    on?.drawImage(img, 0, 0, width, height);
-    return [...on?.getImageData(x, y, 1, 1).data ?? []].slice(0, 3).map((n) => Math.round(n / 64)).join();
-  })), [width, spots] as const);
-  await browser.close();
-  return colours;
+const colour_in = ({ colour }: Picture, x: number, y: number): string => colour(Math.round(x), Math.round(y)).map((n) => Math.round(n / 64)).join();
+
+async function colours_at(width: number, spots: Array<[jpeg: string | undefined, x: number, y: number]>): Promise<string[]> {
+  return await Promise.all(spots.map(async ([jpeg = "", x, y]) => {
+    const picture = await read_picture(jpeg);
+    const scale = picture.width / width;
+    return colour_in(picture, x * scale, y * scale);
+  }));
 }
 
-// a tap is aimed at the picture it is made on, so one from before the button came is refused
-const shows_the_button = async (b: Browser, x: number, y: number) => {
-  await until("a picture with the button", async () => (await colours_at(480, [[b.picture, x, y]]))[0] === "4,4,4");
-};
+// what is done is aimed at the picture it is done on, so on one from before the thing came it is refused
+async function pictured(b: Browser, what: string, { x, y }: { x: number; y: number }, colour = "0,0,0"): Promise<void> {
+  await until("a picture with " + what, async () => {
+    const picture = await read_picture(b.picture);
+    const seen = colour_in(picture, x * picture.width, y * picture.height);
+    if (seen !== colour) {
+      throw new Error("the picture has " + seen + " there");
+    }
+    return true;
+  });
+}
+
+const middle = ({ x, y, w, h }: { x: number; y: number; w: number; h: number }) => ({ x: x + w / 2, y: y + h / 2 });
 
 const EVENTS = z.array(z.tuple([z.string(), z.boolean(), z.number().nullish(), z.string().nullish(), z.string().nullish(), z.number()]));
 
@@ -766,13 +769,27 @@ test.concurrent("a password's field on a page that has no body is on the card an
   await until("all that was typed", () => site.did.includes("abc"));
 });
 
-test.concurrent("a field takes a tap and what is typed on a card just cut to its form, however late the form's picture comes", async () => {
+test.concurrent("a field takes a tap and what is typed on a card of the whole page just cut to its form, however late the form's picture comes", async () => {
   await using b = await Browser.up();
-  const is_cut = () => b.live().height < 640;
-  const late = Promise.withResolvers<undefined>();
-  b.before_picture = async () => is_cut() ? await late.promise : undefined;
   const site = await joining(b, "/bodiless");
-  await until("the form alone", is_cut);
+  await b.whole();
+  const late = Promise.withResolvers<undefined>();
+  b.before_picture = async () => await late.promise;
+  b.act(b.button("Show only this part"));
+  await until("the form alone", () => b.live().height < 640);
+  setTimeout(late.resolve, 300);
+  await b.types("Password", "abc");
+  await until("all that was typed", () => site.did.includes("abc"));
+});
+
+test.concurrent("a field that moves as its form grows takes a tap and what is typed, however late the picture of the grown form comes", async () => {
+  await using b = await Browser.up();
+  const site = await joining(b, "/grown");
+  const late = Promise.withResolvers<undefined>();
+  b.before_picture = async () => await late.promise;
+  const { height } = b.live();
+  site.jump();
+  await until("the grown form", () => b.live().height > height);
   setTimeout(late.resolve, 300);
   await b.types("Password", "abc");
   await until("all that was typed", () => site.did.includes("abc"));
@@ -951,6 +968,80 @@ test.concurrent("a tap on a bar that stays at the top while the page moves under
   await presses_what_it_showed("/stuck", -0.02, (k) => 16 + 12 * k);
 }, 30000);
 
+// the first picture of the next recording comes stamped so much too early, or every picture there is
+function stamps_early(ms: number, { every = false } = {}) {
+  const chrome = { program: "", started: 0, next: true };
+  let early = false;
+  chrome.program = relayed(({ method }) => {
+    if (method === "Page.startScreencast") {
+      chrome.started++;
+      [early, chrome.next] = [chrome.next, false];
+    }
+    return Promise.resolve();
+  }, { late: ({ params, ...reply }) => {
+    if (reply.method !== "Page.screencastFrame" || !(early || every)) {
+      return null;
+    }
+    early = false;
+    const { metadata, ...rest } = params as { metadata: { timestamp: number } };
+    return Promise.resolve({ ...reply, params: { ...rest, metadata: { ...metadata, timestamp: metadata.timestamp - ms / 1000 } } });
+  } }).program;
+  return chrome;
+}
+
+test.concurrent("a page that stands still is on the card though Chrome drew its first picture too early to be sure of its place", async () => {
+  const site = pages();
+  await using b = await Browser.up({ settings: { program: stamps_early(60).program } });
+  await b.call("open", { url: site.at + "/told?hello" });
+  await b.call("hand_over", { why: "Look around." });
+  await b.sees();
+});
+
+test.concurrent("a form that stands still takes a tap and what is typed though Chrome drew its first picture too early to be sure of its place", async () => {
+  const site = pages();
+  await using b = await Browser.up({ settings: { program: stamps_early(60).program } });
+  await b.call("open", { url: site.at + "/login?then=/done" });
+  await b.call("hand_over", { why: "Sign in." });
+  await b.sees();
+  await until("a picture sure of its place", () => b.n() >= 2);
+  await b.types("Password", "sesame-9");
+});
+
+test.concurrent("a form that stands still after a swipe takes a tap though Chrome drew its first picture there too early to be sure of its place", async () => {
+  const site = pages();
+  const chrome = stamps_early(60);
+  chrome.next = false;
+  await using b = await Browser.up({ settings: { program: chrome.program } });
+  await b.call("open", { url: site.at + "/tall" });
+  await b.call("hand_over", { why: "Sign in." });
+  await b.sees();
+  await Bun.sleep(1000);
+  for (const label of ["Password", "Email", "Password", "Email"]) {
+    chrome.next = true;
+    b.input({ $: "scroll", x: 0.5, y: 0.5, dx: 0, dy: 12 / b.live().height });
+    await Bun.sleep(1500);
+    const { key, ...place } = b.spot(label);
+    b.input({ $: "tap", ...middle(place), spot: key });
+    await until("the focus in " + label, () => b.spot(label).focused);
+  }
+}, 40000);
+
+for (const [what, path] of [["stands still", "/told?hello"], ["never stops drawing", "/draws-on"]]) {
+  test.concurrent("while Chrome draws every picture too early to be sure of its place, one of a page that " + what + " is never shown, nor asked for on and on", async () => {
+    const site = pages();
+    const chrome = stamps_early(60_000, { every: true });
+    await using b = await Browser.up({ settings: { program: chrome.program } });
+    await b.call("open", { url: site.at + path });
+    await b.call("hand_over", { why: "Look around." });
+    b.send({ $: "next", card: b.card().key });
+    await until("another picture asked for", () => chrome.started > 1);
+    await Bun.sleep(1500);
+    const { started } = chrome;
+    await Bun.sleep(1500);
+    expect({ picture: b.picture, started: chrome.started }).toEqual({ picture: "", started });
+  });
+}
+
 test.concurrent("a still page with the caret in a field sends no pictures until a letter is typed", async () => {
   const site = pages();
   await using b = await Browser.up();
@@ -1003,6 +1094,7 @@ test.concurrent("a tap presses nothing where the page moves something else under
   b.input({ $: "tap", x: 0.5, y: 120 / 640 });
   await Bun.sleep(500);
   expect(site.did).toEqual([]);
+  await pictured(b, "the button where it went", at(400, 500));
   b.input({ $: "tap", x: 0.5, y: 54 / 640 });
   await until("the tap", () => site.did.length === 1);
   expect(site.did).toEqual(["right"]);
@@ -1031,7 +1123,7 @@ test.concurrent("a tap doesn't press a button that shows only once the pointer i
   b.input({ $: "tap", x: 0.5, y: 200 / 640 });
   await Bun.sleep(500);
   expect(site.did).toEqual([]);
-  await shows_the_button(b, 120, 150);
+  await pictured(b, "the button", at(120, 150), "4,4,4");
   b.input({ $: "tap", x: 0.5, y: 200 / 640 });
   await until("the tap", () => site.did.length === 1);
   expect(site.did).toEqual(["add"]);
@@ -1099,6 +1191,7 @@ test.concurrent("a press a page makes up doesn't let a tap press what came under
   b.input({ $: "tap", x: 150 / 480, y: 340 / 640 });
   await Bun.sleep(500);
   expect(site.did).toEqual([]);
+  await pictured(b, "the button where it went", at(400, 500));
   b.input({ $: "tap", x: 150 / 480, y: 140 / 640 });
   await until("the next tap", () => site.did.length === 1);
   expect(site.did).toEqual(["safe"]);
@@ -1141,6 +1234,7 @@ for (const rows of ["pictures", "buttons"]) {
     b.input({ $: "tap", x: 150 / 480, y: 30 / 640 });
     await Bun.sleep(500);
     expect(site.did).toEqual([]);
+    await pictured(b, "the new list", at(400, 500));
     b.input({ $: "tap", x: 150 / 480, y: 110 / 640 });
     await until("the next tap", () => site.did.length === 1);
     expect(site.did).toEqual(["Ann"]);
@@ -1450,7 +1544,7 @@ test.concurrent("what is typed for a field that is gone lands in no other, howev
   const { key, x, y, w, h } = b.spot("Name");
   b.input(...letters("1", key, "Ann419283"));
   await until("the password asked for", () => b.live().spots.some((s) => s.label === "Password" && s.focused));
-  await b.sees();
+  await pictured(b, "its field", middle(b.spot("Password")));
   b.input({ $: "tap", x: x + w / 2, y: y + h / 2, run: "2", spot: key });
   await b.says_nowhere();
   expect(b.live().run).toBeUndefined();
@@ -1799,7 +1893,7 @@ test.concurrent("a tap on a notice over another site's frame presses nothing onc
   b.input_on(n, { $: "tap", ...at(170, 280) });
   await Bun.sleep(700);
   expect(site.did).toEqual(["bare"]);
-  await b.sees();
+  await until("a picture without the notice", async () => (await colours_at(480, [[b.picture, 170, 280]]))[0] !== "4,3,0");
   b.input({ $: "tap", ...at(170, 280) });
   await until("a tap on the frame as it now shows", () => site.did.includes("up frame 70x80"));
 }, 30e3);
@@ -1904,7 +1998,7 @@ test.concurrent("in another site's frame too, a tap doesn't press a button that 
   b.input({ $: "tap", ...at(200, 380), run: "2" });
   await b.says_nowhere();
   expect(site.did).toEqual([]);
-  await shows_the_button(b, 200, 380);
+  await pictured(b, "the button", at(200, 380), "4,4,4");
   b.input({ $: "tap", ...at(200, 380), run: "3" });
   await until("the next tap", () => site.did.length > 0);
   expect(site.did).toEqual(["add"]);
@@ -2062,6 +2156,7 @@ for (const how of ["note", "dialog", "note&links"]) {
     b.input(...letters("1", b.spot("Password").key, "x"));
     await until("the " + how, () => site.did.includes("shown"));
     await Bun.sleep(700);
+    await pictured(b, "the " + how, at(400, 500));
     const n = b.n();
     await until("it closed", () => site.did.includes("closed"));
     await Bun.sleep(300);
@@ -2092,9 +2187,10 @@ test.concurrent("what is typed in another form that comes in the place of a pass
   await b.whole();
   b.input({ $: "tap", x: 100 / b.live().width, y: 430 / 640 });
   await until("the other form", () => b.live().spots.some((f) => f.label === "Name"));
-  await b.sees();
+  await pictured(b, "its field", middle(b.spot("Name")));
   b.input(...letters("1", b.spot("Name").key, "Annabel"));
   await Bun.sleep(800);
+  expect(b.live().note).toBeUndefined();
   b.act("back");
   await until("the card gone", () => b.cards.size === 0);
   expect((await b.call("read")).text).toMatch(/textbox "Name" .*: \[filled by the user\]/);
@@ -2134,11 +2230,13 @@ for (const [how, typed] of [["hints", "Hun"], ["hints", ""], ["fades", "Hun"], [
     await using b = await Browser.up();
     const site = await joining(b, "/copy?how=" + how);
     await b.whole();
-    b.input(...letters("1", b.live().spots.find((f) => f.label !== "Email")?.key ?? "", typed));
+    const { key } = b.spot("Password");
+    b.input(...letters("1", key, typed));
     await Bun.sleep(500);
     b.input({ $: "tap", x: 100 / b.live().width, y: 430 / 640 });
-    await Bun.sleep(800);
-    b.input(...letters("2", b.live().spots.find((f) => f.label !== "Email")?.key ?? "", "Hunter2".slice(typed.length)));
+    const copy = await until("its copy alone", () => b.live().spots.length === 2 && b.live().spots.find((f) => f.label !== "Email" && f.key !== key));
+    await pictured(b, "the copy", middle(copy));
+    b.input(...letters("2", copy.key, "Hunter2".slice(typed.length)));
     await until("the letters typed", () => site.did.length === 7 - typed.length);
     b.act("back");
     await until("the card gone", () => b.cards.size === 0);
@@ -2152,10 +2250,10 @@ test.concurrent("a password shown by another input in the place of its own stays
   await using b = await Browser.up();
   const site = await joining(b, "/eye");
   await b.whole();
-  const [was, before] = [b.spot("Password").key, b.n()];
+  const was = b.spot("Password").key;
   b.input({ $: "tap", x: 100 / b.live().width, y: 430 / 640 });
-  await until("a picture of the other input", () => b.spot("Password").key !== was && b.spot("Password").focused && b.n() > before);
-  await b.sees();
+  await until("the other input", () => b.spot("Password").key !== was && b.spot("Password").focused);
+  await pictured(b, "it", middle(b.spot("Password")));
   b.input(...letters("1", b.spot("Password").key, "Hunter2"));
   await until("the letters typed", () => site.did.length === 7);
   b.act("back");
@@ -2223,7 +2321,8 @@ for (const [when, late] of [["at once", 0], ["later", 3500]] as const) {
     await Bun.sleep(late);
     b.input_on(n, ...letters("1", key, "ter2"), { $: "key", key: "Enter", run: "1", spot: key });
     await b.says_nowhere();
-    const email = b.spot("Email").key;
+    const { key: email, x, y, h } = b.spot("Email");
+    await pictured(b, "the page loaded again", { x: x / 2, y: y + h / 2 });
     b.input(...letters("2", email, "a"), { $: "key", key: "Enter", run: "2", spot: email });
     await until("the form sent", () => site.did.length > 0);
     expect(site.did).toEqual(["a|"]);
@@ -2247,7 +2346,7 @@ test.concurrent("two screens type on one page, each in the field its user went t
   const name = b.spot("Name").key;
   b.input(...letters("one", name, "Ann41"));
   await until("the code's third box", () => b.spot("Digit 3").focused);
-  await Bun.sleep(500);
+  await b.sees("Digit 6");
   b.input(...letters("two", b.spot("Digit 6").key, "3"));
   b.input(...letters("one", name, "928"));
   await until("the password asked for", () => b.live().spots.some((s) => s.label === "Password" && s.focused));
@@ -2524,7 +2623,7 @@ test.concurrent("a key a mon adds to what a person typed shows none of it, in an
 test.concurrent("what a person typed is hidden in a field of any kind, in the names around it and in a frame, and the rest of the page isn't", async () => {
   const site = pages();
   await using b = await Browser.up();
-  for (const [page, count] of [["/shapes", "0591"], ["/framed?page=/shapes", "041555512345678.50"]]) {
+  for (const [page, count] of [["/shapes", "0591"], ["/framed?page=/shapes&tall", "041555512345678.50"]]) {
     await b.call("open", { url: site.at + page });
     await b.call("hand_over", { why: "About you." });
     await b.sees();
@@ -3216,11 +3315,13 @@ test.concurrent("a tap on a thing in a frame lands on it though the frame has gr
 test.concurrent("a tap on a thing in a frame lands on it once the card shows the frame at a width the page gave it as its box changed", async () => {
   await using page = await with_pay("document.createElement('iframe')");
   const { b, in_page } = page;
-  await in_page("/pays", "pay.contentDocument.body.innerHTML = '<div style=height:300px>Go</div>'; pay.contentDocument.onclick = () => pressed.push('pay'); box = document.body.appendChild(document.createElement('div')); new ResizeObserver(() => (pay.style.width = box.offsetWidth + 'px')).observe(box)");
+  await in_page("/pays", "pay.contentDocument.body.innerHTML = '<div style=height:300px>Go</div>'; pay.contentDocument.body.style.background = '#000'; pay.contentDocument.onclick = () => pressed.push('pay'); box = document.body.appendChild(document.createElement('div')); new ResizeObserver(() => (pay.style.width = box.offsetWidth + 'px')).observe(box)");
   const taps: string[] = [];
   for (const width of [200, 400, 300, 200, 400]) {
     await in_page("/pays", "box.style.width = '" + width + "px'");
     await Bun.sleep(800);
+    await pictured(b, "the frame as wide", { x: (width - 30) / b.live().width, y: 0.9 });
+    await pictured(b, "nothing beside it", { x: (width + 10) / b.live().width, y: 0.9 }, "4,4,4");
     b.input({ $: "tap", x: 0.2, y: 0.9 });
     taps.push("pay");
     await page.presses(taps);

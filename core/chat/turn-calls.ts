@@ -24,10 +24,12 @@ type Loop = {
   halt  : AbortController;
 };
 
+// logging: off the queue, its log not written yet
 type Inbox<Q, M> = {
-  queue : Queued<Q>[];
-  wait  : M[];
-  sent  : Sent<Q, M>[];
+  queue   : Queued<Q>[];
+  logging : Q[];
+  wait    : M[];
+  sent    : Sent<Q, M>[];
 };
 
 type Calling = {
@@ -52,6 +54,7 @@ type LoopHooks<Q, M> = {
 
 type InboxHooks<Q, M> = {
   log    : (run: TurnCalls<Q, M>, q: Q) => M | Promise<M>;
+  save   : (run: TurnCalls<Q, M>) => void;
   queued : (run: TurnCalls<Q, M>) => void;
   again  : (q: Q) => boolean;
 };
@@ -69,35 +72,40 @@ type Kind<Q, M> = LoopHooks<Q, M> & InboxHooks<Q, M> & CallHooks<Q, M> & { chang
 export namespace TurnCalls {
 
   export function make<Q, M>(name: string, kind: Kind<Q, M>): TurnCalls<Q, M> {
-    return { name, kind, busy: false, call: null, queue: [], wait: [], sent: [], halt: new AbortController(), live: [], calls: new Map(), later: [], limit: null, offline: null, fell: null };
+    return { name, kind, busy: false, call: null, queue: [], logging: [], wait: [], sent: [], halt: new AbortController(), live: [], calls: new Map(), later: [], limit: null, offline: null, fell: null };
   }
 
   export function take<Q, M>(run: TurnCalls<Q, M>, q: Q): Promise<string | null> {
     const { promise, resolve } = Promise.withResolvers<string | null>();
-    run.queue.push({ q, done: resolve });
-    if (!run.busy) {
-      void loop(run);
-      return promise;
+    if (run.busy) {
+      resolve(null);
     }
-    resolve(null);
-    safe(run, () => run.kind.queued(run));
-    run.call?.wake();
+    add(run, [{ q, done: resolve }]);
     return promise;
   }
 
   // several messages at once, all in the queue before the run takes the
   // first, so no save of the queue in between leaves one out
   export function take_all<Q, M>(run: TurnCalls<Q, M>, qs: Q[]): void {
-    if (qs.length === 0) {
-      return;
+    if (qs.length > 0) {
+      add(run, qs.map((q) => ({ q, done: () => {} })));
     }
-    run.queue.push(...qs.map((q) => ({ q, done: () => {} })));
+  }
+
+  function add<Q, M>(run: TurnCalls<Q, M>, all: Queued<Q>[]): void {
+    run.queue.push(...all);
     if (!run.busy) {
+      safe(run, () => run.kind.save(run));
       void loop(run);
       return;
     }
     safe(run, () => run.kind.queued(run));
     run.call?.wake();
+  }
+
+  // the messages taken whose log isn't written yet
+  export function unlogged<Q, M>(run: TurnCalls<Q, M>): Q[] {
+    return [...run.logging, ...run.queue.map((x) => x.q)];
   }
 
   // a run whose call a server before this one started, still running
@@ -204,6 +212,7 @@ export namespace TurnCalls {
   }
 
   async function log<Q, M>(run: TurnCalls<Q, M>, { q, done }: Queued<Q>, taken: boolean): Promise<M | null> {
+    run.logging.push(q);
     try {
       const got = run.kind.log(run, q);
       const msg = got instanceof Promise ? await got : got;
@@ -215,6 +224,8 @@ export namespace TurnCalls {
       done(why);
       safe(run, () => run.kind.failed(run, why));
       return null;
+    } finally {
+      run.logging.splice(run.logging.indexOf(q), 1);
     }
   }
 

@@ -1,10 +1,14 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { inflateSync } from "node:zlib";
 import { chromium } from "playwright-core";
 import type { Card, FromAddon, Input, Locale, ToAddon, Value } from "../protocol/addon.ts";
 import { program } from "../addons/browser/chrome.ts";
+import type { Rect } from "../addons/browser/world.ts";
 import { ROOT, until } from "./rig.ts";
+
+const EDGE = 4;
 
 const PAGE = (title: string, body: string) => new Response("<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'><title>" + title + "</title><style>body{font:16px sans-serif;margin:24px;max-width:640px}form{border:1px solid #bbb;border-radius:8px;padding:24px;width:320px;margin:40px auto}input,button{display:block;box-sizing:border-box;width:100%;margin:8px 0 16px;padding:10px;font:inherit}.boxes{display:flex;gap:8px}.boxes input{width:40px;text-align:center}</style>" + body, { headers: { "content-type": "text/html" } });
 
@@ -12,7 +16,7 @@ const LOGIN = (to: string) => "<h1>Example Shop</h1><p>Spring offers for everyon
 
 const CODE = "<h1>One more step</h1><form id=f action=/home><h2>Enter the code</h2><div class=boxes>" + "<input maxlength=1 inputmode=numeric>".repeat(6) + "</div><button>Verify</button></form><script>const all=[...document.querySelectorAll('.boxes input')];all.forEach((el,k)=>{el.oninput=()=>{el.value&&all[k+1]?.focus();all.every(x=>x.value)&&setTimeout(()=>{fetch('/did?code='+all.map(x=>x.value).join('')).then(()=>f.submit())},50)}})</script>";
 
-const STEPS = (boxes: string, from: string, keeps: boolean, late: boolean) => "<h1>Join</h1><form id=f></form><button form=f>Join</button><script>const said=[];const ask=(html)=>{" + (keeps ? "f.insertAdjacentHTML('beforeend',html)" : "f.innerHTML=html") + ";return [...f.lastElementChild.querySelectorAll('input')]};const steps={name(){const [el]=ask('<div><label>Name<input></label></div>');el.focus();el.oninput=()=>{if(el.value.length===3){said.push(el.value);steps.code()}}},code(){const all=ask(\"<div class=boxes>" + boxes + "</div>\");all[0].focus();all.forEach((el,k)=>{el.oninput=()=>{el.value=el.value.slice(-1);el.value&&" + (late ? "setTimeout(()=>all[k+1]?.focus(),150)" : "all[k+1]?.focus()") + ";if(all.every(x=>x.value)){all.forEach(x=>x.oninput=null);said.push(all.map(x=>x.value).join(''));steps.password()}}})},password(){const [el]=ask('<div><label>Password<input type=password></label></div>');el.focus();f.onsubmit=(ev)=>{ev.preventDefault();fetch('/did?tap='+encodeURIComponent([...said,el.value].join(' ')))}}};steps." + from + "()</script>";
+const STEPS = (boxes: string, from: string, keeps: boolean, late: boolean) => "<h1>Join</h1><form id=f></form><button form=f>Join</button><script>const said=[];const ask=(html)=>{" + (keeps ? "f.insertAdjacentHTML('beforeend',html)" : "f.innerHTML=html") + ";return [...f.lastElementChild.querySelectorAll('input')]};const steps={name(){const [el]=ask('<div><label>Name<input></label></div>');el.focus();el.oninput=()=>{if(el.value.length===3){said.push(el.value);steps.code()}}},code(){const all=ask(\"<div class=boxes>" + boxes + "</div>\");all[0].focus();all.forEach((el,k)=>{el.oninput=()=>{el.value=el.value.slice(-1);el.value&&" + (late ? "setTimeout(()=>all[k+1]?.focus(),150)" : "all[k+1]?.focus()") + ";if(all.every(x=>x.value)){all.forEach(x=>x.oninput=null);said.push(all.map(x=>x.value).join(''));steps.password()}}})},password(){const [el]=ask('<div><label>Password<input type=password style=background:#000></label></div>');el.focus();f.onsubmit=(ev)=>{ev.preventDefault();fetch('/did?tap='+encodeURIComponent([...said,el.value].join(' ')))}}};steps." + from + "()</script>";
 
 export const BOXES = { one: "maxlength=1", none: "", six: "maxlength=6" };
 
@@ -185,7 +189,7 @@ export function pages() {
           const cover = url.searchParams.has("covered") ? " type=password" : "";
           return PAGE("Call me", "<form onsubmit=\"event.preventDefault();fetch('/did?tap='+[a.value,b.value,c.value].join('|'))\"><input id=a maxlength=3 aria-label=Area" + cover + "><input id=b maxlength=3 aria-label=Middle" + cover + "><input id=c maxlength=4 aria-label=End><button>Call</button></form><script>const all=[a,b,c];all.forEach((el,k)=>el.oninput=()=>el.value.length===el.maxLength&&setTimeout(()=>all[k+1]?.focus(),30))</script>");
         }
-        case "/turns": return PAGE("Turns", "<form onsubmit=\"event.preventDefault();fetch('/did?tap='+[e.value,p.value].join('|'))\"><p id=ad></p><label>Email<input id=e autofocus></label><label>Password<input id=p type=password></label><button>Go on</button><button type=button onclick=\"fetch('/did?tap=deleted')\">Delete it all</button></form><script>p.oninput=()=>{p.oninput=null;setTimeout(()=>" + (url.searchParams.get("how") === "loads" ? "sessionStorage.once||(sessionStorage.once=1,location.reload())" : "ad.innerHTML='Wrong.<br><br><br>Try again.'") + ",1200)}</script>");
+        case "/turns": return PAGE("Turns", "<form onsubmit=\"event.preventDefault();fetch('/did?tap='+[e.value,p.value].join('|'))\"><p id=ad></p><label>Email<input id=e autofocus></label><label>Password<input id=p type=password></label><button>Go on</button><button type=button onclick=\"fetch('/did?tap=deleted')\">Delete it all</button></form><script>sessionStorage.once&&(e.form.style.background='#000');p.oninput=()=>{p.oninput=null;setTimeout(()=>" + (url.searchParams.get("how") === "loads" ? "sessionStorage.once||(sessionStorage.once=1,location.reload())" : "ad.innerHTML='Wrong.<br><br><br>Try again.'") + ",1200)}</script>");
         case "/next": return PAGE("Next", "<form id=f style='height:330px' onsubmit='return false'><label>Password<input type=password oninput='setTimeout(next,440)'></label><button type=button>Go on</button></form><script>const next=()=>{f.innerHTML='<label>PIN<input></label><button type=button>Send it by mail</button>';f.querySelector('button').onclick=()=>fetch('/did?tap=pressed')}</script>");
         case "/leaves": {
           const form = "<form onsubmit=\"return false\"><label>Email<input id=e></label><label>Password<input id=p type=password></label><button type=button>Go on</button></form>";
@@ -232,19 +236,19 @@ export function pages() {
         case "/turning": return PAGE("Turning", "<form onsubmit='return false'><input id=q placeholder=Email><label>Password<input type=password></label></form><script>q.oninput=()=>{fetch('/did?tap='+q.value);q.value.length===1&&setTimeout(()=>{q.placeholder='Phone';fetch('/did?tap=turned')},2500)}</script>");
         case "/prefix": return PAGE("Prefix", "<form onsubmit='return false'><label>Phone<input id=n type=tel></label><label>Password<input type=password></label></form><script>n.onfocus=()=>{n.value='+1 '};n.oninput=()=>fetch('/did?tap='+n.value.slice(1))</script>");
         case "/toast": return PAGE("Toast", "<style>body{margin:0}</style><form onsubmit='return false'><label>Password<input id=p type=password></label></form><button type=button style='position:absolute;top:200px;left:0;width:300px;height:60px;margin:0' onclick=\"fetch('/did?tap=paid')\">Pay now</button><div id=t style='position:fixed;top:190px;left:170px;width:200px;height:80px;background:#fff'>Saved. Tap to close.</div><button type=button id=go style='position:absolute;top:300px;left:0;width:300px;height:60px;margin:0;pointer-events:none' onclick=\"fetch('/did?tap=sent')\">Sign in</button><script>p.oninput=()=>setTimeout(()=>{t.remove();go.style.pointerEvents='auto'},500)</script>");
-        case "/notes": return PAGE("Notes", "<style>body{margin:0}</style><form onsubmit='return false'><label>Password<input id=p type=password></label></form><button type=button style='position:absolute;top:200px;left:0;width:300px;height:60px;margin:0' onclick=\"fetch('/did?tap=paid')\">Pay now</button>" + (url.searchParams.has("dialog") ? "<dialog id=t style='top:300px;height:60px'>Really?</dialog>" : "<div id=t hidden style='position:fixed;top:190px;left:170px;width:200px;height:80px;background:#fff'>Saved. Tap to close.</div>") + (url.searchParams.has("links") ? "<div style='position:absolute;top:370px'>" + "<a href='#'>x</a> ".repeat(300) + "</div>" : "") + "<script>const shows=(is)=>{t.close?is?t.showModal():t.close():t.hidden=!is;fetch('/did?tap='+(is?'shown':'closed'))};p.oninput=()=>{p.blur();setTimeout(()=>shows(true),500);setTimeout(()=>shows(false),2500)}</script>");
+        case "/notes": return PAGE("Notes", "<style>body{margin:0}</style><form onsubmit='return false'><label>Password<input id=p type=password></label></form><button type=button style='position:absolute;top:200px;left:0;width:300px;height:60px;margin:0' onclick=\"fetch('/did?tap=paid')\">Pay now</button>" + (url.searchParams.has("dialog") ? "<dialog id=t style='top:300px;height:60px'>Really?</dialog>" : "<div id=t hidden style='position:fixed;top:190px;left:170px;width:200px;height:80px;background:#fff'>Saved. Tap to close.</div>") + (url.searchParams.has("links") ? "<div style='position:absolute;top:370px'>" + "<a href='#'>x</a> ".repeat(300) + "</div>" : "") + "<script>const shows=(is)=>{document.body.style.background=is?'#000':'';t.close?is?t.showModal():t.close():t.hidden=!is;fetch('/did?tap='+(is?'shown':'closed'))};p.oninput=()=>{p.blur();setTimeout(()=>shows(true),500);setTimeout(()=>shows(false),2500)}</script>");
         case "/copy": {
           const after = {
             fades: "p.style.opacity=0;setTimeout(()=>{p.style.display='none';put()},300)",
             crosses: "put();setTimeout(()=>{p.style.display='none'},300)",
             hints: "p.style.display='none';c.style.marginTop='90px';put()",
           }[url.searchParams.get("how") ?? ""];
-          return PAGE("Copy", "<form onsubmit='return false'><label>Email<input></label><label for=p>Password</label><br><input id=p type=password placeholder='At least 8 signs'></form><button style='position:absolute;top:400px;left:0;width:200px;height:60px;margin:0' onclick=\"const c=p.cloneNode();c.type='text';c.value=p.value;c.id='c';c.placeholder='';c.style.marginLeft='8px';c.oninput=()=>fetch('/did?tap=typed');const put=()=>{p.after(c);c.focus()};" + after + "\">Show</button>");
+          return PAGE("Copy", "<form onsubmit='return false'><label>Email<input></label><label for=p>Password</label><br><input id=p type=password placeholder='At least 8 signs'></form><button style='position:absolute;top:400px;left:0;width:200px;height:60px;margin:0' onclick=\"const c=p.cloneNode();c.type='text';c.value=p.value;c.id='c';c.placeholder='';c.style.marginLeft='8px';c.style.background='#000';c.oninput=()=>fetch('/did?tap=typed');const put=()=>{p.after(c);c.focus()};" + after + "\">Show</button>");
         }
         case "/again": return PAGE("Again", "<form onsubmit='return false'><label>Email<input></label><label>Password<input id=p type=password></label></form><script>let n=0;p.oninput=()=>{fetch('/did?tap='+p.value);++n===3&&setTimeout(()=>{p.type='text';fetch('/did?tap=shown')},300)}</script>");
-        case "/tabs": return PAGE("Tabs", "<form id=a onsubmit='return false'><label>Password<input type=password></label></form><form id=b hidden onsubmit='return false'><label>Name<input></label><label>Password<input type=password></label></form><button style='position:absolute;top:400px;left:0;width:200px;height:60px;margin:0' onclick=\"a.style.display='none';b.hidden=false\">Sign up</button>");
+        case "/tabs": return PAGE("Tabs", "<form id=a onsubmit='return false'><label>Password<input type=password></label></form><form id=b hidden onsubmit='return false'><label>Name<input style=background:#000></label><label>Password<input type=password></label></form><button style='position:absolute;top:400px;left:0;width:200px;height:60px;margin:0' onclick=\"a.style.display='none';b.hidden=false\">Sign up</button>");
         case "/wizard": return PAGE("Wizard", "<form onsubmit='return false'><input id=p type=password aria-label=Password placeholder='Type your answer'></form><script>p.onkeydown=(ev)=>{if(ev.key==='Enter'){p.outerHTML=\"<input id=q aria-label='Team name' placeholder='Type your answer'>\";q.focus()}}</script>");
-        case "/eye": return PAGE("Eye", "<form onsubmit='return false'><label>Email<input></label><label>Password<span id=box><input type=password aria-label=Password></span></label></form><button style='position:absolute;top:400px;left:0;width:200px;height:60px;margin:0' onclick=\"box.innerHTML='<input aria-label=Password>';box.firstChild.focus();box.firstChild.oninput=()=>fetch('/did?tap=typed')\">Show</button>");
+        case "/eye": return PAGE("Eye", "<form onsubmit='return false'><label>Email<input></label><label>Password<span id=box><input type=password aria-label=Password></span></label></form><button style='position:absolute;top:400px;left:0;width:200px;height:60px;margin:0' onclick=\"box.innerHTML='<input aria-label=Password style=background:#000>';box.firstChild.focus();box.firstChild.oninput=()=>fetch('/did?tap=typed')\">Show</button>");
         case "/targets": {
           const did = (what: string) => "\"fetch('/did?tap=" + what + "');return false\"";
           const spot = (top: number, what: string, inner: string) => "<div id=" + what + " style='position:absolute;left:20px;top:" + top + "px;width:200px;height:60px'>" + inner + "</div>";
@@ -281,17 +285,17 @@ export function pages() {
         case "/moving": return PAGE("News", MOVING);
         case "/beside": return PAGE("Beside", "<dialog id=offer style='width:200px;height:100px'>An offer</dialog><script>const did=(what)=>fetch('/did?tap='+what);onclick=(ev)=>ev.target===document.documentElement&&did('ground');offer.onclick=(ev)=>{ev.stopPropagation();ev.target===offer&&(offer.close(),did('beside'))};offer.showModal()</script>");
         case "/hovered": return PAGE("Hovered", "<style>#card{position:relative;top:100px;height:200px;background:silver}#add{display:none;position:absolute;inset:0;width:100%}#card:hover #add{display:block}</style><div id=card onclick=\"fetch('/did?tap=card')\">A mug<button id=add onclick=\"event.stopPropagation();fetch('/did?tap=add')\">Add to cart</button></div>");
-        case "/dodging": return PAGE("Dodging", "<div id=ad style='height:66px'></div><button id=right>Go on</button><button id=wrong>Delete it all</button><script>right.onmouseenter=()=>{ad.style.height=0};right.onclick=()=>fetch('/did?tap=right');wrong.onclick=()=>fetch('/did?tap=wrong')</script>");
+        case "/dodging": return PAGE("Dodging", "<div id=ad style='height:66px'></div><button id=right>Go on</button><button id=wrong>Delete it all</button><script>right.onmouseenter=()=>{ad.style.height=0;document.body.style.background='#000'};right.onclick=()=>fetch('/did?tap=right');wrong.onclick=()=>fetch('/did?tap=wrong')</script>");
         case "/covered": return PAGE("Covered", "<style>[hidden]{display:none!important}body{margin:0;height:640px}#pass,#offer{position:absolute;left:40px;top:300px;width:300px;height:80px}</style><input aria-label=Search oninput=\"results.textContent='Results for '+value;fetch('/did?tap='+encodeURIComponent(value))\"><p id=results></p><div id=pass></div><button id=offer hidden>An offer</button><script>pass.attachShadow({mode:'closed'}).innerHTML='<input type=password style=\"width:290px;height:70px\">';onmousemove=(ev)=>{if(ev.clientY>250)offer.hidden=false}</script>");
         case "/curtained": return PAGE("Curtained", "<style>body{margin:0}iframe,#curtain{position:absolute;left:0;top:100px;width:300px;height:80px;border:0}</style><p>Pick one</p><iframe id=inner src='http://localhost:" + server.port + "/changing'></iframe><div id=curtain hidden style='background:silver'>Wait</div><script>inner.onmouseenter=()=>{curtain.hidden=false};curtain.onclick=()=>{curtain.remove();inner.contentWindow.postMessage('go on','*')}</script>");
         case "/changing": return PAGE("Changing", "<style>body{margin:0}button{position:absolute;left:0;top:0;width:300px;height:80px;margin:0}</style><button>Early</button><script>onmessage=()=>{document.querySelector('button').outerHTML=\"<button onclick=\\\"fetch('/did?tap=late')\\\">Late</button>\"}</script>");
         case "/redrawn": return PAGE("Redrawn", "<style>body{margin:0}a{display:block;height:80px;background:silver}</style><div id=menu><a href='#' data-at=0 onclick=\"fetch('/did?tap=orders')\">Orders</a></div><script>let at=0;onmousemove=()=>{menu.innerHTML=menu.innerHTML.replace(/data-at=\"\\d+\"/,'data-at=\"'+(++at)+'\"')}</script>");
-        case "/faking": return PAGE("Faking", "<style>[hidden]{display:none!important}body{margin:0}button{position:absolute;left:0;top:300px;width:300px;height:80px;margin:0}</style><p>Pick one</p><button id=safe onclick=\"fetch('/did?tap=safe')\">Safe</button><button id=pay hidden onclick=\"fetch('/did?tap=pay')\">Pay</button><script>onmousemove=(ev)=>{if(ev.clientY<250)return;document.body.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,clientX:1,clientY:1}));safe.style.top='100px';pay.hidden=false}</script>");
+        case "/faking": return PAGE("Faking", "<style>[hidden]{display:none!important}body{margin:0}button{position:absolute;left:0;top:300px;width:300px;height:80px;margin:0}</style><p>Pick one</p><button id=safe onclick=\"fetch('/did?tap=safe')\">Safe</button><button id=pay hidden onclick=\"fetch('/did?tap=pay')\">Pay</button><script>onmousemove=(ev)=>{if(ev.clientY<250)return;document.body.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,clientX:1,clientY:1}));safe.style.top='100px';pay.hidden=false;document.body.style.background='#000'}</script>");
         case "/rewritten": return PAGE("Rewritten", "<p>Wait</p><script>onload=()=>setTimeout(()=>{document.open();document.write(\"<title>Rewritten</title><script>addEventListener('keydown',(e)=>e.stopImmediatePropagation(),true)<\\/script><style>body{margin:0}input{position:absolute;left:40px;top:100px;width:300px;height:40px}</style><input aria-label=Name oninput=\\\"fetch('/did?tap='+value)\\\">\");document.close()},50)</script>");
         case "/closed": return PAGE("Closed", "<style>[hidden]{display:none!important}body{margin:0;height:640px}#user,#pass,#offer{position:absolute;left:40px;width:300px;height:80px}#user{top:40px}#pass,#offer{top:300px}</style><input aria-label=Search><div id=user></div><div id=pass></div><button id=offer hidden>An offer</button><script>const field=(host,type)=>{const root=host.attachShadow({mode:'closed'});root.innerHTML='<input type='+type+' style=\"width:290px;height:70px\">';root.firstChild.oninput=(ev)=>fetch('/did?tap='+host.id+':'+ev.target.value)};field(user,'text');field(pass,'password');onmousemove=(ev)=>{if(ev.clientY>250)offer.hidden=false}</script>");
         // Chrome may send a page that just loaded a move at 0,0
-        case "/regrown": return PAGE("Regrown", "<style>body{margin:0}.row{height:80px}.row a,.row button{display:block;width:300px;height:60px}img{width:300px;height:60px}</style><div id=list></div><script>const names=['Ann','Bob'];const of={pictures:(n)=>'<a href=\"#'+n+'\"><img src=\"/'+n+'.png\"></a>',buttons:(n)=>'<button data-id='+n+'>Delete</button>'+n};const draw=()=>{list.innerHTML=names.map((n)=>'<div class=row>'+of[location.search.slice(1)](n)+'</div>').join('')};draw();list.onclick=(ev)=>{ev.preventDefault();const at=ev.target.closest('a,button');at&&fetch('/did?tap='+(at.dataset.id??at.hash.slice(1)))};onmousemove=(ev)=>{if(ev.clientX>0&&names.length===2){names.unshift('New');draw()}}</script>");
-        case "/framed": return PAGE("Framed", "<h1>Pay with Example</h1><iframe src='" + (url.searchParams.has("same") ? "" : "http://localhost:" + server.port) + (url.searchParams.get("page") ?? "/login?then=/done") + "' style='width:420px;height:420px;border:0'></iframe>");
+        case "/regrown": return PAGE("Regrown", "<style>body{margin:0}.row{height:80px}.row a,.row button{display:block;width:300px;height:60px}img{width:300px;height:60px}</style><div id=list></div><script>const names=['Ann','Bob'];const of={pictures:(n)=>'<a href=\"#'+n+'\"><img src=\"/'+n+'.png\"></a>',buttons:(n)=>'<button data-id='+n+'>Delete</button>'+n};const draw=()=>{list.innerHTML=names.map((n)=>'<div class=row>'+of[location.search.slice(1)](n)+'</div>').join('')};draw();list.onclick=(ev)=>{ev.preventDefault();const at=ev.target.closest('a,button');at&&fetch('/did?tap='+(at.dataset.id??at.hash.slice(1)))};onmousemove=(ev)=>{if(ev.clientX>0&&names.length===2){names.unshift('New');draw();document.body.style.background='#000'}}</script>");
+        case "/framed": return PAGE("Framed", "<h1>Pay with Example</h1><iframe src='" + (url.searchParams.has("same") ? "" : "http://localhost:" + server.port) + (url.searchParams.get("page") ?? "/login?then=/done") + "' style='width:420px;height:" + (url.searchParams.has("tall") ? 520 : 420) + "px;border:0'></iframe>");
         case "/window": return PAGE("Sign in elsewhere", "<h1>Example Mail</h1><div class=captcha style='width:300px;height:80px'>Prove it with your Example account</div><button onclick=\"open('/login?then=/closes','w','width=500,height=600')\">Go on</button><script>onmessage=()=>document.querySelector('.captcha').remove()</script>");
         case "/coupon": return PAGE("Coupon", COUPON);
         case "/caret": return PAGE("Caret", "<label>Caret<input id=c onselect='this.setSelectionRange(this.value.length,this.value.length)'></label><label>Digits<input onbeforeinput='event.data!==null&&!/^\\d+$/.test(event.data)&&event.preventDefault()'></label><script>" + AS_REACT + "as_react(c,(x)=>x)</script>");
@@ -372,7 +376,7 @@ export function pages() {
         case "/split": return PAGE("Split", "<label>Both <input aria-label=Name><button id=x></button><button id=y></button></label><label>Password<input id=p type=password></label><button onclick=\"x.textContent=p.value.slice(0,3);y.textContent=p.value.slice(3)\">Show</button>");
         case "/both": return PAGE("Both", "<table role=grid><tr><td role=gridcell><label>Name<input></label> <label>Password<input id=p type=password></label></td></tr></table><button onclick=\"p.type='text'\">Show</button>");
         case "/rich": return PAGE("Rich", "<div contenteditable aria-label=Search id=s style='border:1px solid;min-height:20px'></div><button onclick=\"s.focus();document.execCommand('insertText',false,'Kind regards')\">Sign it</button><p>Blue lamp</p><p>Red lamp</p>");
-        case "/letter": return PAGE("Letter", "<iframe style='width:300px;height:100px' srcdoc='<body contenteditable aria-label=Letter><p><br></p></body>'></iframe><label>Password<input type=password></label>");
+        case "/letter": return PAGE("Letter", "<iframe style='width:300px;height:100px;border:1px solid' srcdoc='<body contenteditable style=margin:0 aria-label=Letter><p><br></p></body>'></iframe><label>Password<input type=password></label>");
         case "/widget": return PAGE("Widget", "<script>example.init(\"[\\x22ainput\\x22]\")</script><p>widget</p>");
         case "/search": return PAGE("Search", "<label for=q>Look for anything we sell</label><input id=q placeholder='Search lamps, brands and more'><button>Search</button><button onclick=\"n.textContent='sent'\">Send</button><p id=n></p>");
         case "/slow":
@@ -390,9 +394,11 @@ export function pages() {
         }), { headers: { "content-type": "text/html; charset=utf-8" } });
         case "/renamed": return PAGE("Renamed", "<input aria-label=Name oninput=\"fetch('/did?tap='+value)\"><script>setTimeout(()=>{document.querySelector('input').name='otp'},3000);let was='';setInterval(()=>{const now=document.adoptedStyleSheets.length+' sheets';now!==was&&fetch('/did?tap='+(was=now))},50)</script>");
         case "/bodiless": return PAGE("Bodiless", "<script>onload=()=>{const all=document.createElement('div');all.innerHTML=\"<label>Password<input type=password oninput=\\\"fetch('/did?tap='+value)\\\"></label>\";document.body.remove();document.documentElement.append(all)}</script>");
+        case "/grown": return PAGE("Grown", "<form onsubmit='return false'><label>Password<input type=password oninput=\"fetch('/did?tap='+value)\"></label></form><script>new EventSource('/jumps').onmessage=()=>document.forms[0].insertAdjacentHTML('afterbegin',\"<label style='display:block;height:300px'>Email<input></label>\")</script>");
         case "/told": return PAGE("Told", "<h1>You wrote " + Bun.escapeHTML(decodeURIComponent(url.search.slice(1))) + "</h1>");
         case "/demo": return PAGE("Demo", "<form><label>Password<input type=password value=demo></label><button>Go on</button></form>");
         case "/heavy": return PAGE("Heavy", HEAVY);
+        case "/tall": return PAGE("Tall", LOGIN("/login?then=/done") + "<div style='height:3000px'></div>");
         case "/pieces": return PAGE("Pieces", PIECES);
         case "/draws-on": return PAGE("Draws on", DRAWS_ON);
         case "/rows": return PAGE("Rows", ROWS("button", ""));
@@ -499,6 +505,38 @@ export function files_with(dir: string, text: string): string[] {
   });
 }
 
+export type Picture = { width: number; height: number; colour: (x: number, y: number) => number[] };
+
+export async function read_picture(jpeg: string): Promise<Picture> {
+  const png = Buffer.from(await new Bun.Image(Buffer.from(jpeg, "base64")).png({ compressionLevel: 0 }).bytes());
+  const [width, height] = [png.readUInt32BE(16), png.readUInt32BE(20)];
+  const parts: Buffer[] = [];
+  for (let from = 8; from < png.length; from += png.readUInt32BE(from) + 12) {
+    png.toString("latin1", from + 4, from + 8) === "IDAT" && parts.push(png.subarray(from + 8, from + 8 + png.readUInt32BE(from)));
+  }
+  const rows = inflateSync(Buffer.concat(parts));
+  const row = rows.length / height;
+  if (Array.from({ length: height }, (_, y) => rows[y * row]).some((filter) => filter !== 0)) {
+    throw new Error("the picture's rows are filtered");
+  }
+  return { width, height, colour: (x, y) => [...rows.subarray(y * row + 1 + x * ((row - 1) / width)).subarray(0, 3)] };
+}
+
+function shows_a_box({ width, height, colour }: Picture, { x, y, w, h }: Rect, near: number): boolean {
+  const [across, down] = [Math.floor((x + w / 2) * width), Math.floor((y + h / 2) * height)];
+  const inside = (edges: number[], size: number) => edges.map((edge) => Math.round(edge * size)).filter((edge) => edge >= near && edge < size - near);
+  const sides = inside([x, x + w], width).map((edge) => (k: number) => colour(edge + k, down));
+  const ends = inside([y, y + h], height).map((edge) => (k: number) => colour(across, edge + k));
+  const edges = sides.length > 0 ? sides : ends;
+  if (edges.length === 0) {
+    throw new Error("no edge of it is inside the picture");
+  }
+  return edges.every((colour_by) => {
+    const lights = Array.from({ length: 2 * near + 1 }, (_, k) => Math.max(...colour_by(k - near)));
+    return Math.max(...lights) - Math.min(...lights) > 32;
+  });
+}
+
 type Told = { mon: string; submon?: string; text: string };
 type Out = Extract<FromAddon, { $: "result" }>["out"];
 
@@ -509,7 +547,7 @@ export class Browser {
   readonly heard: string[] = [];
   notice: string | null = null;
   readonly frames = new Map<string, number>();
-  private readonly sizes = new Map<string, { width: number; height: number }>();
+  private readonly pictures = new Map<string, string>();
   picture = "";
   readonly secrets: Map<string, { value: string; guarded: boolean }>;
   log = "";
@@ -600,8 +638,8 @@ export class Browser {
         this.notice = msg.text;
         return;
       case "frame":
-        void this.before_picture().then(async () => {
-          this.sizes.set(msg.card, await new Bun.Image(Buffer.from(msg.data, "base64")).metadata());
+        void this.before_picture().then(() => {
+          this.pictures.set(msg.card, msg.data);
           this.frames.set(msg.card, msg.n);
           this.picture = msg.data;
           this.reply({ $: "next", card: msg.card });
@@ -640,19 +678,24 @@ export class Browser {
     return live;
   }
 
-  async sees(): Promise<void> {
+  async sees(label?: string): Promise<void> {
     const { key } = this.card();
     this.frames.has(key) || this.send({ $: "next", card: key });
     await until("a picture of " + this.card().title, () => this.frames.has(key));
     await Bun.sleep(150);
-    await this.sees_the_cut();
+    await this.sees_the_card(label);
   }
 
-  // the card of a new cut comes before its picture, and its spots lie elsewhere on the one before
-  private async sees_the_cut(): Promise<void> {
-    await until("the picture of what the card shows", () => {
-      const [of, { width, height }] = [this.sizes.get(this.card().key), this.live()];
-      return of !== undefined && Math.abs(of.height - (of.width * height) / width) < 2;
+  // a card names its cut and its fields before a picture shows them, and what is done on the one before is refused
+  private async sees_the_card(label?: string): Promise<void> {
+    await until("the picture of what the card shows" + (label === undefined ? "" : ", with the field " + label), async () => {
+      const [jpeg, { width, height }] = [this.pictures.get(this.card().key), this.live()];
+      if (jpeg === undefined) {
+        return false;
+      }
+      const picture = await read_picture(jpeg);
+      const scale = picture.width / width;
+      return Math.abs(picture.height - height * scale) < 2 && (label === undefined || shows_a_box(picture, this.spot(label), Math.round(EDGE * scale)));
     });
   }
 
@@ -676,8 +719,8 @@ export class Browser {
   }
 
   async types(label: string, text: string): Promise<void> {
-    await this.sees_the_cut();
-    const { x, y, w, h, key } = await until("the field " + label, () => this.spot(label));
+    await this.sees_the_card(label);
+    const { x, y, w, h, key } = this.spot(label);
     const n = this.n();
     this.input({ $: "tap", x: x + w / 2, y: y + h / 2, spot: key });
     await until("the focus in " + label, () => {
