@@ -10,7 +10,6 @@ async function size_ask(url: string): Promise<string> {
   return total == null ? "" : size_show(Number(total));
 }
 
-// how big a stored file is, asked once
 export function useSize(url: string): string {
   const [text, setText] = useState("");
   useEffect(() => {

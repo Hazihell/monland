@@ -45,18 +45,17 @@ function Stored({ chip: { to, label } }: Of): ReactNode {
   return <Hint text={size === "" ? label : label + " · " + size}><a href={to} download={label} className={LOOK}><Named icon={<FileIcon weight="bold" />} label={label} /></a></Hint>;
 }
 
-function Mon({ chip, away }: Of & { away: ReactNode }): ReactNode {
+function Mon({ chip, plain }: Of & { plain: ReactNode }): ReactNode {
   const mon = useMonland((s) => s.team.find((m) => "/m/" + m.id === chip.to));
-  return mon === undefined ? away : <Faced chip={chip} picture={mon.picture} id={mon.id} />;
+  return mon === undefined ? plain : <Faced chip={chip} picture={mon.picture} id={mon.id} />;
 }
 
-function Page({ chip, away }: Of & { away: ReactNode }): ReactNode {
+function Page({ chip, plain }: Of & { plain: ReactNode }): ReactNode {
   const at = useAt(chip.to);
-  return at === null ? away : <Leads chip={chip} icon={<AddonIcon icon={at.piece.icon} bold />} />;
+  return at === null ? plain : <Leads chip={chip} icon={<AddonIcon icon={at.piece.icon} bold />} />;
 }
 
-// away: what stands there when it leads nowhere now, as its mon is deleted or its addon is off
-export function Chip({ chip, away }: Of & { away: ReactNode }): ReactNode {
+export function Chip({ chip, plain }: Of & { plain: ReactNode }): ReactNode {
   switch (chip.$) {
     case "picture": {
       return <Shot chip={chip} />;
@@ -65,10 +64,10 @@ export function Chip({ chip, away }: Of & { away: ReactNode }): ReactNode {
       return <Stored chip={chip} />;
     }
     case "link": {
-      return <Page chip={chip} away={away} />;
+      return <Page chip={chip} plain={plain} />;
     }
     case "mon": {
-      return <Mon chip={chip} away={away} />;
+      return <Mon chip={chip} plain={plain} />;
     }
     case "submon": {
       return <Faced chip={chip} picture="" id={submon_seed(chip.to.split("/").pop() ?? "")} />;

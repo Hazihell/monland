@@ -83,11 +83,10 @@ function Linked({ s }: { s: Extract<Md.Span, { $: "Link" }> }): ReactNode {
     : <AddonLink to={s.k} away={<Away to={s.k} hint={named ? s.k : s.t}>{named ? s.k.split("/").pop() : <Spans x={s.x} />}</Away>}><Spans x={s.x} /></AddonLink>;
 }
 
-// whether a thing of Monland's own shows as its chip, as in what the user sent
-export const Chips = createContext(false);
+export const ShowChips = createContext(false);
 
 export function Spans({ x }: { x: Md.Span[] }): ReactNode {
-  const chips = useContext(Chips);
+  const chips = useContext(ShowChips);
   return x.map((s, k) => {
     switch (s.$) {
       case "Text": {
@@ -109,7 +108,7 @@ export function Spans({ x }: { x: Md.Span[] }): ReactNode {
       case "Pict": {
         const chip = chips ? chip_of(s) : null;
         const plain = s.$ === "Link" ? <Linked s={s} /> : <Pict s={s} />;
-        return <Fragment key={k}>{chip === null ? plain : <Chip chip={chip} away={plain} />}</Fragment>;
+        return <Fragment key={k}>{chip === null ? plain : <Chip chip={chip} plain={plain} />}</Fragment>;
       }
       case "Brk": {
         return <br key={k} />;
@@ -181,20 +180,19 @@ function alone(x: Md.Span[]): string | null {
   return more.length === 0 && one?.$ === "Link" ? one.k : null;
 }
 
-// chips alone, each on a line of its own as a message box once wrote them, go on in one line
-function flowed(x: Md.Span[]): Md.Span[] {
+function chip_lines_joined(x: Md.Span[]): Md.Span[] {
   return x.every((s) => s.$ === "Brk" || chip_of(s) !== null) ? x.map((s) => (s.$ === "Brk" ? { $: "Text", x: " " } : s)) : x;
 }
 
 export function Blocks({ x, tight = false }: { x: Md.Block[]; tight?: boolean }): ReactNode {
   const cards = useContext(LinkCards);
-  const chips = useContext(Chips);
+  const chips = useContext(ShowChips);
   return x.map((b, k) => {
     switch (b.$) {
       case "Para": {
         const Tag = b.x.some((s) => s.$ === "Pict") ? "div" : "p";
         const to = cards ? alone(b.x) : null;
-        const drawn = <Tag key={k}><Spans x={chips ? flowed(b.x) : b.x} /></Tag>;
+        const drawn = <Tag key={k}><Spans x={chips ? chip_lines_joined(b.x) : b.x} /></Tag>;
         return tight ? <Spans key={k} x={b.x} /> : to === null ? drawn : <LinkCard key={k} to={to}>{drawn}</LinkCard>;
       }
       case "Head": {

@@ -17,7 +17,7 @@ import {
   Badge, Bubble, BubbleContent, CodeBlockCopyButton, Marker, MarkerContent, Message, MessageContent, MessageFooter, MessageHeader, Spinner,
   TraceCollapsible, TraceCollapsibleContent, TraceCollapsibleTrigger, TraceDescription, TraceIcon, TraceLine, TraceTitle,
 } from "./kit/kit.ts";
-import { Blocks, Chips, LinkCards, PROSE } from "./Markdown.tsx";
+import { Blocks, LinkCards, PROSE, ShowChips } from "./Markdown.tsx";
 import { SignIn, useSigning } from "./SignIn.tsx";
 import { Picture } from "./Viewer.tsx";
 import { STATES, useSubmons, SubmonFace } from "./Submons.tsx";
@@ -156,7 +156,7 @@ function Msg({ row }: { row: Of<"Msg"> }): ReactNode {
   }
   const body = row.call === null ? <Blocks x={row.body} /> : <CallBody call={row.call} />;
   if (row.kind === "user") {
-    return <Said why={row.queued === true ? "Queued" : ""}><Chips value={!one_picture(row.body)}>{body}</Chips><Pics names={row.images} /></Said>;
+    return <Said why={row.queued === true ? "Queued" : ""}><ShowChips value={!one_picture(row.body)}>{body}</ShowChips><Pics names={row.images} /></Said>;
   }
   return (
     <Message>
