@@ -37,15 +37,14 @@ function Stand({ w: { needs, about, open, to, addon }, handled }: { w: Put; hand
 function useDone(mon: string, w: Asking, handled: boolean) {
   const buttons = useRef<HTMLDivElement>(null);
   const { awake, still } = useStill(buttons);
-  const [busy, setBusy] = useState(false);
-  const [went, setWent] = useState(false);
+  const { since } = w;
+  const [busy, setBusy] = useState<number>();
+  const [went, setWent] = useState<number>();
   const [was, setWas] = useState(handled);
-  if (handled && busy) {
-    setBusy(false);
-  }
   if (was !== handled) {
     setWas(handled);
-    setWent(went && handled);
+    setBusy(undefined);
+    !handled && setWent(undefined);
   }
   const done = async (): Promise<boolean> => {
     const got = w.$ === "own" ? await api("/api/mons/:id/waits", { id: mon, init: posting({ done: w.key }) })
@@ -55,17 +54,17 @@ function useDone(mon: string, w: Asking, handled: boolean) {
       return false;
     }
     const over = !("waits" in got.data && got.data.waits === true);
-    setWent(over);
+    over && setWent(since);
     over && mark_drop(mon, w);
     return over;
   };
   const tick = (ev: MouseEvent) => {
     if (ev.nativeEvent.isTrusted && still()) {
-      setBusy(true);
-      void done().then(setBusy);
+      setBusy(since);
+      void done().then((over) => !over && setBusy(undefined));
     }
   };
-  return { buttons, asleep: busy || !awake, tick, went };
+  return { buttons, asleep: busy === since || !awake, tick, went: went === since };
 }
 
 function Look({ name, url }: { name: string; url: string }): ReactNode {

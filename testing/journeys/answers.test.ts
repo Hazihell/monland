@@ -435,6 +435,14 @@ test.concurrent("a check that comes back in the same words after a Done or a Not
   await heron.getByRole("button", { name: "Done", exact: true }).waitFor();
   await call("seen", { key: "1" });
   await heron.getByText("No longer to check").waitFor();
+
+  await call("back", { key: "1" });
+  await heron.getByRole("button", { name: "Not right", pressed: false }).click();
+  await page.keyboard.type("It is a bittern");
+  await says(page, "1 answer");
+  await call("seen", { key: "1" });
+  await heron.getByText("No longer to check").waitFor();
+  expect(await heron.getByRole("button", { name: "Not right" }).count()).toBe(0);
   await k.kill();
 });
 

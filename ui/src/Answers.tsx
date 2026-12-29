@@ -48,6 +48,7 @@ function Verdict({ mon, w, off, look, done }: { mon: string; w: Asking; off: boo
   const [writes, setWrites] = useState(false);
   const { pick, words = "" }: Reply = had?.w.stamp === w.stamp ? had : w.sent ?? {};
   const on = pick === NOT_RIGHT;
+  const gone = off && (!on || w.sent === undefined);
   const flip = () => {
     setDraft(on ? words : "");
     setWrites(!on);
@@ -58,7 +59,7 @@ function Verdict({ mon, w, off, look, done }: { mon: string; w: Asking; off: boo
       <div className="flex flex-wrap items-center gap-2">
         {look}
         <span className="ms-auto flex gap-2">
-          <Button variant="outline" className={cn("h-11 px-3", on ? ON + " text-act-ink hover:text-act-ink disabled:opacity-100" : off && "invisible transition-none")} aria-pressed={on} disabled={off || !settled} focusableWhenDisabled={!off} onClick={flip}>{NOT_RIGHT}</Button>
+          <Button variant="outline" className={cn("h-11 px-3", on && ON + " text-act-ink hover:text-act-ink disabled:opacity-100", gone && "invisible transition-none")} aria-pressed={on} disabled={off || !settled} focusableWhenDisabled={!off} onClick={flip}>{NOT_RIGHT}</Button>
           {done}
         </span>
       </div>
