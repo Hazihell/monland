@@ -23,9 +23,10 @@ const SERVICE: Record<Vendor, string> = {
 const EVERY  = 5e3;
 const ANSWER = 10e3;
 
-// how many times within this long a turn cut with its service in reach goes on
+// how many times within a day a turn cut with its service in reach goes on:
+// a provider's program may try a service that hangs for hours before it gives up
 const CUTS = 3;
-const WITHIN = 1800e3;
+const WITHIN = 86400e3;
 
 // the codes of a refused certificate: a host did answer
 const CERTIFICATE = /CERT|SIGNATURE/;
