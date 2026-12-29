@@ -398,7 +398,8 @@ export namespace Commands {
   }
 
   function shown(c: Kept): Command {
-    return { ...c.record, state: c.end === null ? { $: "running", since: c.record.since } : { ...c.end, $: "ended" } };
+    const { since } = c.record;
+    return { ...c.record, state: c.end === null ? { $: "running", since } : { ...c.end, since, $: "ended" } };
   }
 
   function got(id: string, msg: FromKeeper): void {
