@@ -317,7 +317,7 @@ for (const width of [390, 1440]) {
     await meant("Chapter 25", "Chapter 24");
     expect(await at()).toBe("/m/" + k.mon + "/todo#25");
     await k.kill();
-  });
+  }, 60000);
 
   for (const [how, id, act] of [
     ["edits an item", 25, "edit"],

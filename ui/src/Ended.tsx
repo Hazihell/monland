@@ -2,8 +2,9 @@ import { CaretDownIcon, CaretRightIcon, ClockCounterClockwiseIcon, MagnifyingGla
 import { Link, type LinkProps } from "@tanstack/react-router";
 import { cn } from "cn";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { lasted } from "../../lib/figures.ts";
+import { lasted, n_of } from "../../lib/figures.ts";
 import { past_said } from "../../lib/time.ts";
+import { submon_live } from "../../lib/tree.ts";
 import type { SubmonRow } from "../../protocol/app.ts";
 import type { EndedAsk, EndedCount, EndedRow } from "../../protocol/command.ts";
 import { failure } from "./api.ts";
@@ -15,11 +16,11 @@ import { useMonland } from "./monland.ts";
 import { ended, ending, type Page, usePoll } from "./running.ts";
 import { useSettled } from "./settled.ts";
 import { useSteady } from "./steady.ts";
-import { STATES, submon_live, submon_over, submon_seed, submon_troubled, useNow } from "./Submons.tsx";
+import { RED, submon_over, submon_said, submon_seed, useNow } from "./Submons.tsx";
 
 export type Open = (id: string) => LinkProps;
 
-type Shown = { mon: string | null; open: Open; on: string | undefined; now: number };
+type Shown = { mon: string | null; open: Open; on: string | undefined; beside: EndedRow | undefined; now: number };
 
 const PAGE = 30;
 const EARLIER = 5;
@@ -28,13 +29,8 @@ const LONG = 1000;
 
 const ROW = "mx-1.5 flex min-h-14 items-center gap-3 rounded-2xl py-1.5 ps-4 pe-2.5";
 const NAME = "font-medium wrap-anywhere in-[.panel]:text-sm";
-const RED = "font-semibold text-destructive";
 
 const Loaded = createContext(() => {});
-
-function n_of(n: number, what: string): string {
-  return n.toLocaleString("en-US") + " " + what + (n === 1 ? "" : "s");
-}
 
 const cut_off = (n: number) => (n === 0 ? null : <span className={RED}>{n.toLocaleString("en-US")} cut off</span>);
 
@@ -42,23 +38,29 @@ const Line = ({ parts }: { parts: ReactNode[] }) => <div className="text-sm text
 
 const Go = () => <span className="grid size-8 shrink-0 place-items-center text-dim"><CaretRightIcon size={16} /></span>;
 
-const Rail = ({ wide = false, children }: { wide?: boolean; children: ReactNode }) => <div className={cn("relative ps-3 before:absolute before:inset-y-1 before:start-0 before:w-0.5 before:rounded-full before:bg-border", wide ? "ms-10.25 me-1.5 mb-1" : "ms-9.25 me-1.5")}>{children}</div>;
+export const Down = () => <span className="grid size-8 shrink-0 place-items-center text-muted-foreground"><CaretDownIcon size={16} weight="bold" className="group-data-panel-open:rotate-180" /></span>;
 
-export function Still({ at, children }: { at: string[]; children: ReactNode }): ReactNode {
+export const Rail = ({ wide = false, children }: { wide?: boolean; children: ReactNode }) => <div className={cn("relative ps-3 before:absolute before:inset-y-1 before:start-0 before:w-0.5 before:rounded-full before:bg-border", wide ? "ms-10.25 me-1.5 mb-1" : "ms-9.25 me-1.5")}>{children}</div>;
+
+// by_hand: what the user changes themselves, which holds up no press
+export function Still({ at, by_hand, children }: { at: string[]; by_hand?: unknown; children: ReactNode }): ReactNode {
   const place = at.join(" ");
-  const [first] = useState(place);
+  const [first, setFirst] = useState({ place, by_hand });
+  if (first.by_hand !== by_hand) {
+    setFirst({ place, by_hand });
+  }
   const settled = useSettled(place);
-  return <div className={place === first || settled ? undefined : "pointer-events-none"}>{children}</div>;
+  return <div className={place === first.place || settled ? undefined : "pointer-events-none"}>{children}</div>;
 }
 
-function Fold({ icon, name, parts, end, open, turn, children }: { icon: ReactNode; name: string; parts: ReactNode[]; end?: number; open: boolean; turn: (open: boolean) => void; children: ReactNode }): ReactNode {
+export function Fold({ icon, name, parts, end, open, marked = false, turn, children }: { icon: ReactNode; name: string; parts: ReactNode[]; end?: number; open: boolean; marked?: boolean; turn: (open: boolean) => void; children: ReactNode }): ReactNode {
   return (
     <Collapsible open={open} onOpenChange={turn}>
-      <CollapsibleTrigger className={cn(ROW, "group w-[calc(100%-0.75rem)] text-start")}>
+      <CollapsibleTrigger className={cn(ROW, "group w-[calc(100%-0.75rem)] text-start", marked && !open && "bg-muted")}>
         <span className="grid w-8 shrink-0 place-items-center text-dim">{icon}</span>
         <span className="min-w-0 flex-1"><span className={cn("block", NAME)}>{name}</span><Line parts={parts} /></span>
         {end === undefined ? null : <span className="text-sm text-muted-foreground tabular-nums">{end.toLocaleString("en-US")}</span>}
-        <span className="grid size-8 shrink-0 place-items-center text-muted-foreground"><CaretDownIcon size={16} weight="bold" className="group-data-panel-open:rotate-180" /></span>
+        <Down />
       </CollapsibleTrigger>
       <CollapsibleContent>{children}</CollapsibleContent>
     </Collapsible>
@@ -130,20 +132,16 @@ function whose(counts: EndedCount[], over: SubmonRow[]): Who[] {
   return [...ran, ...idle].sort((a, b) => Number(a.submon !== undefined) - Number(b.submon !== undefined) || b.last - a.last);
 }
 
-function submon_said(w: SubmonRow, now: number): ReactNode {
-  return submon_live(w) ? "at work" : <span className={submon_troubled(w, now) ? RED : undefined}>{STATES[w.status] + " " + past_said(w.ended ?? w.started, now)}</span>;
-}
-
 function WhoRow({ who, name, count, w, since, shown }: { who: Who; name: string; count: EndedCount | undefined; w: SubmonRow | undefined; since: number; shown: Shown }): ReactNode {
   const [fold, turn] = useFold("ended " + id_of(who));
   const picture = useMonland((s) => (who.submon === undefined ? s.team.find((m) => m.id === who.mon)?.picture : undefined) ?? "");
   const face = <Face picture={picture} id={who.submon === undefined ? who.mon : submon_seed(who.submon)} mood="idle" size={who.submon === undefined ? 32 : 28} />;
-  const parts = [w === undefined ? "last " + past_said(count?.last ?? who.last, shown.now) : submon_said(w, shown.now), cut_off(count?.cut ?? 0)];
+  const parts = [w === undefined ? "last " + past_said(count?.last ?? who.last, shown.now) : submon_live(w) ? "at work" : submon_said(w, shown.now), cut_off(count?.cut ?? 0)];
   if (who.n === 0) {
     return <SubmonLink mon={who.mon} w={w} name={name} parts={parts} face={face} />;
   }
   return (
-    <Fold icon={face} name={name} parts={parts} end={count?.n ?? who.n} open={fold === "open"} turn={turn}>
+    <Fold icon={face} name={name} parts={parts} end={count?.n ?? who.n} open={fold === "open"} marked={shown.beside?.mon === who.mon && shown.beside.submon === who.submon} turn={turn}>
       <Rail>
         {w === undefined ? null : <Link to="/m/$mon/s/$submon" params={{ mon: w.mon, submon: w.id }} className="flex min-h-11 items-center gap-2 ps-2 pe-2.5 font-medium text-act-ink"><span className="min-w-0 flex-1 wrap-anywhere">Open {w.name}</span><Go /></Link>}
         <List ask={{ by: { mon: who.mon, submon: who.submon ?? null }, since }} n={count?.n} shown={shown} />
@@ -162,7 +160,7 @@ const Head = ({ children, end }: { children: string; end?: number }) => <h3 clas
 function Groups({ page, submons, shown }: { page: Page; submons: SubmonRow[]; shown: Shown }): ReactNode {
   const team = useMonland((s) => s.team);
   const name = (id: string) => team.find((m) => m.id === id)?.name ?? "A deleted mon";
-  const over = submons.filter((w) => submon_over(submons, w));
+  const over = submons.filter((w) => submon_over(submons, w, page.running));
   const today = page.midnight;
   const since_then = whose(page.counts, over.filter((w) => (w.ended ?? 0) >= today));
   const [all, setAll] = useState(since_then);
@@ -245,7 +243,7 @@ function Cuts({ rows, n, since, shown }: { rows: EndedRow[]; n: number; since: n
   );
 }
 
-export function EndedToday({ mon, page, arrival, submons, open, on }: { mon: string | null; page: Page; arrival: Page | null; submons: SubmonRow[]; open: Open; on: string | undefined }): ReactNode {
+export function EndedToday({ mon, page, arrival, submons, open, on, beside }: { mon: string | null; page: Page; arrival: Page | null; submons: SubmonRow[]; open: Open; on: string | undefined; beside: EndedRow | undefined }): ReactNode {
   const now = useNow(true);
   const team = useMonland((s) => s.team);
   const [fold, turn] = useFold("ended");
@@ -263,16 +261,16 @@ export function EndedToday({ mon, page, arrival, submons, open, on }: { mon: str
   const [loads, setLoads] = useState(0);
   const loaded = useCallback(() => setLoads((n) => n + 1), []);
   const known = useMonland((s) => mon === null || s.greeted);
-  const shown = { mon, open, on, now };
+  const shown = { mon, open, on, beside, now };
   const n = page.counts.reduce((sum, c) => sum + c.n, 0);
   const chosen_for = page.midnight + (n === 0 ? " none yet" : "");
-  const over = submons.filter((w) => submon_over(submons, w) && (w.ended ?? 0) >= page.midnight).length;
+  const over = submons.filter((w) => submon_over(submons, w, page.running) && (w.ended ?? 0) >= page.midnight).length;
   const count = [over === 0 ? "" : n_of(over, "submon"), n === 0 ? "" : n_of(n, "command")].filter((x) => x !== "").join(", ");
   const parts = [count, cut_off(page.cuts)];
   const mine = team.find((m) => m.id === mon)?.id;
   return (
     <Loaded value={loaded}>
-      <Fold icon={<ClockCounterClockwiseIcon size={20} />} name="Ended today" parts={count === "" && page.cuts === 0 ? ["Nothing yet"] : parts} open={fold === "open"} turn={(to) => {
+      <Fold icon={<ClockCounterClockwiseIcon size={20} />} name="Ended today" parts={count === "" && page.cuts === 0 ? ["Nothing yet"] : parts} open={fold === "open"} marked={beside !== undefined} turn={(to) => {
         setSought(false);
         turn(to);
       }}>
@@ -286,5 +284,19 @@ export function EndedToday({ mon, page, arrival, submons, open, on }: { mon: str
       </Fold>
       {fold === undefined && arrival !== null && arrival.cuts > 0 ? <Cuts rows={arrival.cut} n={arrival.cuts} since={arrival.midnight} shown={shown} /> : null}
     </Loaded>
+  );
+}
+
+export function EndedOf({ mon, submon, count, since, open }: { mon: EndedCount["mon"]; submon: SubmonRow["id"]; count: EndedCount; since: number; open: Open }): ReactNode {
+  const now = useNow(true);
+  const [fold, turn] = useFold("ended " + submon);
+  return (
+    <Collapsible open={fold === "open"} onOpenChange={turn}>
+      <CollapsibleTrigger className="group flex min-h-11 w-full items-center gap-3 ps-2 pe-0.5 text-start text-sm tabular-nums">
+        <span className="min-w-0 flex-1"><Dots parts={[count.n.toLocaleString("en-US") + " ended today", cut_off(count.cut)]} /></span>
+        <Down />
+      </CollapsibleTrigger>
+      <CollapsibleContent><List key={since} ask={{ by: { mon, submon }, since }} n={count.n} shown={{ mon, open, on: undefined, beside: undefined, now }} /></CollapsibleContent>
+    </Collapsible>
   );
 }

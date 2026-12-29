@@ -43,6 +43,7 @@ import { Team } from "../../core/team/team.ts";
 import { type MonId, SUBMON_ID, type SubmonId } from "../../lib/ids.ts";
 import * as Timer from "../../lib/timer.ts";
 import { Addons, type Linking } from "../../core/addons/addons.ts";
+import { Running } from "../../core/running/running.ts";
 import { Tools, type By } from "../../core/tools/tools.ts";
 import { Waits } from "../../core/waits/waits.ts";
 import { body, posted, type Route } from "../../core/http/http.ts";
@@ -50,6 +51,7 @@ import type { Api, SubmonDetail, SubmonMode, SubmonRow, Limited } from "../../pr
 import { PICTURE, VIDEO } from "../../lib/media.ts";
 import { clock } from "../../lib/time.ts";
 import { backoff, until } from "../../lib/wait.ts";
+import type { By as StoppedBy } from "../../protocol/command.ts";
 import type { Calling, Ev, Told } from "../../protocol/hold.ts";
 import { DATA_DIR } from "../../lib/env.ts";
 
@@ -132,9 +134,9 @@ const SENT: Record<Sent, string> = {
 const FILE = /^[\w][\w.-]{0,200}$/;
 
 // what each submon's log told lately, once known, as far as seq: its
-// latest line and whether it is a tool call's; the reset of the usage
-// limit it waits on (null: none; a new holder waits on none till it says
-// so) and whether it's extra usage's; the tokens of its latest request
+// latest line and whether it is a tool call without a title; the reset of
+// the usage limit it waits on (null: none; a new holder waits on none till
+// it says so) and whether it's extra usage's; the tokens of its latest request
 // (null: none yet) and the window its provider told it measures them
 // against (null: none told)
 type Lately = { seq: number; last: string; tool: boolean; offline: boolean; until: number | null; extra: boolean; used: number | null; window: number | null };
@@ -648,6 +650,9 @@ export namespace Submons {
   // taken once); false: it can't take one (gone, archived, stopped or
   // failed)
   export function report(id: SubmonId, { key, text }: { key: string; text: string }): boolean {
+    if (Submon.told(key)) {
+      return true;
+    }
     const s = Submon.readable(id);
     if (s === null || s.archived || s.status === "stopped" || s.status === "failed") {
       return false;
@@ -751,22 +756,23 @@ export namespace Submons {
     return run === null ? Submon.label(s) + " can't be resumed now." : launch(s, prompt_of(s, run), null);
   }
 
-  // its holder and everything it started killed (the whole unit), its
-  // browser closed; the messages it didn't take in are dropped with it; a
-  // lead's submons stopped first and its schedules cancelled (one whose run
-  // is over stands down so too). by: the user, or its mon stopping a
-  // lead's submon: whoever started it is told who; why: for its record
-  function stop(id: SubmonId, by: "user" | "mon" | null, why = ""): string | null {
+  // its holder and everything it started killed (the whole unit), and the
+  // commands it runs on devices, its browser closed; the messages it didn't
+  // take in are dropped with it; a lead's submons stopped first and its
+  // schedules cancelled (one whose run is over stands down so too). by: who
+  // did it, as whoever started it is told (null: not told); owner: the user
+  // is behind it, as its commands say; why: for its record
+  function stop(id: SubmonId, by: "user" | "mon" | null, why = "", owner = by === "user"): string | null {
     const s = Submon.get(id);
     const run = Submon.latest(id);
     if (s === null || run === null) {
       return "No submon " + id + ".";
     }
-    const below = Submon.led_by(s.id).filter((w) => stop(w.id, null, "its lead " + s.name + " was stopped") === null).length + Submon.quiet(id);
+    const below = Submon.led_by(s.id).filter((w) => stop(w.id, null, "its lead " + s.name + " was stopped", owner) === null).length + Submon.quiet(id) + stop_commands(id, owner ? "owner" : "mon");
     const who = by === "user" ? "the user" : by === "mon" && s.lead !== null ? Team.get(s.mon)?.name ?? "its mon" : null;
     const fx = Submon.move(id, "stop", why, who === null ? null : { about: "stop " + attempt(run), text: "by " + who + ". " + kept(s) + ": send it a message to go on." }, jobs);
     if (fx === null) {
-      HOOKS.change();
+      after(id, who !== null && below > 0 ? Submon.settle(id) : []);
       return below > 0 ? null : Submon.label(s) + " is " + s.status + " already.";
     }
     Holders.stop(holder(s));
@@ -774,6 +780,12 @@ export namespace Submons {
     tidy(id, true);
     after(id, fx);
     return null;
+  }
+
+  function stop_commands(id: SubmonId, by: StoppedBy): number {
+    const ids = Running.stoppable(id);
+    Submon.mark_told(id, ids.flatMap(Running.told_keys));
+    return ids.filter((command) => Running.stop(command, by) === null).length;
   }
 
   // a submon a lead started whose record this version can't read, by name
@@ -908,8 +920,8 @@ export namespace Submons {
     if (t.seq <= l.seq) {
       return l;
     }
-    const last = latest_of(t.ev);
-    return { seq: t.seq, last: last === "" ? l.last : last, tool: last === "" ? l.tool : t.ev.k === "tool", offline: t.ev.k === "offline" ? t.ev.on : GOES_ON.has(t.ev.k) ? false : l.offline, until: t.ev.k === "limit" ? t.ev.until : GOES_ON.has(t.ev.k) ? null : l.until, extra: t.ev.k === "limit" ? t.ev.extra === true : l.extra, used: t.ev.k === "used" ? t.ev.tokens : l.used, window: t.ev.k === "used" && t.ev.window !== undefined ? t.ev.window : l.window };
+    const { last, tool } = latest_of(t.ev);
+    return { seq: t.seq, last: last === "" ? l.last : last, tool: last === "" ? l.tool : tool, offline: t.ev.k === "offline" ? t.ev.on : GOES_ON.has(t.ev.k) ? false : l.offline, until: t.ev.k === "limit" ? t.ev.until : GOES_ON.has(t.ev.k) ? null : l.until, extra: t.ev.k === "limit" ? t.ev.extra === true : l.extra, used: t.ev.k === "used" ? t.ev.tokens : l.used, window: t.ev.k === "used" && t.ev.window !== undefined ? t.ev.window : l.window };
   }
 
   // the submon's page, with a page of its log (log)
@@ -995,7 +1007,7 @@ export namespace Submons {
         if (why !== null || record === null) {
           return no(why ?? "No submon " + s.name + ".");
         }
-        const idle = record.status === s.status ? "Its submons are stopped and its timers cancelled; it was " + s.status + " already. " : "";
+        const idle = record.status === s.status ? "What it had running is stopped and its timers cancelled; it was " + s.status + " already. " : "";
         const unread = unread_under(record);
         const left = unread === undefined ? "" : "Its submon " + unread + " may still be at work: a later version of Monland wrote it and this one can't read it. ";
         return ok("Stopped " + s.name + ". " + idle + left + kept(record) + ": send it a message to go on, or archive it.");
@@ -1036,8 +1048,13 @@ export namespace Submons {
   }
 
   // what an event shows as the submon's latest line in the app; "": none
-  function latest_of(ev: Ev): string {
-    return line(ev.k === "tool" ? ev.name + " " + call_gist(call_parse(ev.name + " " + ev.input)) : body_of(ev), LINE);
+  function latest_of(ev: Ev): Pick<Lately, "last" | "tool"> {
+    if (ev.k !== "tool") {
+      return { last: line(body_of(ev), LINE), tool: false };
+    }
+    const call = call_parse(ev.name + " " + ev.input);
+    const tool = !call.run?.title;
+    return { last: line((tool ? call.name + " " : "") + call_gist(call), LINE), tool };
   }
 
   // a logged event as a line

@@ -14,7 +14,7 @@ import { FIGURES, PcFigure } from "./PcFigure.tsx";
 import { MenuPieces, PanelParts, PanelPieces, TopPieces } from "./Pieces.tsx";
 import { RunList } from "./Running.tsx";
 import { useComputer } from "./running.ts";
-import { submon_live } from "./Submons.tsx";
+import { submon_live } from "../../lib/tree.ts";
 
 // everything about one mon past its chat: what goes on for it, its memory,
 // its settings; a menu dropped from its face on a phone, a column beside the

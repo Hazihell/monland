@@ -1,6 +1,5 @@
 import { expect, test } from "bun:test";
-import { figures, lasted, percents, size, uses } from "../../lib/figures.ts";
-import { mon_id } from "../ids.ts";
+import { figures, lasted, size, uses } from "../../lib/figures.ts";
 
 const READING = { temp: 63.4, cpu: 0.756, memory: { total: 1000, free: 540 }, disk: { total: 1100, used: 360, free: 640 } };
 
@@ -28,11 +27,4 @@ test("what one uses is a whole percent and its memory, and never 0% or 0.0 GB wh
 
 test("a time is told by its two largest parts, seconds only in the first minute", () => {
   expect([2400, 59_999, 60_000, 9 * 60e3 + 50e3, 3 * 3600e3, 3 * 3600e3 + 5 * 60e3, 26 * 3600e3, 48 * 3600e3].map(lasted)).toEqual(["2 s", "59 s", "1 min", "9 min", "3 h", "3 h 5 min", "1 d 2 h", "2 d"]);
-});
-
-test("the parts of the bar add up to the CPU figure, however they round", () => {
-  const all = percents({ cpu: 0.84, mons: [{ mon: mon_id("ki"), cpu: 0.616, memory: 1 }, { mon: mon_id("ola"), cpu: 0.114, memory: 1 }], monland: 0.054, others: 0.056 });
-  expect([all.mons.get("ki"), all.mons.get("ola"), all.monland, all.others]).toEqual([62, 11, 5, 6]);
-  const thirds = percents({ cpu: 1, mons: [{ mon: mon_id("a"), cpu: 1 / 3, memory: 1 }, { mon: mon_id("b"), cpu: 1 / 3, memory: 1 }], monland: 1 / 3, others: 0 });
-  expect([thirds.mons.get("a"), thirds.mons.get("b"), thirds.monland, thirds.others]).toEqual([34, 33, 33, 0]);
 });

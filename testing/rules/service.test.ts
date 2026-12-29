@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { spent } from "../../core/service/service.ts";
+import { spent } from "../../lib/proc.ts";
 
 test("the CPU time a unit spent between two readings is what each counter grew, a process started since counted whole, one ended not at all", () => {
   expect(spent(new Map([["", 1e6]]), new Map([["", 3e6]]))).toBe(2e6);

@@ -69,6 +69,13 @@ test("a request sent again starts nothing: it gets the command that runs, and on
   expect(Commands.output("twice").text).toBe("ran\n");
 });
 
+test("a command that ended began when it did while it ran", async () => {
+  begin("since", "sleep 0.1");
+  const running = Commands.list().find((c) => c.id === "since")?.state;
+  expect(running?.$).toBe("running");
+  expect((await ended("since")).since).toBe(running?.since ?? 0);
+});
+
 test("a command whose keeper is killed ends with it, is cut off, and isn't started again by its request", async () => {
   const command = "echo x >> " + DIR + "/ran-killed; sleep 611";
   begin("killed", command);
