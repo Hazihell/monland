@@ -234,6 +234,7 @@ for (const width of [390, 1440]) {
     await twice();
     await meant("Chapter 25", "Chapter 24");
     expect(await page.getByRole("checkbox", { name: /^Done: / }).count()).toBe(0);
+    await chat_again();
     await k.kill();
   });
 
