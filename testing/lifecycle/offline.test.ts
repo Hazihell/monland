@@ -137,9 +137,9 @@ test.concurrent("a mon's turn whose reply is cut midway by a lost connection say
   k.line?.back();
   await until("the new reply streaming", async () => (await streaming(k)).endsWith("the whole"), 30e3);
   expect(await streaming(k)).toBe("the whole");
-  for (const _cut_then_new of [1, 2]) {
-    await fake.release(t + ": go");
-  }
+  // the cut reply's second part, then the new one's
+  await fake.release(t + ": go");
+  await fake.release(t + ": go");
 
   await until("its reply", async () => (await since(k, t + ": go")).some((m) => m.kind === "reply"), 30e3);
   expect(await since(k, t + ": go")).toEqual([{ kind: "user", text: t + ": go" }, { kind: "reply", text: "the whole reply" }]);

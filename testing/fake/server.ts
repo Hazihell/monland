@@ -643,7 +643,7 @@ async function control(req: Request): Promise<Response> {
     return json(200, {});
   }
   if (url.pathname === "/release") {
-    HELD.find((h) => h.latest.includes(url.searchParams.get("match") ?? ""))?.gates.shift()?.();
+    HELD.find((h) => h.gates.length > 0 && h.latest.includes(url.searchParams.get("match") ?? ""))?.gates.shift()?.();
     return json(200, {});
   }
   if (url.pathname === "/cutting") {
