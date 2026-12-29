@@ -800,7 +800,7 @@ function kind(u: Unit): Kind {
   return fs.existsSync(pid_file(u)) ? DETACHED : SYSTEMD_UNIT;
 }
 
-// of 100, what Monland's own units have
+// systemd's default is 100
 const CPU_WEIGHT = 20;
 export const AFTER_MONLAND = "CPUWeight=" + CPU_WEIGHT;
 

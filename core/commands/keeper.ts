@@ -122,7 +122,6 @@ export async function keep(dir: string): Promise<never> {
   process.exit(0);
 }
 
-// one that waited is cut with nobody linked: its folder says that it ran
 export function mark_began(dir: string): void {
   try {
     fs.writeFileSync(path.join(dir, BEGAN), "");

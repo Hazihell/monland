@@ -42,13 +42,12 @@ export namespace Last {
     return since === null || at === null || its_cores === null || memory === null ? null : { ms: at - since, cores: its_cores, memory };
   }
 
-  // where it says that this caller was given the figures instead of a start
-  export function told_file(data: string, key: string, { mon, submon }: Whose): string {
+  export function refusal_file(data: string, key: string, { mon, submon }: Whose): string {
     return path.join(data, "room", "told", Bun.hash([key, mon, submon].join(" ")).toString(36));
   }
 
   export function chose(data: string, key: string, whose: Whose): void {
-    fs.rmSync(told_file(data, key, whose), { force: true });
+    fs.rmSync(refusal_file(data, key, whose), { force: true });
   }
 
   export function heavy(last: Took | null): last is Took {

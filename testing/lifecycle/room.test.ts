@@ -285,7 +285,6 @@ test.concurrent("a server set to stay on is listed so with its port, starts agai
   expect(starts()).toBe(2);
   expect(await told(k, "cut off")).toBe(0);
 
-  // cut while the computer goes down, the device still up
   cut_server(box, t);
   await until("its cut told", async () => await told(k, "if the computer is going down, it starts again with it") === 1, 15000);
   expect(server()).toBe(0);

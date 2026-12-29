@@ -14,9 +14,8 @@ const LOOK = 1000;
 const SHOWS = 10e3;
 const APART = 250;
 
-// of all memory
-const MOST = 0.5;
-const UNKNOWN = 0.25;
+const MOST_OF_MEMORY = 0.5;
+const UNKNOWN_OF_MEMORY = 0.25;
 
 const TOLD = 10 * 60e3;
 
@@ -28,7 +27,7 @@ export namespace Room {
 
   export function join(data: string, key: string, { id, when, needs, stays }: { id: string; when: When; needs?: number; stays?: boolean }, waits: () => void): Turn {
     const dir = path.join(data, "room", "line");
-    const its: Place = { name: String(Date.now()).padStart(15, "0") + "-" + id, id, when, needs: needs ?? Last.of(data, key)?.memory ?? os.totalmem() * UNKNOWN, keeper: process_name(process.pid), started: null };
+    const its: Place = { name: String(Date.now()).padStart(15, "0") + "-" + id, id, when, needs: needs ?? Last.of(data, key)?.memory ?? os.totalmem() * UNKNOWN_OF_MEMORY, keeper: process_name(process.pid), started: null };
     const put = () => {
       try {
         fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -86,7 +85,7 @@ export namespace Room {
   }
 
   export async function refused(data: string, key: string, last: Used, { id, ...whose }: Whose & { id: string }, again: string): Promise<string | null> {
-    const told = Last.told_file(data, key, whose);
+    const told = Last.refusal_file(data, key, whose);
     const at = fs.statSync(told, { throwIfNoEntry: false })?.mtimeMs;
     const same = at !== undefined && fs.readFileSync(told, "utf8") === id;
     fs.rmSync(told, { force: true });
@@ -167,7 +166,7 @@ function is_next(its: Place, line: Place[]): boolean {
 function fits(needs: number, line: Place[]): boolean {
   const now = memory("/");
   const soon = line.reduce((n, p) => n + (p.started !== null && Date.now() - p.started < SHOWS ? p.needs : 0), 0);
-  return now === null || now.free - soon >= Math.min(needs, now.total * MOST);
+  return now === null || now.free - soon >= Math.min(needs, now.total * MOST_OF_MEMORY);
 }
 
 type Going = { id: string; name: string; who: string; mon: string; submon?: string; since: number; read: () => Spending | null };
