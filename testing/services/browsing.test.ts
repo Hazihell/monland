@@ -769,7 +769,20 @@ test.concurrent("a password's field on a page that has no body is on the card an
   await until("all that was typed", () => site.did.includes("abc"));
 });
 
-test.concurrent("a field takes a tap and what is typed on a card just cut to its form, however late the form's picture comes", async () => {
+test.concurrent("a field takes a tap and what is typed on a card of the whole page just cut to its form, however late the form's picture comes", async () => {
+  await using b = await Browser.up();
+  const site = await joining(b, "/bodiless");
+  await b.whole();
+  const late = Promise.withResolvers<undefined>();
+  b.before_picture = async () => await late.promise;
+  b.act(b.button("Show only this part"));
+  await until("the form alone", () => b.live().height < 640);
+  setTimeout(late.resolve, 300);
+  await b.types("Password", "abc");
+  await until("all that was typed", () => site.did.includes("abc"));
+});
+
+test.concurrent("a field that moves as its form grows takes a tap and what is typed, however late the picture of the grown form comes", async () => {
   await using b = await Browser.up();
   const site = await joining(b, "/grown");
   const late = Promise.withResolvers<undefined>();
@@ -954,6 +967,80 @@ test.concurrent("a tap after a swipe that moves nothing, on a page at its end, p
 test.concurrent("a tap on a bar that stays at the top while the page moves under it never presses what the bar hides", async () => {
   await presses_what_it_showed("/stuck", -0.02, (k) => 16 + 12 * k);
 }, 30000);
+
+// the first picture of the next recording comes stamped so much too early, or every picture there is
+function stamps_early(ms: number, { every = false } = {}) {
+  const chrome = { program: "", started: 0, next: true };
+  let early = false;
+  chrome.program = relayed(({ method }) => {
+    if (method === "Page.startScreencast") {
+      chrome.started++;
+      [early, chrome.next] = [chrome.next, false];
+    }
+    return Promise.resolve();
+  }, { late: ({ params, ...reply }) => {
+    if (reply.method !== "Page.screencastFrame" || !(early || every)) {
+      return null;
+    }
+    early = false;
+    const { metadata, ...rest } = params as { metadata: { timestamp: number } };
+    return Promise.resolve({ ...reply, params: { ...rest, metadata: { ...metadata, timestamp: metadata.timestamp - ms / 1000 } } });
+  } }).program;
+  return chrome;
+}
+
+test.concurrent("a page that stands still is on the card though Chrome drew its first picture too early to be sure of its place", async () => {
+  const site = pages();
+  await using b = await Browser.up({ settings: { program: stamps_early(60).program } });
+  await b.call("open", { url: site.at + "/told?hello" });
+  await b.call("hand_over", { why: "Look around." });
+  await b.sees();
+});
+
+test.concurrent("a form that stands still takes a tap and what is typed though Chrome drew its first picture too early to be sure of its place", async () => {
+  const site = pages();
+  await using b = await Browser.up({ settings: { program: stamps_early(60).program } });
+  await b.call("open", { url: site.at + "/login?then=/done" });
+  await b.call("hand_over", { why: "Sign in." });
+  await b.sees();
+  await until("a picture sure of its place", () => b.n() >= 2);
+  await b.types("Password", "sesame-9");
+});
+
+test.concurrent("a form that stands still after a swipe takes a tap though Chrome drew its first picture there too early to be sure of its place", async () => {
+  const site = pages();
+  const chrome = stamps_early(60);
+  chrome.next = false;
+  await using b = await Browser.up({ settings: { program: chrome.program } });
+  await b.call("open", { url: site.at + "/tall" });
+  await b.call("hand_over", { why: "Sign in." });
+  await b.sees();
+  await Bun.sleep(1000);
+  for (const label of ["Password", "Email", "Password", "Email"]) {
+    chrome.next = true;
+    b.input({ $: "scroll", x: 0.5, y: 0.5, dx: 0, dy: 12 / b.live().height });
+    await Bun.sleep(1500);
+    const { key, ...place } = b.spot(label);
+    b.input({ $: "tap", ...middle(place), spot: key });
+    await until("the focus in " + label, () => b.spot(label).focused);
+  }
+}, 40000);
+
+for (const [what, path] of [["stands still", "/told?hello"], ["never stops drawing", "/draws-on"]]) {
+  test.concurrent("while Chrome draws every picture too early to be sure of its place, one of a page that " + what + " is never shown, nor asked for on and on", async () => {
+    const site = pages();
+    const chrome = stamps_early(60_000, { every: true });
+    await using b = await Browser.up({ settings: { program: chrome.program } });
+    await b.call("open", { url: site.at + path });
+    await b.call("hand_over", { why: "Look around." });
+    b.send({ $: "next", card: b.card().key });
+    await until("another picture asked for", () => chrome.started > 1);
+    await Bun.sleep(1500);
+    const { started } = chrome;
+    await Bun.sleep(1500);
+    expect({ picture: b.picture, started: chrome.started }).toEqual({ picture: "", started });
+  });
+}
 
 test.concurrent("a still page with the caret in a field sends no pictures until a letter is typed", async () => {
   const site = pages();
