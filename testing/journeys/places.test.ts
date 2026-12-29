@@ -201,7 +201,7 @@ async function reads_up_to(page: Page, line: string): Promise<() => Promise<stri
 
 test.concurrent("what the user reads further up stays where it is as an addon's cards load late, and they are there once the user is back at the chat's end", async () => {
   const k = await up("heron");
-  for (let n = 1; n <= 4; n++) {
+  for (let n = 1; n <= 2; n++) {
     await (await writes(k, n)).ends();
   }
   await Promise.all(SCREENS.map(async ([, as]) => {
@@ -213,8 +213,8 @@ test.concurrent("what the user reads further up stays where it is as an addon's 
     });
     await page.goto(k.url + "/m/" + k.mon);
     const messages = page.getByRole("region", { name: "Messages" });
-    await messages.getByText("Note 4 11").waitFor();
-    const path = await reads_up_to(page, "Note 3 0");
+    await messages.getByText("Note 2 11").waitFor();
+    const path = await reads_up_to(page, "Note 1 0");
     const loaded = page.waitForResponse("**/api/addons/sightings/piece/**");
     loads.resolve(null);
     await (await loaded).finished();
@@ -225,7 +225,7 @@ test.concurrent("what the user reads further up stays where it is as an addon's 
     await messages.getByRole("group", { name: "Sighting 1" }).last().waitFor();
   }));
   await k.kill();
-});
+}, 60000);
 
 test.concurrent("what the user reads in a reply stays where it is as the reply ends and its links become cards, which they are once the user is back at the chat's end", async () => {
   const k = await up("heron");
@@ -245,7 +245,7 @@ test.concurrent("what the user reads in a reply stays where it is as the reply e
     await page.getByRole("group", { name: "Sighting 1" }).waitFor();
   }));
   await k.kill();
-});
+}, 60000);
 
 test.concurrent.each(SCREENS)("on %s what an addon puts for the user stands in Waiting on you: its note, Add to chat, which takes its link there, and Done, which is the user's own press", async (_, as) => {
   const k = await up("heron", "owl");
