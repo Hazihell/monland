@@ -136,7 +136,7 @@ export namespace Commands {
     } else if (c.end === null) {
       LINKS.link(c.record.id);
     } else {
-      changed(c);
+      changed();
     }
   }
 
@@ -185,8 +185,10 @@ export namespace Commands {
     }
     return new Promise((ok) => {
       let late = false;
+      const { mon, submon } = c.record;
+      const held = () => c.waits && [...ALL.values()].some(({ record }) => record.mon === mon && record.submon === submon && holds(record.id) !== null);
       const look = () => {
-        if (c.end === null && !left.aborted && holds(id) === null && !(late && (c.pid !== null || c.waits))) {
+        if (c.end === null && !left.aborted && !held() && !(late && (c.pid !== null || c.waits))) {
           return;
         }
         clearTimeout(timer);
@@ -483,7 +485,7 @@ export namespace Commands {
       if (c.stopped_by !== null) {
         LINKS.send(id, { $: "stop", by: c.stopped_by });
       }
-      changed(c);
+      changed();
     } else if (msg.$ === "most") {
       c.most = msg.memory;
     } else {
@@ -618,11 +620,11 @@ export namespace Commands {
     // its holder's end can reach it before this server's word of who stopped it
     c.end = end.how.$ === "stopped" && c.stopped_by !== null ? { ...end, how: { $: "stopped", by: c.stopped_by } } : end;
     hooks.ended(shown(c), end);
-    changed(c);
+    changed();
   }
 
-  function changed(c: Kept): void {
-    [...c.waiters].forEach((look) => look());
+  function changed(): void {
+    [...ALL.values()].flatMap((x) => [...x.waiters]).forEach((look) => look());
     hooks.changed();
   }
 

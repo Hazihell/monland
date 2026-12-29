@@ -184,6 +184,81 @@ test.concurrent("a call that waits in line for long ends once its command holds 
   await k.api("POST", "/api/running/" + (await row(k, t)).id + "/stop");
 }, 60e3);
 
+test.concurrent("a mon whose call waits in line behind its own first command hears at once that this one holds the line", async () => {
+  const { k, load, box } = await rig();
+  const [first, second] = [tag(), tag()];
+  load.free = 1;
+  await call(k, { command: gate(first), name: first, when: "room", needs: 9, timeout: 1 });
+  const said = call(k, { command: gate(second), name: second, when: "room", needs: 0, timeout: 600 });
+  await row(k, second);
+  waited(path.join(box.home, ".monland"), 10);
+  expect(await said).toContain("(waits for room as job");
+  await until("it told", async () => await told(k, "it holds the line") === 1);
+  for (const name of [second, first]) {
+    await k.api("POST", "/api/running/" + (await row(k, name)).id + "/stop");
+  }
+}, 60e3);
+
+test.concurrent("a mon isn't told that its command holds the line once this one runs, though Monland was down in between", async () => {
+  const its = await rig();
+  const { k, load, box } = its;
+  const t = tag();
+  const data = path.join(box.home, ".monland");
+  load.free = 1;
+  await call(k, { command: gate(t), name: t, when: "room", needs: 9, timeout: 1 });
+  await k.kill("SIGKILL");
+  waited(data, 10);
+  await until("its notice kept", () => fs.globSync(path.join(data, "commands", "*", "holds")).length === 1, SOON);
+  load.free = 12;
+  await until("it at work", () => waiting(t), SOON);
+  await k.start();
+  await k.login();
+  await until("its start told", async () => await told(k, "started, after waiting") === 1, 30000);
+  expect(await told(k, "it holds the line")).toBe(0);
+  open(its, t);
+}, 90e3);
+
+test.concurrent("a server that stays on and holds the line again after a restart of the computer is told of again", async () => {
+  const { k, load, box } = await rig();
+  const t = tag();
+  const data = path.join(box.home, ".monland");
+  load.free = 1;
+  await call(k, { command: gate(t), name: t, when: "room", needs: 9, stays: true, timeout: 1 });
+  waited(data, 10);
+  await until("it told", async () => await told(k, "it holds the line") === 1);
+  await box.kill();
+  box.end();
+  const [file] = fs.globSync(path.join(data, "commands", "*", "command.json"));
+  fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace(/"since":\d+/, '"since":1000'));
+  box.start();
+  await until("it in line again", async () => (await rows(k)).some((r) => r.name === t && r.waits === true && r.away !== true), 20000);
+  await until("its place", () => fs.globSync(path.join(data, "room", "line", "*")).length === 1);
+  await Bun.sleep(1500);
+  waited(data, 10);
+  await until("it told again", async () => await told(k, "it holds the line") === 2, SOON);
+  await k.api("POST", "/api/running/" + (await row(k, t)).id + "/stop");
+}, 90e3);
+
+test.concurrent("a submon's own command that began is stopped, with all it would do next, by the kill that the submon was told of", async () => {
+  const { k, load } = await rig();
+  const t = tag();
+  load.free = 1;
+  const command = "MONLAND_ROOM=room sleep 6; echo done > finished-" + t;
+  await fake.next(t + ": work", { what: "tool", calls: [["Bash", { command, run_in_background: true }]] });
+  const { worktree } = await k.work("submon", "worker", t + ": work", repo());
+  const { id } = await until("it in the list", async () => (await rows(k)).find((r) => r.waits === true), 15000);
+  waited(k.dir, 10);
+  const pid = await until("the submon told", async () => /-INT (\d+)/.exec((await fake.last("The command: " + command)).map((m) => m.text).join("\n"))?.[1]);
+  load.free = 12;
+  await until("it at work", async () => (await rows(k)).some((r) => r.id === id && r.waits !== true), SOON);
+  process.kill(Number(pid), "SIGINT");
+  const end = await until("its end", async () => (await ends(k, { ids: [id] })).at(0));
+  expect(end.how).toEqual({ $: "stopped", by: "mon" });
+  expect(end.at - end.since).toBeLessThan(5000);
+  await Bun.sleep(6000);
+  expect(fs.existsSync(path.join(worktree, "finished-" + t))).toBe(false);
+}, 60e3);
+
 test.concurrent("a submon is told once that its own command holds the line, also over a restart of the server", async () => {
   const { k, load } = await rig();
   const t = tag();

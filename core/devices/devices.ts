@@ -100,8 +100,11 @@ export async function run(given: string | undefined): Promise<void> {
         put({ $: "done", id: BEGAN + c.id, mon: c.mon, submon: c.submon, text: DeviceTools.started(c, c.state.since), ok: true });
       }
       const holds = Commands.holds(c.id);
-      if (holds !== null && !outs.has(HOLDS + c.id)) {
-        put({ $: "done", id: HOLDS + c.id, mon: c.mon, submon: c.submon, text: DeviceTools.holds(c, holds), ok: true });
+      const holds_id = HOLDS + c.id + " " + c.since;
+      if (holds === null) {
+        outs.delete(holds_id);
+      } else if (!outs.has(holds_id)) {
+        put({ $: "done", id: holds_id, mon: c.mon, submon: c.submon, text: DeviceTools.holds(c, holds), ok: true });
       }
       if (c.state.$ !== "ended" || outs.has(told_as(c, c.state))) {
         continue;
@@ -191,7 +194,7 @@ export async function run(given: string | undefined): Promise<void> {
         } else if (msg.id.startsWith(BEGAN)) {
           Commands.start_told(msg.id.slice(BEGAN.length));
         } else if (msg.id.startsWith(HOLDS)) {
-          Commands.holds_told(msg.id.slice(HOLDS.length));
+          Commands.holds_told(msg.id.split(" ")[1]);
         }
       } else if (msg?.$ === "error" && !joined) {
         const old = (msg.wire ?? 0) > WIRE;

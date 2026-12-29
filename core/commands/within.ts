@@ -233,7 +233,8 @@ export async function run_within(job: string, cwd: string, shell: string, line: 
   const file = fs.readlinkSync("/proc/self/fd/1");
   const its = watched(whose, call, { cwd, since, group: () => ({ root, cgroup }), file, waited, spent: () => proc.resourceUsage()?.cpuTime.total, choice });
   const stopped = Promise.withResolvers<null>();
-  for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) {
+  process.on("SIGINT", () => its.stop("mon"));
+  for (const signal of ["SIGTERM", "SIGHUP"] as const) {
     process.on(signal, () => {
       its.stopping("mon");
       proc.kill(signal);
