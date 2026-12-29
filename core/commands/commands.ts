@@ -398,7 +398,8 @@ export namespace Commands {
   }
 
   function shown(c: Kept): Command {
-    return { ...c.record, state: c.end === null ? { $: "running", since: c.record.since } : { ...c.end, $: "ended" } };
+    const { since } = c.record;
+    return { ...c.record, state: c.end === null ? { $: "running", since } : { ...c.end, since, $: "ended" } };
   }
 
   function got(id: string, msg: FromKeeper): void {
@@ -490,7 +491,8 @@ export namespace Commands {
   }
 
   function ended(c: Kept, end: End): void {
-    c.end = end;
+    // its holder's end can reach it before this server's word of who stopped it
+    c.end = end.how.$ === "stopped" && c.stopped_by !== null ? { ...end, how: { $: "stopped", by: c.stopped_by } } : end;
     hooks.ended(shown(c), end);
     changed(c);
   }
