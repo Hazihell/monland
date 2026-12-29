@@ -71,8 +71,10 @@ test.concurrent.each(SCREENS)("on %s a spec comes into the chat as its card, by 
   await card.getByRole("button", { name: "Read and approve" }).dblclick();
   await page.waitForURL("**/m/" + k.mon + "/todo/1");
   expect(await items(k)).toMatchObject([{ spec: { $: "asked" } }]);
+  const approve = page.getByRole("button", { name: "Approve" });
+  await approve.waitFor();
   await rests(page);
-  await page.getByRole("button", { name: "Approve" }).click();
+  await approve.click();
   await until("the yes", async () => JSON.stringify(await items(k)).includes('"approved"'));
   await page.goBack();
   await card.getByText("Approved", { exact: true }).waitFor();
