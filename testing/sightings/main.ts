@@ -38,7 +38,6 @@ function adopt(old: Old[]): void {
   }
 }
 
-// ghost: it refuses; sloth: it says nothing the first time
 function answered(call: Call): { text: string; fail?: true } | null {
   const { key, text, request } = call.input;
   const was = ALL.get(call.mon) ?? [];

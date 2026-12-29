@@ -87,7 +87,6 @@ const APP = z.strictObject({
   calls        : z.array(APP_CALL).max(50).default([]),
 }).refine((app) => app.places.includes("page") || (app.address === undefined && !app.needs && !app.places.some((place) => ["head", "lead", "foot", "card"].includes(place))), "an address, needs, a head, a lead, a foot and a card are of its page: name page in its places too");
 
-// the submon tool's own fields of a submon it starts
 export const START_FIELDS = ["task", "name", "model", "effort", "memory", "repo", "base", "branch", "write", "mcp", "browser", "parts", "report", "ephemeral", "lead"] as const;
 
 const STARTS = z.strictObject({ info: CALLED.info, input: CALLED.input, required: z.boolean().default(false) });
@@ -193,7 +192,6 @@ const PUT = {
 const SUBMON = z.string().regex(new RegExp("^" + SUBMON_ID + "$"), "no submon's id").brand<"SubmonId">();
 
 const LINK = z.object({ key: KEY, label: LINE, text: z.string().max(TOLD_MOST).optional() });
-// null: it couldn't say
 const LINKED = z.union([z.object({ no: z.string().min(1).max(4000) }), z.object({ links: z.array(LINK).max(500) })]).nullable();
 export type Linked = z.infer<typeof LINKED>;
 
@@ -233,14 +231,11 @@ export type Known = { id: MonId; name: string; archived: boolean; submons: Array
 // a row of the table it adopts, and the mon or submon it is for
 export type Old = { mon: MonId; submon?: SubmonId; row: Record<string, unknown> };
 
-// a submon that starts, or with again one that did while the addon wasn't
-// there; given: its field of the submon tool
 export type Start = { submon: SubmonId; name: string; given?: Record<string, unknown>; again: boolean };
 export type Starts = { mon: MonId; by: SubmonId | null; starts: Start[] };
 
 export type Link = { addon: AddonId; key: string; label: string };
 
-// a run of a linked submon that started, or ended: run, which of its runs
 export type LinkedRun = { submon: SubmonId; key: string; run: number; at: number; status: "running" | "done" | "failed" | "stopped"; result?: string; why?: string };
 
 // data: the addon's own folder; old: the rows of the table it adopts, once,

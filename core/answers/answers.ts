@@ -22,13 +22,9 @@ const SEND = z.object({
 type Send = z.infer<typeof SEND>;
 type Given = Send["answers"][number];
 
-// what the addons are asked to take before their mon is told: call, the app
-// call (none: it has none); said: what the mon is told of it; request: the same
-// each time the same answer is given it. untold: they took it, but the mon
-// couldn't be told
 const ASKED_FIRST = z.object({
   state : z.enum(["asking", "untold", "over"]),
-  all   : z.array(z.object({ ...GIVEN, since: z.number(), said: z.string(), call: z.string().optional(), text: z.string(), request: z.string() })),
+  all   : z.array(z.object({ ...GIVEN, since: z.number(), to_mon: z.string(), call: z.string().optional(), to_addon: z.string(), request: z.string() })),
 });
 type Ask = z.infer<typeof ASKED_FIRST>["all"][number];
 
@@ -49,7 +45,6 @@ type Home = {
 };
 
 const KEPT_MS = 30 * 86400e3;
-// the longest a Send waits for the addons its answers are for
 const ASK_MS = 5e3;
 const BOOT_MS = 30e3;
 
@@ -159,7 +154,7 @@ async function sending(mon: MonId, { id, unanswered, answers }: Send): Promise<R
   const blocked = unanswered.filter((x) => !all().some((r) => r.id === x)).map((x): Row => ({ id: x, mon, at, text: "", sent: [], reply: { sent: [], left: [] } }));
   const asks = fresh.map(({ w, given }): Ask => {
     const call = w.$ === "put" ? Addons.answer_call(mon, w.addon, w.key) : undefined;
-    return { ...given, since: w.since, said: told({ w, given }), call, text: is_check(w) ? given.words ?? "" : answer_said(given, "\n"), request: request_of(before, given) ?? crypto.randomUUID() };
+    return { ...given, since: w.since, to_mon: told({ w, given }), call, to_addon: is_check(w) ? given.words ?? "" : answer_said(given, "\n"), request: request_to_repeat(before, given) ?? crypto.randomUUID() };
   });
   const row: Row = { id, mon, at, text: "", sent: [], reply };
   if (asks.every((a) => a.call === undefined)) {
@@ -170,20 +165,18 @@ async function sending(mon: MonId, { id, unanswered, answers }: Send): Promise<R
   return await settled(row, asks, ASK_MS, false);
 }
 
-// the request an addon was last given this answer with, when it may not have
-// taken it
-function request_of(before: Row[], given: Given): string | undefined {
+function request_to_repeat(before: Row[], given: Given): string | undefined {
   const is = (x: Given) => asked_name(x) === asked_name(given) && x.stamp === given.stamp;
   const last = before.filter((r) => !r.sent.some(is)).flatMap((r) => r.reply.first?.all.filter(is) ?? []).at(-1);
   return last !== undefined && same_answer(last, given) ? last.request : undefined;
 }
 
 function taken(row: Row, asks: Ask[]): Row {
-  return { ...row, text: asks.map((a) => a.said).join("\n\n"), sent: asks.map(({ addon, key, stamp, pick, words, since }) => ({ addon, key, stamp, pick, words, since })) };
+  return { ...row, text: asks.map((a) => a.to_mon).join("\n\n"), sent: asks.map(({ addon, key, stamp, pick, words, since }) => ({ addon, key, stamp, pick, words, since })) };
 }
 
 async function settled(row: Row, asks: Ask[], ms: number, at_boot: boolean): Promise<Replied | string> {
-  const nos = await Promise.all(asks.map(({ addon, key, call, text, request }) => (call === undefined || addon === null ? null : Addons.give_answer(HOME.tools, row.mon, { addon, name: call, input: { key, text, request } }, ms))));
+  const nos = await Promise.all(asks.map(async ({ addon, key, call, to_addon, request }) => (call === undefined || addon === null ? null : await Addons.give_answer(HOME.tools, row.mon, { addon, name: call, input: { key, text: to_addon, request } }, ms))));
   const refused = asks.flatMap(({ addon, key }, k) => (nos[k] === null ? [] : [{ addon, key, why: nos[k] }]));
   const sent = row.reply.sent.filter((s) => !refused.some((r) => asked_name(r) === asked_name(s)));
   const now = taken({ ...row, reply: { sent, left: row.reply.left, refused, first: { state: "over", all: asks } } }, asks.filter((_, k) => nos[k] === null));

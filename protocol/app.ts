@@ -36,7 +36,6 @@ export type Sent = Reply & { at: number };
 
 export type Asked = { addon: AddonId | null; key: string };
 
-// refused: those an addon didn't take, so the mon wasn't told them
 export type Replied = { sent: Array<Asked & { at: number }>; left: Asked[]; refused?: Array<Asked & { why: string }> };
 
 // what a submon waits on: a usage limit's reset

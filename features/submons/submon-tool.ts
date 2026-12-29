@@ -54,8 +54,7 @@ type Role = { model: string | null; effort: string | null };
 // repo's top folder
 type Task = { task: string; name: string; role: Role; pick: Pick; account: Launch["account"]; parts: Set<Part>; write: boolean; report: Report; ephemeral: boolean; lead: boolean; place: Place; id: SubmonId; given: Record<string, unknown> };
 
-// the names of those being started, each after its mon
-const STARTING = new Set<string>();
+const STARTING = new Map<SubmonId, { mon: MonId; name: string }>();
 
 // each vendor's account for a mon whose Claude account is claude
 const ACCOUNTS: Record<Vendor, (claude: string) => Launch["account"]> = {
@@ -105,8 +104,7 @@ export namespace SubmonTool {
     } satisfies Record<Exclude<(typeof START_FIELDS)[number], "lead">, z.ZodType>;
   }
 
-  // with the fields the addons ask for. One left out is the addon's to
-  // refuse, in words of its own, as a script may leave it out
+  // one left out is the addon's to refuse, as a script may leave it out
   function asking<S extends z.ZodObject>(task: S): S {
     const asked = Addons.starts();
     if (asked.length === 0) {
@@ -176,12 +174,11 @@ export namespace SubmonTool {
     if (typeof tasks === "string") {
       return { text: tasks, fail: true };
     }
-    const names = tasks.map((t) => mon + " " + t.name);
-    names.forEach((name) => STARTING.add(name));
+    tasks.forEach((t) => STARTING.set(t.id, { mon, name: t.name }));
     try {
       return await starting(mon, tasks, script, lead, signal);
     } finally {
-      names.forEach((name) => STARTING.delete(name));
+      tasks.forEach((t) => STARTING.delete(t.id));
     }
   }
 
@@ -224,7 +221,6 @@ export namespace SubmonTool {
     return { text: (any ? "Started " : "") + said.join("; ") + "." + (any ? " This computer now: " + Capacity.said(Capacity.now(mon, lead)) + "." : "") + asks.join(""), fail: !any, data: { started } };
   }
 
-  // what each task is for, as the addons that ask say, or why none starts
   async function links_of(mon: MonId, tasks: Task[], script: string | null, lead: SubmonId | null, signal: AbortSignal): Promise<Linking[] | string> {
     const stop = new AbortController();
     const stopped = () => signal.reason !== TURN_OVER && stop.abort();
@@ -264,7 +260,7 @@ export namespace SubmonTool {
     if (!transients()) {
       return "Submons run as systemd user units, and systemd-run isn't here. Nothing started.";
     }
-    const taken = new Set([...Submon.names(mon, null), ...[...STARTING].flatMap((x) => (x.startsWith(mon + " ") ? [x.slice(mon.length + 1)] : []))]);
+    const taken = new Set([...Submon.names(mon, null), ...[...STARTING.values()].filter((t) => t.mon === mon).map((t) => t.name)]);
     // each task's branch and its repo's git folder, so no two clash
     const branches: Array<{ git: string; branch: string }> = [];
     const offer = Models.offer(a.account);

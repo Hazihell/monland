@@ -41,7 +41,6 @@ function Replies({ mon, w, off }: { mon: string; w: Asking; off: boolean }): Rea
   );
 }
 
-// look, done: what stands beside Not right
 function Verdict({ mon, w, off, look, done }: { mon: string; w: Asking; off: boolean; look?: ReactNode; done?: ReactNode }): ReactNode {
   const had = useMark(mon, w);
   const settled = useSettled(w.stamp);

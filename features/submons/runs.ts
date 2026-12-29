@@ -259,7 +259,7 @@ export namespace Submons {
   function tell_addons(id: SubmonId, of: "start" | "end"): void {
     const s = Submon.get(id);
     const links = s === null ? [] : Submon.links(s);
-    const run = links.length === 0 ? undefined : Submon.news(id, of);
+    const run = links.length === 0 ? undefined : Submon.latest_news(id, of);
     run !== undefined && Addons.ran(links, run);
   }
 
@@ -298,8 +298,7 @@ export namespace Submons {
     }
   }
 
-  // a submon made (SubmonTool), its record written in its folder; texts:
-  // what its addons tell it, kept with the record
+  // a submon made (SubmonTool), its record written in its folder
   export function add(s: Parameters<typeof Submon.add>[0], sub: SubmonJob, task: string, texts: Linking["texts"]): Submon {
     fs.mkdirSync(s.dir, { recursive: true, mode: 0o700 });
     fs.writeFileSync(path.join(s.dir, SUB), JSON.stringify(sub) + "\n", { mode: 0o600 });
@@ -370,7 +369,7 @@ export namespace Submons {
     return Addons.block(id).text;
   }
 
-  export const LINKS = { owed: Submon.unlinked, taken: Submon.take_link, runs: Submon.linked_runs };
+  export const LINKS = { owed: Submon.owed_links, taken: Submon.take_link, runs: Submon.linked_runs };
 
   export function tell_context(id: SubmonId): void {
     Submon.set(id, {});

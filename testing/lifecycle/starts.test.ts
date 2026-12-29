@@ -42,7 +42,6 @@ function how(k: Monland, does: string | null): void {
   does === null ? fs.rmSync(file) : fs.writeFileSync(file, does);
 }
 
-// a mon's start of tasks, answered with words that have says
 async function refused(k: Monland, tasks: Json[], says: string): Promise<void> {
   const t = tag();
   await fake.next(t, { what: "tool", calls: [["submon", { action: "start", tasks: tasks.map((task) => ({ model: "haiku-7.1", ...task })) }]] });

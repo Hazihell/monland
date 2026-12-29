@@ -703,13 +703,11 @@ export async function said(k: Monland, text: string, mon = k.mon): Promise<numbe
   return (await chat(k, mon)).filter((m) => m.text.startsWith(text)).length;
 }
 
-// a token made in the app's settings for mon, its secret and id
 export async function token(k: Monland, name: string, mon = k.mon): Promise<{ secret: string; id: string }> {
   const r = await k.api("POST", "/api/tokens", { mon: mon, name });
   return { secret: String(r.json.secret), id: String(r.json.id) };
 }
 
-// a script's call signed with secret ("": none)
 export async function script_call(k: Monland, secret: string, method: string, p: string, body?: Json): Promise<{ status: number; json: Json }> {
   const res = await fetch(k.url + p, { method, headers: { ...(secret === "" ? {} : { authorization: "Bearer " + secret }), "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
   return { status: res.status, json: z.record(z.string(), z.unknown()).catch({}).parse(await res.json().catch(() => null)) };

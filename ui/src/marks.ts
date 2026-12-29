@@ -10,7 +10,6 @@ export type Mark = Reply & { w: Asking; was?: string };
 
 type Given = Reply & Asked & { stamp: string };
 
-// why: the mon wasn't told any; of one answer: its addon didn't take it
 type Last = { id: string; unanswered: string[]; answers: Array<Given & { why?: string }>; why?: string | null };
 
 type Marks = { marks: Partial<Record<string, Mark>>; last?: Last };

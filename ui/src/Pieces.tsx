@@ -348,7 +348,6 @@ export function SubmonParts({ mon, submon, puts }: { mon: string; submon: string
   return usePieces("submon").map((piece) => <Drawn key={piece.addon} piece={piece} place="submon" mon={mon} submon={{ id: submon, state: puts.find((x) => x.addon === piece.addon)?.state ?? null }} className="mx-[calc(var(--gut)+1.375rem)] mb-2" />);
 }
 
-// what it is for, where no part of the addon's own says it
 export function SubmonLinks({ mon, links, archived }: { mon: string; links: Linked[]; archived: boolean }): ReactNode {
   const pieces = useMonland((s) => s.pieces);
   const shown = links.map((link) => ({ ...link, piece: pieces.find((x) => x.addon === link.addon) })).filter(({ piece }) => archived || piece?.places.includes("submon") !== true);

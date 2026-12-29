@@ -35,8 +35,6 @@ const NAMED = Disk.none(z.string());
 const STATUS = z.enum(["running", "done", "failed", "stopped"]);
 const REPORT = z.enum(["mon", "none"]).catch("mon");
 const ADDON = z.string().brand<"AddonId">();
-// what it is for, as an addon said it, or an addon still to say so, given
-// what the start had for it
 const LINKED = z.discriminatedUnion("$", [
   z.object({ $: z.literal("link"), addon: ADDON, key: z.string(), label: z.string() }),
   z.object({ $: z.literal("owed"), addon: ADDON, given: z.record(z.string(), z.unknown()).optional() }),
@@ -59,7 +57,7 @@ const LINKS = Disk.none(Disk.json(z.array(LINKED))).transform((all) => all ?? []
 // wakes whoever started it, "none" if nothing does; ephemeral: whether it's
 // archived once its run is over; messages: how many messages whoever started
 // it has sent it, which tells which of the tasks it was given a device's
-// job it started is for; link: what each addon that asked about its start said
+// job it started is for
 const SUBMON_ROW = z.object({
   id: ID, name: z.string(), mon: MON, repo: NAMED, base: z.string(), branch: NAMED, worktree: z.string(),
   provider: z.string(), account: z.string(), model: z.string(), effort: z.string(), memory: Disk.FLAG, write: Disk.FLAG,
@@ -224,17 +222,14 @@ export namespace Submon {
     return s.link.flatMap((l) => (l.$ === "link" ? [{ addon: l.addon, key: l.key, label: l.label }] : []));
   }
 
-  // those with a run that was at work at since or later
   function linked(since: number): Submon[] {
     return Disk.readable(opened().query("select * from submons s where link != '' and exists (select 1 from submon_runs where submon = s.id and (ended is null or ended >= ?)) order by made").all(since), read);
   }
 
-  // the submons, archived or not, an addon hasn't said the link of
-  export function unlinked(addon: AddonId): Array<{ mon: MonId; by: SubmonId | null; submon: SubmonId; name: string; given?: Record<string, unknown> }> {
+  export function owed_links(addon: AddonId): Array<{ mon: MonId; by: SubmonId | null; submon: SubmonId; name: string; given?: Record<string, unknown> }> {
     return linked(0).flatMap(({ id, mon, lead, name, link }) => link.flatMap((l) => (l.$ === "owed" && l.addon === addon ? [{ mon, by: lead, submon: id, name, given: l.given }] : [])));
   }
 
-  // null: it has none
   export function take_link(id: SubmonId, addon: AddonId, link: Link | null): void {
     const s = get(id);
     if (s !== null) {
@@ -243,7 +238,6 @@ export namespace Submon {
     }
   }
 
-  // each start and end of the runs an addon has a link for, oldest first
   export function linked_runs(addon: AddonId, of: { since: number } | { submon: SubmonId }): LinkedRun[] {
     const since = "since" in of ? of.since : 0;
     return linked(since).filter((s) => !("submon" in of) || s.id === of.submon).flatMap((s) => {
@@ -256,8 +250,7 @@ export namespace Submon {
     return { submon, run: n, at: started, status: "running" };
   }
 
-  // the start of its latest run, or the end of the latest one that is over
-  export function news(id: SubmonId, of: "start" | "end"): Omit<LinkedRun, "key"> | undefined {
+  export function latest_news(id: SubmonId, of: "start" | "end"): Omit<LinkedRun, "key"> | undefined {
     const all = Disk.readable([id], runs).flat();
     return of === "start" ? all.slice(-1).map((run) => run_started(id, run))[0] : all.flatMap((run) => run_ended(id, run)).at(-1);
   }

@@ -217,9 +217,8 @@ function live(p: Program): boolean {
   return p.addon.state.on && typeof p.addon.program !== "string";
 }
 
-// those that ask at a start, in id order, so the tool's text stays as it is
 function askers(): Program[] {
-  return [...ALL.values()].filter((p) => live(p) && typeof p.addon.program !== "string" && p.addon.program.starts !== null).sort((a, b) => (a.addon.id < b.addon.id ? -1 : 1));
+  return [...ALL.values()].filter((p) => live(p) && typeof p.addon.program !== "string" && p.addon.program.starts_input !== null);
 }
 
 function handed(p: Program): void {
@@ -275,12 +274,10 @@ export namespace Addons {
     }))];
   }
 
-  // the call each answer to a wait goes to, before its mon
   export function answer_call(mon: MonId, addon: AddonId, key: string): string | undefined {
     return shown_for(mon).find(([p]) => p.addon.id === addon)?.[1].waits.find((w) => w.key === key)?.answered;
   }
 
-  // null: it took it; else why not
   export async function give_answer(tools: Tools, mon: MonId, { addon, name, input }: { addon: AddonId; name: string; input: { key: string; text: string; request: string } }, ms: number): Promise<string | null> {
     const p = ALL.get(addon);
     if (p === undefined || p.phase.$ === "off" || p.phase.$ === "down") {
@@ -301,19 +298,17 @@ export namespace Addons {
 
   export const drop = Puts.drop;
 
-  // what each asks for of a submon that starts: a field of the submon tool, by its id
   export function starts(): Array<{ addon: AddonId; info: string; input: z.ZodObject; required: boolean }> {
     return askers().flatMap(({ addon: { id, program } }) => {
-      const [field, input = null] = typeof program === "string" ? [] : [program.manifest.starts, program.starts];
+      const [field, input = null] = typeof program === "string" ? [] : [program.manifest.starts, program.starts_input];
       return field === undefined || input === null ? [] : [{ addon: id, info: field.info, input, required: field.required }];
-    });
+    }).sort((a, b) => (a.addon < b.addon ? -1 : 1));
   }
 
   export function link(who: Parameters<typeof Links.ask>[1], tasks: Parameters<typeof Links.ask>[2], stop: AbortSignal): Promise<{ no: string } | Linking[]> {
     return Links.ask(askers(), who, tasks, stop);
   }
 
-  // the text an addon gave with its link, there from the submon's first run on
   export function brief(mon: MonId, submon: SubmonId, { addon, text }: Linking["texts"][number]): void {
     Puts.put(addon, { mon, submon, text });
   }

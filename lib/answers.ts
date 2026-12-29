@@ -24,7 +24,6 @@ export function to_check(waiting: Waiting[]): number {
   return waiting.filter((w) => unanswered(w) && is_check(w)).length;
 }
 
-// a check's one answer is Not right, with why
 export function answers_it(w: Asking, { pick, words = "" }: Reply): boolean {
   return is_check(w) ? pick === NOT_RIGHT && words.trim() !== "" : (pick === undefined ? words.trim() !== "" : w.options?.includes(pick) === true);
 }

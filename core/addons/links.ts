@@ -3,14 +3,12 @@ import type { MonId, SubmonId } from "../../lib/ids.ts";
 import type { AddonId, Link, LinkedRun, Start } from "../../protocol/addon.ts";
 import { Programs, type Program } from "./process.ts";
 
-// the longest a start waits for its addons, all of them together
 const ASK_MS = 5e3;
 const AGAIN_MS = 30e3;
 const AGAIN_MOST = 60e3;
 
 type Given = Start["given"];
 
-// owed: the submon started before the addon said what it is for
 type Kept = ({ $: "link" } & Link) | { $: "owed"; addon: AddonId; given?: Given };
 
 type Owed = { mon: MonId; by: SubmonId | null; submon: SubmonId; name: string; given?: Given };
@@ -32,7 +30,7 @@ export namespace Links {
   export async function ask(all: Program[], { mon, by, script }: { mon: MonId; by: SubmonId | null; script: boolean }, tasks: Starting[], stop: AbortSignal): Promise<{ no: string } | Linking[]> {
     const asks = all.flatMap((p) => {
       const { program } = p.addon;
-      const [field, input] = typeof program === "string" ? [] : [program.manifest.starts, program.starts];
+      const [field, input] = typeof program === "string" ? [] : [program.manifest.starts, program.starts_input];
       const starts = tasks.map(({ submon, name, given }): Start => ({ submon, name, given: input?.safeParse(given[p.addon.id]).data, again: false })).filter((s) => s.given !== undefined || (field?.required === true && !script));
       return field === undefined || starts.length === 0 ? [] : [{ p, starts }];
     });
@@ -63,7 +61,6 @@ export namespace Links {
     });
   }
 
-  // each start it owes an answer about, till it has given them all or is down
   export async function hand_over(p: Program, records: Records, text: (of: Owed, text: string) => void): Promise<void> {
     if (HANDING.has(p)) {
       return;

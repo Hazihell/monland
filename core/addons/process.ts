@@ -160,7 +160,6 @@ export namespace Programs {
     }
   }
 
-  // null: no answer it can use by till. One that is down isn't waited for
   export async function link(p: Program, asked: Starts, till: number, stop: AbortSignal): Promise<Linked> {
     while (p.phase.$ === "starting" && !stop.aborted && Date.now() < till) {
       await turned(p, till, stop);

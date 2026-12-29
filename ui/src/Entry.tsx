@@ -34,12 +34,11 @@ function Stand({ w: { needs, about, open, to, addon }, handled }: { w: Put; hand
   );
 }
 
-// Done, at once: pressed: it was, here
 function useDone(mon: string, w: Asking, handled: boolean) {
   const buttons = useRef<HTMLDivElement>(null);
   const { awake, still } = useStill(buttons);
   const [busy, setBusy] = useState(false);
-  const [pressed, setPressed] = useState(false);
+  const [went, setWent] = useState(false);
   if (handled && busy) {
     setBusy(false);
   }
@@ -50,10 +49,10 @@ function useDone(mon: string, w: Asking, handled: boolean) {
       note(failure(got));
       return false;
     }
-    const went = !("waits" in got.data && got.data.waits === true);
-    setPressed(went);
-    went && mark_drop(mon, w);
-    return went;
+    const over = !("waits" in got.data && got.data.waits === true);
+    setWent(over);
+    over && mark_drop(mon, w);
+    return over;
   };
   const tick = (ev: MouseEvent) => {
     if (ev.nativeEvent.isTrusted && still()) {
@@ -61,7 +60,7 @@ function useDone(mon: string, w: Asking, handled: boolean) {
       void done().then(setBusy);
     }
   };
-  return { buttons, asleep: busy || !awake, tick, pressed };
+  return { buttons, asleep: busy || !awake, tick, went };
 }
 
 function Look({ name, url }: { name: string; url: string }): ReactNode {
@@ -71,13 +70,12 @@ function Look({ name, url }: { name: string; url: string }): ReactNode {
 
 export function Check({ mon, w: now, handled }: { mon: string; w: Put; handled: boolean }): ReactNode {
   const id = useId();
-  // its addon may take it off the list before the page hears it was sent
   const told = useMarks((s) => s.sent[sent_name(mon, { ...asked_of(now), stamp: now.stamp })]);
   const w = now.sent === undefined && told !== undefined ? { ...now, sent: told } : now;
-  const { buttons, asleep, tick, pressed } = useDone(mon, w, handled);
+  const { buttons, asleep, tick, went } = useDone(mon, w, handled);
   const over = handled && w.sent === undefined;
   const done = !handled ? <Button variant="outline" className="h-11 px-3 data-disabled:opacity-50" disabled={asleep} focusableWhenDisabled onClick={tick}>Done</Button>
-    : pressed ? <span className="flex h-11 items-center gap-1 pe-1 font-medium text-success"><CheckIcon weight="bold" />Done</span>
+    : went ? <span className="flex h-11 items-center gap-1 pe-1 font-medium text-success"><CheckIcon weight="bold" />Done</span>
     : over ? <span className="flex h-11 items-center pe-1 text-muted-foreground">No longer to check</span> : null;
   return (
     <Card size="sm" role="article" aria-labelledby={id} className="gap-3">
