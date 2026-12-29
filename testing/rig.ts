@@ -426,7 +426,7 @@ export class Monland {
     return d;
   }
 
-  private async turn_report(said_with: string): Promise<string> {
+  async turn_report(said_with: string): Promise<string> {
     const asked = async (what: Promise<unknown>) => JSON.stringify(await Promise.race([what.catch(String), Bun.sleep(3000).then(() => "no answer in 3 s")]));
     const [said, turn, calls] = await Promise.all([
       asked(chat(this).then((all) => all.slice(all.findIndex((m) => m.text.includes(said_with))))),

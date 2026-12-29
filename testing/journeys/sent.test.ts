@@ -35,7 +35,9 @@ async function sent(k: Monland, page: Page, text: string): Promise<ReturnType<Pa
   const t = tag();
   await fake.next(t, { what: "reply", text: t + " heard" });
   await k.tell(t + " " + text);
-  await page.getByRole("region", { name: "Messages" }).getByText(t + " heard").waitFor();
+  await page.getByRole("region", { name: "Messages" }).getByText(t + " heard").waitFor().catch(async (err: unknown) => {
+    throw new Error((err as Error).message + "\n" + await k.turn_report(t), { cause: err });
+  });
   return page.locator("[data-slot=bubble-content]").filter({ hasText: t });
 }
 
