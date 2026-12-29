@@ -692,6 +692,7 @@ test.concurrent("a button that leaves the focus in the chat takes a click", asyn
   const { k, page, approved } = await asks(SCREENS[1][1], "", "Apples");
   await page.goto(k.url + "/m/" + k.mon);
   await KEYS.button(page, "Agree").evaluate((el) => { el.addEventListener("mousedown", (ev) => ev.preventDefault()); });
+  await KEYS.button(page, "Agree").scrollIntoViewIfNeeded();
   await page.locator("textarea").click();
   await rests(page);
   await KEYS.button(page, "Agree").click();
