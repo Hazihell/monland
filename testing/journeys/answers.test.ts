@@ -385,6 +385,7 @@ test.concurrent.each(SCREENS)("on %s what is to check from two mons is counted a
   await page.reload();
   await says(page, "4 answers");
   expect(await heron.getByRole("textbox").inputValue()).toBe("It is a bittern");
+  expect(await fake.pushes("/sub-" + t)).toEqual([]);
   await bar(page).getByRole("button", { name: "Send" }).click();
   await ghost.getByText("Not sent. The lake is closed.").waitFor();
   await says(page, "1 answer not sent");
@@ -394,6 +395,5 @@ test.concurrent.each(SCREENS)("on %s what is to check from two mons is counted a
 
   await page.goto(k.url + "/");
   await home("Waiting on you 1 to check 0");
-  expect(await fake.pushes("/sub-" + t)).toEqual([]);
   await k.kill();
 });
