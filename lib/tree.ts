@@ -23,8 +23,8 @@ type What = keyof Uses;
 type Most = { $: "most"; of: What; mon: MonId; id: string };
 export type Trouble = Most | { $: "failed"; id: SubmonId; name: string; at: number };
 
-// what the lists show, each in the place it got since someone came to them
-export type Look = { mons: MonId[]; submons: Submon[]; most: Trouble[] };
+// what the lists show, each in the place it got since someone came to them; own: the groups that had something left of their own
+export type Look = { mons: MonId[]; submons: Submon[]; most: Trouble[]; own: string[] };
 
 const SHOWN_IN: Uses = { cpu: 0.01, memory: 2 ** 30 / 10 };
 const EACH = ["cpu", "memory"] as const;
@@ -125,14 +125,16 @@ export function looked(was: Look, team: Array<Pick<MonRow, "id" | "submons">>, r
   const submons = [...stay, ...more];
   const ids = team.map((m) => m.id);
   const mons = was.mons.filter((id) => ids.includes(id));
-  const look = { mons, submons, most: most(tree(shares, rows, ids, submons), pc) };
+  const now_drawn = tree(shares, rows, ids, submons);
+  const own = now_drawn.mons.flatMap((m) => [m, ...under(m)]).flatMap((group) => (group.rest === null || was.own.includes(group.id) ? [] : group.id));
+  const look = { mons, submons, most: most(now_drawn, pc), own: [...was.own, ...own] };
   return { ...look, mons: [...mons, ...ids.filter((id) => !mons.includes(id) && listed(id, look, rows, now))] };
 }
 
 export function let_go(look: Look, rows: Row[], now: number, keep: (id: string) => boolean): Look {
   const { submons } = look;
-  const left = { ...look, submons: submons.filter((w) => keep(w.id) || (w.archived !== true && stands(submons, w, rows, now))) };
-  return { ...left, mons: look.mons.filter((id) => listed(id, left, rows, now) || left.submons.some((w) => w.mon === id && keep(w.id))) };
+  const left = { ...look, own: look.own.filter(keep), submons: submons.filter((w) => keep(w.id) || (w.archived !== true && stands(submons, w, rows, now))) };
+  return { ...left, mons: look.mons.filter((id) => keep(id) || listed(id, left, rows, now) || left.submons.some((w) => w.mon === id && keep(w.id))) };
 }
 
 const under = (group: Group): SubmonGroup[] => group.submons.flatMap((s) => [s, ...under(s)]);

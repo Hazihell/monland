@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { failed, going, inside, let_go, type Group, type Look, looked, type Row, type Tree, tree, type Trouble } from "../../lib/tree.ts";
+import { failed, going, inside, let_go, type Group, type Look, looked, type Row, type SubmonGroup, type Tree, tree, type Trouble } from "../../lib/tree.ts";
 import type { MonRow } from "../../protocol/app.ts";
 import type { RunningPage, RunningRow } from "../../protocol/command.ts";
 import { type Folds, useFolds } from "./folds.ts";
@@ -13,7 +13,7 @@ const LINGERS = 30e3;
 // sure: the team is the server's own, not a copy kept from before
 type Held = { page: RunningPage | null; arrival: RunningPage | null; sure: boolean; rows: Row[]; team: MonRow[]; look: Look; arrived: Trouble[]; most: Trouble[]; hot: number };
 
-const NOTHING: Look = { mons: [], submons: [], most: [] };
+const NOTHING: Look = { mons: [], submons: [], most: [], own: [] };
 const FIRST: Held = { page: null, arrival: null, sure: false, rows: [], team: [], look: NOTHING, arrived: [], most: [], hot: 0 };
 
 const ids = (team: MonRow[]) => team.map((m) => m.id);
@@ -51,7 +51,7 @@ export function useLook({ page, arrival, rows, let_go: rows_go }: Runs): Seen {
     arrived,
     most    : now - held.hot < LINGERS ? held.most : [],
     let_go  : (group) => {
-      const stays = (id: string) => arrived.some((t) => t.id === id) || (group !== null && !inside(group, id));
+      const stays = (id: string) => arrived.some((t) => t.id === id) || (group !== null && (group.id === id || !inside(group, id)));
       rows_go((row) => !stays(row.id));
       setHeld({ ...held, look: let_go(look, rows.filter((row) => !("at" in row) || stays(row.id)), now, stays) });
     },
@@ -70,10 +70,17 @@ export function troubles_in(group: Group, { arrived, most: top, look, now, folds
   return { rows, told: its([...top, ...failed(look.submons, now)]).filter((t) => !rows.some((x) => x.id === t.id && x.$ === t.$)) };
 }
 
+export const has_itself = (group: Group, { look }: Seen): boolean => group.rest !== null || look.own.includes(group.id);
+
+// one that had failed as someone came has none while nothing is in it
+export const has_line = (group: SubmonGroup, { arrived }: Seen): boolean => group.submons.length + group.commands.length > 0 || !arrived.some((t) => t.$ === "failed" && t.id === group.id);
+
+const said_of = (group: SubmonGroup, seen: Seen): string[] => [String(group.row.limited), String(group.row.next), String(has_line(group, seen))];
+
 export function drawn(group: Group, seen: Seen): string[] {
-  return [group.id, ...(seen.folds[group.id] === "open" ? drawn_in(group, seen) : troubles_in(group, seen).rows.map((t) => t.id))];
+  return [group.id, ...("row" in group ? said_of(group, seen) : []), ...(seen.folds[group.id] === "open" ? drawn_in(group, seen) : troubles_in(group, seen).rows.map((t) => t.id))];
 }
 
 export function drawn_in(group: Group, seen: Seen): string[] {
-  return [...group.submons.flatMap((s) => drawn(s, seen)), ...group.commands.map((row) => row.id)];
+  return [...group.submons.flatMap((s) => drawn(s, seen)), ...group.commands.map((row) => row.id), String(has_itself(group, seen))];
 }

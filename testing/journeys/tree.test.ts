@@ -198,11 +198,13 @@ test.concurrent("nothing moves while someone looks: what ends stays grey in its 
   await k.kill();
 }, 60000);
 
-test.concurrent("on a phone a row stays as high as it was with more to say than fits in its line: a command that was stopped, a submon at its usage limit, one that failed and runs again, and a group with nothing left of its own", async () => {
+test.concurrent("on a phone the rows stay where they are as a command with a long name is stopped, a submon that failed runs again, and a group has nothing left of its own", async () => {
   const k = await Monland.up();
   const w = world(k);
   end(w, "Form tests", { $: "exit", code: 0 });
   submon_now(w, "form", { lead: "", status: "failed", ended: Date.now() - 5 * MIN });
+  const long = "One more check with a name so long that it takes a second and a third line on a phone, in each of the languages";
+  w.page = { ...w.page, running: [...w.page.running, { ...w.page.running[0], id: long, name: long, since: Date.now() - MIN, submon: submon_id("mails"), submon_name: "mails" }] };
   const page = await open(k, await context(k, PHONE), w, "/pc");
   await button(page, "Atlas").tap();
   await button(page, "2 commands").tap();
@@ -213,16 +215,76 @@ test.concurrent("on a phone a row stays as high as it was with more to say than 
   const before = await places();
 
   end(w, "Browser tests", { $: "stopped", by: "owner" });
-  submon_now(w, "mails", { limited: "limit", until: Date.now() + 90 * MIN });
+  end(w, long, { $: "exit", code: 0 });
   submon_now(w, "form", { status: "running", ended: null });
   const { shares } = w.page;
   w.page = { ...w.page, shares: shares === null ? null : { ...shares, mons: shares.mons.map((m) => ({ ...m, submons: m.submons.map((x) => (x.submon === "booking" ? { ...x, cpu: 0.05, memory: GB } : x)) })) } };
   w.tell();
   await link(page, "Browser tests You stopped it").waitFor();
-  await link(page, "mails Usage limit").waitFor();
+  await button(page, "Says mails").waitFor();
   await page.getByText(/^booking itself · <1% CPU · <0.1 GB$/).waitFor();
   await link(page, "form 20 min").waitFor();
   expect(await places()).toEqual(before);
+  await k.kill();
+}, 60000);
+
+test.concurrent("what makes a row higher holds the presses up: a usage limit, told whole, the line of a submon that failed as someone came, and what is left of a mon that begins to answer", async () => {
+  const k = await Monland.up();
+  const w = world(k);
+  const { shares, running } = w.page;
+  end(w, "Form tests", { $: "exit", code: 0 });
+  submon_now(w, "form", { lead: "", status: "failed", ended: Date.now() - 5 * MIN });
+  w.page = { ...w.page, shares: shares === null ? null : { ...shares, mons: [] } };
+  const page = await open(k, await context(k, PHONE), w, "/m/" + k.mon + "/running");
+  await link(page, "form Failed").waitFor();
+  const taken = () => until("presses taken again", async () => await link(page, "Full check").evaluate((el) => getComputedStyle(el).pointerEvents !== "none"));
+
+  const limit = await dead_once_there(page, "Usage limit", "Full check");
+  submon_now(w, "mails", { limited: "limit", until: Date.now() + 3 * 24 * 60 * MIN });
+  w.tell();
+  expect(await limit()).toBe(true);
+  await taken();
+  expect(await page.getByText(/^Usage limit · resets .+:\d\d$/).evaluate((el) => {
+    const all = document.createRange();
+    all.selectNodeContents(el);
+    const end = [...all.getClientRects()].at(-1);
+    return end !== undefined && el.contains(document.elementFromPoint(end.right - 2, end.top + end.height / 2));
+  })).toBe(true);
+
+  const line = await dead_once_there(page, "Form types", "Full check");
+  submon_now(w, "form", { status: "running", ended: null });
+  w.page = { ...w.page, running: [...w.page.running, { ...running[0], id: "Form types", name: "Form types", since: Date.now(), submon: submon_id("form"), submon_name: "form" }] };
+  w.tell();
+  expect(await line()).toBe(true);
+  await taken();
+
+  const itself = page.waitForFunction(() => {
+    const [own, row] = ["p", "a"].map((what) => [...document.querySelectorAll(what)].find((x) => x.textContent.startsWith(what === "p" ? "Atlas itself" : "Full check")));
+    return own === undefined || row === undefined ? null : getComputedStyle(row).pointerEvents;
+  });
+  w.page = { ...w.page, shares };
+  expect(await (await itself).jsonValue()).toBe("none");
+  await k.kill();
+}, 60000);
+
+test.concurrent("a mon whose own program used the most keeps its rows while someone looks, also once another group is opened and the program is over", async () => {
+  const k = await Monland.up();
+  const w = world(k);
+  const { shares, pc } = w.page;
+  w.mons = w.mons.map((m) => (m.name === "Nova" ? { ...m, going: 0 } : m));
+  const mons = (cpu: number | null) => (shares === null ? null : { ...shares, mons: [...shares.mons.slice(0, 1).map((m) => ({ ...m, cpu: 0.2, submons: [] })), ...(cpu === null ? [] : [{ mon: mon_id("nova"), cpu, memory: GB, submons: [] }])] });
+  w.page = { ...w.page, pc: { ...pc, temp: 85 }, running: [], shares: mons(0.4) };
+  const page = await open(k, await context(k, PHONE), w, "/pc");
+  await page.getByText(/^Nova itself · 40% CPU/).waitFor();
+  w.page = { ...w.page, pc, shares: mons(0.01) };
+  await told(w);
+  await button(page, "Atlas").tap();
+  await link(page, "checkout").waitFor();
+  expect(await page.getByText(/^Nova itself/).count()).toBe(1);
+  const before = await top(button(page, "Ended today"));
+  w.page = { ...w.page, shares: mons(null) };
+  await page.getByText("Nova itself", { exact: true }).waitFor();
+  expect(await top(button(page, "Ended today"))).toBe(before);
   await k.kill();
 }, 60000);
 
