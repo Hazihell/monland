@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { down, Monland } from "../rig.ts";
+import * as path from "node:path";
+import { down, fake, model, Monland, repo, ROOT, shell, tag, until, VIAS } from "../rig.ts";
 
 let k: Monland;
 
@@ -52,4 +53,27 @@ test("the sessions' calls answer only the signed-in owner; a malformed sign-in c
       expect([method, p, cookie, res.status]).toEqual([method, p, cookie, 401]);
     }
   }
+});
+
+const LOGIN = "bun " + path.join(ROOT, "ops/cli.ts") + " serve login; echo ";
+const REFUSED = "a mon's command can't sign a browser in or out";
+
+test.each(VIAS)("`monland serve login` is refused in the command of a submon (%s)", async (via) => {
+  const own = await Monland.on(via);
+  const t = tag();
+  await fake.next(t + ": work", { what: "tool", calls: [shell(via, LOGIN + t + "-ran", true)] });
+  await own.submons({ task: t + ": work", name: "login", repo: repo(), base: "main", ...model(via) });
+  const told = await until("what its command said", async () => (await fake.last(t + "-ran")).at(-1)?.text);
+  expect(told).toContain(REFUSED);
+  expect(told).not.toContain("Sign-in code");
+});
+
+test("`monland serve login` is refused in a command a mon runs on the server's computer", async () => {
+  await k.device("box");
+  const t = tag();
+  await fake.next(t + ": go", { what: "tool", calls: [["shell", { device: "box", command: "MONLAND_DIR=" + k.dir + " " + LOGIN + t + "-ran" }]] });
+  await k.tell(t + ": go");
+  const told = await until("what its command said", async () => (await fake.last(t + "-ran")).at(-1)?.text);
+  expect(told).toContain(REFUSED);
+  expect(k.code()).toMatch(/^\d{6}$/);
 });

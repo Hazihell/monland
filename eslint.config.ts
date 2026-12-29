@@ -156,7 +156,7 @@ const tokens: Rule.RuleModule = {
         context.report({ loc: sourceCode.getLocFromIndex(start + index), message: what + ", " + match + ": " + instead });
       }
     };
-    const colors = (start: number, text: string) => flag(start, text, COLOR, "A loose color", "use a token of the kit's theme, as bg-muted, text-destructive or var(--muted). A new one is named in ui/src/app.css.");
+    const colors = (start: number, text: string) => flag(start, text, COLOR, "A loose color", "use a token of the kit's theme, as bg-muted, text-destructive or var(--muted). A new one is named in ui/src/ground.css.");
     const from = (node: Pick<Rule.Node, "range">) => node.range?.[0] ?? 0;
     const words = (node: Rule.Node) => {
       const [start, text] = [from(node), sourceCode.getText(node)];
@@ -169,7 +169,7 @@ const tokens: Rule.RuleModule = {
       const bare = sourceCode.text.replace(/\/\*[^]*?\*\//g, blank);
       return {
         Program: () => {
-          for (const { 0: value, index } of (path.basename(filename) === "app.css" ? bare.replace(TOKEN, blank) : bare).matchAll(VALUE)) {
+          for (const { 0: value, index } of (path.basename(filename) === "ground.css" ? bare.replace(TOKEN, blank) : bare).matchAll(VALUE)) {
             colors(index, value);
           }
           flag(0, bare, CSS_HUE, "A loose color", "use a token of the kit's theme, as var(--muted).");

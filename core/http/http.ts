@@ -95,6 +95,7 @@ export function serve(port: number, tools: Tools, routes: Route[], links: Links)
   });
   setInterval(() => {
     const kept = Owner.kept();
+    Owner.use_open(new Set([...socks].map((sock) => sock.data.login)));
     socks.forEach((sock) => {
       if (kept.has(sock.data.login)) {
         sock.send(TICK);
