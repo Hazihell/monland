@@ -17,7 +17,7 @@ import { VENDORS, type SentPick, type Vendor } from "../lib/pick.ts";
 
 type Every<T extends string> = { [K in T]: K };
 
-export const IMG = z.object({ type: z.string(), data: z.string() });
+export const IMG = z.object({ type: z.string(), data: z.string(), name: z.string().optional() });
 export const OUT: z.ZodType<Out> = z.object({ text: z.string(), fail: z.boolean(), imgs: z.array(IMG).optional() });
 
 export const KIND = z.enum({ user: "user", work: "work", mind: "mind", reply: "reply", tool: "tool", echo: "echo", note: "note" } satisfies Every<Kind>);
@@ -98,7 +98,7 @@ const TOLD = z.object({ seq: z.number(), at: z.number(), ev: EV });
 export type Told = z.infer<typeof TOLD>;
 
 // raised with each change to the messages: the upgrade test runs the holders of the version before
-export const VERSION = 16;
+export const VERSION = 17;
 
 const CLIP = 2000;
 

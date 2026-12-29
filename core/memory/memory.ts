@@ -625,7 +625,7 @@ export namespace Memory {
     return names.map((name) => {
       const fit = fs.existsSync(mem.dir + IMAGES + name + ".jpg");
       const data = fs.readFileSync(mem.dir + IMAGES + name + (fit ? ".jpg" : "")).toString("base64");
-      return { type: fit ? "image/jpeg" : "image/" + name.split(".")[1], data };
+      return { type: fit ? "image/jpeg" : "image/" + name.split(".")[1], data, name };
     });
   }
 
