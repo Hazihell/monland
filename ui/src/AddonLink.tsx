@@ -12,7 +12,7 @@ const MON_PAGE = new RegExp("^/m/(" + MON_ID + ")(/[^?#]+)([?#].*)?$");
 
 type At = { piece: Piece; mon: string; path: string };
 
-function useAt(to: string): At | null {
+export function useAt(to: string): At | null {
   const pieces = useMonland((s) => s.pieces);
   const [, mon, rest, more = ""] = MON_PAGE.exec(to) ?? [];
   const at = mon === undefined ? null : page_at(pieces, mon, "/m/" + mon + rest);

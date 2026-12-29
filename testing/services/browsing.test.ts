@@ -2688,15 +2688,15 @@ test.concurrent("another account on this computer can't look at the browser's sc
   expect([...seen].some((line) => line.includes("agent-browser") && line.includes("--session"))).toBe(true);
   expect([...seen].filter((line) => /ws:\/\/127/.test(line))).toEqual([]);
 
-  const screens = [...new Set(fs.readFileSync("/proc/net/unix", "utf8").match(/@\/tmp\/\.X11-unix\/X\d+/g))];
+  // its own screen: another test's may close before it answers
+  const xvfb = Bun.spawnSync(["pgrep", "-P", String(b.p.pid), "Xvfb"]).stdout.toString().trim();
+  const sockets = Bun.spawnSync(["ls", "-l", "/proc/" + xvfb + "/fd"]).stdout.toString();
+  const screens = [...fs.readFileSync("/proc/net/unix", "utf8").matchAll(/ (\d+) @(\/tmp\/\.X11-unix\/X\d+)$/gm)].filter(([, inode]) => sockets.includes("socket:[" + inode + "]")).map(([, , at]) => at);
   expect(screens.length).toBeGreaterThan(0);
-  const answers = await Promise.all(screens.map(async (at) => {
-    const { promise, resolve } = Promise.withResolvers<number>();
-    const line = net.connect({ path: "\0" + at.slice(1) }, () => line.write(Buffer.from([0x6C, 0, 11, 0, 0, 0, 0, 0, 0, 0, 0, 0])));
-    line.on("data", (data: Buffer) => resolve(data[0]));
-    return await promise.finally(() => line.destroy());
-  }));
-  expect(answers).toEqual(screens.map(() => 0));
+  const { promise, resolve } = Promise.withResolvers<number>();
+  const line = net.connect({ path: "\0" + screens[0] }, () => line.write(Buffer.from([0x6C, 0, 11, 0, 0, 0, 0, 0, 0, 0, 0, 0])));
+  line.on("data", (data: Buffer) => resolve(data[0]));
+  expect(await promise.finally(() => line.destroy())).toBe(0);
 });
 
 test.concurrent("a browser program that isn't there is named, and leaves no screen running", async () => {

@@ -170,7 +170,7 @@ export namespace Anthropic {
     switch (item.$) {
       case "User": {
         const texts = item.parts.map((p) => ({ type: "text", text: p.text, cache_control: p.mark && p !== tail ? HOUR : undefined }));
-        return { role: "user", content: [...texts, ...item.imgs.map(image)] };
+        return { role: "user", content: [...texts, ...item.imgs.flatMap(named)] };
       }
       case "Turn": {
         return { role: "assistant", content: [...item.out] };
@@ -179,7 +179,7 @@ export namespace Anthropic {
         const results = item.backs.map((b) => ({
           type         : "tool_result",
           tool_use_id : b.id,
-          content     : content([b.out.text], b.out.imgs ?? []),
+          content     : [...content([b.out.text], []), ...(b.out.imgs ?? []).map(image)],
           is_error    : b.out.fail,
         }));
         return { role: "user", content: results };
@@ -189,7 +189,11 @@ export namespace Anthropic {
 
   export function content(texts: string[], imgs: Img[]): object[] {
     const blocks = texts.filter((text) => text !== "").map((text) => ({ type: "text", text }));
-    return [...blocks, ...imgs.map(image)];
+    return [...blocks, ...imgs.flatMap(named)];
+  }
+
+  function named(img: Img): object[] {
+    return [...(img.name === undefined ? [] : [{ type: "text", text: img.name }]), image(img)];
   }
 
   function image(img: Img): object {

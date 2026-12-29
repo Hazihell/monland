@@ -1,8 +1,9 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { chromium, type Browser, type BrowserContextOptions, type Locator, type Page } from "playwright-core";
-import { BOXES, chrome, COOKIE, files_with, pages, running } from "../browsing.ts";
+import { chromium, type Browser, type BrowserContextOptions, type Locator, type Page, type Request } from "playwright-core";
+import { z } from "zod";
+import { BOXES, chrome, COOKIE, files_with, pages, port_of, running } from "../browsing.ts";
 import { built } from "../addons.ts";
 import { rests } from "../press.ts";
 import { chat, fake, Monland, ROOT, tag, until } from "../rig.ts";
@@ -401,6 +402,7 @@ for (const [where, path] of [["in the page itself", "/wide"], ["in another site'
 
 function tells(body: string) {
   const [did, asked]: [string[], string[]] = [[], []];
+  const told_at: number[] = [];
   const site = Bun.serve({
     port: 0, hostname: "127.0.0.1", idleTimeout: 60,
     async fetch(req) {
@@ -411,12 +413,13 @@ function tells(body: string) {
       }
       if (pathname === "/did") {
         did.push(searchParams.get("x") ?? "");
+        told_at.push(Date.now());
         return new Response();
       }
       return new Response("<!doctype html><meta name=viewport content='width=device-width'><style>body{margin:0}button{display:block;width:100%;height:50px}input{display:block;height:44px;margin:40px 24px}</style>" + body + "<script>const tell=(x)=>fetch('/did?x='+encodeURIComponent(x),{keepalive:true});const size=()=>tell('size '+innerWidth);size();addEventListener('resize',size);addEventListener('input',(e)=>tell('typed '+e.target.value));addEventListener('click',(e)=>e.target.tagName==='BUTTON'&&tell('pressed'))</script>", { headers: { "content-type": "text/html" } });
     },
   });
-  return { did, asked, at: "http://127.0.0.1:" + site.port, stop: async () => await site.stop(true) };
+  return { did, told_at, asked, at: "http://127.0.0.1:" + site.port, stop: async () => await site.stop(true) };
 }
 
 const EMAIL = "<input aria-label=Email>";
@@ -592,14 +595,69 @@ test.concurrent("an approval's message under the first screen leaves the page at
   await site.stop();
 }, 60000);
 
+async function answer_of(ws: WebSocket, method: string, params: object): Promise<string> {
+  const from = Date.now();
+  const answer = new Promise<string>((ok) => (ws.onmessage = ({ data }) => ok(String(data).slice(0, 300))));
+  ws.send(JSON.stringify({ id: 1, method, params }));
+  return method + ": " + await Promise.race([answer, Bun.sleep(2000).then(() => "no answer")]) + " after " + (Date.now() - from) + " ms";
+}
+
+async function chrome_now(k: Monland, at: string): Promise<string[]> {
+  const all: unknown = await (await fetch("http://127.0.0.1:" + port_of(k.dir) + "/json/list")).json();
+  const ws = new WebSocket(z.array(z.object({ url: z.string(), webSocketDebuggerUrl: z.string() })).parse(all).find((t) => t.url.startsWith(at))?.webSocketDebuggerUrl ?? "");
+  await Promise.race([new Promise((ok) => (ws.onopen = ok)), Bun.sleep(2000)]);
+  const place = { expression: "JSON.stringify([scrollY, innerWidth, innerHeight, document.visibilityState])" };
+  const got = [await answer_of(ws, "Runtime.evaluate", place), await answer_of(ws, "Input.dispatchMouseEvent", { type: "mouseWheel", x: 195, y: 300, deltaX: 0, deltaY: 100 }), await answer_of(ws, "Runtime.evaluate", place)];
+  ws.close();
+  return got;
+}
+
+async function swipes_seen(k: Monland, page: Page, screen: Locator, site: ReturnType<typeof tells>) {
+  const began = Date.now();
+  const all: Array<[at: number, what: string]> = [];
+  const note = (what: string) => void all.push([Date.now(), what]);
+  const open = new Map<Request, number>();
+  page.on("request", (req) => req.url().endsWith("/input") && open.set(req, Date.now()));
+  const ends = (how: string) => (req: Request) => {
+    const from = open.get(req);
+    from !== undefined && open.delete(req) && all.push([from, "input " + how + " after " + (Date.now() - from) + " ms: " + (req.postData() ?? "").slice(0, 120)]);
+  };
+  page.on("requestfinished", ends("answered"));
+  page.on("requestfailed", ends("failed"));
+  await page.evaluate(() => {
+    const touched: Array<[number, string]> = [];
+    Object.assign(window, { touched });
+    for (const kind of ["pointerdown", "pointerup", "pointercancel"]) {
+      addEventListener(kind, (ev) => ev.target instanceof Element && touched.push([Date.now(), kind + (ev.target.closest("[data-press^=picture]") === null ? " beside" : " on") + " the picture: " + ev.target.outerHTML.slice(0, 80)]), true);
+    }
+  });
+  const told = async (): Promise<string> => {
+    const until_now = [...site.did.map((did, n): [number, string] => [site.told_at[n], "the page: " + did]), ...all, ...[...open].map(([req, from]): [number, string] => [from, "input UNANSWERED: " + (req.postData() ?? "").slice(0, 120)])];
+    const [touched, sheet, answers, log] = await Promise.allSettled([
+      Promise.race([page.evaluate((): unknown => Reflect.get(window, "touched")), Bun.sleep(2000)]).then((x) => z.array(z.tuple([z.number(), z.string()])).parse(x)),
+      screen.evaluate((el) => el.outerHTML.replace(/ (?:class|d|src)="[^"]*"/g, "").slice(0, 3000), undefined, { timeout: 2000 }),
+      chrome_now(k, site.at),
+      fs.promises.readFile(path.join(k.dir, "addons/browser/log"), "utf8"),
+    ]);
+    const line = [...until_now, ...(touched.status === "fulfilled" ? touched.value : [[Date.now(), "the touches can't be read: " + String(touched.reason)] satisfies [number, string]])].toSorted(([a], [b]) => a - b).map(([at, what]) => String(at - began).padStart(6) + " " + what);
+    return [...line, "the sheet: " + JSON.stringify(sheet), "Chrome: " + JSON.stringify(answers), "the addon's log, 0 is " + new Date(began).toISOString() + ": " + JSON.stringify(log)].join("\n");
+  };
+  return { note, told };
+}
+
 test.concurrent("an approval page stays where the user swiped it as its message goes and comes back", async () => {
   const site = tells(APPROVE + "<p style='height:1500px'>How it works</p>" + TELLS_PLACE + "<script>const says=words.textContent;setInterval(()=>{words.textContent='Checking';setTimeout(()=>{words.textContent=says;tell('back')},500)},4000)</script>");
   const { k, page, screen, sheet } = await given(site.at);
+  const { note, told } = await swipes_seen(k, page, screen, site);
   await sheet();
   await screen.locator("img").waitFor();
   await until("the page swiped down", async () => {
+    note("a swipe begins");
     await swipe_up(page, screen, 300);
+    note("it ended");
     return place_in(site.did, "y")[0] > 0;
+  }).catch(async (err: unknown) => {
+    throw new Error(String(err) + "\n" + await told());
   });
   const after_it_is_back = async (times: number) => {
     const from = site.did.length;

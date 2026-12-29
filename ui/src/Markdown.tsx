@@ -1,11 +1,14 @@
 import { PaperclipIcon } from "@phosphor-icons/react";
 import { cn } from "cn";
-import { createContext, Fragment, useContext, useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import { createContext, Fragment, useContext, type CSSProperties, type ReactNode } from "react";
+import { chip_of } from "../../lib/chip.ts";
 import * as Md from "../../lib/md.ts";
-import { media_kind, size_show, store_file } from "../../lib/media.ts";
+import { media_kind, store_file } from "../../lib/media.ts";
 import { AddonLink, LinkCard } from "./AddonLink.tsx";
+import { Chip } from "./Chip.tsx";
 import { Hint } from "./Hint.tsx";
 import { Checkbox, CodeBlock, CodeBlockActions, CodeBlockContent, CodeBlockCopyButton, CodeBlockHeader, CodeBlockLine, CodeBlockTitle, Separator, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "./kit/kit.ts";
+import { useSize } from "./size.ts";
 import { Picture, Video } from "./Viewer.tsx";
 
 const SHORT = 10;
@@ -24,29 +27,9 @@ function code_line(line: string): ReactNode[] {
   return tail === undefined ? breaks(line) : [...breaks(line.slice(0, -tail.length)), <span key="tail" className="text-nowrap">{tail}</span>];
 }
 
-const SIZES = new Map<string, Promise<string>>();
-
-async function size_ask(url: string): Promise<string> {
-  const res = await fetch(url, { headers: { range: "bytes=0-0" } }).catch(() => null);
-  res?.body?.cancel().catch(() => {});
-  const total = /\/(\d+)$/.exec(res?.headers.get("content-range") ?? "")?.[1] ?? (res?.ok === true ? res.headers.get("content-length") : null);
-  return total == null ? "" : size_show(Number(total));
-}
-
-// how big a stored file is, asked once
-function useSize(url: string): string {
-  const [text, setText] = useState("");
-  useEffect(() => {
-    const got = SIZES.get(url) ?? size_ask(url);
-    SIZES.set(url, got);
-    void got.then(setText);
-  }, [url]);
-  return text;
-}
-
 const LINK = "text-act-ink underline decoration-1 underline-offset-[0.18em]";
 
-function Chip({ url, name }: { url: string; name: string }): ReactNode {
+function StoredLink({ url, name }: { url: string; name: string }): ReactNode {
   const shown = (name === url ? "" : name.trim()) || (url.split("/").pop() ?? "");
   const size = useSize(url);
   return (
@@ -84,7 +67,7 @@ function Pict({ s }: { s: Extract<Md.Span, { $: "Pict" }> }): ReactNode {
       return <iframe className="h-96 w-full rounded-2xl" src={s.k} title={s.t || s.x} sandbox="allow-same-origin allow-popups" loading="lazy" />;
     }
     default: {
-      return store_file(s.k) ? <Chip url={s.k} name={s.x} /> : <Away to={s.k} hint={s.t}>{s.x || s.k}</Away>;
+      return store_file(s.k) ? <StoredLink url={s.k} name={s.x} /> : <Away to={s.k} hint={s.t}>{s.x || s.k}</Away>;
     }
   }
 }
@@ -93,11 +76,24 @@ function Away({ to, hint, children }: { to: string; hint: string; children: Reac
   return <Hint text={hint}><a className={LINK} href={to} target="_blank" rel="noopener">{children}</a></Hint>;
 }
 
+function Linked({ s }: { s: Extract<Md.Span, { $: "Link" }> }): ReactNode {
+  const named = media_kind(s.k) !== null && Md.spans_text(s.x) === s.k;
+  return store_file(s.k)
+    ? <StoredLink url={s.k} name={Md.spans_text(s.x)} />
+    : <AddonLink to={s.k} away={<Away to={s.k} hint={named ? s.k : s.t}>{named ? s.k.split("/").pop() : <Spans x={s.x} />}</Away>}><Spans x={s.x} /></AddonLink>;
+}
+
+export const ShowChips = createContext(false);
+
+const CLOSES = /^[.,:;!?)\]}'"’”»…]{1,3}/;
+
 export function Spans({ x }: { x: Md.Span[] }): ReactNode {
+  const chips = useContext(ShowChips);
+  const chip_at = (k: number) => (chips && k in x ? chip_of(x[k]) : null);
   return x.map((s, k) => {
     switch (s.$) {
       case "Text": {
-        return breaks(s.x);
+        return breaks(chip_at(k - 1) === null ? s.x : s.x.replace(CLOSES, ""));
       }
       case "Code": {
         return <code key={k} className="rounded-sm bg-muted px-[0.35em] py-[0.1em] font-mono text-[0.84em]">{breaks(s.x)}</code>;
@@ -111,14 +107,16 @@ export function Spans({ x }: { x: Md.Span[] }): ReactNode {
       case "Strk": {
         return <del key={k}><Spans x={s.x} /></del>;
       }
-      case "Link": {
-        const named = media_kind(s.k) !== null && Md.spans_text(s.x) === s.k;
-        return store_file(s.k)
-          ? <Chip key={k} url={s.k} name={Md.spans_text(s.x)} />
-          : <AddonLink key={k} to={s.k} away={<Away to={s.k} hint={named ? s.k : s.t}>{named ? s.k.split("/").pop() : <Spans x={s.x} />}</Away>}><Spans x={s.x} /></AddonLink>;
-      }
+      case "Link":
       case "Pict": {
-        return <Pict key={k} s={s} />;
+        const chip = chip_at(k);
+        const plain = s.$ === "Link" ? <Linked s={s} /> : <Pict s={s} />;
+        if (chip === null) {
+          return <Fragment key={k}>{plain}</Fragment>;
+        }
+        const next = x.at(k + 1);
+        const closed = next?.$ === "Text" ? CLOSES.exec(next.x)?.[0] : null;
+        return <span key={k} className="whitespace-nowrap"><Chip chip={chip} plain={<span className="whitespace-normal">{plain}</span>} />{closed}</span>;
       }
       case "Brk": {
         return <br key={k} />;
@@ -190,14 +188,19 @@ function alone(x: Md.Span[]): string | null {
   return more.length === 0 && one?.$ === "Link" ? one.k : null;
 }
 
+function chip_lines_joined(x: Md.Span[]): Md.Span[] {
+  return x.every((s) => s.$ === "Brk" || chip_of(s) !== null) ? x.map((s) => (s.$ === "Brk" ? { $: "Text", x: " " } : s)) : x;
+}
+
 export function Blocks({ x, tight = false }: { x: Md.Block[]; tight?: boolean }): ReactNode {
   const cards = useContext(LinkCards);
+  const chips = useContext(ShowChips);
   return x.map((b, k) => {
     switch (b.$) {
       case "Para": {
         const Tag = b.x.some((s) => s.$ === "Pict") ? "div" : "p";
         const to = cards ? alone(b.x) : null;
-        const drawn = <Tag key={k}><Spans x={b.x} /></Tag>;
+        const drawn = <Tag key={k}><Spans x={chips ? chip_lines_joined(b.x) : b.x} /></Tag>;
         return tight ? <Spans key={k} x={b.x} /> : to === null ? drawn : <LinkCard key={k} to={to}>{drawn}</LinkCard>;
       }
       case "Head": {

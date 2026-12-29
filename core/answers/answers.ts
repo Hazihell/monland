@@ -4,6 +4,7 @@ import { Owner } from "../auth/auth.ts";
 import { Disk } from "../disk/disk.ts";
 import { body, FULL, full, posted, type Route } from "../http/http.ts";
 import { answer_said, asked_name, asked_of, same_answer, takes_answer, type Asking } from "../../lib/answers.ts";
+import { err_why } from "../../lib/err.ts";
 import type { MonId } from "../../lib/ids.ts";
 import { TEXT_MOST } from "../../protocol/addon.ts";
 import type { Api, Replied, Sent, Waiting } from "../../protocol/app.ts";
@@ -47,7 +48,12 @@ export namespace Answers {
   export function boot(home: Home): void {
     HOME = home;
     for (const { mon, id, text } of all().filter((r) => r.text !== "" && Owner.act_get(r.id) === null)) {
-      void HOME.tell(mon, id, text, true).then((why) => why !== null && console.error("monland: answers to " + mon + " weren't told: " + why));
+      void in_turn(mon, () => tell(mon, id, text, true)).then((why) => {
+        if (why !== null) {
+          console.error("monland: answers to " + mon + " weren't told: " + why);
+          HOME.changed();
+        }
+      });
     }
   }
 
@@ -68,9 +74,7 @@ export namespace Answers {
       return Response.json({ error: "Answers are the web app's: a device can't send them." }, { status: 403 });
     }
     const mon = at.split("/")[3] as MonId;
-    const run = (TURNS.get(mon) ?? Promise.resolve()).then(() => sending(mon, send));
-    TURNS.set(mon, run.catch(() => {}));
-    const got = await run;
+    const got = await in_turn(mon, () => sending(mon, send));
     return typeof got === "string" ? Response.json({ error: got }, { status: 400 }) : Response.json(got satisfies Api["/api/mons/:id/answers"]);
   }, () => new Response("answers are posted", { status: 405 }));
 
@@ -102,8 +106,23 @@ function keep(rows: Row[]): void {
 }
 
 function forget(gone: (r: Row) => boolean): void {
-  all().filter(gone).forEach((r) => Disk.open().query("delete from answers where id = ?").run(r.id));
+  const old = all().filter(gone);
   ALL = all().filter((r) => !gone(r));
+  old.forEach((r) => Disk.open().query("delete from answers where id = ?").run(r.id));
+}
+
+function in_turn<T>(mon: MonId, run: () => Promise<T>): Promise<T> {
+  const got = (TURNS.get(mon) ?? Promise.resolve()).then(run);
+  TURNS.set(mon, got.catch(() => {}));
+  return got;
+}
+
+async function tell(mon: MonId, id: string, text: string, at_boot: boolean): Promise<string | null> {
+  const why = await HOME.tell(mon, id, text, at_boot).catch(err_why);
+  if (why !== null) {
+    forget((r) => r.id === id);
+  }
+  return why;
 }
 
 async function sending(mon: MonId, { id, unanswered, answers }: Send): Promise<Replied | string> {
@@ -137,17 +156,14 @@ async function sending(mon: MonId, { id, unanswered, answers }: Send): Promise<R
   const text = fresh.map(told).join("\n\n");
   const blocked = unanswered.filter((x) => !all().some((r) => r.id === x)).map((x): Row => ({ id: x, mon, at, text: "", sent: [], reply: { sent: [], left: [] } }));
   keep([...blocked, { id, mon, at, text, sent: fresh.map(({ w, given }) => ({ ...given, since: w.since })), reply }]);
-  const why = text === "" ? null : await HOME.tell(mon, id, text, false);
-  if (why !== null) {
-    forget((r) => r.id === id);
-  }
+  const why = text === "" ? null : await tell(mon, id, text, false);
   HOME.changed();
   return why ?? reply;
 }
 
 function told({ w, given }: { w: Asking; given: Given }): string {
   const name = w.$ === "put" ? w.name ?? "Question" : "Question";
-  const link = w.to === undefined ? "" : "[" + name.replace(/[[\]\\]/g, "").replace(/\s+/g, " ").trim() + "](" + w.to + "): ";
+  const link = w.to === undefined ? "" : "[" + name.replace(/[[\]\\`]/g, "").replace(/\s+/g, " ").trim() + "](" + w.to + "): ";
   const asked = [w.text.replace(/\s+/g, " ").trim(), ...(w.$ === "own" && w.say !== undefined ? w.say.split("\n") : [])];
   return "> " + link + asked.join("\n> ") + "\n\n" + answer_said(given, "\n");
 }
