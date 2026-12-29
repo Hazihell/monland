@@ -1,3 +1,5 @@
+import type { Format, Part } from "./format.ts";
+
 export type State = "open" | "doing" | "waiting" | "done";
 
 export type File = { name: string; url: string };
@@ -5,16 +7,24 @@ export type File = { name: string; url: string };
 export type Result = { is: "done" | "missing" | "different"; proof: string; picture?: string; at: number };
 
 // n: the line's own for good: one taken out leaves its number unused, one
-// added gets the next
-export type Line = { n: number; text: string; result?: Result };
+// added gets the next; part: which of its format's it is in, from 0
+export type Line = { n: number; text: string; part?: number; result?: Result };
 
 // n null: a line to add; now null: one to take out
-export type Ask = { id: string; since: number; why: string } & ({ n: number; now: string | null } | { n: null; now: string });
+export type Ask = { id: string; since: number; why: string } & ({ n: number; now: string | null } | { n: null; now: string; part?: number });
 
 // was null: a line added; now null: one taken out
-export type Change = { at: number; n: number; was: string | null; now: string | null };
+export type Change = { at: number; n: number; part?: number; was: string | null; now: string | null };
 
-type Lines = { lines: Line[]; not?: string };
+// none: why it doesn't apply
+export type Filled = Part & { pictures?: File[]; none?: string };
+
+// the format as it was when the spec was written; one from before there were
+// formats has none
+type Followed = Pick<Format, "id" | "name"> & { parts: Filled[] };
+
+// builder: notes for who builds it
+type Lines = { lines: Line[]; not?: string; format?: Followed; builder?: string };
 
 // id: names what the user reads, so a yes is to that and nothing written since
 export type Asked = Lines & { $: "asked"; id: string; since: number };
@@ -53,12 +63,20 @@ export function spec_stand(spec: Spec, over: boolean): Stand {
   return over || spec.asks.length === 0 ? { says: spec_count(spec) + " done", asks: null } : { says: many(spec.asks.length, "change") + " asked", asks: "change" };
 }
 
-type Words = Pick<Line, "n" | "text">;
+type Words = Pick<Line, "n" | "text" | "part">;
 
 export type Version = { v: number; from: number; change: Change; lines: Words[] };
 
-export function lines_after<L extends Words>(lines: L[], n: number, text: string | null): Array<L | Words> {
-  return [...lines.filter((l) => l.n !== n), ...(text === null ? [] : [{ n, text }])].sort((a, b) => a.n - b.n);
+export function in_part(part: number | undefined): { part?: number } {
+  return part === undefined ? {} : { part };
+}
+
+export function lines_after<L extends Words>(lines: L[], { n, part }: Pick<Line, "n" | "part">, text: string | null): Array<L | Words> {
+  return [...lines.filter((l) => l.n !== n), ...(text === null ? [] : [{ n, text, ...in_part(part) }])].sort((a, b) => a.n - b.n);
+}
+
+export function by_part<L extends { part?: number }>({ format }: Pick<Lines, "format">, all: L[]): Array<{ part: Filled | null; all: L[] }> {
+  return format === undefined ? [{ part: null, all }] : format.parts.map((part, k) => ({ part, all: all.filter((x) => (x.part ?? 0) === k) }));
 }
 
 export function spec_versions(spec: Approved): Version[] {
@@ -66,7 +84,7 @@ export function spec_versions(spec: Approved): Version[] {
   let lines: Words[] = spec.lines;
   for (let k = spec.past.length - 1; k >= 0; k--) {
     const change = spec.past[k];
-    lines = lines_after(lines, change.n, change.was);
+    lines = lines_after(lines, change, change.was);
     out.push({ v: k + 1, from: k === 0 ? spec.at : spec.past[k - 1].at, change, lines });
   }
   return out;

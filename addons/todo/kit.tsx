@@ -95,22 +95,27 @@ function BackCloses(): ReactNode {
 }
 
 const ROOMY = matchMedia("(min-width: 40rem)");
+const WIDE = matchMedia("(min-width: 80rem)");
 
-export function useRoomy(): boolean {
+function useMedia(query: MediaQueryList): boolean {
   const on = useCallback((then: () => void) => {
-    ROOMY.addEventListener("change", then);
-    return () => ROOMY.removeEventListener("change", then);
-  }, []);
-  return useSyncExternalStore(on, () => ROOMY.matches);
+    query.addEventListener("change", then);
+    return () => query.removeEventListener("change", then);
+  }, [query]);
+  return useSyncExternalStore(on, () => query.matches);
 }
+
+export const useRoomy = (): boolean => useMedia(ROOMY);
+
+export const useWide = (): boolean => useMedia(WIDE);
 
 const VEIL = "fixed inset-0 isolate z-50 bg-black/30 duration-100 supports-backdrop-filter:backdrop-blur-sm data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0";
 const BOX = "fixed top-1/2 left-1/2 z-50 grid w-full -translate-x-1/2 -translate-y-1/2 gap-6 rounded-4xl bg-popover p-6 text-base text-popover-foreground shadow-xl ring-1 ring-foreground/5 duration-100 outline-none dark:ring-foreground/10 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95";
 
 // a dialog in the middle of a wide screen, a sheet from the bottom of a phone's
-export function Sheet({ open, close, closed, focus, className, children }: { open: boolean; close: () => void; closed?: () => void; focus?: () => HTMLElement | null; className?: string; children: ReactNode }): ReactNode {
+export function Sheet({ open, close, focus, className, children }: { open: boolean; close: () => void; focus?: () => HTMLElement | null; className?: string; children: ReactNode }): ReactNode {
   const roomy = useRoomy();
-  const shown = { open, onOpenChange: (on: boolean) => on || close(), onOpenChangeComplete: (on: boolean) => on || closed?.() };
+  const shown = { open, onOpenChange: (on: boolean) => on || close() };
   return roomy ? (
     <Dialog.Root {...shown}>
       <Dialog.Portal>

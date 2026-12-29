@@ -13,7 +13,7 @@ export function draft_of(i: Shown): Draft {
 
 const has_spec = (i: Shown | undefined) => i?.spec !== undefined || i?.less?.stand != null;
 
-export function Edit({ open, draft, set, items, send, close, closed, removed }: { open: boolean; draft: Draft; set: (d: Draft) => void; items: Shown[]; send: Send; close: () => void; closed?: () => void; removed?: () => void }): ReactNode {
+export function Edit({ open, draft, set, items, send, close, removed }: { open: boolean; draft: Draft; set: (d: Draft) => void; items: Shown[]; send: Send; close: () => void; removed?: () => void }): ReactNode {
   const box = useRef<HTMLTextAreaElement>(null);
   const last = useRef<HTMLInputElement | HTMLTextAreaElement>(null);
   const id = useId();
@@ -54,7 +54,7 @@ export function Edit({ open, draft, set, items, send, close, closed, removed }: 
   const submit = (ev: SyntheticEvent) => { ev.preventDefault(); void save(); };
   const trash = <Button variant="outline" size="icon-lg" className="me-auto" aria-label="Remove" onClick={has_spec(item) ? undefined : () => void remove()}><Icon d={ICONS.TRASH} /></Button>;
   return (
-    <Sheet open={open} close={close} closed={closed} focus={focus}>
+    <Sheet open={open} close={close} focus={focus}>
       <SheetTitle className="sr-only">Edit the item</SheetTitle>
       <form className={roomy ? "grid gap-6" : "flex min-h-0 flex-col"} onSubmit={submit}>
         <div className={cn("flex w-full flex-col gap-4", !roomy && "min-h-0 overflow-y-auto p-4")}>

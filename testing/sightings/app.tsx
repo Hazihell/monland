@@ -10,6 +10,8 @@ type Piece = {
     note: (text: string) => void;
     Markdown: ComponentType<{ text: string; line?: boolean }>;
     Waits: ComponentType;
+    Answers: ComponentType<{ wait: string }>;
+    Switch: ComponentType;
   };
   state: unknown;
   path: string;
@@ -69,6 +71,7 @@ function One({ monland, path, state, visit }: Piece): ReactNode {
   return (
     <div className="grid justify-items-start gap-3">
       <monland.Markdown text={"A **" + s.bird + "**, " + (s.kept ? "kept" : "new") + ". See [the first](/m/" + monland.mon.id + "/sightings/1)."} />
+      <monland.Answers wait={String(s.id)} />
       <button data-press={"keep " + path + "/" + s.bird} className="rounded-2xl bg-primary px-4 py-2 text-primary-foreground" onClick={() => void keep()}>Keep it</button>
       <button className="rounded-2xl border border-border px-4 py-2" onClick={() => { void keep(); void keep(); }}>Keep it twice</button>
       <button className="rounded-2xl border border-border px-4 py-2" onClick={() => setTimeout(() => void keep(), 50)}>Keep it later</button>
@@ -107,5 +110,13 @@ export function Card({ monland, path, state }: Piece): ReactNode {
 export function Settings({ monland, path }: Piece): ReactNode {
   const [word, setWord] = useState("");
   useEffect(() => setWord(path === "" ? "What to log" : "Only " + path.slice(1)), [path]);
-  return <><p>{word}</p>{path === "" ? <button className="mt-3 rounded-2xl border border-border px-4 py-2" onClick={() => monland.go("/owls")}>Owls</button> : null}</>;
+  return <>{path === "" ? <monland.Switch /> : null}<p>{word}</p>{path === "" ? <button className="mt-3 rounded-2xl border border-border px-4 py-2" onClick={() => monland.go("/owls")}>Owls</button> : null}</>;
+}
+
+export function SettingsHead({ path }: Piece): ReactNode {
+  return <h1>{path === "" ? "Sightings" : "The " + path.slice(1)}</h1>;
+}
+
+export function SettingsFoot({ monland, path }: Piece): ReactNode {
+  return path === "" ? null : <div className="px-4 py-3"><button className="rounded-2xl border border-border px-4 py-2" onClick={() => monland.go("", { back: true })}>All birds</button></div>;
 }

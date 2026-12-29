@@ -34,7 +34,7 @@ test.concurrent("a mon is told its addon's text in each turn, the same words ove
   await turn(k, t + ": two");
   const two = await sent(t + ": two");
   expect(two).toContain(birds("1 heron " + t));
-  expect(two.indexOf("From the addon")).toBeGreaterThan(two.indexOf("Devices: the user's computers"));
+  expect(two.indexOf("From the addon sightings")).toBeGreaterThan(two.indexOf("Devices: the user's computers"));
   expect(await tools(t + ": two")).toContain("sightings__log");
   expect(await tools(t + ": two")).not.toContain("sightings__own");
   await k.kill();
@@ -46,7 +46,7 @@ test.concurrent("a mon is told its addon's text in each turn, the same words ove
   expect(await sent("I kept the heron " + t)).toContain(birds("1 heron " + t + ", kept"));
   await k.api("POST", "/api/addons/sightings", { do: "off" });
   await turn(k, t + ": four");
-  expect(await sent(t + ": four")).not.toContain("From the addon");
+  expect(await sent(t + ": four")).not.toContain("From the addon sightings");
 });
 
 test.concurrent("a bare submon has the addon's tool for it in place of the one it replaces, and is told what was put for it at each run; the addon hears of it as it starts, ends and is archived", async () => {
@@ -110,7 +110,7 @@ test.concurrent("a mon that is deleted takes with it what was put for it and for
   const whose = () => {
     const db = new Database(path.join(k.dir, "monland.db"), { readonly: true });
     try {
-      return z.array(z.object({ whose: z.string() })).parse(db.query("select whose from puts").all()).map((x) => x.whose).sort();
+      return z.array(z.object({ whose: z.string() })).parse(db.query("select whose from puts where addon = 'sightings'").all()).map((x) => x.whose).sort();
     } finally {
       db.close();
     }

@@ -3,7 +3,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import type { ModelsPage } from "../../protocol/app.ts";
-import { account_signed, chat, claude_at, down, fake, ROOT, tag, Monland, until } from "../rig.ts";
+import { account_signed, claude_at, down, fake, Monland, ROOT, since, tag, until } from "../rig.ts";
 
 afterAll(down);
 
@@ -14,8 +14,7 @@ async function tool_call(k: Monland, args: Record<string, unknown>, tool = "sett
   await fake.next(t + ": settings", { what: "tool", calls: [[tool, args]] });
   await k.tell(t + ": settings");
   const call = await until("its call and its turn's end", async () => {
-    const all = await chat(k);
-    const after = all.slice(all.findIndex((m) => m.text === t + ": settings"));
+    const after = await since(k, t + ": settings");
     const at = after.findIndex((m) => m.kind === "tool" && m.text.includes("\n"));
     return at > 0 && after.slice(at).some((m) => m.kind === "reply") ? after[at].text : null;
   });
@@ -152,10 +151,7 @@ test.concurrent("the instructions for all mons end each mon's system prompt, und
   const t = tag();
   const system = async (text: string): Promise<string[]> => {
     await k.tell(text);
-    await until("its turn's end", async () => {
-      const all = await chat(k);
-      return all.slice(all.findIndex((m) => m.text === text)).some((m) => m.kind === "reply");
-    });
+    await until("its turn's end", async () => (await since(k, text)).some((m) => m.kind === "reply"));
     return ((await fake.body(text)) as { system: Array<{ text: string }> }).system.map((b) => b.text);
   };
 

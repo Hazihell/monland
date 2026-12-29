@@ -2,6 +2,7 @@ import { CaretLeftIcon, CaretRightIcon, DownloadSimpleIcon, XIcon } from "@phosp
 import { cn } from "cn";
 import { useRef, useState, type ComponentProps, type PointerEvent, type ReactNode, type WheelEvent } from "react";
 import { create } from "zustand";
+import { from_edge, useEdgeBack, useOverStep } from "./Back.tsx";
 import { Hint } from "./Hint.tsx";
 import { Attachment, AttachmentMedia, AttachmentTrigger, Badge, Button, buttonVariants, Dialog, DialogClose, DialogContent, DialogTitle } from "./kit/kit.ts";
 
@@ -72,6 +73,9 @@ function Stage({ pic, step, shut }: { pic: Pic; step: (by: number) => void; shut
   };
 
   const down = (ev: PointerEvent) => {
+    if (from_edge(ev.clientX)) {
+      return;
+    }
     const t = touch.current;
     ev.currentTarget.setPointerCapture(ev.pointerId);
     t.ids.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
@@ -105,7 +109,9 @@ function Stage({ pic, step, shut }: { pic: Pic; step: (by: number) => void; shut
   const up = (ev: PointerEvent) => {
     const t = touch.current;
     const pinched = t.gap > 0;
-    t.ids.delete(ev.pointerId);
+    if (!t.ids.delete(ev.pointerId)) {
+      return;
+    }
     setHeld(t.ids.size > 0);
     if (t.ids.size > 0 || pinched) {
       t.gap = 0;
@@ -138,11 +144,17 @@ function Stage({ pic, step, shut }: { pic: Pic; step: (by: number) => void; shut
   );
 }
 
+function shut(): void {
+  useViewer.setState({ open: false });
+}
+
 export function Viewer(): ReactNode {
   const { pics, at, open } = useViewer();
   const pic = pics[at];
   const close = useRef<HTMLButtonElement>(null);
-  const shut = () => useViewer.setState({ open: false });
+  const [popup, setPopup] = useState<HTMLDivElement | null>(null);
+  useOverStep(open, shut);
+  useEdgeBack(popup, shut);
   const step = (by: number) => {
     if (at + by >= 0 && at + by < pics.length) {
       useViewer.setState({ at: at + by });
@@ -152,7 +164,7 @@ export function Viewer(): ReactNode {
   return (
     <Dialog open={open} onOpenChange={shut}>
       {pic === undefined ? null : (
-        <DialogContent showCloseButton={false} initialFocus={close} className="inset-0 block h-dvh max-w-none translate-none overscroll-contain rounded-none bg-background/98 p-0 ring-0 sm:max-w-none" onKeyDown={(ev) => (ev.key === "ArrowLeft" ? step(-1) : ev.key === "ArrowRight" ? step(1) : undefined)}>
+        <DialogContent ref={setPopup} showCloseButton={false} initialFocus={close} className="inset-0 block h-dvh max-w-none translate-none overscroll-contain rounded-none bg-background/98 p-0 ring-0 transition-transform sm:max-w-none" onKeyDown={(ev) => (ev.altKey || ev.metaKey ? undefined : ev.key === "ArrowLeft" ? step(-1) : ev.key === "ArrowRight" ? step(1) : undefined)}>
           <header className="absolute inset-x-0 top-0 z-1 flex items-center gap-2 pt-(--head-top) pr-3 pl-4.5">
             <DialogTitle className="min-w-0 flex-1 truncate font-sans text-sm leading-normal">{pic.name}</DialogTitle>
             <a className={buttonVariants({ variant: "ghost", size: "icon-lg" })} href={pic.src} download={pic.name} aria-label="Download"><DownloadSimpleIcon className="size-5" weight="bold" /></a>

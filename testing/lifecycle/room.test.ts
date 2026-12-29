@@ -17,7 +17,7 @@ type Rig = { k: Monland; load: Load; box: Box };
 async function rig(): Promise<Rig> {
   const load = new Load();
   await load.ready;
-  const k = await Monland.up({}, ROOT, {}, load.under);
+  const k = await Monland.up({}, ROOT, {}, [], load.under);
   return { k, load, box: await k.device("box") };
 }
 

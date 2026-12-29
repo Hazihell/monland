@@ -14,7 +14,8 @@
 // does come is refused, as no one here answers it. The ChatGPT sign-in stays Monland's own (ChatGPT): Codex is handed its access
 // token and asks for a fresh one when the backend refuses it, so it never
 // holds or refreshes the refresh token. A usage limit is waited out (Limit),
-// then the run goes on with a new turn.
+// then the run goes on with a new turn; a lost connection Codex waits out
+// itself, which Reach only tells of.
 
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -30,6 +31,7 @@ import { err_why } from "../../lib/err.ts";
 import { get, list, parse, str } from "../../lib/json.ts";
 import { Limit } from "./limit.ts";
 import { Loop } from "./loop.ts";
+import { Reach } from "./reach.ts";
 import { Prompts } from "../team/team.ts";
 import { MCP_PREFIX, MCP, Wire, type Ev } from "../../protocol/hold.ts";
 import { ENV, environment } from "../../lib/env.ts";
@@ -81,7 +83,12 @@ const LIMITS = z.object({ primary: WINDOW, secondary: WINDOW }).nullish().catch(
 
 type Limits = z.infer<typeof LIMITS>;
 
-const TURN = z.object({ status: TEXT, error: z.object({ codexErrorInfo: TEXT, message: TEXT }).nullish().catch(null) }).catch({});
+// a request's failure is named with the HTTP status it got (null: none)
+const WHY = z.union([z.string(), z.record(z.string(), z.object({ httpStatusCode: z.number().nullable() }))]).nullish().catch(undefined);
+
+const ERROR = z.object({ codexErrorInfo: WHY, message: TEXT }).nullish().catch(null);
+
+const TURN = z.object({ status: TEXT, error: ERROR }).catch({});
 
 const OTHER = z.object({ method: z.literal("other") });
 
@@ -90,6 +97,7 @@ const NOTICE = z.discriminatedUnion("method", [
   z.object({ method: z.enum(["item/started", "item/completed"]), params: z.object({ threadId: TEXT, item: ITEM }) }),
   z.object({ method: z.literal("item/commandExecution/outputDelta"), params: z.object({ threadId: TEXT, itemId: PIECE, delta: PIECE }) }),
   z.object({ method: z.literal("thread/tokenUsage/updated"), params: z.object({ threadId: TEXT, tokenUsage: z.object({ last: z.object({ inputTokens: z.number() }), modelContextWindow: COUNT }) }) }),
+  z.object({ method: z.literal("error"), params: z.object({ threadId: TEXT, error: ERROR }) }),
   z.object({ method: z.literal("turn/completed"), params: z.object({ threadId: TEXT, turn: TURN }) }),
   OTHER,
 ]).catch({ method: "other" });
@@ -174,7 +182,7 @@ export namespace Codex {
       stderr : fs.openSync(path.join(job.dir, "codex.log"), "a"),
     });
     const signin: Signin = { given: "" };
-    const limit = Limit.make(Loop.asked(job, "openai-sub"), Loop.limits(io), new AbortController().signal);
+    const limit = Limit.make(Loop.asked(job, "openai-sub"), Loop.waits(io), new AbortController().signal);
     let window = 0;
     // the latest word on its usage limits
     let limits: Limits = null;
@@ -249,6 +257,12 @@ export namespace Codex {
           }
           if (tokens > 0) {
             io.emit({ k: "used", tokens });
+          }
+          return;
+        }
+        case "error": {
+          if (unanswered(told.params.error?.codexErrorInfo)) {
+            void Reach.watch(limit);
           }
           return;
         }
@@ -620,6 +634,10 @@ export namespace Codex {
       return { limit: reset(limits) };
     }
     return { failed: turn.status === "interrupted" ? "Codex's turn was interrupted." : turn.error?.message ?? "Codex's turn failed." };
+  }
+
+  function unanswered(why: z.infer<typeof WHY>): boolean {
+    return typeof why === "object" && why !== null && Object.values(why).some((x) => x.httpStatusCode === null);
   }
 
   // when the usage limit that was reached resets (ms since 1970), as its

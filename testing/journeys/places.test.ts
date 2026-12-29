@@ -148,7 +148,7 @@ test.concurrent.each(SCREENS)("on %s a reply's line that is a link to an addon's
   await k.kill();
 });
 
-test.concurrent.each(SCREENS)("on %s what an addon puts for the user stands in Waiting on you: its note, an answer that goes to the chat with its link, and Done, which is the user's own press", async (_, as) => {
+test.concurrent.each(SCREENS)("on %s what an addon puts for the user stands in Waiting on you: its note, Add to chat, which takes its link there, and Done, which is the user's own press", async (_, as) => {
   const k = await up("heron", "owl");
   const page = await open(k, "/waiting", as);
   const heron = page.getByRole("article", { name: "Keep the heron?" });
@@ -156,10 +156,9 @@ test.concurrent.each(SCREENS)("on %s what an addon puts for the user stands in W
   await heron.getByRole("button", { name: "Note" }).click();
   await heron.getByText("It was heron, surely.").waitFor();
   expect(await inside(page)).toBe(true);
-  await heron.getByRole("button", { name: "Which heron?" }).click();
+  await heron.getByRole("button", { name: "Add to chat" }).click();
   await page.waitForURL("**/m/" + k.mon);
-  const box = page.getByRole("textbox", { name: "Message Monland" });
-  await until("the answer in the box", async () => await box.inputValue() === "Which heron?");
+  await page.getByRole("textbox", { name: "Message Monland" }).fill("Which heron?");
   await page.getByRole("button", { name: "Send" }).click();
   const link = "[Sighting 1: Keep the heron?](/m/" + k.mon + "/sightings/1)";
   await until("the message sent", async () => (await chat(k)).some((m) => m.text === "Which heron?\n\n" + link));
@@ -178,7 +177,7 @@ test.concurrent.each(SCREENS)("on %s what an addon puts for the user stands in W
   }
   await until("it crossed out", async () => (await done.getAttribute("aria-pressed")) === "true");
   const struck = (name: string) => page.getByRole("article", { name }).getByText(name).evaluate((el) => getComputedStyle(el.closest("p") ?? el).textDecorationLine);
-  expect([await struck("Keep the heron?"), await done.isEnabled(), await heron.getByRole("button", { name: "Which heron?" }).isEnabled(), await struck("Keep the owl?")]).toEqual(["line-through", false, false, "none"]);
+  expect([await struck("Keep the heron?"), await done.isEnabled(), await struck("Keep the owl?")]).toEqual(["line-through", false, "none"]);
   const kept = async () => (await chat(k)).filter((m) => m.kind === "user" && m.text === "I kept the heron.").length;
   await until("the user's words", async () => await kept() > 0);
   await Bun.sleep(300);
@@ -353,8 +352,8 @@ test.concurrent.each(SCREENS)("on %s another addon takes the whole place of the 
   await own.getByRole("button", { name: "Note" }).click();
   await own.getByText("It holds draft.md.").waitFor();
   await own.getByRole("button", { name: "Keep" }).click();
-  await page.waitForURL((url) => url.pathname === "/m/" + k.mon);
-  await until("the answer in the box", async () => (await page.getByRole("textbox", { name: "Message Monland" }).inputValue()).startsWith("Keep"));
+  await page.getByRole("region", { name: "Answers to send" }).getByRole("button", { name: "Send" }).click();
+  await until("the answer told", async () => (await chat(k)).some((m) => m.text === "> [Question](/m/" + k.mon + "): Archive submon survey?\n> submon survey\n\nKeep"));
 
   await page.goto(k.url + "/waiting");
   const done = own.getByRole("button", { name: "Done" });
@@ -378,11 +377,18 @@ test.concurrent.each(SCREENS)("on %s an addon draws its settings, with addresses
   await page.waitForURL("**/settings/addon/sightings/owls");
   await page.reload();
   await page.getByText("Only owls").waitFor();
+  await page.getByRole("heading", { name: "The owls" }).waitFor();
   expect(await inside(page)).toBe(true);
-  await page.getByRole("button", { name: "Back" }).click();
+  await page.getByRole("button", { name: "All birds" }).click();
+  await page.getByRole("heading", { name: "Sightings" }).waitFor();
+  await page.getByText(/^An addon from \//).waitFor();
+  const on = page.getByRole("switch", { name: "Sightings" });
+  await on.click();
+  await page.getByText("Sightings is off, so its settings screen is too. You can turn it on here.").waitFor();
+  expect(await on.isChecked()).toBe(false);
+  await on.click();
   await page.getByText("What to log").waitFor();
-  await k.api("POST", "/api/addons/sightings", { do: "off" });
-  await page.getByText("Sightings is off, so its settings screen is too. You can turn it on in Settings.").waitFor();
+  expect(await on.isChecked()).toBe(true);
   await k.kill();
 });
 

@@ -22,6 +22,7 @@ export { LAUNCH, type End, type Inbox, type Io, type Launch } from "./driver.ts"
 export { LIFTED, LIMIT, Limit } from "./limit.ts";
 export { Models } from "./models.ts";
 export { OpenAI } from "./openai.ts";
+export { Reach } from "./reach.ts";
 
 // a provider's session id, as a file's name holds it
 const SDK = /^[\w-]{1,100}$/;

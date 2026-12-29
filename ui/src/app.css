@@ -298,6 +298,19 @@
     }
   }
 
+  .page.barred {
+    --answers-bar: 5.8125rem;
+  }
+  .page.barred > .scroll {
+    padding-bottom: 1.5rem;
+  }
+  .page.barred:not(:has(> .bar)) > .scroll:is(:last-child, :has(+ [data-addon]:empty)) {
+    padding-bottom: calc(var(--answers-bar) + max(0.375rem, env(safe-area-inset-bottom)));
+  }
+  .page.barred:has(> .bar) {
+    padding-bottom: max(0.375rem, env(safe-area-inset-bottom));
+  }
+
   .scroll:has(+ [data-addon]:not(:empty)) {
     padding-bottom: 1.5rem;
     mask-image: linear-gradient(transparent, black var(--fade-top), black calc(100% - 3rem), transparent);

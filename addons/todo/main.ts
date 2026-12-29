@@ -1,7 +1,9 @@
 import type { CalledOut, Known, ToAddon } from "../../protocol/addon.ts";
+import { brought_back, changed as reformed, dropped, format_said, formats_of, formats_said, is_original, is_shipped, made, recorded, records, rule_of, type Given, type Setup, type When } from "./format.ts";
+import { refuse } from "./line.ts";
 import { answered, changed, item_said, list_said, named, state_of, text_of, told, waits_of, type Args, type By, type GivenItem } from "./list.ts";
-import { refuse, type Answer } from "./spec.ts";
-import { adopt, id_of, kept, load, read, save, sweep, type Kept, type Whose } from "./store.ts";
+import type { Answer } from "./spec.ts";
+import { adopt, id_of, is_readable, kept, load, read, save, set_up, setup, sweep, type Kept, type Whose } from "./store.ts";
 
 type Call = Extract<ToAddon, { $: "call" }>;
 
@@ -20,18 +22,33 @@ function show(x: Kept): void {
   const items = told(x.items);
   PUT.add(id_of(x));
   send({
-    $: "put", id: "put " + id_of(x), mon: x.mon, submon: x.submon, state: state_of(items), text: text_of(items, x.submon === undefined ? TOOL.mon : TOOL.submon),
+    $: "put", id: "put " + id_of(x), mon: x.mon, submon: x.submon, state: state_of(items), text: x.submon === undefined ? text_of(items, TOOL.mon, rule_of(setup(), x.mon)) : text_of(items, TOOL.submon),
     ...(x.submon === undefined ? { waits: waits_of(items) } : {}),
   });
+}
+
+function show_mons(which: (mon: string) => boolean): void {
+  MONS.filter(({ id }) => is_readable({ mon: id }) && which(id)).forEach(({ id }) => show(read({ mon: id })));
+}
+
+function set(now: Setup): void {
+  if (now !== setup()) {
+    set_up(now);
+    show_mons(() => true);
+  }
 }
 
 const basics = ({ id, text, state, topic }: GivenItem): GivenItem => ({ id, text, state, topic });
 
 function called(call: Call, stored: By["stored"]): CalledOut {
+  return about_formats(call) ?? about_list(call, stored);
+}
+
+function about_list(call: Call, stored: By["stored"]): CalledOut {
   const whose: Whose = call.submon === undefined ? { mon: call.mon } : { mon: call.mon, submon: call.submon };
   const was = read(whose);
   const kept_as = (args: Args, who: By["who"]): Kept => {
-    const now = { ...was, ...changed(was, args, { who, now: Date.now(), stored }) };
+    const now = { ...was, ...changed(was, args, { who, now: Date.now(), stored, when: setup().when, formats: formats_of(setup(), call.mon) }) };
     if (args.action !== "show") {
       save(now);
       show(now);
@@ -72,6 +89,69 @@ function called(call: Call, stored: By["stored"]): CalledOut {
     default:
       throw new Error("There is no " + call.tool + ".");
   }
+}
+
+function about_formats(call: Call): CalledOut | null {
+  switch (call.tool) {
+    case "formats":
+      return said(formatted(call.input as FormatArgs));
+    case "setup":
+      return said(setup_said());
+    case "when":
+      set({ ...setup(), when: call.input.when as When });
+      return said(setup_said());
+    case "format": {
+      const { id, ...given } = call.input as Given & { id?: string };
+      const now = id === undefined ? made(setup(), given, Date.now()) : { setup: reformed(setup(), id, given, Date.now()), id };
+      set(now.setup);
+      return said(setup_said(now.id));
+    }
+    case "back":
+      set(brought_back(setup(), String(call.input.id), Number(call.input.version), Date.now()));
+      return said(setup_said());
+    case "drop":
+      set(dropped(setup(), String(call.input.id)));
+      return said(setup_said());
+    default:
+      return null;
+  }
+}
+
+type FormatArgs = { action: "show" | "make" | "change" | "back"; id?: string; version?: number; mons?: string[] | null } & Omit<Given, "mons">;
+
+function formatted({ action, id, version, mons, ...rest }: FormatArgs): string {
+  const given = { ...rest, ...(mons === undefined ? {} : { mons: mons === null ? "all" as const : mons.map(mon_named) }) };
+  switch (action) {
+    case "show":
+      return id === undefined ? formats_said(setup()) : format_said(recorded(setup(), id), version);
+    case "make": {
+      const now = made(setup(), given, Date.now());
+      set(now.setup);
+      return format_said(recorded(setup(), now.id));
+    }
+    case "change":
+      set(reformed(setup(), id, given, Date.now()));
+      return format_said(recorded(setup(), id));
+    case "back":
+      set(brought_back(setup(), id, version, Date.now()));
+      return format_said(recorded(setup(), id));
+  }
+}
+
+function mon_named(name: string): string {
+  const mon = MONS.find((m) => m.id === name) ?? MONS.find((m) => m.name.toLowerCase() === name.trim().toLowerCase());
+  if (mon === undefined) {
+    throw new Error("There is no mon " + name + ": there is " + MONS.filter((m) => !m.archived).map((m) => m.id).join(", ") + ".");
+  }
+  return mon.id;
+}
+
+function setup_said(id?: string): string {
+  return JSON.stringify({
+    id, when: setup().when,
+    formats: records(setup()).map((f) => ({ ...f, shipped: is_shipped(f.now.format.id), original: is_original(f) })),
+    mons: MONS.map(({ id: mon, name, archived }) => ({ id: mon, name, archived })),
+  });
 }
 
 function said(text: string): CalledOut {
@@ -128,7 +208,8 @@ for await (const line of console) {
       MONS = msg.mons;
       const here = new Set<string>(MONS.flatMap((m) => [m.id, ...m.submons.map((s) => s.id)]));
       sweep(here, Date.now());
-      kept().filter((x) => here.has(id_of(x)) && !PUT.has(id_of(x))).forEach(show);
+      kept().filter((x) => x.submon !== undefined && here.has(x.submon) && !PUT.has(x.submon)).forEach(show);
+      show_mons((id) => !PUT.has(id));
       break;
     }
     case "call":

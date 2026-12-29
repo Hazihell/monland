@@ -1,7 +1,7 @@
 import { afterAll, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { account_signed, chat, down, fake, SUB, tag, Monland, until } from "../rig.ts";
+import { account_signed, down, fake, Monland, since, SUB, tag, until } from "../rig.ts";
 
 afterAll(down);
 
@@ -23,8 +23,7 @@ async function parked(k: Monland): Promise<void> {
 }
 
 async function replies(k: Monland, from: string): Promise<string[]> {
-  const all = await chat(k);
-  return all.slice(all.findIndex((m) => m.text.startsWith(from))).filter((m) => m.kind === "reply").map((m) => m.text);
+  return (await since(k, from)).filter((m) => m.kind === "reply").map((m) => m.text);
 }
 
 // the mon's reply to t's first message, long enough for a summary to

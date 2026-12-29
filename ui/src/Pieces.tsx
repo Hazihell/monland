@@ -12,12 +12,16 @@ import { MON_ID, SUBMON_ID } from "../../lib/ids.ts";
 import * as Md from "../../lib/md.ts";
 import { base_of, PATH } from "../../lib/places.ts";
 import type { AddonId, AddonRow, Piece, Place, Put, SHARED } from "../../protocol/addon.ts";
+import { AddonSwitch } from "./AddonSwitch.tsx";
+import { ItsAnswers, MonBar } from "./Answers.tsx";
 import { api, failure, posting } from "./api.ts";
+import { wanting } from "../../lib/answers.ts";
 import { Asked, useWaiting } from "./Asked.tsx";
-import { Back, needs_of, type Needs } from "./Back.tsx";
+import { Back, is_over, needs_of, type Needs } from "./Back.tsx";
 import { Blank } from "./Blank.tsx";
 import { DropdownMenuItem, DropdownMenuSeparator, Item, Separator, Spinner } from "./kit/kit.ts";
 import { Blocks, PROSE } from "./Markdown.tsx";
+import { useKept } from "./kept.ts";
 import { note, useMonland } from "./monland.ts";
 import { useHold } from "./Pages.tsx";
 import { Heading } from "./Panel.tsx";
@@ -37,6 +41,8 @@ type Api = {
   note     : (text: string) => void;
   Markdown : ComponentType<{ text: string; line?: boolean }>;
   Waits    : ComponentType;
+  Answers  : ComponentType<{ wait: string }>;
+  Switch   : ComponentType;
 };
 // no: which time in a row the page is arrived at; back: this time by the
 // browser's back or forward; fresh: the state is no older copy that a newer
@@ -129,7 +135,7 @@ function is_id(kind: keyof typeof IDS, x: unknown): boolean {
   return typeof x === "string" && IDS[kind].test(x);
 }
 
-const EXPORT = { menu: "Menu", page: "Page", head: "Head", lead: "Lead", foot: "Foot", panel: "Panel", submon: "Submon", card: "Card", settings: "Settings" } as const;
+const EXPORT = { menu: "Menu", page: "Page", head: "Head", lead: "Lead", foot: "Foot", panel: "Panel", submon: "Submon", card: "Card", settings: "Settings", "settings-head": "SettingsHead", "settings-foot": "SettingsFoot" } as const;
 
 const EARLY = "What you pressed had only just come there or changed, so nothing was done. Press it again.";
 const AWAY = "You were writing somewhere else, so nothing was done. Click or tap the question first, or press Tab.";
@@ -140,8 +146,8 @@ function Markdown({ text, line = false }: { text: string; line?: boolean }): Rea
 
 // what waits on the user in this mon but the addon's own
 function Others({ mon, addon }: { mon: string; addon: AddonId }): ReactNode {
-  const others = useWaiting(mon).filter((w) => w.$ !== "put" || w.addon !== addon);
-  return others.length === 0 ? null : <div className="grid grid-cols-1 gap-2"><Asked mon={mon} waiting={others} /></div>;
+  const others = useKept(useMonland((s) => s.team).filter((m) => m.id === mon), (w) => w.$ !== "put" || w.addon !== addon);
+  return others.length === 0 ? null : <div className="grid grid-cols-1 gap-2"><Asked all={others} /></div>;
 }
 
 export const NEEDS = "?needs=1";
@@ -158,7 +164,7 @@ window.addEventListener("popstate", (ev: PopStateEvent) => {
 function useVisit(): Visit {
   const router = useRouter();
   const [visit, setVisit] = useState(() => ({ no: 1, back: router.state.location.state.__TSR_key === returned }));
-  useEffect(() => router.subscribe("onLoad", ({ toLocation: { state }, pathChanged, hrefChanged }) => pathChanged || setVisit(({ no }) => ({ no: no + 1, back: hrefChanged && state.__TSR_key === returned }))), [router]);
+  useEffect(() => router.subscribe("onLoad", ({ fromLocation, toLocation, pathChanged, hrefChanged }) => pathChanged || is_over(fromLocation) || is_over(toLocation) || setVisit(({ no }) => ({ no: no + 1, back: hrefChanged && toLocation.state.__TSR_key === returned }))), [router]);
   const fresh = useMonland((s) => s.greeted || s.offline);
   return { ...visit, fresh };
 }
@@ -174,13 +180,15 @@ export function Drawn({ piece, place, mon, path = "", visit, submon, className, 
   const { addon } = piece;
   const page = base_of(piece, mon);
   const presses = (piece.press ?? []).join(" ");
-  const base = place === "settings" ? "/settings/addon/" + addon : page;
+  const base = place.startsWith("settings") ? "/settings/addon/" + addon : page;
   const led = submon?.id;
   const router = useRouter();
-  const waits = useWaiting(mon).length;
+  const waits = wanting(useWaiting(mon));
   const Waits = useMemo(() => () => <Others mon={mon} addon={addon} />, [mon, addon]);
+  const Answers = useMemo(() => ({ wait }: { wait: string }) => <ItsAnswers mon={mon} addon={addon} wait={wait} />, [mon, addon]);
+  const Switch = useMemo(() => () => <AddonSwitch addon={addon} name={piece.name} icon={piece.icon} on />, [addon, piece.name, piece.icon]);
   const beside = place === "panel" && piece.needs === true;
-  const monland = useMemo((): Api => ({ mon: { id: mon, name }, Markdown, Waits, view: viewer_open, note, open: ({ mon: of, submon: its }) => {
+  const monland = useMemo((): Api => ({ mon: { id: mon, name }, Markdown, Waits, Answers, Switch, view: viewer_open, note, open: ({ mon: of, submon: its }) => {
     if (!is_id("mon", of) || (its !== undefined && !is_id("submon", its))) {
       throw new Error("open takes the ids of a mon and of a submon of its.");
     }
@@ -214,7 +222,7 @@ export function Drawn({ piece, place, mon, path = "", visit, submon, className, 
       throw new Error(failure(got));
     }
     return got.data.text;
-  } }), [at, base, page, addon, presses, mon, name, led, router, beside, Waits]);
+  } }), [at, base, page, addon, presses, mon, name, led, router, beside, Waits, Answers, Switch]);
   if (loaded === undefined) {
     return wait;
   }
@@ -379,7 +387,7 @@ function Opened({ piece, rest, mon, pathname, after, held }: { piece: Piece; res
   const title = <h1>{piece.name}</h1>;
   const drawn = { piece, mon, path: rest + after };
   return (
-    <section className="page">
+    <section className="page barred">
       <header className="head">
         {rest === "" ? <Back to={"/m/" + mon} label="Back to the chat" /> : <Back to={pathname.slice(0, pathname.length - rest.length)} label="Back" />}
         {piece.places.includes("head") ? held ? <Drawn {...drawn} place="head" className="flex min-w-0 flex-1 items-center gap-2" fallback={title} /> : null : title}
@@ -389,6 +397,7 @@ function Opened({ piece, rest, mon, pathname, after, held }: { piece: Piece; res
         {held ? <Drawn {...drawn} place="page" visit={visit} className="px-5.5 pt-1" wait={loading} fallback={<Blank>{"This page of " + piece.name + " stopped working. Open it again to try once more, or turn " + piece.name + " off in Settings."}</Blank>} /> : loading}
       </div>
       {held && piece.places.includes("foot") ? <Drawn {...drawn} place="foot" className="mx-(--gut) px-5.5" /> : null}
+      <MonBar mon={mon} />
     </section>
   );
 }
@@ -399,11 +408,23 @@ export function AddonSettings({ addon }: { addon: string }): ReactNode {
   const told = useMonland((s) => s.greeted);
   const mon = useMonland((s) => s.mon);
   const rest = pathname.slice(("/settings/addon/" + addon).length);
+  const to = rest === "" ? "/settings" : "/settings/addon/" + addon;
+  if (piece === undefined) {
+    return <Bare key={pathname} to={to} title={told ? "Addon" : ""}>{told ? <Absent place="settings" its={(x) => x.id === addon} none={"There is no addon " + addon + " here."} /> : null}</Bare>;
+  }
+  const title = <h1>{piece.name}</h1>;
+  const drawn = { piece, mon, path: rest + searchStr + (hash === "" ? "" : "#" + hash) };
   return (
-    <Bare key={pathname} to={rest === "" ? "/settings" : "/settings/addon/" + addon} title={piece?.name ?? (told ? "Addon" : "")}>
-      {piece !== undefined ? <Drawn piece={piece} place="settings" mon={mon} path={rest + searchStr + (hash === "" ? "" : "#" + hash)} className="px-5.5 pt-1" wait={<Spinner className="mx-auto mt-10 text-muted-foreground" />} fallback={<Blank>{STOPPED}</Blank>} />
-        : told ? <Absent place="settings" its={(x) => x.id === addon} none={"There is no addon " + addon + " here."} /> : null}
-    </Bare>
+    <section key={pathname} className="page">
+      <header className="head">
+        <Back to={to} label="Back" />
+        {piece.places.includes("settings-head") ? <Drawn {...drawn} place="settings-head" className="flex min-w-0 flex-1 items-center gap-2" fallback={title} /> : title}
+      </header>
+      <div className="scroll">
+        <Drawn {...drawn} place="settings" className="px-5.5 pt-1" wait={<Spinner className="mx-auto mt-10 text-muted-foreground" />} fallback={<Blank>{STOPPED}</Blank>} />
+      </div>
+      {piece.places.includes("settings-foot") ? <Drawn {...drawn} place="settings-foot" className="mx-(--gut) px-5.5" /> : null}
+    </section>
   );
 }
 
@@ -419,7 +440,13 @@ function Bare({ to, title, children }: { to: string; title: string; children: Re
 function Absent({ place, its, none }: { place: "page" | "settings"; its: (row: AddonRow) => boolean; none: string }): ReactNode {
   const [rows, setRows] = useState<AddonRow[] | null>(null);
   useEffect(() => void api("/api/addons").then((got) => got.ok && setRows(got.data.addons)), []);
-  return rows === null ? null : <Blank>{absent(rows.find(its), place) ?? none}</Blank>;
+  const row = rows?.find(its);
+  return rows === null ? null : (
+    <>
+      {place === "settings" && row?.on === false ? <div className="px-5.5 pt-1"><AddonSwitch addon={row.id} name={row.name} icon={undefined} on={false} /></div> : null}
+      <Blank>{absent(row, place) ?? none}</Blank>
+    </>
+  );
 }
 
 function absent(row: AddonRow | undefined, place: "page" | "settings"): string | null {
@@ -428,7 +455,7 @@ function absent(row: AddonRow | undefined, place: "page" | "settings"): string |
   }
   const what = place === "page" ? "page" : "settings screen";
   if (!row.on) {
-    return row.name + " is off, so its " + what + " is too. You can turn it on in Settings.";
+    return row.name + " is off, so its " + what + " is too. You can turn it on " + (place === "page" ? "in Settings." : "here.");
   }
   return row.app?.places.includes(place) === true ? "This " + what + " of " + row.name + " can't be shown. Settings says why." : row.name + " has no " + what + ".";
 }

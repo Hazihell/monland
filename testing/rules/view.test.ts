@@ -242,3 +242,15 @@ test("the addons' places are there from a copy until the server says, and stay a
   const dropped = [opened("d", copy("d", "older")), opened("e", bare("e"))];
   expect({ up, dropped }).toEqual({ up: [places("said"), places("said")], dropped: [places("said"), places("said")] });
 });
+
+test("a turn that waits for its connection says so under what it said so far, till it's back", () => {
+  const v = working();
+  const [state] = view_copy(v, 0);
+  view_hear(v, { $: "delta", kind: "reply", text: "Half of" });
+  const waits = { $: "Cap", text: "No connection to claude-sub, goes on by itself once it's back" };
+  view_hear(v, { ...state, offline: "claude-sub" } as Server);
+  expect(view_tail(v).at(-1)).toMatchObject(waits);
+  expect(view_tail(v)).toHaveLength(2);
+  view_hear(v, { ...state, offline: null } as Server);
+  expect(view_tail(v)).not.toContainEqual(expect.objectContaining(waits));
+});

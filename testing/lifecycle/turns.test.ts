@@ -90,6 +90,9 @@ const PNG: Img = { type: "image/png", data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAY
 const VENDORS: Array<[Vendor, string]> = [["claude-sub", "claude-haiku-7-1"], ["claude-api", "claude-haiku-7-1"], ["openai-api", "gpt-9-vega"], ["openai-sub", "gpt-9-vega"]];
 
 test.concurrent.each(VENDORS)("%s: a mon's turn's requests in its holder are AskAI.ask's on the same ask, a tool call's round trip and a picture included", async (vendor, model) => {
+  // Claude Code adds a message once the date changes, so both turns run on one day
+  const left = new Date().setHours(24, 0, 0, 0) - Date.now();
+  await Bun.sleep(left < 30e3 ? left + 1000 : 0);
   const t = tag();
   const tools = Tools.listed(Tools.serve({ note: () => {}, change: () => {}, off: () => [], task_index: () => 0, who: () => "", taken: () => false }, [...Search.TOOLS, ...DEVICE_TOOLS]), mon_id("main"));
   const blocks = [{ text: "<view>\n" + "a line of the view\n".repeat(200) + "</view>\n", mark: true }, { text: "Devices: box.\n", mark: false }, { text: t + ": compare", mark: true }];
@@ -104,7 +107,7 @@ test.concurrent.each(VENDORS)("%s: a mon's turn's requests in its holder are Ask
   expect(told.at(-1)?.ev).toMatchObject({ k: "end", ok: true, text: "ok" });
   expect(unsessioned(await fake.body(t + ": compare"))).toEqual(first);
   expect(unsessioned(await fake.body(t + " result"))).toEqual(second);
-});
+}, 90000);
 
 // (a request's mark is where the view ends but within reach of the last
 // view end a call marked, Prefix.view_blocks)
