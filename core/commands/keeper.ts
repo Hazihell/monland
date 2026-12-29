@@ -1,15 +1,16 @@
 // It starts with every command, so it loads no zod and no env.ts.
 
 import * as fs from "node:fs";
-import * as net from "node:net";
+import type * as net from "node:net";
 import * as os from "node:os";
 import * as path from "node:path";
 import { err_why } from "../../lib/err.ts";
 import { by_line, get, list, parse, rec, text_of } from "../../lib/json.ts";
 import { end_all, UNIT_MARK, unit_others } from "../../lib/proc.ts";
-import type { By, End, FromKeeper, Start } from "../../protocol/command.ts";
+import type { By, End, FromKeeper, Needs, Start } from "../../protocol/command.ts";
+import { Last, metered, unit_spending, WHENS } from "./last.ts";
 
-type Keeping = { conn: net.Socket | null; proc: Bun.Subprocess | null; end: End | null; stopped: By | null };
+type Keeping = { since: number | null; conn: net.Socket | null; proc: Bun.Subprocess | null; end: End | null; stopped: By | null };
 
 const MOST = 50e6;
 const HEAD = 10e6;
@@ -19,6 +20,12 @@ const LINGER = 5000;
 
 export const STOP = 10e3;
 
+export const SHOWN = 2000;
+export const MEASURED = 5000;
+
+// for the processor's time, after Monland's own programs
+export const AFTER_MONLAND = 10;
+
 const LEFT = 5000;
 
 const WIN = process.platform === "win32";
@@ -27,19 +34,24 @@ export async function keep(dir: string): Promise<never> {
   const start = started(dir);
   const others = unit_others(start.unit);
   const out = logged(path.join(dir, "out.log"));
-  const k: Keeping = { conn: null, proc: null, end: null, stopped: null };
+  const k: Keeping = { since: null, conn: null, proc: null, end: null, stopped: null };
   const acked = Promise.withResolvers<null>();
   const halted = Promise.withResolvers<null>();
+  const data = path.dirname(path.dirname(dir));
+  const turn = start.line === undefined ? null : (await import("./room.ts")).Room.join(data, start.key, start.line, () => {});
   const tell = (msg: FromKeeper) => k.conn?.write(JSON.stringify(msg) + "\n");
+  const welcome = () => tell({ $: "welcome", pid: k.proc?.pid ?? null, waits: turn !== null && k.since === null, since: k.since ?? undefined });
   const heard = (sock: net.Socket, msg: unknown) => {
     const kind = get(msg, "$");
     if (kind === "hello") {
       k.conn?.destroy();
       k.conn = sock;
-      tell({ $: "welcome", pid: k.proc?.pid ?? null });
+      welcome();
       if (k.end !== null) {
         tell({ $: "end", end: k.end });
       }
+    } else if (sock === k.conn && kind === "start") {
+      turn?.start();
     } else if (sock === k.conn && kind === "ack") {
       acked.resolve(null);
     } else if (sock === k.conn && kind === "stop") {
@@ -48,7 +60,8 @@ export async function keep(dir: string): Promise<never> {
       void end_all(others, STOP).then(() => halted.resolve(null));
     }
   };
-  const server = net.createServer((sock) => {
+  // (within.ts loads this file at every start, and has no need of node:net's 4 ms)
+  const server = (await import("node:net")).createServer((sock) => {
     sock.setEncoding("utf8");
     sock.on("data", by_line((line) => heard(sock, parse(line))));
     sock.on("error", () => {});
@@ -58,26 +71,43 @@ export async function keep(dir: string): Promise<never> {
   });
   await new Promise<void>((ok) => server.listen(start.sock, ok));
 
-  const since = Date.now();
-  let how: End["how"];
-  try {
-    const proc = Bun.spawn(start.argv, { cwd: start.cwd, env: { ...start.env, [UNIT_MARK]: start.unit }, stdin: "ignore", stdout: "pipe", stderr: WIN ? "pipe" : "ignore", detached: !WIN, windowsHide: true });
-    k.proc = proc;
-    const ended = Promise.all([proc.stdout, proc.stderr].map((stream) => read(stream, out.add))).then(() => proc.exited);
-    await Promise.race([ended, halted.promise]);
-    how = exit_of(proc);
-  } catch (err) {
-    out.add(Buffer.from(err_why(err) + "\n"));
-    how = { $: "exit", code: 127 };
+  os.setPriority(AFTER_MONLAND);
+  if (turn !== null) {
+    await Promise.race([turn.come, halted.promise]);
+  }
+  const since = k.since = Date.now();
+  const meter = metered(unit_spending(start.unit));
+  const looks = [setTimeout(meter.look, SHOWN), setInterval(meter.look, MEASURED)];
+  let how: End["how"] = { $: "exit", code: 127 };
+  if (k.stopped === null) {
+    try {
+      const proc = Bun.spawn(start.argv, { cwd: start.cwd, env: { ...start.env, [UNIT_MARK]: start.unit }, stdin: "ignore", stdout: "pipe", stderr: WIN ? "pipe" : "ignore", detached: !WIN, windowsHide: true });
+      k.proc = proc;
+      const ended = Promise.all([proc.stdout, proc.stderr].map((stream) => read(stream, out.add))).then(() => proc.exited);
+      if (turn !== null) {
+        welcome();
+      }
+      await Promise.race([ended, halted.promise]);
+      how = exit_of(proc);
+    } catch (err) {
+      out.add(Buffer.from(err_why(err) + "\n"));
+    }
   }
   if (k.stopped !== null) {
     await halted.promise;
     how = { $: "stopped", by: k.stopped };
   }
-  const cpu = k.proc?.resourceUsage()?.cpuTime.total;
-  k.end = { since, at: Date.now(), how, unsaved: !out.whole(), pid: k.proc?.pid, cpu: cpu === undefined ? undefined : Number(cpu) };
+  const took = k.proc?.resourceUsage()?.cpuTime.total;
+  const cpu = took === undefined ? undefined : Number(took);
+  const at = Date.now();
+  const quick = at - since < SHOWN;
+  looks.forEach(clearTimeout);
+  quick || meter.look();
+  turn?.over();
+  k.end = { since, at, how, unsaved: !out.whole(), pid: k.proc?.pid, cpu, ...(quick ? {} : { used: meter.used(at - since, cpu ?? 0) }) };
   await save(path.join(dir, "end.json"), k.end);
   tell({ $: "end", end: k.end });
+  Last.ended(data, start.key, quick ? null : dir);
   if (k.conn !== null) {
     await Promise.race([acked.promise, Bun.sleep(LINGER)]);
   }
@@ -98,8 +128,11 @@ function started(dir: string): Start {
   const file = path.join(dir, "start.json");
   const x = parse(fs.readFileSync(file, "utf8"));
   fs.rmSync(file);
-  const env = get(x, "env");
+  const [env, line] = [get(x, "env"), get(x, "line")];
+  const needs = get(line, "needs");
   return {
+    key  : text_of(get(x, "key")),
+    ...(line === undefined ? {} : { line: { id: text_of(get(line, "id")), when: WHENS.find((w) => w === get(line, "when")) ?? "room", ...(needs === undefined ? {} : { needs: needs as Needs }) } }),
     argv : list(get(x, "argv")).map((word) => text_of(word)),
     cwd  : text_of(get(x, "cwd")),
     env  : rec(env) ? Object.fromEntries(Object.entries(env).map(([name, value]) => [name, text_of(value)])) : {},

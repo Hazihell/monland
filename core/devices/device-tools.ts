@@ -11,10 +11,11 @@ import { MOVED, type Spent } from "../../protocol/app.ts";
 import { FIT, HEAD, IMAGE, image_kind, media_kind, PIXELS } from "../../lib/media.ts";
 import * as Client from "./client.ts";
 import type { DeviceName, MonId, SubmonId } from "../../lib/ids.ts";
+import { lasted } from "../../lib/figures.ts";
 import { delivery_text } from "../../lib/delivery.ts";
-import type { Command, End } from "../../protocol/command.ts";
-import { Commands, refusing, stopped_by } from "../commands/commands.ts";
-import { DATA_NAMED, ENV, environment, from_home, MON_MARK, SUBMON_MARK, variable } from "../../lib/env.ts";
+import type { Command, End, Start } from "../../protocol/command.ts";
+import { type Choice, Commands, Last, refusing, Room, stopped_by } from "../commands/commands.ts";
+import { DATA_DIR, DATA_NAMED, ENV, environment, from_home, MON_MARK, SUBMON_MARK, variable } from "../../lib/env.ts";
 
 const STREAM = z.object({
   index: z.number(), codec_name: z.string(), width: z.number(), height: z.number(), sample_aspect_ratio: z.string(), avg_frame_rate: z.string(), r_frame_rate: z.string(),
@@ -66,12 +67,18 @@ const TIMEOUT = [1, 3600];
 const TIMEOUT_WRONG = { error: "the seconds to wait for the command, a whole number from " + TIMEOUT[0] + " to " + TIMEOUT[1] + " (then it moves to the background)" };
 
 const WAIT = 60;
+// a server that stays on tells soon whether it started
+const WAIT_ON = 5;
+
+const WHEN = "For heavy work, as a full test run or a build; leave it out for the rest, which starts at once. look: runs nothing, and tells what the computer has free, what runs and waits and for whom, and what this command took last time. now: starts at once. room: waits in line till there is room for it. alone: waits till nothing from the line runs, and later ones wait for its end. Waiting counts in timeout; past it, a message tells you its start, and one its end.";
+
+const AGAIN = "Do something else first, or call it again with your choice as when: now, room or alone.";
 
 const UNSAVED = "the rest of its output isn't saved: the disk had no room for it";
 
 const EDIT = z.object({ path: z.string(), old: z.string(), new: z.string(), all: z.boolean().optional() });
 
-type Job = { name: string; input: Record<string, unknown>; at: { $: "main" } | { $: "mon"; mon: MonId }; by: { submon: SubmonId; ask: number } | null };
+type Job = { name: string; input: Record<string, unknown>; at: { $: "main" } | { $: "mon"; mon: MonId }; by: { submon: SubmonId; ask: number } | null; who?: string };
 
 const FOLDER = z.string().refine((name) => name !== "" && name !== "." && name !== ".." && path.basename(name) === name, "not a folder's name");
 
@@ -81,11 +88,13 @@ const JOB: z.ZodType<Job> = z.object({
   cwd        : FOLDER.brand<"MonId">(),
   submon     : z.string().brand<"SubmonId">().optional(),
   task_index : z.int().optional(),
+  who        : z.string().optional(),
 })
   .refine(({ submon, task_index }) => (submon === undefined) === (task_index === undefined), "needs submon and task_index together")
-  .transform(({ name, input, cwd, submon, task_index }) => ({
+  .transform(({ name, input, cwd, submon, task_index, who }) => ({
     name,
     input,
+    who,
     at : cwd === "main" ? { $: "main" } : { $: "mon", mon: cwd },
     by : submon === undefined || task_index === undefined ? null : { submon, ask: task_index },
   }));
@@ -125,9 +134,9 @@ export namespace DeviceTools {
   export const TOOLS: Offered[] = [
     offered({
       name: "shell",
-      info: "Run a command with the device's shell ($SHELL -c), stdout and stderr together, and return its output, then its exit code and time, as (exit 0 in 0.4 s); output past " + CAP + " characters keeps its head and tail. Each call is a new shell. The call waits until the command and everything holding its output end, up to timeout seconds. A command still running then moves to the background as a job: the call returns its output so far, its pid and its log file, and when it ends, its exit code and output reach you as a new message from a job, starting \"[Job id]\" (Jobs running lists those at work, and a later call can end one by its pid; stopping your turn leaves them running). So run builds and tests in the call, however long they take, and never sleep a fixed time to wait for something. It goes on while Monland restarts or updates, and ends with the computer. Start only a server that never ends detached (&, with its own output file).",
-      input: z.object({ command: z.string(), name: z.string().describe("What it does, in a few plain words, as the user's list of what runs shows it: Run the tests of the web app. For a command that may take over 2 seconds.").optional(), timeout: z.int(TIMEOUT_WRONG).min(TIMEOUT[0], TIMEOUT_WRONG).max(TIMEOUT[1], TIMEOUT_WRONG).describe("Seconds to wait here, " + TIMEOUT[0] + " to " + TIMEOUT[1] + " (default " + WAIT + "): then the command moves to the background and reports back when it ends.").optional() }),
-      run: (args, here) => shell(here, args.command, (args.timeout ?? WAIT) * 1e3, { name: args.name }),
+      info: "Run a command with the device's shell ($SHELL -c), stdout and stderr together, and return its output, then its exit code and time, as (exit 0 in 0.4 s); output past " + CAP + " characters keeps its head and tail. Each call is a new shell. The call waits until the command and everything holding its output end, up to timeout seconds. A command still running then moves to the background as a job: the call returns its output so far, its pid and its log file, and when it ends, its exit code and output reach you as a new message from a job, starting \"[Job id]\" (Jobs running lists those at work, and a later call can end one by its pid; stopping your turn leaves them running). So run builds and tests in the call, however long they take, and never sleep a fixed time to wait for something. It goes on while Monland restarts or updates, and ends with the computer.",
+      input: z.object({ command: z.string(), name: z.string().describe("What it does, in a few plain words, as the user's list of what runs shows it: Run the tests of the web app. For a command that may take over 2 seconds.").optional(), when: z.enum(["look", "now", "room", "alone"]).describe(WHEN).optional(), needs: z.object({ cores: z.number().nonnegative(), gb: z.number().nonnegative() }).describe("With room: the cores and GB of memory it takes, if you know better than its last run tells.").optional(), stays: z.boolean().describe("true: a server that stays on. It never ends by itself, and starts again after a restart of the computer, until it's stopped.").optional(), timeout: z.int(TIMEOUT_WRONG).min(TIMEOUT[0], TIMEOUT_WRONG).max(TIMEOUT[1], TIMEOUT_WRONG).describe("Seconds to wait here, " + TIMEOUT[0] + " to " + TIMEOUT[1] + " (default " + WAIT + "): then the command moves to the background and reports back when it ends.").optional() }),
+      run: ({ command, name, when, needs, stays, timeout = stays === true ? WAIT_ON : WAIT }, here) => shell(here, command, timeout * 1e3, { name, stays, choice: { when, ...(needs === undefined ? {} : { needs: { cores: needs.cores, memory: needs.gb * 2 ** 30 } }) } }),
     }),
     offered({
       name: "read",
@@ -220,16 +229,32 @@ export namespace DeviceTools {
     return { text: "Removed " + mon_dir(mon) + ".", fail: false };
   }
 
+  export function started_with({ mon, submon, command }: Pick<Command, "mon" | "submon" | "command">, env: Record<string, string> = {}): Pick<Start, "argv" | "env"> {
+    const argv = WIN ? [SHELL, "-NoProfile", "-NonInteractive", "-Command", PWSH + command] : [SHELL, "-c", "exec 2>&1\n" + command];
+    return { argv, env: refusing({ ...environment(), ...env, ...whose(mon, submon ?? null) }) };
+  }
+
   // ms: how long the call waits for it before it moves to the background as
   // a job; its: a run timer's tag, which makes it a job at once, and its own
   // variables
-  async function shell({ id, job: { at, by }, signal, server }: Here, command: string, ms: number, its: { env?: Record<string, string>; tag?: string; name?: string } = {}): Promise<Out> {
+  async function shell({ id, job: { at, by, who }, signal, server }: Here, command: string, ms: number, its: { env?: Record<string, string>; tag?: string; name?: string; stays?: boolean; choice?: Pick<Choice, "when" | "needs"> } = {}): Promise<Out> {
     if (at.$ === "main") {
       return { text: "Not a mon's folder: main", fail: true };
     }
-    const argv = WIN ? [SHELL, "-NoProfile", "-NonInteractive", "-Command", PWSH + command] : [SHELL, "-c", "exec 2>&1\n" + command];
-    const asked = { id, mon: at.mon, command, cwd: mon_dir(at.mon), device: server.device, ...(its.tag === undefined ? {} : { tag: its.tag }), ...(its.name === undefined ? {} : { name: its.name }), ...(by === null ? {} : { submon: by.submon, task_index: by.ask }) };
-    const why = Commands.begin(asked, { argv, env: refusing({ ...environment(), ...its.env, ...whose(at.mon, by?.submon ?? null) }) });
+    const { when, needs } = its.choice ?? {};
+    const key = Last.key_of(mon_dir(at.mon), command);
+    const caller = { mon: at.mon, submon: by?.submon };
+    if (when === "look") {
+      return { text: await Room.seen(DATA_DIR, key, caller), fail: false };
+    }
+    // (a run timer has no one to choose)
+    const last = when === undefined && its.tag === undefined && !Commands.started(id) ? Last.of(DATA_DIR, key) : null;
+    const no = Last.heavy(last) ? await Room.refused(DATA_DIR, key, last, caller, AGAIN) : null;
+    if (no !== null) {
+      return { text: no, fail: true };
+    }
+    const asked = { id, mon: at.mon, command, cwd: mon_dir(at.mon), device: server.device, ...(its.tag === undefined ? {} : { tag: its.tag }), ...(its.name === undefined ? {} : { name: its.name }), ...(by === null ? {} : { submon: by.submon, task_index: by.ask }), who, when, needs, stays: its.stays };
+    const why = Commands.begin(asked, started_with(asked, its.env));
     if (why !== null) {
       return { text: why, fail: true };
     }
@@ -242,6 +267,10 @@ export namespace DeviceTools {
     }
     const { text, file } = output(c);
     const state = c.state;
+    if (state.$ === "waiting") {
+      Commands.owe_start(id);
+      return { text: "(waits for room as job " + job_id(c.id) + "; a message tells you when it starts, and one when it ends)", fail: false };
+    }
     if (state.$ === "running") {
       return { text: text + MOVED + Math.round((Date.now() - state.since) / 1000) + " s as job " + job_id(c.id) + ", pid " + Commands.pid(id) + ", output in " + file + "; it reports back when it ends)", fail: false };
     }
@@ -252,6 +281,10 @@ export namespace DeviceTools {
     const { text, file } = output(c);
     const took = end.how.$ === "cut" ? "" : " in " + Math.round((end.at - end.since) / 1000) + " s";
     return { text: delivery_text("job", job_id(c.id), c.device + ": " + ended(end) + took + ", output in " + file + (end.unsaved === true ? " (" + UNSAVED + ")" : "") + fenced(text)), ok: succeeded(end) };
+  }
+
+  export function started(c: Command, since: number): string {
+    return delivery_text("job", job_id(c.id), c.device + ": started, after waiting " + lasted(since - c.since) + ". Another message tells you its end.");
   }
 
   export function unstarted(request: string, device: DeviceName): string {

@@ -14,6 +14,7 @@ import { z } from "zod";
 import type { SubmonDetail, SubmonMode as Mode, SubmonRun, SubmonStatus as Status } from "../../protocol/app.ts";
 import type { Out } from "../../protocol/model.ts";
 import { Disk } from "../../core/disk/disk.ts";
+import { Team } from "../../core/team/team.ts";
 import type { MonId, SubmonId } from "../../lib/ids.ts";
 import { timer_fired, timer_say, timer_stored, type Timer } from "../../lib/timer.ts";
 import { TIMER } from "../../lib/timer-stored.ts";
@@ -223,6 +224,10 @@ export namespace Submon {
 
   export function readable(id: SubmonId): Submon | null {
     return Disk.readable(opened().query("select * from submons where id = ?").all(id), read)[0] ?? null;
+  }
+
+  export function who(mon: MonId, id?: SubmonId): string {
+    return [Team.get(mon)?.name, id === undefined ? undefined : readable(id)?.name].filter((name) => name !== undefined).join(", ");
   }
 
   // a mon's submons not archived, or everyone's, newest first, those this

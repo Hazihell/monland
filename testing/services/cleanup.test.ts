@@ -87,7 +87,7 @@ test("an idle submon with commits on no remote keeps its worktree, and its mon g
 });
 
 test("an archive request with no body archives a submon whose work is pushed, and refuses one whose work would be lost, as one with force false", async () => {
-  const tools = Tools.serve({ note: () => {}, change: () => {}, off: () => [], task_index: () => 0, taken: () => false }, []);
+  const tools = Tools.serve({ note: () => {}, change: () => {}, off: () => [], task_index: () => 0, who: () => "", taken: () => false }, []);
   const key = "k".repeat(43);
   Owner.open().query("insert into logins values (?, 'a browser', 0)").run(Owner.hash(key));
   const archive = async (s: Submon, body?: string) => {

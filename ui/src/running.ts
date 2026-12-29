@@ -67,6 +67,10 @@ export function ending({ how }: EndedRow): { said: string; bad: boolean } | null
   }
 }
 
+export function waiting(row: Row): boolean {
+  return "waits" in row && row.waits === true;
+}
+
 type Held = { page: RunningPage | null; rows: Row[]; why: string | null };
 
 const SHOWN = new Map<string, RunningPage>();
@@ -77,7 +81,7 @@ function kept(was: Row[], page: RunningPage): Row[] {
     const its = now.get(row.id);
     return its === undefined ? [] : [{ last: row.last, ...its }];
   });
-  return [...stay, ...page.running.filter((row) => !was.some((x) => x.id === row.id))].sort((a, b) => a.since - b.since);
+  return [...stay, ...page.running.filter((row) => !was.some((x) => x.id === row.id))].sort((a, b) => (a.asked ?? a.since) - (b.asked ?? b.since));
 }
 
 export function useRunning(mon: string | null): Held & { again: () => Promise<void> } {

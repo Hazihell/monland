@@ -31,7 +31,7 @@ test("a message sent with the submon tool needs a request, so a retry sends it o
 });
 
 test("the submon tool a mon is given says send needs a request", () => {
-  const tools = Tools.serve({ note: () => {}, change: () => {}, off: () => [], task_index: () => 0, taken: () => false }, [SubmonTool.TOOL]);
+  const tools = Tools.serve({ note: () => {}, change: () => {}, off: () => [], task_index: () => 0, who: () => "", taken: () => false }, [SubmonTool.TOOL]);
   const submon = Tools.listed(tools, mon_id("owner1")).find((t) => t.name === "submon");
   expect(submon?.schema).toHaveProperty("properties.request.description", "send needs a request: an id of your own for this message (any new text); on a retry, the same one, so it's sent once.");
 });
@@ -89,7 +89,7 @@ test("a mon's submon tool lists each lead's submons under it, and a lead's lists
   expect(rows[rows.indexOf("lead: running") + 1]).toBe("  sub (lead's submon): running");
   expect(Submons.act(mon_id("owner3"), { action: "list" }, { as: "submon", id: lead.id }).text.split("\n")[0]).toBe("sub: running");
   expect(Submons.act(mon_id("owner3"), { action: "stop", name: "loner" }, { as: "submon", id: lead.id })).toEqual({ text: "You have no submon \"loner\". Yours: sub.", fail: true });
-  const tools = Tools.serve({ note: () => {}, change: () => {}, off: () => [], task_index: () => 0, taken: () => false }, [SubmonTool.LEAD_TOOL]);
+  const tools = Tools.serve({ note: () => {}, change: () => {}, off: () => [], task_index: () => 0, who: () => "", taken: () => false }, [SubmonTool.LEAD_TOOL]);
   tools.mons.set(mon_id("owner3"), { mem: Memory.load(DIR + "/mons/owner3", () => ({ system: "", own: "", searches: 0, server: "" }), () => {}), note: () => {}, report: () => {}, timed: () => {}, ran: () => {}, manages: () => false });
   expect(await Tools.call(tools, mon_id("owner3"), { id: "c1", name: "submon", args: { action: "setup", repo: "/repo" } }, new AbortController().signal, { as: "submon", id: lead.id })).toEqual({ text: "submon didn't run: its input doesn't match its schema.\n✖ Invalid option: expected one of \"start\"|\"send\"|\"read\"|\"stop\"|\"list\"|\"archive\"\n  → at action", fail: true });
 });

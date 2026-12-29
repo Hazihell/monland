@@ -13,7 +13,7 @@ import { placed } from "../addons.ts";
 import { mon_id } from "../ids.ts";
 import { ROOT, until } from "../rig.ts";
 
-const TOOLS = Tools.serve({ note: () => {}, change: () => {}, off: () => [], task_index: () => 0, taken: () => false }, [Addons.TOOL]);
+const TOOLS = Tools.serve({ note: () => {}, change: () => {}, off: () => [], task_index: () => 0, who: () => "", taken: () => false }, [Addons.TOOL]);
 const M = mon_id("m");
 const PIECE = 'const lit = { italic: true };\nexport const Menu = () => <b className={"px-7 text-destructive md:grid " + Object.keys(lit).join(" ")}>Row</b>;\nexport const Page = () => <p>Page</p>;\n';
 

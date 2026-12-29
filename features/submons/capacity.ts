@@ -16,7 +16,8 @@
 
 import * as fs from "node:fs";
 import * as os from "node:os";
-import { readings, spent } from "../../core/service/service.ts";
+import { readings } from "../../core/service/service.ts";
+import { spent } from "../../lib/proc.ts";
 import type { MonId, SubmonId } from "../../lib/ids.ts";
 import { Submon } from "./submon.ts";
 

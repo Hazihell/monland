@@ -11,7 +11,7 @@ import { mon_id } from "../ids.ts";
 
 Team.open();
 
-const HUB = { note: () => {}, change: () => {}, off: () => [], task_index: () => 0, taken: () => false };
+const HUB = { note: () => {}, change: () => {}, off: () => [], task_index: () => 0, who: () => "", taken: () => false };
 
 test("a tool's spec is its schema in JSON Schema, as the vendors were always given it: no safe-integer range, no record key type, no loose object's other fields, its least length after an array's items, no null for a field that takes it as none, and required even when empty", () => {
   const run = () => ({ text: "", fail: false });

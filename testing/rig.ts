@@ -158,6 +158,7 @@ export class Monland {
   readonly url: string;
   readonly home: string;
   built: string | null = null;
+  under: string[] = [];
   private readonly opened: BrowserContext[] = [];
   // in each of its credentials
   readonly own = tag();
@@ -178,9 +179,11 @@ export class Monland {
 
   // more: config.json's settings beyond the suite's own; root: the checkout
   // the server runs from; keys: its API keys (keys.json)
-  static async up(more: Json = {}, root = ROOT, keys: Json = {}): Promise<Monland> {
+  // under: what starts its programs, as a Load's
+  static async up(more: Json = {}, root = ROOT, keys: Json = {}, under: string[] = []): Promise<Monland> {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), "monland-"));
     const k = new Monland(path.join(home, ".monland"), port(), root);
+    k.under = under;
     UP.push(k);
     // sign-ins and a key of its own, as the fake keeps a usage limit per credential
     const own = k.own;
@@ -209,7 +212,7 @@ export class Monland {
   // a server started on this data folder; up: once it serves
   spawn(): Bun.Subprocess {
     const log = fs.openSync(path.join(this.home, "serve.log"), "a");
-    const proc = Bun.spawn([...this.program, "serve", String(this.port)], { cwd: this.home, env: this.env(), stdio: ["ignore", log, log] });
+    const proc = Bun.spawn([...this.under, ...this.program, "serve", String(this.port)], { cwd: this.home, env: this.env(), stdio: ["ignore", log, log] });
     fs.closeSync(log);
     return proc;
   }
@@ -384,7 +387,7 @@ class Device {
   // monland device run in its home, on its server (signed in once it was)
   start(): Bun.Subprocess<"ignore", "pipe", "ignore"> {
     const conf = path.join(this.home, ".config");
-    this.proc = Bun.spawn(["bun", this.k.cli, "device", this.k.url], { cwd: this.home, env: { ...process.env as Record<string, string>, HOME: this.home, MONLAND_DIR: path.join(this.home, ".monland"), XDG_CONFIG_HOME: conf }, stdio: ["ignore", "pipe", "ignore"] });
+    this.proc = Bun.spawn([...this.k.under, "bun", this.k.cli, "device", this.k.url], { cwd: this.home, env: { ...process.env as Record<string, string>, HOME: this.home, MONLAND_DIR: path.join(this.home, ".monland"), XDG_CONFIG_HOME: conf }, stdio: ["ignore", "pipe", "ignore"] });
     return this.proc;
   }
 

@@ -154,7 +154,7 @@ const POSTED = z.discriminatedUnion("$", [
 type Posted = Exclude<z.infer<typeof POSTED>, Act>;
 
 const JOB_END = { mon: z.string().brand<"MonId">(), text: z.string(), tag: z.string().optional(), ok: z.boolean(), cut: z.boolean().optional(), submon: z.string().brand<"SubmonId">().optional() };
-const JOB = z.object({ id: z.string(), request: z.string(), mon: z.string().brand<"MonId">(), command: z.string(), since: z.number(), tag: z.string().optional(), submon: z.string().brand<"SubmonId">().optional(), task_index: z.number().optional() });
+const JOB = z.object({ id: z.string(), request: z.string(), mon: z.string().brand<"MonId">(), command: z.string(), since: z.number(), tag: z.string().optional(), submon: z.string().brand<"SubmonId">().optional(), task_index: z.number().optional(), waits: z.boolean().optional() });
 const FROM_DEVICE = z.discriminatedUnion("$", [
   z.object({ $: z.literal("servers"), mcp: z.unknown() }),
   z.object({ $: z.literal("running"), jobs: z.array(JOB) }),

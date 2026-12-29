@@ -1,4 +1,4 @@
-import { CaretRightIcon, ClockClockwiseIcon, AlarmIcon, StopIcon, TerminalWindowIcon, WarningCircleIcon } from "@phosphor-icons/react";
+import { CaretRightIcon, ClockClockwiseIcon, HourglassIcon, AlarmIcon, StopIcon, TerminalWindowIcon, WarningCircleIcon } from "@phosphor-icons/react";
 import { Link, useParams, type LinkProps } from "@tanstack/react-router";
 import { cn } from "cn";
 import { useState, type ReactNode } from "react";
@@ -17,7 +17,7 @@ import { Dots } from "./Dots.tsx";
 import { Button, Item, ItemContent, ItemDescription, ItemMedia, ItemTitle, Spinner } from "./kit/kit.ts";
 import { BESIDE, useMedia } from "./media.ts";
 import { act, note, useMonland } from "./monland.ts";
-import { ending, ran, useRunning, type Row } from "./running.ts";
+import { ending, ran, useRunning, waiting, type Row } from "./running.ts";
 import { useSettled } from "./settled.ts";
 import { StopCommand } from "./StopCommand.tsx";
 import { SubmonRows, submon_live, useNow, useSubmons } from "./Submons.tsx";
@@ -41,15 +41,15 @@ function CommandRow({ row, now, mine, open, on, again }: { row: Row; now: number
   const place = row.device === "" ? null : "on " + row.device;
   const parts = over
     ? [end === null ? null : <span className={end.bad ? "font-semibold text-destructive" : undefined}>{end.said}</span>, who === undefined ? null : <Whose>{who}</Whose>, clock(row.at, now), row.how.$ === "cut" ? null : "took " + lasted(row.at - row.since), place]
-    : [who === undefined ? null : <Whose>{who}</Whose>, lasted(now - row.since), ...(row.use === null ? [] : uses(row.use)), row.away === true ? row.device + " is offline" : place];
+    : [who === undefined ? null : <Whose>{who}</Whose>, ...(waiting(row) ? ["waits for room"] : [lasted(now - row.since), row.stays === true ? "stays on" : null, row.port === undefined ? null : "port " + row.port]), ...(row.use === null || waiting(row) || row.stays === true ? [] : uses(row.use)), row.away === true ? row.device + " is offline" : place];
   return (
     <div className={cn("mx-1.5 flex items-center gap-2 rounded-2xl px-4", on && "bg-muted")}>
       <Item size="xs" className="min-w-0 flex-1 flex-nowrap items-start gap-3 px-0 py-2" render={<Link {...open(row.id)} aria-current={on ? "page" : undefined} />}>
-        <ItemMedia className="w-7 pt-0.5 text-dim"><TerminalWindowIcon size={20} /></ItemMedia>
+        <ItemMedia className="w-7 pt-0.5 text-dim">{waiting(row) ? <HourglassIcon size={20} /> : <TerminalWindowIcon size={20} />}</ItemMedia>
         <ItemContent className="min-w-0 gap-0.5!">
           <ItemTitle className="line-clamp-2 w-full wrap-anywhere in-[.panel]:text-sm">{row.name}</ItemTitle>
           <Line><Dots parts={parts} /></Line>
-          {row.last === undefined ? null : <div className={cn("truncate font-mono text-xs/5", row.last === "" ? "text-muted-foreground" : "text-foreground")}>{row.last === "" ? "No output yet" : row.last}</div>}
+          {row.last === undefined || waiting(row) ? null : <div className={cn("truncate font-mono text-xs/5", row.last === "" ? "text-muted-foreground" : "text-foreground")}>{row.last === "" ? "No output yet" : row.last}</div>}
         </ItemContent>
         {over ? <CaretRightIcon size={16} className="me-3 shrink-0 self-center text-dim" /> : null}
       </Item>
