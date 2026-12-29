@@ -758,8 +758,8 @@ test.concurrent("a question moved by a card that grows above it takes no click w
   await installed(k, "twin");
   await k.api("POST", "/api/mons", { name: "Heron", about: "Watches herons.", prompt: "You are Heron." });
   const other = ((await k.api("GET", "/api/mons")).json as { mons: Array<{ id: string; name: string }> }).mons.find((m) => m.name === "Heron")?.id ?? "";
-  await says(k, "twin", { $: "ask", id: "b", mon: other as MonId, for: "send", text: "Second?", scope: "b" }, false);
   await shows(k, "twin", { title: "One step left", waits: true, blocks: [] });
+  await says(k, "twin", { $: "ask", id: "b", mon: other as MonId, for: "send", text: "Second?", scope: "b" }, false);
   const page = await open(k, "/waiting", DESK);
   const yes = page.getByRole("group", { name: "Second?" }).getByRole("button", { name: "Yes" });
   await page.getByRole("group", { name: "One step left" }).waitFor();

@@ -241,7 +241,7 @@ test.concurrent("what one device sent shows on the other, whose own mark of the 
   await says(two, "1 answer");
   await bar(two).getByRole("button", { name: "Send" }).click();
   await until("the one page has it", async () => (await one.getByRole("button", { pressed: true }).allTextContents()).join() === "Card,7 days");
-  expect((await told(k)).map((text) => text.split("\n").at(-1))).toEqual(["3 days", "7 days"]);
+  await until("the mon told of the change", async () => (await told(k)).map((text) => text.split("\n").at(-1)).join() === "3 days,7 days");
   await k.kill();
 });
 
