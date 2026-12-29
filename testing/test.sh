@@ -51,9 +51,10 @@ cat "$PWD"/node_modules/@anthropic-ai/claude-agent-sdk-*/claude > /dev/null
 # the caller's word to Claude Code to send less: the suite checks what it sends;
 # the mark of the Monland command it's run from: a test that ends the unit of
 # that mark would end the suite; and the caller's CA for Codex, which Codex
-# takes before the suite's own
+# takes before the suite's own. And one time zone: `bun test` runs in UTC, what
+# it starts would run in the computer's, and their days would change apart
 unset DBUS_SESSION_BUS_ADDRESS MONLAND_HOLD CODEX_CA_CERTIFICATE DO_NOT_TRACK DISABLE_TELEMETRY DISABLE_ERROR_REPORTING
-export PATH="$T/bin:$PATH" HOME="$T/home" MONLAND_DIR="$T/home/.monland" XDG_RUNTIME_DIR="$T/run" XDG_CONFIG_HOME="$T/home/.config" XDG_DATA_HOME="$T/home/.local/share" XDG_CACHE_HOME="$T/home/.cache" NODE_EXTRA_CA_CERTS="$T/certs/ca.pem" TMPDIR="$T/tmp"
+export TZ=UTC PATH="$T/bin:$PATH" HOME="$T/home" MONLAND_DIR="$T/home/.monland" XDG_RUNTIME_DIR="$T/run" XDG_CONFIG_HOME="$T/home/.config" XDG_DATA_HOME="$T/home/.local/share" XDG_CACHE_HOME="$T/home/.cache" NODE_EXTRA_CA_CERTS="$T/certs/ca.pem" TMPDIR="$T/tmp"
 
 if [ ! -f ui/dist/files.ts ] || [ -n "$(find ui/src lib protocol ui/index.html vite.config.ts -newer ui/dist/files.ts -print -quit)" ]; then
   bun run ui > "$T/ui.log" 2>&1 || { cat "$T/ui.log"; exit 1; }
