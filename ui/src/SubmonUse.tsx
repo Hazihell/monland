@@ -13,8 +13,8 @@ import { ran, useRunning, type Row } from "./running.ts";
 import { led_by, SubmonFace, submon_live, useNow } from "./Submons.tsx";
 import { CommandRow, Itself } from "./Tree.tsx";
 
-// the log and the message box under it stay in sight
-const PART = "max-h-[40dvh] overflow-y-auto overscroll-contain";
+// it gives way first in a low window, so the log and the message box under it stay in sight
+const PART = "max-h-[40dvh] min-h-0 overflow-y-auto overscroll-contain";
 
 const n_of = (n: number, what: string) => (n === 0 ? null : n + " " + what + (n === 1 ? "" : "s"));
 
@@ -37,30 +37,28 @@ export function SubmonUse({ mon, w, submons }: { mon: SubmonRow["mon"]; w: Submo
     return null;
   }
   return (
-    <section className="mx-[calc(var(--gut)+1.375rem)] mb-2 rounded-2xl border border-border" aria-label="What it runs">
+    <section className="mx-[calc(var(--gut)+1.375rem)] mb-2 flex min-h-11.5 shrink-999 flex-col rounded-2xl border border-border" aria-label="What it runs">
       {said.length === 0 ? <div className={cn("px-1.5", PART)}>{ended}</div> : (
-        <Collapsible open={fold === "open"} onOpenChange={turn}>
-          <CollapsibleTrigger className="group flex min-h-11 w-full items-center gap-2 px-3.5 text-start text-sm tabular-nums">
+        <Collapsible open={fold === "open"} onOpenChange={turn} className="flex min-h-0 flex-col">
+          <CollapsibleTrigger className="group flex min-h-11 w-full shrink-0 items-center gap-2 px-3.5 text-start text-sm tabular-nums">
             <TerminalWindowIcon className="size-4 shrink-0 text-act-ink" />
             <span className="min-w-0 flex-1"><Dots parts={said} /></span>
             <Down />
           </CollapsibleTrigger>
-          <CollapsibleContent>
-            <div className={cn("border-t border-border px-1.5 py-1", PART)}>
-              {led.flatMap((x) => {
-                const its = at.submons.find((s) => s.id === x.id);
-                return its === undefined || (!submon_live(x) && its.uses === null) ? [] : [(
-                  <Link key={x.id} to="/m/$mon/s/$submon" params={{ mon, submon: x.id }} className="flex min-h-13 items-center gap-3 px-2 py-1">
-                    <SubmonFace w={x} size={28} />
-                    <span className="min-w-0 flex-1"><span className="block font-medium wrap-anywhere">{x.name}</span><span className="block text-sm text-muted-foreground tabular-nums"><Dots parts={[n_of(its.commands.filter((row) => !ran(row)).length, "command"), ...(its.uses === null ? [] : uses(its.uses))]} /></span></span>
-                    <span className="grid size-8 shrink-0 place-items-center text-dim"><CaretRightIcon size={16} /></span>
-                  </Link>
-                )];
-              })}
-              {at.commands.map((row) => <CommandRow key={row.id} row={row} now={now} inset open={open} again={again} />)}
-              {at.rest === null ? null : <Itself name={w.name} use={at.rest} />}
-              {ended === null ? null : <div className="border-t border-border">{ended}</div>}
-            </div>
+          <CollapsibleContent className={cn("border-t border-border px-1.5 py-1", PART)}>
+            {led.flatMap((x) => {
+              const its = at.submons.find((s) => s.id === x.id);
+              return its === undefined || (!submon_live(x) && its.uses === null && its.commands.every(ran)) ? [] : [(
+                <Link key={x.id} to="/m/$mon/s/$submon" params={{ mon, submon: x.id }} className="flex min-h-13 items-center gap-3 px-2 py-1">
+                  <SubmonFace w={x} size={28} />
+                  <span className="min-w-0 flex-1"><span className="block font-medium wrap-anywhere">{x.name}</span><span className="block text-sm text-muted-foreground tabular-nums"><Dots parts={[n_of(its.commands.filter((row) => !ran(row)).length, "command"), ...(its.uses === null ? [] : uses(its.uses))]} /></span></span>
+                  <span className="grid size-8 shrink-0 place-items-center text-dim"><CaretRightIcon size={16} /></span>
+                </Link>
+              )];
+            })}
+            {at.commands.map((row) => <CommandRow key={row.id} row={row} now={now} inset open={open} again={again} />)}
+            {at.rest === null ? null : <Itself name={w.name} use={at.rest} />}
+            {ended === null ? null : <div className="border-t border-border">{ended}</div>}
           </CollapsibleContent>
         </Collapsible>
       )}

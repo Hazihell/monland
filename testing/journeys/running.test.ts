@@ -124,6 +124,7 @@ test.concurrent("no row moves while the page is open: one that ends stays in its
   expect(await at()).toEqual(before);
   its.ended = (ask) => ({ rows: "ids" in ask && ask.ids.join() === "c1" ? [ended(check, { $: "exit", code: 1 })] : [] });
   await page.getByRole("link", { name: "Full check" }).getByText("Exit code 1").waitFor();
+  expect(words(await page.getByRole("link", { name: "Full check" }).innerText())).toMatch(/Exit code 1 ·.*\d\d:\d\d ·took 9 min/);
   expect(await at()).toEqual(before);
 
   const dead = () => page.getByRole("link", { name: "Preview server" }).evaluate((el) => getComputedStyle(el).pointerEvents === "none");
@@ -569,10 +570,14 @@ for (const [size, as] of [["phone", PHONE], ["wide screen", DESK]] as const) {
     expect(await line.getByRole("link", { name: "Full check" }).count()).toBe(0);
     await line.getByRole("button", { name: "152 ended today" }).click();
     await line.getByRole("link", { name: "Lint 30" }).waitFor();
-    const { height = 0 } = page.viewportSize() ?? {};
-    const box = await page.getByPlaceholder(/^Message/).boundingBox();
-    expect((box?.y ?? Infinity) + (box?.height ?? 0)).toBeLessThanOrEqual(height);
-    expect((await page.locator("section.page > .scroll").boundingBox())?.height).toBeGreaterThan(100);
+    const { width = 0, height: full = 0 } = page.viewportSize() ?? {};
+    for (const height of [full, 500]) {
+      await page.setViewportSize({ width, height });
+      const box = await page.getByPlaceholder(/^Message/).boundingBox();
+      expect((box?.y ?? Infinity) + (box?.height ?? 0)).toBeLessThanOrEqual(height);
+      expect((await page.locator("section.page > .scroll").boundingBox())?.height).toBeGreaterThan(90);
+    }
+    await page.setViewportSize({ width, height: full });
     expect(asks).toMatchObject([{ by: { mon, submon: s.id } }]);
     expect(await sideways(page)).toBe(0);
     for (const button of await line.getByRole("button").all()) {
@@ -592,6 +597,35 @@ for (const [size, as] of [["phone", PHONE], ["wide screen", DESK]] as const) {
     await k.kill();
   }, 60000);
 }
+
+test.concurrent("a lead's page leads to a submon of its that is done while a command it left runs, and its log stays at its end as that line comes", async () => {
+  const k = await Monland.up();
+  const [t, hand] = [tag(), tag()];
+  await fake.next(t + ": lead", { what: "tool", calls: [["submon", { action: "start", tasks: [{ task: hand + ": work", name: "card-form", model: "haiku-7.1", memory: false }] }]] });
+  await fake.next(t + ": go on", { what: "reply", text: Array.from({ length: 60 }, (_, i) => "Step " + (i + 1) + " is done.").join("\n\n") });
+  const [lead] = await k.submons({ task: t + ": lead", name: "checkout-lead", lead: true, memory: false });
+  const form = await until("its submon", async () => (await k.listed()).find((x) => x.name === "card-form" && x.status === "done"));
+  await until("the lead's run over", async () => (await lead.page()).status === "done");
+  await lead.say(t + ": go on", tag());
+  const { tests } = rows(k.mon, k.mon);
+  const answer = Promise.withResolvers<true>();
+  const page = await open(k, PHONE, "/m/" + k.mon + "/s/" + lead.id, async (p) => {
+    await listed(p, { shares: null, running: [{ ...tests, submon: submon_id(form.id), submon_name: "card-form", device: "laptop", use: null }] });
+    await p.route("**/api/running?*", async (route) => {
+      await answer.promise;
+      await route.fallback();
+    });
+  });
+  await page.getByText("Step 60 is done.").waitFor();
+  const under = () => page.locator("section.page > .scroll").evaluate((el) => Math.round(el.scrollHeight - el.scrollTop - el.clientHeight));
+  await until("the log at its end", async () => await under() === 0);
+  answer.resolve(true);
+  const line = page.getByRole("region", { name: "What it runs" });
+  await line.getByRole("button", { name: "1 command" }).click();
+  await line.getByRole("link", { name: "card-form 1 command" }).waitFor();
+  expect(await under()).toBe(0);
+  await k.kill();
+});
 
 test.concurrent("a command's page says the most memory it has had so far, once it ended its average CPU too, and neither when they aren't known", async () => {
   const k = await Monland.up();

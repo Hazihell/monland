@@ -33,7 +33,8 @@ function ps(...args: string[]): string[] {
 }
 
 export function running_pids(proc = "/proc"): number[] {
-  return fs.readdirSync(proc).filter((d) => /^\d+$/.test(d)).map(Number);
+  // a Mac and Windows have no /proc
+  return fs.existsSync(proc) ? fs.readdirSync(proc).filter((d) => /^\d+$/.test(d)).map(Number) : [];
 }
 
 export type Stat = { state: string; parent: number; flags: number; start: string; cpu: number; reaped: number };

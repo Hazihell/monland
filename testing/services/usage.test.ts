@@ -4,6 +4,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { PIDS } from "../../core/service/service.ts";
+import { running_pids } from "../../lib/proc.ts";
 import { Usage, type Worker } from "../../core/usage/usage.ts";
 import type { Use } from "../../protocol/addon.ts";
 import { mon_id, submon_id } from "../ids.ts";
@@ -210,6 +211,10 @@ test("without systemd, a unit's processes are those with its mark", async () => 
   const procs = (n: number): P[] => [{ pid: 90, cpu: n * 30, mb: 40, env: ["MONLAND_HOLD=held-a"] }, { pid: 91, parent: 90, cpu: n * 20, mb: 2, env: ["MONLAND_HOLD=held-a"] }];
   const got = await between([mon(KI, "Ki"), submon(LEAD, "lead", { name: "held-a", dir })], () => computer(proc, 10000, procs(1)), () => computer(proc, 11000, procs(2)), proc);
   expect(brief(got)).toEqual([["lead", "Ki", 5, 42]]);
+});
+
+test("where there is no /proc no program is listed", () => {
+  expect(running_pids(path.join(folder(), "none"))).toEqual([]);
 });
 
 test("all who ask at once get one measure, and a computer with no /proc says that it can't tell", async () => {

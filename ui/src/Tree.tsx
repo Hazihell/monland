@@ -17,7 +17,7 @@ export function CommandRow({ row, now, who, inset = false, open, on = false, aga
   const end = over ? ending(row, now) : null;
   const place = row.device === "" ? null : "on " + row.device;
   const parts = over
-    ? [end === null ? null : <span className={end.bad ? "font-semibold text-destructive" : undefined}>{end.said}</span>, who, clock(row.at, now), end === null ? "took " + lasted(row.at - row.since) : null, place]
+    ? [end === null ? null : <span className={end.bad ? "font-semibold text-destructive" : undefined}>{end.said}</span>, who, clock(row.at, now), row.how.$ === "cut" ? null : "took " + lasted(row.at - row.since), place]
     : [who, lasted(now - row.since), ...(row.use === null ? [] : uses(row.use)), row.away === true ? row.device + " is offline" : place];
   const box = useSteady(over);
   return (

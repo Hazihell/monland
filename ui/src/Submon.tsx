@@ -332,7 +332,8 @@ export function SubmonPage({ mon, id }: { mon: string; id: string }): ReactNode 
       }
       held.current.height = el.scrollHeight;
     });
-    grew.observe(body);
+    // the box itself too: what stands over the log can grow after it
+    [el, body].forEach((x) => grew.observe(x));
     return () => grew.disconnect();
   }, []);
   const scrolled = () => {
@@ -369,7 +370,7 @@ export function SubmonPage({ mon, id }: { mon: string; id: string }): ReactNode 
       {row === undefined ? null : <Kin mon={mon} row={row} submons={submons} timers={d?.timers ?? []} now={now} />}
       {row === undefined ? null : <SubmonUse mon={row.mon} w={row} submons={submons} />}
       {d === null || d.archived ? null : <SubmonParts mon={mon} submon={id} puts={d.puts} />}
-      <div ref={scroll} className="scroll pb-3" onScroll={scrolled}>
+      <div ref={scroll} className="scroll min-h-24 pb-3" onScroll={scrolled}>
         <div>
           {d === null ? <Place><Working label="Loading" /></Place> : <Log d={d} log={log} id={id} live={live} earlier={earlier} />}
         </div>
