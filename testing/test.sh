@@ -46,6 +46,8 @@ ln -s "$MONLAND_TEST_BUN" "$T/bin/bun"
 # the Claude Code the pinned Agent SDK was built for, as the one installed
 PATH="$T/bin:$PATH" bun testing/fake/claude.ts "$PWD"/node_modules/@anthropic-ai/claude-agent-sdk-*/claude "$T/bin/claude" 7-1
 [ -x "$T/bin/claude" ] || { echo "No Claude Code in node_modules: run bun install." >&2; exit 1; }
+# its program is read here, outside any test's time limit: from a busy disk that takes over 10 s
+cat "$PWD"/node_modules/@anthropic-ai/claude-agent-sdk-*/claude > /dev/null
 # the caller's word to Claude Code to send less: the suite checks what it sends;
 # the mark of the Monland command it's run from: a test that ends the unit of
 # that mark would end the suite; and the caller's CA for Codex, which Codex
