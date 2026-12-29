@@ -19,10 +19,13 @@ const HOW = z.discriminatedUnion("$", [
 const USED = z.object({ cores: z.number(), memory: z.number() });
 export type Used = z.infer<typeof USED>;
 
+const WHEN = z.enum(["now", "room", "alone"]);
+export type When = z.infer<typeof WHEN>;
+
 // end.json; unsaved: the end of its output isn't in out.log; pid, cpu: its
 // shell's, and the CPU time in µs it and the children it waited for took;
 // said: its own result says that the user stopped it
-export const END = z.object({ since: z.number(), at: z.number(), how: HOW.catch({ $: "cut" }), unsaved: z.boolean().optional(), said: z.boolean().optional(), pid: z.number().optional(), cpu: z.number().optional(), used: USED.optional() });
+export const END = z.object({ since: z.number(), at: z.number(), how: HOW.catch({ $: "cut" }), unsaved: z.boolean().optional(), said: z.boolean().optional(), pid: z.number().optional(), cpu: z.number().optional(), used: USED.optional(), unstarted: z.boolean().optional() });
 export type End = z.infer<typeof END>;
 
 // command.json; id: that of the request that asked for it; tag: what a run
@@ -30,36 +33,37 @@ export type End = z.infer<typeof END>;
 export const RECORD = z.object({
   id: z.string(), mon: z.string().brand<"MonId">(), submon: z.string().brand<"SubmonId">().optional(), task_index: z.number().optional(), tag: z.string().optional(),
   name: z.string().optional(), command: z.string(), cwd: z.string(), device: z.string().brand<"DeviceName">(), since: z.number(), unit: z.string(),
+  who: z.string().optional(), when: WHEN.optional(), needs: z.number().optional(), stays: z.boolean().optional(),
   group: z.object({ keeper: z.string(), root: z.string(), cgroup: z.string().optional(), mark: z.string().optional() }).optional(),
 });
 type Asked = z.infer<typeof RECORD>;
 
-export type Command = Asked & { state: { $: "running"; since: number } | ({ $: "ended" } & End) };
+export type Command = Asked & { state: { $: "waiting"; since: number } | { $: "running"; since: number } | ({ $: "ended" } & End) };
 
 // start.json, which the keeper removes before it starts the command, as env
 // may hold secrets
-export type Start = { argv: string[]; cwd: string; env: Record<string, string | undefined>; unit: string; sock: string };
+export type Start = { key: string; line?: { id: string; mon: string; submon?: string; when: When; needs?: number; stays?: boolean }; argv: string[]; cwd: string; env: Record<string, string | undefined>; unit: string; sock: string };
 
 const FROM_KEEPER = z.discriminatedUnion("$", [
-  z.object({ $: z.literal("welcome"), pid: z.number().nullable() }),
+  z.object({ $: z.literal("welcome"), pid: z.number().nullable(), waits: z.boolean().optional(), since: z.number().optional() }),
   z.object({ $: z.literal("most"), memory: z.number() }),
   z.object({ $: z.literal("end"), end: END }),
 ]);
 export type FromKeeper = z.infer<typeof FROM_KEEPER>;
 
 // hello: the newest one owns the link; most: seen from here; ack: it has the end
-export type ToKeeper = { $: "hello" } | { $: "most"; memory: number } | { $: "stop"; by: By } | { $: "ack" };
+export type ToKeeper = { $: "hello" } | { $: "most"; memory: number } | { $: "start" } | { $: "stop"; by: By } | { $: "ack" };
 
 export function from_keeper(line: string): FromKeeper | null {
   return FROM_KEEPER.safeParse(parse(line)).data ?? null;
 }
 
-const OF = { id: RECORD.shape.id, mon: RECORD.shape.mon, submon: RECORD.shape.submon, tag: RECORD.shape.tag, name: RECORD.shape.name, command: z.string(), cwd: z.string(), since: z.number() };
+const OF = { asked: z.number().optional(), stays: z.boolean().optional(), waits: z.boolean().optional(), id: RECORD.shape.id, mon: RECORD.shape.mon, submon: RECORD.shape.submon, tag: RECORD.shape.tag, name: RECORD.shape.name, command: z.string(), cwd: z.string(), since: z.number() };
 
 // one that runs, as its computer tells it to a server someone looks at; cpu:
 // a fraction of all cores; memory: bytes, 0 where it can't be measured; most:
 // its most memory so far; last: the last line it printed
-export const GOING = z.object({ ...OF, cpu: z.number(), memory: z.number(), most: z.number().optional(), last: z.string() });
+export const GOING = z.object({ ...OF, port: z.number().optional(), cpu: z.number(), memory: z.number(), most: z.number().optional(), last: z.string() });
 export type Going = z.infer<typeof GOING>;
 
 // used: its average cpu and its most memory, as GOING's
@@ -92,8 +96,8 @@ export type Uses = { cpu: number; memory: number };
 
 // what the pages show. device: "" is the server's computer; away: it can't be
 // asked now, so its figures are not known
-type Shown = { name: string; device: string; submon_name?: string };
-export type RunningRow = Shown & { [K in keyof Pick<Going, "id" | "mon" | "submon" | "since">]: Going[K] } & { use: Uses | null; last: string; away?: boolean };
+type Shown = { name: string; device: string; submon_name?: string } & Pick<Going, "asked" | "stays" | "waits">;
+export type RunningRow = Shown & { [K in keyof Pick<Going, "id" | "mon" | "submon" | "since">]: Going[K] } & { use: Uses | null; last: string; away?: boolean } & Pick<Going, "port">;
 export type EndedRow = Shown & Pick<Ran, "id" | "mon" | "submon" | "since" | "at" | "how">;
 
 export type EndedCount = Pick<Ran, "mon" | "submon"> & { submon_name?: string; n: number; cut: number; last: number };

@@ -222,12 +222,12 @@ export const FRAME = 2 ** 22;
 // timer's job with, told back as it ends; none: a call's shell that outlasted
 // it; submon, task_index: the submon that made that call and for which of its
 // tasks, none for its mon
-export type Bg = { id: string; request: string; mon: MonId; command: string; since: number; tag?: string; submon?: SubmonId; task_index?: number };
+export type Bg = { id: string; request: string; mon: MonId; command: string; since: number; tag?: string; submon?: SubmonId; task_index?: number; waits?: boolean };
 
 // cwd: the mon whose scratch folder it runs in (main: none's; "": an MCP
 // server's); submon: the one of that mon's that started it, whose report a
 // job it moves to is, and task_index: which of its tasks it was for
-export type DeviceRequest = { name: string; input: Record<string, unknown>; cwd: MonId | "main" | ""; submon?: SubmonId; task_index?: number };
+export type DeviceRequest = { name: string; input: Record<string, unknown>; cwd: MonId | "main" | ""; submon?: SubmonId; task_index?: number; who?: string };
 
 export type SubmonStatus = "running" | "done" | "failed" | "stopped";
 

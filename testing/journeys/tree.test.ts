@@ -118,7 +118,7 @@ function use(w: World, cpu: Record<string, number>): void {
   };
 }
 
-const NAMES = ["Atlas", "Nova", "booking", "checkout", "mails", "Browser tests", "Types", "Full check", "Import", "Late one", "Later one"];
+const NAMES = ["Atlas", "Nova", "booking", "checkout", "mails", "Browser tests", "Types", "Full check", "Import", "Late one"];
 
 // the rows as they stand, from the top
 const standing = (page: Page) => page.evaluate((names) => [...document.querySelectorAll<HTMLElement>(".scroll a, .scroll button, .panel a, .panel button")]

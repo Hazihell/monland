@@ -1,4 +1,4 @@
-import { CaretRightIcon, StopIcon, TerminalWindowIcon } from "@phosphor-icons/react";
+import { CaretRightIcon, HourglassIcon, StopIcon, TerminalWindowIcon } from "@phosphor-icons/react";
 import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
 import { type ReactNode, type RefObject, useLayoutEffect, useRef } from "react";
@@ -14,7 +14,7 @@ import { useFold } from "./folds.ts";
 import { Button, Collapsible, CollapsibleContent, CollapsibleTrigger } from "./kit/kit.ts";
 import { has_itself, has_line, type Seen, troubles_in, works } from "./look.ts";
 import { useMonland } from "./monland.ts";
-import { ending, ran } from "./running.ts";
+import { ending, ran, waiting } from "./running.ts";
 import { useSteady } from "./steady.ts";
 import { StopCommand } from "./StopCommand.tsx";
 import { plain, RED, submon_said, submon_stoppable, SubmonFace, SubmonState, SubmonStop } from "./Submons.tsx";
@@ -29,7 +29,7 @@ const ran_for = (w: SubmonRow, now: number) => lasted((w.ended ?? now) - w.start
 
 const Go = () => <span className="grid size-8 shrink-0 place-items-center text-dim"><CaretRightIcon size={16} /></span>;
 
-const Icon = ({ small }: { small: boolean }) => <span className={cn("grid shrink-0 place-items-center text-dim", small ? "w-7" : "w-8")}><TerminalWindowIcon size={18} /></span>;
+const Icon = ({ small, waits = false }: { small: boolean; waits?: boolean }) => <span className={cn("grid shrink-0 place-items-center text-dim", small ? "w-7" : "w-8")}>{waits ? <HourglassIcon size={18} /> : <TerminalWindowIcon size={18} />}</span>;
 
 const figures_said = (use: Uses | null, hot: Hot): ReactNode[] => (use === null ? [] : uses(use).map((said, i) => (hot.includes(i === 0 ? "cpu" : "memory") ? <span key={i} className={RED}>{said}</span> : said)));
 
@@ -40,17 +40,17 @@ function CommandRow({ row, now, who, inset = false, open, on, hot = [], again }:
   const end = over ? ending(row, now) : null;
   const place = row.device === "" ? null : "on " + row.device;
   const parts = over
-    ? [end === null ? null : <span className={end.bad ? RED : undefined}>{end.said}</span>, who, clock(row.at, now), place, row.how.$ === "cut" ? null : "took " + lasted(row.at - row.since)]
-    : [who, lasted(now - row.since), ...figures_said(row.use, hot), row.away === true ? row.device + " is offline" : place];
+    ? [end === null ? null : <span className={end.bad ? RED : undefined}>{end.said}</span>, who, clock(row.at, now), place, row.waits === true ? "never started" : row.how.$ === "cut" ? null : "took " + lasted(row.at - row.since)]
+    : [who, waiting(row) ? "waits for room" : lasted(now - row.since), row.stays === true && !waiting(row) ? "stays on" : null, row.port === undefined ? null : "port " + row.port, ...figures_said(row.use, hot), row.away === true ? row.device + " is offline" : place];
   const box = useSteady(over);
   return (
     <div ref={box} className={cn("flex items-start gap-2 rounded-2xl", inset ? "px-2" : "px-4", row.id === on && "bg-muted")}>
       <Link {...open(row.id)} aria-current={row.id === on ? "page" : undefined} className="flex min-h-11 min-w-0 flex-1 items-start gap-3 rounded-2xl py-2">
-        <span className={cn("grid shrink-0 place-items-center pt-0.5 text-dim", inset ? "w-7" : "w-8")}><TerminalWindowIcon size={20} /></span>
+        <span className={cn("grid shrink-0 place-items-center pt-0.5 text-dim", inset ? "w-7" : "w-8")}>{waiting(row) ? <HourglassIcon size={20} /> : <TerminalWindowIcon size={20} />}</span>
         <span className={cn("min-w-0 flex-1", over && GREY)}>
           <span className="block font-medium wrap-anywhere in-[.panel]:text-sm">{row.name}</span>
           <span className="block text-sm text-muted-foreground tabular-nums"><Dots parts={parts.filter((part) => part !== undefined)} oneLine={over} /></span>
-          {row.last === undefined ? null : <span className={cn("block truncate font-mono text-xs/5", row.last === "" && GREY)}>{row.last === "" ? "No output yet" : row.last}</span>}
+          {row.last === undefined || row.waits === true ? null : <span className={cn("block truncate font-mono text-xs/5", row.last === "" && GREY)}>{row.last === "" ? "No output yet" : row.last}</span>}
         </span>
         {over ? <Go /> : null}
       </Link>
@@ -199,7 +199,7 @@ function SubmonNode({ group, drawn, inset }: { group: SubmonGroup; drawn: Drawn;
       <div ref={line_box} {...focus}>
         {!has_line(group, seen) ? <div className="h-2" /> : some ? null
           : w.last === "" ? <div className={line} /> : <ToSubmon w={w} className={line}><span className={cn("shrink-0", inset ? "w-7" : "w-8")} />{words}</ToSubmon>}
-        {!some ? null : !open && one !== undefined && commands.length === 1 ? <Link {...drawn.open(one.id)} className={line}><Icon small={inset} /><span className="min-w-0 flex-1 wrap-anywhere">{one.name}</span><Go /></Link>
+        {!some ? null : !open && one !== undefined && commands.length === 1 ? <Link {...drawn.open(one.id)} className={line}><Icon small={inset} waits={waiting(one)} /><span className="min-w-0 flex-1 wrap-anywhere">{one.name}</span><Go /></Link>
           : <CollapsibleTrigger className={cn(line, "group")}><Icon small={inset} />{said === null ? words : <span className={cn("min-w-0 flex-1 wrap-anywhere", !open && told.length > 0 && RED)}>{said}</span>}<Down /></CollapsibleTrigger>}
       </div>
       <CollapsibleContent><Nested inset={inset}><Inside group={group} name={w.name} drawn={drawn} inset /></Nested></CollapsibleContent>
@@ -215,7 +215,7 @@ function mon_said(group: MonGroup, now: number): ReactNode {
   }
   const [submon, command] = [submons.at(0), commands.at(0)];
   if (submon !== undefined || command !== undefined) {
-    return <Dots parts={[submon?.name ?? command?.name, command?.away === true ? command.device + " is offline" : null]} />;
+    return <Dots parts={[submon?.name ?? command?.name, command === undefined ? null : command.away === true ? command.device + " is offline" : waiting(command) ? "waits for room" : null]} />;
   }
   const over = [...group.commands, ...group.submons.flatMap((s) => s.commands)].filter(ran);
   const last = over.length === 1 ? over[0] : undefined;

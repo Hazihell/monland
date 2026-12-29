@@ -294,3 +294,23 @@ test("a mon gone takes its commands with it, and what one that ended left runnin
   expect([runs("sleep 651"), runs("sleep 652"), runs("sleep 653")]).toEqual([false, true, false]);
   expect(Commands.list().filter((c) => /^(gone|stays)-1$/.test(c.id)).map((c) => c.id)).toEqual(["stays-1"]);
 });
+
+test("a server cut by a restart of the computer doesn't come back once its mon is gone, also when its end was told; another mon's does", async () => {
+  const cut = (id: string, mon: string) => {
+    const record = { id, mon, command: "serve", cwd: DIR, device: "box", since: 1000, unit: "monland-cmd-" + id, stays: true };
+    const dir = left(id, { "command.json": JSON.stringify(record), "end.json": '{"since":1000,"at":2000,"how":{"$":"cut"}}', told: "", revives: "" });
+    fs.utimesSync(path.join(dir, "revives"), 1, 1);
+  };
+  cut("cut-gone", "m-cut-gone");
+  cut("cut-stays", "m-cut-stays");
+  const started: string[] = [];
+
+  await Commands.drop(["m-cut-gone"]);
+  Commands.boot({ changed: () => {}, ended: () => {}, again: (c) => {
+    started.push(c.id);
+    return { argv: ["true"], env: {} };
+  } });
+
+  expect(started).toEqual(["cut-stays"]);
+  await ended("cut-stays");
+});

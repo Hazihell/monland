@@ -71,6 +71,10 @@ export function ending({ how, at }: EndedRow, now: number): { said: string; bad:
   }
 }
 
+export function waiting(row: Row): boolean {
+  return !ran(row) && row.waits === true;
+}
+
 export async function ended(ask: EndedAsk): Promise<Got<EndedPage>> {
   return await api("/api/ended", { query: { ask: JSON.stringify(ask) } });
 }

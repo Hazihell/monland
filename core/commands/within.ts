@@ -1,31 +1,39 @@
 // starts with every shell command of a submon, so it loads no zod and no env.ts
 
 import * as fs from "node:fs";
-import * as net from "node:net";
+import type * as net from "node:net";
 import * as path from "node:path";
 import { by_line, get, parse, str, text_of } from "../../lib/json.ts";
 import { cgroup_make, cgroup_remove, COMMAND_MARK, end_all, group_pids, group_reading, marked, process_name, process_runs, type Group } from "../../lib/proc.ts";
-import type { By, End, FromKeeper } from "../../protocol/command.ts";
-import { copied, exit_of, logged, STOP } from "./keeper.ts";
+import type { By, End, FromKeeper, When } from "../../protocol/command.ts";
+import { copied, exit_of, logged, mark_began, mark_holds, STOP } from "./keeper.ts";
+import { Last } from "./last.ts";
 import { metered, SHOWN } from "./meter.ts";
+import type { Room, Turn } from "./room.ts";
 
-type Whose = { top: string; mon: string; submon: string };
+type Whose = { top: string; mon: string; submon: string; who?: string };
+
+export type Choice = { when?: When | "look"; needs?: number; command: string };
 
 type Call = { id: string; command: string; name?: string };
 
-type Run = { cwd: string; since: number; group: () => Group | null; file?: string; waited?: () => boolean; spent?: () => bigint | undefined };
+type Run = { cwd: string; since: number; group: () => Group | null; file?: string; waited?: () => boolean; spent?: () => bigint | undefined; choice?: Choice };
 
-type Watched = { add: (chunk: string) => void; stop: (by: By) => void; stopping: (by: By) => void; ended: (how: End["how"], all?: string) => Promise<End> };
+type Watched = { add: (chunk: string) => void; begin: () => void; holds: (text: string) => void; line: (turn: Turn) => Promise<boolean>; stop: (by: By) => void; stopping: (by: By) => void; ended: (how: End["how"], all?: string) => Promise<End> };
 
 const WHOSE = "commands.json";
 const CALLS = "calls";
 // of a call's file: it has its result, its command runs
 const ANSWERED = ".answered";
 const RAN = ".ran";
+const SAID = /^\s*MONLAND_ROOM=(now|room|alone|look)(?:,(\d+(?:\.\d+)?))?\s*(?:(?:;|&&)\s*|\s|$)/;
+const NOT_STARTED = 75;
+const AGAIN = "Do something else first, or run it again with your choice at its very start: MONLAND_ROOM=now, MONLAND_ROOM=room (it waits till the memory it needs is free) or MONLAND_ROOM=alone (it waits for that, and till nothing else from the line runs). One that waits may take long: run it in the background, and its end wakes you.";
 const UNCLAIMED = 10e3;
 const TOGETHER = 500;
 
-const JOIN = "{ echo 0 > \"$0/cgroup.procs\"; } 2>/dev/null; exec \"$@\"";
+const JOIN = "{ echo 0 > \"$0/cgroup.procs\"; } 2>/dev/null; ";
+const HELD = "read -r _ <&3 || exit 1; exec 3<&-; ";
 
 export function folder_of(id: string): string {
   return /^[\w-]{1,64}$/.test(id) ? id : Bun.hash(id).toString(36);
@@ -45,6 +53,18 @@ function watched({ top, ...whose }: Whose, call: Call, its: Run): Watched {
   let added = 0;
   let by: By | null = null;
   let halted: Promise<void> = Promise.resolve();
+  const data = path.dirname(top);
+  const key = Last.key_of(its.cwd, its.choice?.command ?? call.command);
+  let turn: Turn | null = null;
+  let began: number | null = null;
+  const begin = () => {
+    began = Date.now();
+    if (turn !== null && fs.existsSync(dir)) {
+      mark_began(dir);
+    }
+    meter.start();
+    welcome();
+  };
   const pids = () => {
     group ??= its.group();
     return group === null ? [] : group_pids(call.id, group);
@@ -52,7 +72,6 @@ function watched({ top, ...whose }: Whose, call: Call, its: Run): Watched {
 
   const tell = (msg: FromKeeper) => conn?.write(JSON.stringify(msg) + "\n");
   const meter = metered(() => (group === null ? null : group_reading(call.id, group)), (memory) => tell({ $: "most", memory }));
-  meter.start();
 
   const make = async (end: End | null, all = ""): Promise<void> => {
     pids();
@@ -61,7 +80,7 @@ function watched({ top, ...whose }: Whose, call: Call, its: Run): Watched {
     }
     fs.mkdirSync(top, { recursive: true, mode: 0o700 });
     const made = fs.mkdtempSync(path.join(top, ".new-"));
-    const record = { ...call, ...whose, cwd: its.cwd, device: "", since: its.since, unit: "", group: { keeper: process_name(process.pid), ...group } };
+    const record = { ...call, ...whose, cwd: its.cwd, device: "", since: its.since, unit: "", when: its.choice?.when, needs: its.choice?.needs, group: { keeper: process_name(process.pid), ...group } };
     fs.writeFileSync(path.join(made, "command.json"), JSON.stringify(record) + "\n", { mode: 0o600 });
     if (its.file === undefined) {
       out = logged(path.join(made, "out.log"));
@@ -71,10 +90,13 @@ function watched({ top, ...whose }: Whose, call: Call, its: Run): Watched {
       fs.symlinkSync(its.file, path.join(made, "out.log"));
     }
     if (end === null) {
-      const server = door = net.createServer(heard);
+      const server = door = (await import("node:net")).createServer(heard);
       await new Promise<void>((ok) => server.listen(path.join(made, "sock"), ok));
     } else {
       save(made, end, all);
+    }
+    if (turn !== null && began !== null) {
+      mark_began(made);
     }
     fs.renameSync(made, dir);
   };
@@ -87,8 +109,10 @@ function watched({ top, ...whose }: Whose, call: Call, its: Run): Watched {
       if (get(msg, "$") === "hello") {
         conn?.destroy();
         conn = sock;
-        tell({ $: "welcome", pid: group === null ? null : parseInt(group.root, 10) });
+        welcome();
         meter.tell();
+      } else if (sock === conn && get(msg, "$") === "start") {
+        turn?.start();
       } else if (sock === conn && get(msg, "$") === "most") {
         meter.seen(get(msg, "memory"));
       } else if (sock === conn && get(msg, "$") === "stop") {
@@ -96,6 +120,8 @@ function watched({ top, ...whose }: Whose, call: Call, its: Run): Watched {
       }
     }));
   };
+
+  const welcome = () => tell({ $: "welcome", pid: group === null ? null : parseInt(group.root, 10), waits: began === null, since: began ?? undefined });
 
   const stop = (who: By): void => {
     by ??= who;
@@ -129,6 +155,15 @@ function watched({ top, ...whose }: Whose, call: Call, its: Run): Watched {
   }, Math.max(0, its.since + SHOWN - Date.now()));
 
   return {
+    begin,
+    holds    : (text) => {
+      mark_holds(dir, text);
+      welcome();
+    },
+    line     : (its_turn) => {
+      turn = its_turn;
+      return turn.come.then((come) => come && by === null);
+    },
     add      : (chunk) => {
       added += chunk.length;
       out === null ? early += chunk : out.add(Buffer.from(chunk));
@@ -139,10 +174,13 @@ function watched({ top, ...whose }: Whose, call: Call, its: Run): Watched {
     },
     ended    : async (how, all = "") => {
       const at = Date.now();
+      const since = began ?? its.since;
+      const quick = at - since < SHOWN;
       clearTimeout(timer);
-      const used = meter.end(at - its.since, Number(its.spent?.() ?? 0));
+      const used = began === null ? undefined : meter.end(at - since, Number(its.spent?.() ?? 0));
+      turn?.over();
       await halted;
-      const end: End = { since: its.since, at, used, how: by === null ? how : { $: "stopped", by }, ...(by === "owner" && its.waited?.() === true ? { said: true } : {}) };
+      const end: End = { since, at, used, ...(began === null ? { unstarted: true } : {}), how: by === null ? how : { $: "stopped", by }, ...(by === "owner" && its.waited?.() === true ? { said: true } : {}) };
       try {
         await making;
         if (making !== null && door !== null) {
@@ -157,6 +195,9 @@ function watched({ top, ...whose }: Whose, call: Call, its: Run): Watched {
       if (group?.cgroup !== undefined) {
         cgroup_remove(group.cgroup);
       }
+      if (began !== null) {
+        quick || !fs.existsSync(dir) ? Last.forget(data, key) : Last.ended(data, key, dir);
+      }
       return end;
     },
   };
@@ -164,23 +205,57 @@ function watched({ top, ...whose }: Whose, call: Call, its: Run): Watched {
 
 export async function run_within(job: string, cwd: string, shell: string, line: string): Promise<never> {
   const x = parse(fs.readFileSync(path.join(job, WHOSE), "utf8"));
-  const whose: Whose = { top: text_of(get(x, "top")), mon: text_of(get(x, "mon")), submon: text_of(get(x, "submon")) };
+  const whose: Whose = { top: text_of(get(x, "top")), mon: text_of(get(x, "mon")), submon: text_of(get(x, "submon")), who: str(get(x, "who")) };
   const { waited, ...call } = claimed(path.join(job, CALLS), line);
+  const choice = chosen(call.command);
+  const { when } = choice;
+  const [data, key] = [path.dirname(whose.top), Last.key_of(cwd, choice.command)];
+  if (when === "look") {
+    fs.writeSync(1, await (await room()).seen(data, key, whose) + "\n");
+    process.exit(0);
+  }
+  const last = when === undefined ? Last.of(data, key) : null;
+  const no = Last.heavy(last) ? await (await room()).refused(data, key, last, { ...whose, id: call.id }, AGAIN) : null;
+  if (no !== null) {
+    fs.writeSync(1, no + "\n");
+    process.exit(NOT_STARTED);
+  }
+  if (when !== undefined) {
+    Last.chose(data, key, whose);
+  }
+  const waits = when === "room" || when === "alone";
   const cgroup = cgroup_make("command-" + folder_of(call.id)) ?? undefined;
   const env: Record<string, string | undefined> = { ...process.env, PWD: cwd, OLDPWD: undefined, [COMMAND_MARK]: call.id };
-  const argv = [shell, "-c", line];
+  const argv = [shell, "-c", when === undefined ? line : line.replace(call.command.slice(0, call.command.length - choice.command.length).trim(), "")];
   const since = Date.now();
-  const proc = Bun.spawn(cgroup === undefined ? argv : ["/bin/sh", "-c", JOIN, cgroup, ...argv], { cwd, env, stdio: ["inherit", "inherit", "inherit"] });
+  const proc = Bun.spawn(cgroup === undefined && !waits ? argv : ["/bin/sh", "-c", JOIN + (waits ? HELD : "") + "exec \"$@\"", cgroup ?? "", ...argv], { cwd, env, stdio: ["inherit", "inherit", "inherit", ...(waits ? ["pipe" as const] : [])] });
   const root = process_name(proc.pid);
   const file = fs.readlinkSync("/proc/self/fd/1");
-  const its = watched(whose, call, { cwd, since, group: () => ({ root, cgroup }), file, waited, spent: () => proc.resourceUsage()?.cpuTime.total });
+  const its = watched(whose, call, { cwd, since, group: () => ({ root, cgroup }), file, waited, spent: () => proc.resourceUsage()?.cpuTime.total, choice });
   const stopped = Promise.withResolvers<null>();
-  for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) {
+  process.on("SIGINT", () => its.stop("mon"));
+  for (const signal of ["SIGTERM", "SIGHUP"] as const) {
     process.on(signal, () => {
       its.stopping("mon");
       proc.kill(signal);
       stopped.resolve(null);
     });
+  }
+  if (waits) {
+    const say = () => fs.writeSync(1, "(waits for " + (when === "room" ? "room" : "its turn alone") + ")\n");
+    void its.line((await room()).join(data, key, { id: call.id, mon: whose.mon, submon: whose.submon, when, needs: choice.needs }, { waits: say, holds: its.holds })).then((come) => {
+      const held = proc.stdio[3];
+      if (come && typeof held === "number") {
+        try {
+          fs.writeSync(held, "\n");
+          its.begin();
+        } catch {
+          // stopped at that very moment
+        }
+      }
+    });
+  } else {
+    its.begin();
   }
   await proc.exited;
   const exit = exit_of(proc);
@@ -193,6 +268,20 @@ export async function run_within(job: string, cwd: string, shell: string, line: 
     fs.writeSync(1, (/(^|\n)$/.test(text_in(file).slice(-1)) ? "" : "\n") + "(" + stopped_by("owner") + ")\n");
   }
   process.exit(exit.code);
+}
+
+async function room(): Promise<typeof Room> {
+  return (await import("./room.ts")).Room;
+}
+
+// a submon's own shell takes no fields, so the command's text starts with it
+function chosen(command: string): Choice {
+  const said = SAID.exec(command);
+  if (said === null) {
+    return { command };
+  }
+  const [all, when, gb] = said;
+  return { when: when as When | "look", command: command.slice(all.length), ...(gb === undefined ? {} : { needs: Number(gb) * 2 ** 30 }) };
 }
 
 // waited: its submon waits for its result still
@@ -246,7 +335,11 @@ export function within(job: string, whose: Whose) {
     },
     over    : (id: string) => ["", RAN].forEach((end) => fs.rmSync(file(id) + end, { force: true })),
     // mark: the variable its provider names the call by in the environment of all it runs
-    began   : (call: Call, cwd: string, mark: string): Watched => watched(whose, call, { cwd, since: Date.now(), group: () => grouped(call.id, mark) }),
+    began   : (call: Call, cwd: string, mark: string): Watched => {
+      const its = watched(whose, call, { cwd, since: Date.now(), group: () => grouped(call.id, mark) });
+      its.begin();
+      return its;
+    },
   };
 }
 

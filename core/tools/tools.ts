@@ -94,6 +94,7 @@ type Hub = {
   change     : () => void;
   off        : () => string[];
   task_index : (submon: SubmonId) => number;
+  who        : (mon: MonId, submon?: SubmonId) => string;
   taken      : (submon: SubmonId, report: { key: string; text: string }) => boolean;
 };
 
@@ -142,7 +143,7 @@ const DEVICES: ToolDef[] = DeviceTools.TOOLS.map((t) => tool_def({
   input  : z.object({ device: DEVICE, ...t.input.shape }),
   who    : ["mon", "submon"],
   needs  : EDITS.includes(t.name) ? ["devices", "write"] : ["devices"],
-  device : ({ device, ...input }, call) => ({ device, request: { name: t.name, input, cwd: call.who, ...(call.by.as === "submon" ? { submon: call.by.id, task_index: call.tools.hub.task_index(call.by.id) } : {}) } }),
+  device : ({ device, ...input }, call) => ({ device, request: { name: t.name, input, cwd: call.who, who: call.tools.hub.who(call.who, call.by.as === "submon" ? call.by.id : undefined), ...(call.by.as === "submon" ? { submon: call.by.id, task_index: call.tools.hub.task_index(call.by.id) } : {}) } }),
 }));
 const SKILL = tool_def({
   name   : "skill",
@@ -278,7 +279,7 @@ export namespace Tools {
   }
 
   export function at_work(tools: Tools, who: MonId, capacity: string): Block {
-    const jobs = [...tools.devices].flatMap(([device, d]) => d.bg.jobs.filter((j) => j.mon === who && j.submon === undefined).map((j) => j.id + " (" + [device, j.command.replace(/\s+/g, " ").trim().slice(0, 60), Math.round((Date.now() - j.since) / 60e3) + " min"].join(", ") + ")"));
+    const jobs = [...tools.devices].flatMap(([device, d]) => d.bg.jobs.filter((j) => j.mon === who && j.submon === undefined).map((j) => j.id + " (" + [device, j.command.replace(/\s+/g, " ").trim().slice(0, 60), (j.waits === true ? "waits for room, " : "") + Math.round((Date.now() - j.since) / 60e3) + " min"].join(", ") + ")"));
     const text = (jobs.length === 0 ? "" : Prompts.prompt("jobs", { jobs: jobs.join(", ") }) + "\n") + Prompts.prompt("capacity", { capacity }) + "\n";
     return { text: text + "\n", mark: false };
   }
@@ -629,7 +630,7 @@ export namespace Tools {
       return !is_command(request) || mon === "main" || mon === "" ? [] : [{ id, mon, submon, name: str(input.name), command: text_of(input.command), cwd: "", since }];
     });
     const jobs = (d?.bg.jobs ?? []).filter((j) => !calls.some((c) => c.id === j.request));
-    return [...calls, ...jobs.map(({ request, mon, submon, tag, command, since }) => ({ id: request, mon, submon, tag, command, cwd: "", since }))];
+    return [...calls, ...jobs.map(({ request, mon, submon, tag, command, since, waits }) => ({ id: request, mon, submon, tag, command, cwd: "", since, waits }))];
   }
 
   const LOOKS = new Map<string, (got: Seen | null) => void>();
@@ -663,6 +664,14 @@ export namespace Tools {
       return "The device " + device + " is offline, so it can't be stopped now.";
     }
     stop_command(tools, device, id, by);
+    return null;
+  }
+
+  export function start(tools: Tools, device: DeviceName, id: string): string | null {
+    if (!links(tools, device)) {
+      return "The device " + device + " is offline, so it can't be started now.";
+    }
+    tools.devices.get(device)?.links.forEach((link) => link.send({ $: "start", id }));
     return null;
   }
 

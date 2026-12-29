@@ -1,9 +1,11 @@
-import { ArrowDownIcon, ArrowsClockwiseIcon, CaretDownIcon, CaretRightIcon, CaretUpIcon, ChatCircleTextIcon, CheckIcon, MagnifyingGlassIcon, PlayIcon, StopIcon, XIcon } from "@phosphor-icons/react";
+import { ArrowDownIcon, ArrowsClockwiseIcon, CaretDownIcon, CaretRightIcon, CaretUpIcon, ChatCircleTextIcon, CheckIcon, HourglassIcon, MagnifyingGlassIcon, PlayIcon, StopIcon, XIcon } from "@phosphor-icons/react";
 import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { cpu_said, lasted, memory_said, uses } from "../../lib/figures.ts";
+import { text_of } from "../../lib/json.ts";
 import { plain } from "../../lib/plain.ts";
+import { post } from "../../lib/post.ts";
 import { clock } from "../../lib/time.ts";
 import type { Row } from "../../lib/tree.ts";
 import type { CommandPage, Part, Passed } from "../../protocol/command.ts";
@@ -13,8 +15,8 @@ import { Back } from "./Back.tsx";
 import { Blank } from "./Blank.tsx";
 import { Dots } from "./Dots.tsx";
 import { Button, buttonVariants, Collapsible, CollapsibleContent, CollapsibleTrigger, InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput, InputGroupText, Spinner } from "./kit/kit.ts";
-import { useMonland } from "./monland.ts";
-import { ending, ran, usePoll } from "./running.ts";
+import { note, useMonland } from "./monland.ts";
+import { ending, ran, usePoll, waiting } from "./running.ts";
 import { StopCommand } from "./StopCommand.tsx";
 import { useNow } from "./Submons.tsx";
 
@@ -50,12 +52,15 @@ function added({ parts, kept }: Output, part: Part | null, at_end: boolean): Out
 
 function Story({ row, passed, now }: { row: Row; passed: Passed[]; now: number }): ReactNode {
   const end = ran(row) ? ending(row, now) : null;
+  const waits = waiting(row);
+  const never = row.waits === true;
   const some = passed.slice(-PASSED);
   return (
     <ol className="mt-3.5 grid gap-1.5 text-sm text-muted-foreground tabular-nums *:flex *:gap-2 [&_svg]:mt-0.5 [&_svg]:shrink-0" aria-label="What happened to it">
-      <li><PlayIcon size={16} />{clock(row.since, now)} Started</li>
+      {row.asked === undefined ? null : <li className={waits ? "text-foreground" : undefined}><HourglassIcon size={16} />{clock(row.asked, now)} {waits ? "Waits for room" : "Waited for room"}</li>}
+      {never ? null : <li><PlayIcon size={16} />{clock(row.since, now)} Started</li>}
       {passed.length > some.length ? <li><ArrowsClockwiseIcon size={16} />Monland restarted {passed.length - some.length} times</li> : null}
-      {some.map(({ at, updated }) => <li key={at} className="text-foreground"><ArrowsClockwiseIcon size={16} className="text-act-ink" />{clock(at, now)} Monland {updated ? "updated" : "restarted"}, the command went on</li>)}
+      {some.map(({ at, updated }) => <li key={at} className="text-foreground"><ArrowsClockwiseIcon size={16} className="text-act-ink" />{clock(at, now)} Monland {updated ? "updated" : "restarted"}, the command {never ? "kept its place" : "went on"}</li>)}
       {ran(row) ? <li className={end?.bad === true ? "text-destructive" : "text-foreground"}>{end === null ? <CheckIcon size={16} /> : row.how.$ === "stopped" ? <StopIcon size={16} /> : <XIcon size={16} />}{clock(row.at, now)} {end?.said ?? "Ended"}</li> : null}
     </ol>
   );
@@ -107,7 +112,8 @@ export function Command({ id, back, read }: { id: string; back: string | null; r
   const now = useNow(true);
   const row = told?.row;
   const over = row !== undefined && ran(row);
-  const live = row !== undefined && !ran(row) && row.away !== true && why === null;
+  const waits = row !== undefined && waiting(row);
+  const live = row !== undefined && !ran(row) && !waits && row.away !== true && why === null;
 
   const latest = useRef({ to: undefined as number | undefined, follow, live });
   latest.current = { to: parts.at(-1)?.to, follow, live };
@@ -200,10 +206,17 @@ export function Command({ id, back, read }: { id: string; back: string | null; r
   if (row === undefined || told === null) {
     return <>{head}{why === null ? <Spinner className="mx-auto mt-10 text-muted-foreground" /> : <Blank>{why}</Blank>}</>;
   }
+  const start = async () => {
+    const out = await post("/api/running/" + encodeURIComponent(id) + "/start", {});
+    if (out.ok !== true) {
+      note(text_of(out.error, "It couldn't be started."));
+    }
+    void ask();
+  };
   const mon = mons.find((m) => m.id === row.mon);
   const count = new Map<string, number>();
   told.programs.forEach((name) => count.set(name, (count.get(name) ?? 0) + 1));
-  const empty = !kept ? (!ran(row) && row.away === true ? row.device + " is offline, so its output can't be read now." : "Its output isn't kept.") : over ? "It printed nothing." : "Nothing printed yet.";
+  const empty = !kept ? (!ran(row) && row.away === true ? row.device + " is offline, so its output can't be read now." : "Its output isn't kept.") : over ? row.waits === true ? "It never started." : "It printed nothing." : waits ? "It hasn't started yet." : "Nothing printed yet.";
   return (
     <>
       {head}
@@ -212,7 +225,7 @@ export function Command({ id, back, read }: { id: string; back: string | null; r
         <div className="mt-1.5 flex flex-wrap items-center gap-x-2 text-muted-foreground tabular-nums">
           <Face picture={mon?.picture ?? ""} id={row.mon} mood={over ? "idle" : "working"} size={22} />
           <span className="text-foreground">{mon?.name ?? "A mon"}{row.submon_name === undefined ? "" : ", " + row.submon_name}</span>
-          <Dots parts={ran(row) ? ["took " + lasted(row.at - row.since), told.average === undefined ? null : cpu_said(told.average) + " on average", told.most === undefined ? null : memory_said(told.most) + " at most", row.device === "" ? null : "on " + row.device] : ["running " + lasted(now - row.since), ...(row.use === null ? [] : uses(row.use)), told.most === undefined ? null : memory_said(told.most) + " at most so far", row.away === true ? row.device + " is offline" : row.device === "" ? null : "on " + row.device]} />
+          <Dots parts={ran(row) ? [row.waits === true ? "never started" : "took " + lasted(row.at - row.since), told.average === undefined ? null : cpu_said(told.average) + " on average", told.most === undefined ? null : memory_said(told.most) + " at most", row.device === "" ? null : "on " + row.device] : [(waits ? "waits for room, " : "running ") + lasted(now - row.since), row.stays === true ? "stays on" : null, row.port === undefined ? null : "port " + row.port, ...(row.use === null ? [] : uses(row.use)), told.most === undefined ? null : memory_said(told.most) + " at most so far", row.away === true ? row.device + " is offline" : row.device === "" ? null : "on " + row.device]} />
         </div>
         <Story row={row} passed={told.passed} now={now} />
         <div className="mt-4 flex h-6 shrink-0 items-center gap-3">
@@ -247,6 +260,7 @@ export function Command({ id, back, read }: { id: string; back: string | null; r
             </More>
           )}
         </div>
+        {waits ? <Button className="mt-2 h-11 shrink-0 in-[.offline]:opacity-45" onClick={() => void start()}><PlayIcon weight="fill" />Start now</Button> : null}
         <div className="mt-2 flex shrink-0 gap-2 *:flex-1">
           <Link {...(row.submon === undefined ? { to: "/m/$mon", params: { mon: row.mon } } : { to: "/m/$mon/s/$submon", params: { mon: row.mon, submon: row.submon } })} className={cn(buttonVariants({ variant: "outline" }), "h-11")}><ChatCircleTextIcon />Open in the chat</Link>
           {over ? null : <StopCommand row={row} stopped={ask}><Button variant="outline" className="h-11 in-[.offline]:opacity-45"><StopIcon weight="fill" />Stop</Button></StopCommand>}

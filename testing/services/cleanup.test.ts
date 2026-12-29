@@ -55,7 +55,7 @@ function mon_add(): MonId {
 async function asked(mon: string): Promise<Array<{ key: string; text: string; note: unknown; options: string[] | undefined }>> {
   return Promise.all(Waits.of(mon).map(async ({ key, text, options }) => {
     const at = "/api/mons/" + mon + "/waits";
-    const res = await Waits.ROUTE.run(new Request("http://127.0.0.1:8788" + at + "?key=" + encodeURIComponent(key)), at, Tools.serve({ note: () => {}, change: () => {}, off: () => [], task_index: () => 0, taken: () => false }, []));
+    const res = await Waits.ROUTE.run(new Request("http://127.0.0.1:8788" + at + "?key=" + encodeURIComponent(key)), at, Tools.serve({ note: () => {}, change: () => {}, off: () => [], task_index: () => 0, who: () => "", taken: () => false }, []));
     return { key, text, note: get(await res.json(), "note"), options };
   }));
 }
@@ -92,7 +92,7 @@ test("an idle submon with commits on no remote keeps its worktree, and the user 
 });
 
 test("an archive request with no body archives a submon whose work is pushed, and refuses one whose work would be lost, as one with force false", async () => {
-  const tools = Tools.serve({ note: () => {}, change: () => {}, off: () => [], task_index: () => 0, taken: () => false }, []);
+  const tools = Tools.serve({ note: () => {}, change: () => {}, off: () => [], task_index: () => 0, who: () => "", taken: () => false }, []);
   const key = "k".repeat(43);
   Owner.open().query("insert into logins values (?, 'a browser', 0)").run(Owner.hash(key));
   const archive = async (s: Submon, body?: string) => {

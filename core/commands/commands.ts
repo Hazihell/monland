@@ -2,28 +2,36 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import type { z } from "zod";
-import { active, command, kill, pids_of, readings, transient } from "../service/service.ts";
+import { active, AFTER_MONLAND, command, kill, pids_of, readings, transient } from "../service/service.ts";
 import { links } from "../links/links.ts";
 import { read_json, write_whole } from "../write/write.ts";
 import { clip } from "../../lib/clip.ts";
 import { err_code, err_why } from "../../lib/err.ts";
 import { DATA_DIR } from "../../lib/env.ts";
 import { plain } from "../../lib/plain.ts";
-import { cgroup_remove, end_all, group_pids, group_reading, process_runs, type Reading, spent, words_of } from "../../lib/proc.ts";
+import { cgroup_remove, end_all, group_pids, group_reading, port_of, process_runs, spent, words_of, type Reading } from "../../lib/proc.ts";
 import { until } from "../../lib/wait.ts";
+import { Last } from "./last.ts";
+import { Room } from "./room.ts";
+import { BEGAN, HOLDS } from "./keeper.ts";
+import { SHOWN } from "./meter.ts";
 import { folder_of } from "./within.ts";
-import { type At, type By, type Command, END, type End, from_keeper, type FromKeeper, type Part, type Ran, RECORD, type Start, type ToKeeper } from "../../protocol/command.ts";
+import { type At, type By, type Command, END, type End, from_keeper, type FromKeeper, type Going, type Part, type Ran, RECORD, type Start, type ToKeeper } from "../../protocol/command.ts";
 export { Lookout, refusing } from "./lookout.ts";
 export { SHOWN } from "./meter.ts";
-export { stopped_by, within, type Within } from "./within.ts";
+export { Last } from "./last.ts";
+export { Room } from "./room.ts";
+export { type Choice, stopped_by, within, type Within } from "./within.ts";
 
 type Asked = Omit<Command, "state" | "since" | "unit">;
 
-type Kept = { record: z.infer<typeof RECORD>; dir: string; end: End | null; pid: number | null; fresh: boolean; silent_since: number | null; stopped_by: By | null; most: number | undefined; waiters: Set<() => void> };
+type How = Pick<Start, "argv" | "env">;
+
+type Kept = { record: z.infer<typeof RECORD>; dir: string; end: End | null; pid: number | null; waits: boolean; began: number | null; fresh: boolean; silent_since: number | null; stopped_by: By | null; most: number | undefined; waiters: Set<() => void> };
 
 export type Use = { id: string; cpu: number; memory: number; most?: number; last: string };
 
-type Hooks = { changed: () => void; ended: (c: Command, end: End) => void };
+type Hooks = { changed: () => void; ended: (c: Command, end: End) => void; again?: (c: Asked) => How };
 
 // (one folder for both, and a device on the server's computer would take the server's for its own)
 const DEVICE = path.join(DATA_DIR, "commands");
@@ -44,6 +52,11 @@ const STOPPING = 15e3;
 const GONE = 3000;
 
 const TIDY = 60e3;
+
+const OWED = "owes-start";
+const REVIVES = "revives";
+// a computer that goes down ends its programs one by one, Monland within this of the first
+const GOING_DOWN = 10e3;
 
 // what even a small file takes on the disk
 const BLOCK = 4096;
@@ -111,6 +124,9 @@ export namespace Commands {
 
   function adopt(name: string): void {
     const dir = path.join(top, name);
+    if (revived(dir)) {
+      return;
+    }
     if (!fs.existsSync(dir) || fs.existsSync(path.join(dir, "told")) || [...ALL.values()].some((c) => c.dir === dir)) {
       return;
     }
@@ -120,34 +136,44 @@ export namespace Commands {
     } else if (c.end === null) {
       LINKS.link(c.record.id);
     } else {
-      changed(c);
+      changed();
     }
   }
 
   // starts it, unless its id has a folder; null: it's there, else why not
-  export function begin(asked: Asked, how: Pick<Start, "argv" | "env">): string | null {
+  export function begin(asked: Asked, how: How): string | null {
     const dir = dir_of(asked.id);
     if (ALL.has(asked.id) || fs.existsSync(dir)) {
       return ALL.has(asked.id) || found(dir) !== null ? null : "What is kept of this command can't be read: " + dir;
     }
-    const unit = "monland-cmd-" + Bun.hash(dir).toString(36);
-    const record = { ...asked, since: Date.now(), unit };
+    const record = { ...asked, since: Date.now(), unit: "monland-cmd-" + Bun.hash(dir).toString(36) };
     fs.mkdirSync(top, { recursive: true, mode: 0o700 });
     const made = fs.mkdtempSync(path.join(top, ".new-"));
-    fs.writeFileSync(path.join(made, "command.json"), JSON.stringify(record) + "\n", { mode: 0o600 });
-    fs.writeFileSync(path.join(made, "start.json"), JSON.stringify({ ...how, cwd: asked.cwd, unit, sock: sock_of(dir) } satisfies Start), { mode: 0o600 });
+    written(made, dir, record, how);
     fs.renameSync(made, dir);
     // so a power loss leaves it whole, with no wait for the disk
     const fd = fs.openSync(path.join(dir, "command.json"), "r+");
     fs.fsync(fd, () => fs.closeSync(fd));
-    const why = transient({ name: unit, dir }, "Monland command of " + asked.mon, [...command(), "keep", dir], {}, ["OOMPolicy=continue"]);
-    if (why !== null && !active({ name: unit, dir })) {
+    const why = started_keeper(dir, record);
+    if (why !== null) {
       fs.rmSync(dir, { recursive: true, force: true });
       return "The command didn't start: " + why;
     }
     keep(dir, record, null, true);
     LINKS.link(asked.id);
     return null;
+  }
+
+  function written(to: string, dir: string, record: Kept["record"], how: How): void {
+    const { id, mon, submon, when = "now", needs, stays, cwd, unit } = record;
+    const start: Start = { ...how, cwd, unit, sock: sock_of(dir), key: Last.key_of(cwd, record.command), ...(when === "now" ? {} : { line: { id, mon, submon, when, needs, stays } }) };
+    write_whole(path.join(to, "start.json"), JSON.stringify(start), 0o600);
+    write_whole(path.join(to, "command.json"), JSON.stringify(record) + "\n", 0o600);
+  }
+
+  function started_keeper(dir: string, { mon, unit }: Kept["record"]): string | null {
+    const why = transient({ name: unit, dir }, "Monland command of " + mon, [...command(), "keep", dir], {}, ["OOMPolicy=continue", AFTER_MONLAND]);
+    return why === null || active({ name: unit, dir }) ? null : why;
   }
 
   // it once it ended, or, still running, once ms passed since it started;
@@ -159,8 +185,10 @@ export namespace Commands {
     }
     return new Promise((ok) => {
       let late = false;
+      const { mon, submon } = c.record;
+      const held = () => c.waits && [...ALL.values()].some(({ record }) => record.mon === mon && record.submon === submon && holds(record.id) !== null);
       const look = () => {
-        if (c.end === null && !left.aborted && !(late && c.pid !== null)) {
+        if (c.end === null && !left.aborted && !held() && !(late && (c.pid !== null || c.waits))) {
           return;
         }
         clearTimeout(timer);
@@ -192,16 +220,33 @@ export namespace Commands {
     setTimeout(() => c.end === null && end(c), STOPPING).unref();
   }
 
+  export function start(id: string): void {
+    LINKS.send(id, { $: "start" });
+  }
+
   export function list(): Command[] {
     return [...ALL.values()].map(shown);
   }
 
-  export function ran({ state, ...c }: Command): Ran | null {
-    if (state.$ === "running") {
+  export function going(uses: Use[]): Going[] {
+    const by = new Map(uses.map((use) => [use.id, use]));
+    return list().flatMap(({ state, since, ...c }) => {
+      const { cpu = 0, memory = 0, most, last = "" } = by.get(c.id) ?? {};
+      return state.$ === "ended" ? [] : [{ ...c, since: state.since, ...asked_at(c, since, state), waits: state.$ === "waiting", port: c.stays === true ? port_of(pids(c.id)) : undefined, cpu, memory, most, last }];
+    });
+  }
+
+  export function ran({ state, since, ...c }: Command): Ran | null {
+    if (state.$ !== "ended") {
       return null;
     }
-    const { since, at, how, used } = state;
-    return { ...c, since, at, how, used: used === undefined ? undefined : { cpu: Math.min(1, used.cores / os.availableParallelism()), memory: used.memory } };
+    const { at, how, used, unstarted } = state;
+    return { ...c, since: state.since, ...asked_at(c, since, state), waits: unstarted, at, how, used: used === undefined ? undefined : { cpu: Math.min(1, used.cores / os.availableParallelism()), memory: used.memory } };
+  }
+
+  function asked_at({ when = "now" }: Pick<Command, "when">, asked: number, state: Command["state"]): { asked?: number } {
+    const waited = state.$ === "waiting" || (state.$ === "ended" && state.unstarted === true) || state.since - asked >= SHOWN;
+    return when !== "now" && waited ? { asked } : {};
   }
 
   export function pid(id: string): number | null {
@@ -279,16 +324,38 @@ export namespace Commands {
     }
   }
 
-  export function programs(id: string): string[] {
+  function pids(id: string): number[] {
     const c = ALL.get(id);
-    if (c === undefined || c.end !== null) {
-      return [];
-    }
-    const pids = c.record.group === undefined ? pids_of(unit_of(c)) : group_pids(id, c.record.group);
-    return pids.flatMap((pid) => {
+    return c === undefined || c.end !== null || c.waits ? [] : c.record.group === undefined ? pids_of(unit_of(c)) : group_pids(id, c.record.group);
+  }
+
+  export function programs(id: string): string[] {
+    return pids(id).flatMap((pid) => {
       const words = words_of(pid);
-      return words.length === 0 || (words.at(-2) === "keep" && words.at(-1) === c.dir) ? [] : [path.basename(words[0])];
+      return words.length === 0 || (words.at(-2) === "keep" && words.at(-1) === ALL.get(id)?.dir) ? [] : [path.basename(words[0])];
     });
+  }
+
+  export function owe_start(id: string): void {
+    fs.writeFileSync(path.join(dir_of(id), OWED), "");
+  }
+
+  export function owes_start(id: string): boolean {
+    return ALL.get(id)?.record.when !== undefined && fs.existsSync(path.join(dir_of(id), OWED));
+  }
+
+  export function start_told(id: string): void {
+    fs.rmSync(path.join(dir_of(id), OWED), { force: true });
+  }
+
+  export function holds(id: string): string | null {
+    const c = ALL.get(id);
+    const file = path.join(dir_of(id), HOLDS);
+    return c?.end === null && c.waits && fs.existsSync(file) ? fs.readFileSync(file, "utf8") : null;
+  }
+
+  export function holds_told(id: string): void {
+    fs.rmSync(path.join(dir_of(id), HOLDS), { force: true });
   }
 
   export function started(id: string): boolean {
@@ -311,9 +378,11 @@ export namespace Commands {
     }
     const units = folders().flatMap((name) => {
       const dir = path.join(top, name);
-      const record = fs.existsSync(path.join(dir, "told")) && !fs.existsSync(sock_of(dir)) ? null : read(path.join(dir, "command.json"), RECORD);
+      const over = fs.existsSync(path.join(dir, "told")) && ![sock_of(dir), path.join(dir, REVIVES)].some((file) => fs.existsSync(file));
+      const record = over ? null : read(path.join(dir, "command.json"), RECORD);
       return record === null || !mons.includes(record.mon) ? [] : [{ id: record.id, name: record.unit, dir, since: record.since }];
     });
+    units.forEach((u) => fs.rmSync(path.join(u.dir, REVIVES), { force: true }));
     units.forEach(kill);
     for (const u of units) {
       const c = ALL.get(u.id);
@@ -380,7 +449,8 @@ export namespace Commands {
   }
 
   function keep(dir: string, record: Kept["record"], end: End | null, fresh: boolean): Kept {
-    const c: Kept = { record, dir, end, pid: null, fresh, silent_since: null, stopped_by: null, most: undefined, waiters: new Set() };
+    const began = marked_at(dir, BEGAN);
+    const c: Kept = { record, dir, end, pid: null, waits: (record.when ?? "now") !== "now" && began === null, began, fresh, silent_since: null, stopped_by: null, most: undefined, waiters: new Set() };
     ALL.set(record.id, c);
     return c;
   }
@@ -398,8 +468,8 @@ export namespace Commands {
   }
 
   function shown(c: Kept): Command {
-    const { since } = c.record;
-    return { ...c.record, state: c.end === null ? { $: "running", since } : { ...c.end, since, $: "ended" } };
+    const since = c.began ?? c.record.since;
+    return { ...c.record, state: c.end === null ? { $: c.waits ? "waiting" : "running", since } : { ...c.end, since, $: "ended" } };
   }
 
   function got(id: string, msg: FromKeeper): void {
@@ -409,11 +479,13 @@ export namespace Commands {
     }
     if (msg.$ === "welcome") {
       c.pid = msg.pid;
+      c.waits = msg.waits === true;
+      c.began = (c.record.when ?? "now") === "now" ? null : msg.since ?? null;
       c.silent_since = null;
       if (c.stopped_by !== null) {
         LINKS.send(id, { $: "stop", by: c.stopped_by });
       }
-      changed(c);
+      changed();
     } else if (msg.$ === "most") {
       c.most = msg.memory;
     } else {
@@ -459,12 +531,66 @@ export namespace Commands {
     }
     const { since, group } = c.record;
     const left = shell_ended(c);
-    const how: End["how"] = c.stopped_by !== null ? { $: "stopped", by: c.stopped_by } : { $: "cut", ...(since < Date.now() - os.uptime() * 1000 ? { restart: true } : {}) };
-    const told = settle(c.dir, { since, at: Date.now(), how });
+    const restart = since < Date.now() - os.uptime() * 1000;
+    if (restart && c.record.stays === true && c.stopped_by === null && !fs.existsSync(path.join(c.dir, "end.json")) && again(c.record, c.dir)) {
+      return;
+    }
+    const how: End["how"] = c.stopped_by !== null ? { $: "stopped", by: c.stopped_by } : { $: "cut", ...(restart ? { restart } : {}) };
+    const told = settle(c.dir, { since: c.began ?? since, at: Date.now(), how, ...(c.waits ? { unstarted: true } : {}) });
     if (group?.cgroup !== undefined) {
       cgroup_remove(group.cgroup);
     }
+    if (c.record.stays === true && told.how.$ === "cut") {
+      const revives = path.join(c.dir, REVIVES);
+      fs.writeFileSync(revives, "");
+      setTimeout(() => fs.rmSync(revives, { force: true }), GOING_DOWN).unref();
+    }
     ended(c, left ? { ...told, at: Date.now(), how: c.stopped_by === null ? told.how : how } : told);
+  }
+
+  // one that stays on, cut while the computer went down: this Monland, still
+  // up then, took it for a command that something killed
+  function revived(dir: string, tried = false): boolean {
+    const cut = marked_at(dir, REVIVES);
+    if (cut === null) {
+      return false;
+    }
+    if (cut >= Date.now() - os.uptime() * 1000) {
+      fs.rmSync(path.join(dir, REVIVES), { force: true });
+      return false;
+    }
+    const record = read(path.join(dir, "command.json"), RECORD);
+    try {
+      return record !== null && again(record, dir);
+    } catch (err) {
+      if (!tried) {
+        console.error("monland: the command kept in " + dir + " didn't start again yet: " + err_why(err));
+      }
+      setTimeout(() => revived(dir, true) || adopt(path.basename(dir)), RETRY).unref();
+      return true;
+    }
+  }
+
+  function again(before: Kept["record"], dir: string): boolean {
+    const how = hooks.again?.(before);
+    if (how === undefined) {
+      return false;
+    }
+    const record = { ...before, since: Date.now() };
+    written(dir, dir, record, how);
+    [sock_of(dir), ...["end.json", "told", BEGAN, HOLDS, REVIVES].map((name) => path.join(dir, name))].forEach((file) => fs.rmSync(file, { force: true }));
+    const why = started_keeper(dir, record);
+    if (why !== null) {
+      console.error("monland: command " + record.id + " didn't start again: " + why);
+      return false;
+    }
+    keep(dir, record, null, true);
+    LINKS.link(record.id);
+    return true;
+  }
+
+  function marked_at(dir: string, mark: string): number | null {
+    return fs.statSync(path.join(dir, mark), { throwIfNoEntry: false })?.mtimeMs ?? null;
   }
 
   function settle(dir: string, end: End): End {
@@ -494,17 +620,18 @@ export namespace Commands {
     // its holder's end can reach it before this server's word of who stopped it
     c.end = end.how.$ === "stopped" && c.stopped_by !== null ? { ...end, how: { $: "stopped", by: c.stopped_by } } : end;
     hooks.ended(shown(c), end);
-    changed(c);
+    changed();
   }
 
-  function changed(c: Kept): void {
-    [...c.waiters].forEach((look) => look());
+  function changed(): void {
+    [...ALL.values()].flatMap((x) => [...x.waiters]).forEach((look) => look());
     hooks.changed();
   }
 
   function tidy(): void {
     clearTimeout(tidying ?? undefined);
     tidying = null;
+    Room.tidy(DATA_DIR);
     if (limits === null) {
       return;
     }

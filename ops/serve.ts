@@ -50,6 +50,7 @@ export async function serve(port: number): Promise<void> {
     },
     off        : () => config.section("mcp").off,
     task_index : Submon.task_index,
+    who        : Submon.who,
     taken      : Submons.report,
   }, TOOLS);
   Waits.watch(Chat.team_soon);

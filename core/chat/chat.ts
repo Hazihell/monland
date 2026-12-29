@@ -5,7 +5,7 @@ import { AskAI, OpenAI, LIMIT, Limit, Model, Models } from "../model/model.ts";
 import { call_parse, call_text } from "../../lib/call.ts";
 import { Disk } from "../disk/disk.ts";
 import { Addons } from "../addons/addons.ts";
-import { end_id, Mcp } from "../devices/devices.ts";
+import { ends, Mcp } from "../devices/devices.ts";
 import * as Import from "../../lib/import.ts";
 import * as Md from "../../lib/md.ts";
 import { JOBS, Memory, type Msg as Log, type Pair, type Picked, type Share, type Pending, TOKEN } from "../memory/memory.ts";
@@ -154,7 +154,7 @@ const POSTED = z.discriminatedUnion("$", [
 type Posted = Exclude<z.infer<typeof POSTED>, Act>;
 
 const JOB_END = { mon: z.string().brand<"MonId">(), text: z.string(), tag: z.string().optional(), ok: z.boolean(), cut: z.boolean().optional(), submon: z.string().brand<"SubmonId">().optional() };
-const JOB = z.object({ id: z.string(), request: z.string(), mon: z.string().brand<"MonId">(), command: z.string(), since: z.number(), tag: z.string().optional(), submon: z.string().brand<"SubmonId">().optional(), task_index: z.number().optional() });
+const JOB = z.object({ id: z.string(), request: z.string(), mon: z.string().brand<"MonId">(), command: z.string(), since: z.number(), tag: z.string().optional(), submon: z.string().brand<"SubmonId">().optional(), task_index: z.number().optional(), waits: z.boolean().optional() });
 const FROM_DEVICE = z.discriminatedUnion("$", [
   z.object({ $: z.literal("servers"), mcp: z.unknown() }),
   z.object({ $: z.literal("running"), jobs: z.array(JOB) }),
@@ -1996,7 +1996,7 @@ function job_told(id: string, job: JobEnd): Answer | Promise<Answer> {
   const chat = chats.get(job.mon) ?? first();
   return once(chat, id, () => job_done(chat, id, job)).then((out) => {
     if (out.error === undefined) {
-      Tools.settled(tools, (c) => end_id(c.id) === id);
+      Tools.settled(tools, (c) => ends(id, c.id));
     }
     return out;
   });
@@ -2010,6 +2010,7 @@ function device_act(link: Http.Device, device: DeviceName, id: string, act: From
     }
     case "running": {
       Tools.running(tools, device, link.tab, act.jobs);
+      Running.runs(act.jobs.map((job) => job.request));
       // a run started before this link that this device runs no more
       // and never told the end of (it came back as a new process): its
       // token revoked
