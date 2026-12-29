@@ -726,7 +726,7 @@ test.concurrent("the owner adds an open item of a mon's todo list to its chat, a
 test.concurrent("on a wide screen the owner's tick holds while it is sent though the list changes meanwhile, and the list growing moves nothing under it", async () => {
   const k = await Monland.up();
   await mon_lists(k, { action: "add", items: [{ text: "Write the report" }, { text: "Check the tests" }, { text: "Ship the build" }] });
-  const ctx = await k.context(browser, { viewport: { width: 1280, height: 800 } });
+  const ctx = await k.context(browser, { viewport: { width: 1280, height: 1000 } });
   await ctx.addCookies([{ name: "monland", value: k.cookie.slice("monland=".length), url: k.url }]);
   await ctx.addInitScript(() => ["monland.intro", "monland.welcomed"].forEach((k) => localStorage.setItem(k, "1")));
   const page = await ctx.newPage();

@@ -207,6 +207,16 @@ function next(at: number): string {
 
 const NO_TIMERS: StoredTimer[] = [];
 
+// as tall as a list with nothing in it, so what stands under it doesn't move when the answer comes
+function Waiting(): ReactNode {
+  return (
+    <div className="relative">
+      <Spinner className="absolute mx-5.5 my-2 text-muted-foreground" />
+      <div className="invisible"><Blank>Nothing runs right now.</Blank><div className="h-14" /></div>
+    </div>
+  );
+}
+
 function MonList({ mon, held: { page, arrival, rows, why, again }, open, on }: { mon: string; held: ReturnType<typeof useRunning>; open: Open; on: string | undefined }): ReactNode {
   const submons = useSubmons(mon);
   const mine = useMonland((s) => s.mon === mon && s.loaded);
@@ -214,7 +224,7 @@ function MonList({ mon, held: { page, arrival, rows, why, again }, open, on }: {
   const timers = mine ? all : NO_TIMERS;
   const now = useNow(rows.length > 0);
   if (!mine || (page === null && why === null)) {
-    return <Spinner className="mx-5.5 my-2 text-muted-foreground" />;
+    return <Waiting />;
   }
   const row_of = (row: Row) => <CommandRow key={row.id} row={row} now={now} mine open={open} on={row.id === on} again={again} />;
   const live = submons.filter((w) => submon_live(w) || submon_troubled(w, now)).map((w) => w.id);

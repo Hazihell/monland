@@ -5,6 +5,7 @@ import type { Ran } from "../../protocol/command.ts";
 import { mon_id } from "../ids.ts";
 import { look } from "../press.ts";
 import { fake, Monland, repo, tag, until } from "../rig.ts";
+import { mon_lists } from "../todo.ts";
 
 let browser: Browser;
 
@@ -318,5 +319,22 @@ test.concurrent("the field stays where it is at every letter, however slow the a
   expect(await field.evaluate((el) => el === document.activeElement)).toBe(true);
   await page.keyboard.press("Enter");
   expect(await field.evaluate((el) => el === document.activeElement)).toBe(false);
+  await k.kill();
+});
+
+test.concurrent("beside the chat the todo list stays where it is when what runs and what ended comes", async () => {
+  const k = await Monland.up();
+  await mon_lists(k, { action: "add", items: [{ text: "Write the report" }] });
+  const answer = Promise.withResolvers<true>();
+  const page = await open(k, DESK, "/m/" + k.mon, (p) => p.route("**/api/running?*", async (route) => {
+    await answer.promise;
+    await route.fallback();
+  }));
+  const item = page.getByRole("complementary", { name: "The mon" }).getByRole("checkbox", { name: "Open: Write the report" });
+  await item.waitFor();
+  const at = await item.boundingBox();
+  answer.resolve(true);
+  await fold(page, "Ended today").waitFor();
+  expect(await item.boundingBox()).toEqual(at);
   await k.kill();
 });
