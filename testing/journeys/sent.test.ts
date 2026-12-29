@@ -76,6 +76,8 @@ test.concurrent.each([390, 1440])("at %i px a picture, a file, an item, a mon, a
     await page.waitForURL("**" + to);
     await page.goBack();
     await said.waitFor();
+    // Playwright scrolls a chip it can't click yet, as while the page slides, to where a button comes over it
+    await page.locator("html:active-view-transition").waitFor({ state: "detached" });
   }
   await k.kill();
 }, 60000);
