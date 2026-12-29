@@ -25,6 +25,8 @@ export const MEASURED = 5000;
 
 const AFTER_MONLAND = 10;
 
+export const BEGAN = "began";
+
 const LEFT = 5000;
 
 const WIN = process.platform === "win32";
@@ -79,6 +81,9 @@ export async function keep(dir: string): Promise<never> {
   const looks = [setTimeout(meter.look, SHOWN), setInterval(meter.look, MEASURED)];
   let how: End["how"] = { $: "exit", code: 127 };
   if (k.stopped === null) {
+    if (turn !== null) {
+      mark_began(dir);
+    }
     try {
       const proc = Bun.spawn(start.argv, { cwd: start.cwd, env: { ...start.env, [UNIT_MARK]: start.unit }, stdin: "ignore", stdout: "pipe", stderr: WIN ? "pipe" : "ignore", detached: !WIN, windowsHide: true });
       k.proc = proc;
@@ -118,6 +123,13 @@ export async function keep(dir: string): Promise<never> {
   server.close();
   fs.rmSync(start.sock, { force: true });
   process.exit(0);
+}
+
+// one that waited is cut with nobody linked: its folder says that it ran
+export function mark_began(dir: string): void {
+  try {
+    fs.writeFileSync(path.join(dir, BEGAN), "");
+  } catch {}
 }
 
 // (a nice above it is kept: only root may lower one)

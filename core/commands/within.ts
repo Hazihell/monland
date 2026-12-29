@@ -6,7 +6,7 @@ import * as path from "node:path";
 import { by_line, get, parse, str, text_of } from "../../lib/json.ts";
 import { cgroup_make, cgroup_remove, COMMAND_MARK, end_all, group_pids, group_reading, marked, process_name, process_runs, type Group } from "../../lib/proc.ts";
 import type { By, End, FromKeeper, Needs, When } from "../../protocol/command.ts";
-import { after_monland, copied, exit_of, logged, MEASURED, SHOWN, STOP } from "./keeper.ts";
+import { after_monland, copied, exit_of, logged, mark_began, MEASURED, SHOWN, STOP } from "./keeper.ts";
 import { Last, metered } from "./last.ts";
 import type { Room, Turn } from "./room.ts";
 
@@ -60,6 +60,9 @@ function watched({ top, ...whose }: Whose, call: Call, its: Run): Watched {
   const looks: Timer[] = [];
   const begin = () => {
     began = Date.now();
+    if (turn !== null && fs.existsSync(dir)) {
+      mark_began(dir);
+    }
     looks.push(setTimeout(meter.look, SHOWN), setInterval(meter.look, MEASURED));
     welcome();
   };
@@ -89,6 +92,9 @@ function watched({ top, ...whose }: Whose, call: Call, its: Run): Watched {
       await new Promise<void>((ok) => server.listen(path.join(made, "sock"), ok));
     } else {
       save(made, end, all);
+    }
+    if (turn !== null && began !== null) {
+      mark_began(made);
     }
     fs.renameSync(made, dir);
   };
@@ -147,7 +153,7 @@ function watched({ top, ...whose }: Whose, call: Call, its: Run): Watched {
     begin,
     line     : (its_turn) => {
       turn = its_turn;
-      return turn.come;
+      return turn.come.then((come) => come && by === null);
     },
     add      : (chunk) => {
       added += chunk.length;

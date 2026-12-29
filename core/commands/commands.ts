@@ -13,7 +13,7 @@ import { cgroup_remove, end_all, group_pids, group_reading, port_of, process_run
 import { until } from "../../lib/wait.ts";
 import { Last } from "./last.ts";
 import { Room } from "./room.ts";
-import { SHOWN } from "./keeper.ts";
+import { BEGAN, SHOWN } from "./keeper.ts";
 import { folder_of } from "./within.ts";
 import { type At, type By, type Command, END, type End, from_keeper, type FromKeeper, type Going, type Part, type Ran, RECORD, type Start, type ToKeeper } from "../../protocol/command.ts";
 export { Lookout, refusing } from "./lookout.ts";
@@ -54,6 +54,8 @@ const TIDY = 60e3;
 
 const OWED = "owes-start";
 const REVIVES = "revives";
+// a computer that goes down ends its programs one by one, Monland within this of the first
+const GOING_DOWN = 10e3;
 
 // what even a small file takes on the disk
 const BLOCK = 4096;
@@ -164,8 +166,8 @@ export namespace Commands {
   function written(to: string, dir: string, record: Kept["record"], how: How): void {
     const { id, when = "now", needs, stays, cwd, unit } = record;
     const start: Start = { ...how, cwd, unit, sock: sock_of(dir), key: Last.key_of(cwd, record.command), ...(when === "now" ? {} : { line: { id, when, needs, stays } }) };
-    write_whole(path.join(to, "command.json"), JSON.stringify(record) + "\n", 0o600);
     write_whole(path.join(to, "start.json"), JSON.stringify(start), 0o600);
+    write_whole(path.join(to, "command.json"), JSON.stringify(record) + "\n", 0o600);
   }
 
   function started_keeper(dir: string, { mon, unit }: Kept["record"]): string | null {
@@ -417,7 +419,8 @@ export namespace Commands {
   }
 
   function keep(dir: string, record: Kept["record"], end: End | null, fresh: boolean): Kept {
-    const c: Kept = { record, dir, end, pid: null, waits: (record.when ?? "now") !== "now", began: null, fresh, silent_since: null, stopped_by: null, waiters: new Set() };
+    const began = marked_at(dir, BEGAN);
+    const c: Kept = { record, dir, end, pid: null, waits: (record.when ?? "now") !== "now" && began === null, began, fresh, silent_since: null, stopped_by: null, waiters: new Set() };
     ALL.set(record.id, c);
     return c;
   }
@@ -494,12 +497,14 @@ export namespace Commands {
       return;
     }
     const how: End["how"] = c.stopped_by !== null ? { $: "stopped", by: c.stopped_by } : { $: "cut", ...(restart ? { restart } : {}) };
-    const told = settle(c.dir, { since, at: Date.now(), how, ...(c.waits ? { unstarted: true } : {}) });
+    const told = settle(c.dir, { since: c.began ?? since, at: Date.now(), how, ...(c.waits ? { unstarted: true } : {}) });
     if (group?.cgroup !== undefined) {
       cgroup_remove(group.cgroup);
     }
     if (c.record.stays === true && told.how.$ === "cut") {
-      fs.writeFileSync(path.join(c.dir, REVIVES), "");
+      const revives = path.join(c.dir, REVIVES);
+      fs.writeFileSync(revives, "");
+      setTimeout(() => fs.rmSync(revives, { force: true }), GOING_DOWN).unref();
     }
     ended(c, left ? { ...told, at: Date.now(), how: c.stopped_by === null ? told.how : how } : told);
   }
@@ -507,8 +512,15 @@ export namespace Commands {
   // one that stays on, cut while the computer went down: this Monland, still
   // up then, took it for a command that something killed
   function revived(dir: string): boolean {
-    const cut = fs.statSync(path.join(dir, REVIVES), { throwIfNoEntry: false })?.mtimeMs ?? Infinity;
-    const record = cut < Date.now() - os.uptime() * 1000 ? read(path.join(dir, "command.json"), RECORD) : null;
+    const cut = marked_at(dir, REVIVES);
+    if (cut === null) {
+      return false;
+    }
+    if (cut >= Date.now() - os.uptime() * 1000) {
+      fs.rmSync(path.join(dir, REVIVES), { force: true });
+      return false;
+    }
+    const record = read(path.join(dir, "command.json"), RECORD);
     return record !== null && again(record, dir);
   }
 
@@ -518,8 +530,14 @@ export namespace Commands {
       return false;
     }
     const record = { ...before, since: Date.now() };
-    [sock_of(dir), ...["end.json", "told", REVIVES].map((name) => path.join(dir, name))].forEach((file) => fs.rmSync(file, { force: true }));
-    written(dir, dir, record, how);
+    try {
+      written(dir, dir, record, how);
+    } catch (err) {
+      fs.rmSync(path.join(dir, "start.json"), { force: true });
+      console.error("monland: command " + record.id + " didn't start again: " + err_why(err));
+      return false;
+    }
+    [sock_of(dir), ...["end.json", "told", BEGAN, REVIVES].map((name) => path.join(dir, name))].forEach((file) => fs.rmSync(file, { force: true }));
     const why = started_keeper(dir, record);
     if (why !== null) {
       console.error("monland: command " + record.id + " didn't start again: " + why);
@@ -528,6 +546,10 @@ export namespace Commands {
     keep(dir, record, null, true);
     LINKS.link(record.id);
     return true;
+  }
+
+  function marked_at(dir: string, mark: string): number | null {
+    return fs.statSync(path.join(dir, mark), { throwIfNoEntry: false })?.mtimeMs ?? null;
   }
 
   function settle(dir: string, end: End): End {

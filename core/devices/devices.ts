@@ -224,7 +224,7 @@ export async function run(given: string | undefined): Promise<void> {
     asked.delete(id);
     const c = Commands.list().find((x) => x.id === id);
     if (c?.state.$ === "ended" && c.tag === undefined && !stopped_in_call.has(id)) {
-      put({ $: "out", id: end_id(id), request: id, out: sendable_or_its_size(out), job: end_of(c, c.state) });
+      put({ $: "out", id: told_as(c, c.state), request: id, out: sendable_or_its_size(out), job: end_of(c, c.state) });
     } else if (!abort.signal.aborted) {
       put({ $: "out", id: crypto.randomUUID(), request: id, out: sendable_or_its_size(out) });
     }

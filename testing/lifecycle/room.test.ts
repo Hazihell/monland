@@ -35,8 +35,12 @@ async function call(k: Monland, input: object): Promise<string> {
   return await until("its result", async () => {
     const all = await texts(k);
     const mine = all.slice(all.findIndex((x) => x.includes(t + ": go")) + 1);
-    return !(await k.state()).busy && mine.find((x) => /\((exit|waits|moved|killed|stopped)|^Not started|^CPU /m.test(x));
+    return !(await k.state()).busy && mine.find((x) => /\((exit|waits|moved|killed|stopped|cut)|^Not started|^CPU /m.test(x));
   }, 20000);
+}
+
+function cut_server(box: Box, t: string): void {
+  procs().filter((p) => p.cmd.includes("serve-" + t) || (/ keep .*\/commands\//.test(p.cmd) && p.cmd.includes(box.home))).forEach((p) => process.kill(p.pid, "SIGKILL"));
 }
 
 function made_heavy(data: string): void {
@@ -252,8 +256,8 @@ test.concurrent("a server set to stay on is listed so with its port, starts agai
   expect(await told(k, "cut off")).toBe(0);
 
   // cut while the computer goes down, the device still up
-  procs().filter((p) => p.cmd.includes("serve-" + t) || / keep .*\/commands\//.test(p.cmd) && p.cmd.includes(box.home)).forEach((p) => process.kill(p.pid, "SIGKILL"));
-  await until("its cut told", async () => await told(k, "starts again only when the computer does") === 1, 15000);
+  cut_server(box, t);
+  await until("its cut told", async () => await told(k, "if the computer is going down, it starts again with it") === 1, 15000);
   expect(server()).toBe(0);
   const [cut] = fs.globSync(path.join(box.home, ".monland", "commands", "*", "revives"));
   fs.utimesSync(cut, 1, 1);
@@ -269,6 +273,40 @@ test.concurrent("a server set to stay on is listed so with its port, starts agai
   await Bun.sleep(1000);
   expect([starts(), server()]).toEqual([3, 0]);
 }, 90e3);
+
+test.concurrent("a server set to stay on that something killed is told of once, in its call if that still waits, and stays off after a restart of the computer", async () => {
+  const { k, box } = await rig();
+  const t = tag();
+  const said = call(k, { command: "bun -e 'Bun.serve({ port: 0, fetch: () => new Response() }) // serve-" + t + "'", name: "Preview " + t, stays: true, timeout: 60 });
+  const server = () => procs().filter((p) => p.cmd.includes("serve-" + t) && p.cmd.startsWith("bun")).length;
+  await until("it on", () => server() === 1);
+  await row(k, "Preview " + t);
+  cut_server(box, t);
+  expect(await said).toContain("(cut off: if the computer is going down, it starts again with it; if something killed it, it stays off)");
+  await Bun.sleep(11e3);
+  expect(await told(k, "cut off")).toBe(0);
+  await box.kill();
+  fs.globSync(path.join(box.home, ".monland", "commands", "*", "*")).forEach((file) => fs.utimesSync(file, 1, 1));
+  box.start();
+  expect(await call(k, { command: "echo back" })).toContain("back");
+  expect(server()).toBe(0);
+}, 60e3);
+
+test.concurrent("one that waited, then ran, and was cut while Monland was down, isn't said to have never started", async () => {
+  const its = await rig();
+  const { k, load, box } = its;
+  const t = tag();
+  load.busy = 1;
+  await call(k, { command: gate(t), name: t, when: "room", timeout: 1 });
+  load.busy = 0;
+  await until("it at work", () => waiting(t), SOON);
+  await box.kill();
+  box.end();
+  box.start();
+  await until("its cut told", async () => await told(k, "cut off: the computer restarted or something killed it") === 1, 15000);
+  const { ended } = (await k.api("GET", "/api/running?")).json as RunningPage;
+  expect(ended.find((r) => r.name === t)?.waits).not.toBe(true);
+}, 60e3);
 
 test.concurrent("a mon's and a submon's commands give way to Monland's own programs for the processor", async () => {
   const { k } = await rig();

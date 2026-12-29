@@ -275,7 +275,7 @@ export namespace DeviceTools {
     if (state.$ === "running") {
       return { text: text + MOVED + Math.round((Date.now() - state.since) / 1000) + " s as job " + job_id(c.id) + ", pid " + Commands.pid(id) + ", output in " + file + "; it reports back when it ends)", fail: false };
     }
-    return { text: text + "(" + ended(state) + (state.how.$ === "cut" ? "" : " in " + ((state.at - state.since) / 1000).toFixed(1) + " s") + (state.unsaved === true ? ", " + UNSAVED : "") + ")", fail: !succeeded(state) };
+    return { text: text + "(" + ended(state, c.stays) + (state.how.$ === "cut" ? "" : " in " + ((state.at - state.since) / 1000).toFixed(1) + " s") + (state.unsaved === true ? ", " + UNSAVED : "") + ")", fail: !succeeded(state) };
   }
 
   export function report(c: Command, end: End): { text: string; ok: boolean } {
@@ -305,7 +305,7 @@ export namespace DeviceTools {
         return stopped_by(how.by) + (unstarted === true ? " before it started" : "");
       }
       case "cut": {
-        return "cut off: the computer restarted or something killed it, so it didn't finish and " + (stays === true ? "starts again only when the computer does" : "isn't started again");
+        return "cut off: " + (stays === true && how.restart !== true ? "if the computer is going down, it starts again with it; if something killed it, it stays off" : "the computer restarted or something killed it, so it didn't finish and isn't started again");
       }
     }
   }

@@ -49,7 +49,7 @@ function CommandRow({ row, now, mine, open, on, again }: { row: Row; now: number
         <ItemContent className="min-w-0 gap-0.5!">
           <ItemTitle className="line-clamp-2 w-full wrap-anywhere in-[.panel]:text-sm">{row.name}</ItemTitle>
           <Line><Dots parts={parts} /></Line>
-          {row.last === undefined || waiting(row) ? null : <div className={cn("truncate font-mono text-xs/5", row.last === "" ? "text-muted-foreground" : "text-foreground")}>{row.last === "" ? "No output yet" : row.last}</div>}
+          {row.last === undefined || row.waits === true ? null : <div className={cn("truncate font-mono text-xs/5", row.last === "" ? "text-muted-foreground" : "text-foreground")}>{row.last === "" ? "No output yet" : row.last}</div>}
         </ItemContent>
         {over ? <CaretRightIcon size={16} className="me-3 shrink-0 self-center text-dim" /> : null}
       </Item>

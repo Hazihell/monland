@@ -108,12 +108,13 @@ export namespace Holders {
     return { id, dir, unit: "monland-hold-" + id + "-" + n, sock: path.join(dir, "hold-" + n + ".sock") };
   }
 
-  // its unit started on start, and linked to. null: started; else why not
+  // its unit started on start, and linked to. null: started; else why not. (a
+  // mon's turn is Monland's own: only a submon's holder gives way to it)
   export function launch(h: Holder, about: string, start: Begin): string | null {
     const begin: Start = { ...start, sock: h.sock };
     fs.writeFileSync(path.join(h.dir, START), JSON.stringify(begin, null, 1) + "\n", { mode: 0o600 });
     const env = { ...variables_set(PASSED), MONLAND_DIR: DATA_DIR };
-    const why = transient({ name: h.unit, dir: h.dir }, about, [...command(), "hold", h.dir], env, ["Delegate=yes", AFTER_MONLAND]);
+    const why = transient({ name: h.unit, dir: h.dir }, about, [...command(), "hold", h.dir], env, ["Delegate=yes", ...("turn" in start ? [] : [AFTER_MONLAND])]);
     if (why === null) {
       LINKS.unlink(h.id);
       LINKS.link(h.id);
