@@ -1,6 +1,6 @@
 import type { Ask, End, Event, Parked, ModelCall } from "../../protocol/model.ts";
 import { AskAI } from "../model/model.ts";
-import type { Pick } from "../../lib/pick.ts";
+import type { Pick, Vendor } from "../../lib/pick.ts";
 import type { Live } from "../../protocol/app.ts";
 import { err_stack, err_why } from "../../lib/err.ts";
 
@@ -36,6 +36,7 @@ type Calling = {
   calls : Map<string, ToolCall>;
   later : Later[];
   limit : Parked | null;
+  offline : Vendor | null;
   fell  : string | null;
 };
 
@@ -68,7 +69,7 @@ type Kind<Q, M> = LoopHooks<Q, M> & InboxHooks<Q, M> & CallHooks<Q, M> & { chang
 export namespace TurnCalls {
 
   export function make<Q, M>(name: string, kind: Kind<Q, M>): TurnCalls<Q, M> {
-    return { name, kind, busy: false, call: null, queue: [], wait: [], sent: [], halt: new AbortController(), live: [], calls: new Map(), later: [], limit: null, fell: null };
+    return { name, kind, busy: false, call: null, queue: [], wait: [], sent: [], halt: new AbortController(), live: [], calls: new Map(), later: [], limit: null, offline: null, fell: null };
   }
 
   export function take<Q, M>(run: TurnCalls<Q, M>, q: Q): Promise<string | null> {

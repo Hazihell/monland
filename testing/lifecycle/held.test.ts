@@ -2,15 +2,9 @@ import { afterAll, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { Hold } from "../../core/holders/holders.ts";
-import { chat, down, fake, flags_asked, gate, procs, ROOT, SUB, tag, Monland, until, waiting } from "../rig.ts";
+import { down, fake, flags_asked, gate, Monland, procs, ROOT, since, SUB, tag, until, waiting } from "../rig.ts";
 
 afterAll(down);
-
-// the chat's messages from the one that starts with first on
-async function since(k: Monland, first: string): Promise<Array<{ kind: string; text: string }>> {
-  const all = await chat(k);
-  return all.slice(all.findIndex((m) => m.text.startsWith(first)));
-}
 
 // the holders of the server's mon turns running now
 function turns(k: Monland): number[] {

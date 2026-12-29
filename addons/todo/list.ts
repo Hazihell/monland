@@ -1,5 +1,6 @@
 import { spec_count, spec_stand, spec_waits, type File, type Item, type Shown, type State } from "./item.ts";
-import { one_line, refuse, spec_answered, spec_changed, spec_told, type Answer, type Given } from "./spec.ts";
+import { one_line, refuse } from "./line.ts";
+import { spec_answered, spec_changed, spec_told, type Answer, type Given, type Means } from "./spec.ts";
 
 // next: the id the next item gets; an id is never given again, so one a mon or
 // a page still holds can't name an item added since
@@ -11,8 +12,7 @@ export type GivenItem = Given & { id?: number; text?: string; state?: State; top
 
 export type Args = { action: "show" | "add" | "update" | "move" | "remove"; items?: GivenItem[]; id?: number; to?: number; ids?: number[] };
 
-// stored: whether a /media/ link is one of a file there is
-export type By = { who: "mon" | "user"; now: number; stored: (url: string) => boolean };
+export type By = Means & { who: "mon" | "user" };
 
 const MOST = 100;
 const LONGEST = 500;
@@ -47,14 +47,14 @@ function fields(x: GivenItem, stored: By["stored"]): Fields {
 
 type Draft = Fields & Pick<Item, "id" | "text" | "topic" | "state" | "spec"> & { since?: number };
 
-function kept({ note, files, spec: was, since, options, state, ...rest }: Draft, given: Fields, x: GivenItem, { now, stored }: By): Item {
-  const spec = spec_changed(was, x, now, stored);
+function kept({ note, files, spec: was, since, options, state, ...rest }: Draft, given: Fields, x: GivenItem, by: By): Item {
+  const spec = spec_changed(was, x, by);
   const item = { ...rest, ...(note === undefined || note === "" ? {} : { note }), ...(files === undefined || files.length === 0 ? {} : { files }), ...(spec === undefined ? {} : { spec }) };
   if (state === "done" && spec !== was && spec !== undefined && spec_waits(spec) !== null) {
     return { ...item, state: "open" };
   }
   if (state === "waiting") {
-    return { ...item, state, since: since ?? now, ...(options === undefined || options.length === 0 ? {} : { options }) };
+    return { ...item, state, since: since ?? by.now, ...(options === undefined || options.length === 0 ? {} : { options }) };
   }
   refuse(given.options !== undefined && given.options.length > 0 && "Options are for a waiting item.");
   return { ...item, state };
@@ -176,9 +176,9 @@ export function item_said(item: Item): string {
   ].join("\n");
 }
 
-export function text_of(items: Item[], tool: string): string {
+export function text_of(items: Item[], tool: string, rule = ""): string {
   const left = items.filter((i) => i.state !== "done");
-  return left.length === 0 ? "" : HEAD.replace("TOOL", tool) + "\n" + left.map(line).join("\n");
+  return [...(rule === "" ? [] : [rule]), ...(left.length === 0 ? [] : [HEAD.replace("TOOL", tool) + "\n" + left.map(line).join("\n")])].join("\n\n");
 }
 
 const waits_for = { line: "Read and approve", change: "Read and answer" };

@@ -43,6 +43,7 @@ The places, and the component of each:
 - submon, `Submon`: a part of each submon's page, over its log; `submon` is its id. Give null when there is nothing to say.
 - card, `Card`: in the chat, in place of a link to the page that a mon wrote on a line of its own, such as `[The first heron](/m/<mon>/herons/1)`; `path` says which. It is the link while the card isn't there: for null, before it is loaded, when it crashed, and with the addon off. In the middle of a sentence it stays a link. The card itself isn't one: give it a button that calls `go(path)`. So tell the mons, in what your tool answers, which link to write.
 - settings, `Settings`: a screen at `/settings/addon/<id>`, opened from the addon's row in Settings, with paths as the page has them. For what the settings in `addon.json` can't say. It belongs to no mon: `monland.mon` is the one whose chat was open last.
+- settings-head, `SettingsHead`, and settings-foot, `SettingsFoot`: what a head and a foot are to the page, for the settings screen. Without the first, the addon's name.
 
 Also in `app`, all left out if not wanted:
 
@@ -63,6 +64,7 @@ What each is given:
 - `monland.view(picture)` opens an `<img>` of yours over the whole screen, as a picture in the chat; give the image `data-picture`. `monland.note(text)` shows the user a line that goes by itself, such as why a call failed.
 - `<monland.Waits />` draws what waits on the user in this mon, but for your own waits, as "Waiting on you" does. Nothing if there is nothing.
 - `<monland.Answers wait={key} />` draws the answers of a wait of yours (topic put), as "Waiting on you" does: the ready ones, the user's own words, and how it stands, such as "Sent 19:42". Monland keeps what is marked, and shows the bar with Send at the foot of your page or of the panel. Once the wait is gone it stays as it was until the page is left. Nothing for a wait that takes no answer, or a key you never put.
+- `<monland.Switch />` draws the addon's icon and name, where it comes from, and the switch that turns it off, for the top of your settings screen. Off, Monland shows it there itself.
 - `monland.open(to)` opens a mon's chat, or with `submon` that submon. to: `{ mon, submon }`, ids, such as one of what `usage()` gives (topic background). It throws at what is no id. One archived meanwhile opens too, and says that it is.
 - `<monland.Markdown text={…} />` draws markdown as the chat does; `line`: one line of it, with no paragraphs.
 

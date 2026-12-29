@@ -1,4 +1,5 @@
 import * as fs from "node:fs";
+import { FRESH, type Setup } from "./format.ts";
 import type { Item } from "./item.ts";
 import type { List } from "./list.ts";
 
@@ -11,9 +12,11 @@ export type Kept = Whose & List & { took: string | null; seen?: true; gone?: num
 type Row = Whose & { row: Record<string, unknown> };
 
 const GONE_MS = 7 * 864e5;
+const SETUP = "formats.json";
 const NAME = /^(?:mon|submon)-[\w-]+\.json$/;
 const RESULTS = ["done", "missing", "different"];
 const STATES = ["open", "doing", "done"];
+const WHENS = ["every", "ask", "never"];
 
 export const id_of = ({ mon, submon }: Whose): string => submon ?? mon;
 
@@ -39,11 +42,14 @@ const is_text = (...all: unknown[]): boolean => all.every((x) => typeof x === "s
 const is_text_or_null = (x: unknown): boolean => x === null || typeof x === "string";
 const is_number = (...all: unknown[]): boolean => all.every((x) => typeof x === "number");
 const maybe = (x: unknown, fits: (x: unknown) => boolean): boolean => x === undefined || fits(x);
+const is_files = (x: unknown): boolean => every(x, (f) => is_text(f.name, f.url));
+const is_part = (x: Loose): boolean => is_text(x.name, x.says) && typeof x.picture === "boolean";
 
 const is_result = (x: unknown): boolean => is_loose(x) && RESULTS.some((r) => r === x.is) && is_text(x.proof) && is_number(x.at) && maybe(x.picture, is_text);
 
 function is_spec(x: unknown): boolean {
-  return is_loose(x) && every(x.lines, (l) => is_number(l.n) && is_text(l.text) && maybe(l.result, is_result)) && maybe(x.not, is_text)
+  return is_loose(x) && every(x.lines, (l) => is_number(l.n) && is_text(l.text) && maybe(l.part, is_number) && maybe(l.result, is_result)) && maybe(x.not, is_text) && maybe(x.builder, is_text)
+    && maybe(x.format, (f) => is_loose(f) && is_text(f.id, f.name) && every(f.parts, (p) => is_part(p) && maybe(p.none, is_text) && maybe(p.pictures, is_files)))
     && (x.$ === "asked" ? is_text(x.id) && is_number(x.since)
       : x.$ === "approved" && is_number(x.at)
         && every(x.asks, (a) => is_text(a.id, a.why) && is_number(a.since) && (a.n === null ? is_text(a.now) : is_number(a.n) && is_text_or_null(a.now)))
@@ -51,9 +57,14 @@ function is_spec(x: unknown): boolean {
 }
 
 function is_item(x: Loose): boolean {
-  return is_number(x.id) && is_text(x.text) && is_text_or_null(x.topic) && maybe(x.note, is_text) && maybe(x.files, (all) => every(all, (f) => is_text(f.name, f.url))) && maybe(x.spec, is_spec)
+  return is_number(x.id) && is_text(x.text) && is_text_or_null(x.topic) && maybe(x.note, is_text) && maybe(x.files, is_files) && maybe(x.spec, is_spec)
     && (x.state === "waiting" ? is_number(x.since) && maybe(x.options, (all) => Array.isArray(all) && all.every((o: unknown) => typeof o === "string")) : STATES.some((s) => s === x.state));
 }
+
+const is_version = (x: Loose): boolean => is_number(x.n, x.at) && is_loose(x.format) && is_text(x.format.id, x.format.name, x.format.use) && every(x.format.parts, is_part)
+  && (x.format.mons === "all" || (Array.isArray(x.format.mons) && x.format.mons.every((m: unknown) => is_text(m))));
+
+const is_setup = (x: unknown): x is Setup => is_loose(x) && WHENS.some((w) => w === x.when) && every(x.formats, (f) => is_loose(f.now) && is_version(f.now) && every(f.past, is_version));
 
 const is_items = (x: unknown): x is Item[] => every(x, is_item);
 
@@ -72,6 +83,7 @@ const mark_of = (items: unknown, next: unknown): string => Bun.hash(JSON.stringi
 
 const ALL = new Map<string, Kept>();
 const UNREADABLE = new Set<string>();
+let SET: Setup | null = FRESH;
 
 function hide(id: string): void {
   console.error("This version can't read the list of " + id + ", so it stays as it is.");
@@ -80,6 +92,11 @@ function hide(id: string): void {
 }
 
 export function load(): void {
+  if (fs.existsSync(SETUP)) {
+    const x = parsed(fs.readFileSync(SETUP, "utf8"));
+    SET = is_setup(x) ? x : null;
+    SET === null && console.error("This version can't read " + SETUP + ", so it stays as it is, and specs have the format they come with.");
+  }
   for (const name of fs.readdirSync(".").filter((n) => NAME.test(n))) {
     const x = parsed(fs.readFileSync(name, "utf8"));
     if (is_kept(x)) {
@@ -90,12 +107,26 @@ export function load(): void {
   }
 }
 
+export function setup(): Setup {
+  return SET ?? FRESH;
+}
+
+export function set_up(x: Setup): void {
+  if (SET === null) {
+    throw new Error("A later version of Monland wrote the formats and this one can't read them, so they can't be changed.");
+  }
+  write(SETUP, x);
+  SET = x;
+}
+
 export function kept(): Kept[] {
   return [...ALL.values()];
 }
 
+export const is_readable = (whose: Whose): boolean => !UNREADABLE.has(id_of(whose));
+
 export function read(whose: Whose): Kept {
-  if (UNREADABLE.has(id_of(whose))) {
+  if (!is_readable(whose)) {
     throw new Error("A later version of Monland wrote this todo list and this one can't read it, so it can't be shown or changed.");
   }
   return ALL.get(id_of(whose)) ?? { ...whose, items: [], next: 1, took: null };

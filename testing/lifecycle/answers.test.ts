@@ -8,6 +8,7 @@ import type { AddonRow } from "../../protocol/addon.ts";
 import type { Waiting } from "../../protocol/app.ts";
 import { kept, sightings } from "../addons.ts";
 import { chat, down, Monland, until } from "../rig.ts";
+import { feature } from "../spec.ts";
 import { app_call, mon_lists } from "../todo.ts";
 
 afterAll(down);
@@ -148,7 +149,7 @@ test.concurrent("a spec to approve, an addon's entry that asks for a yes, and a 
   const k = await Monland.up();
   expect(await k.api("POST", "/api/addons", { url: sightings() })).toMatchObject({ status: 200 });
   expect(await k.api("POST", "/api/addons/sightings/call", { mon: k.mon, name: "mine", input: { bird: "heron" } })).toMatchObject({ status: 200 });
-  await mon_lists(k, { action: "add", items: [{ text: "Rooms on a map", spec: { lines: ["A map shows each room."] } }] });
+  await mon_lists(k, { action: "add", items: [{ text: "Rooms on a map", spec: feature(["A map shows each room."]) }] });
   const all = await until("both", async () => {
     const all = await waiting(k);
     return all.length === 2 && all;

@@ -9,7 +9,8 @@ export type Order =
   | { what: "tool"; calls: Array<[string, unknown]>; think?: string; pace?: number }
   | { what: "error"; kind: Kind; reset: number }
   | { what: "stall"; ms: number }
-  | { what: "cut"; text?: string };
+  // whole: its text's block ends first, only the answer's own end is missing
+  | { what: "cut"; text?: string; whole?: boolean };
 
 type Said = { role: string; text: string; marked: boolean };
 
@@ -21,7 +22,7 @@ type Used = { input: number; read: number; write: number };
 // a tool call's block: in a namespace of tools (ns, as Codex offers its
 // client's tools), or of a freeform tool, whose input is text (as Codex's
 // apply_patch is)
-type Sent = { blocks: Array<{ text: string; parts: Array<{ part: string; after?: Promise<void> }> } | { id: string; name: string; json: string; ns?: string; free?: boolean } | { think: string } | { summary: string }>; stall: number; cut: boolean; pace: number };
+type Sent = { blocks: Array<{ text: string; parts: Array<{ part: string; after?: Promise<void> }> } | { id: string; name: string; json: string; ns?: string; free?: boolean } | { think: string } | { summary: string }>; stall: number; cut: "half" | "whole" | null; pace: number };
 
 export const CONTROL = 9999;
 
@@ -38,6 +39,8 @@ const EFFORT = "configuration_update";
 const OUTPUTS = ["assistant", "reasoning", "function_call", "custom_tool_call"];
 
 const QUEUE: Array<Order & { match: string }> = [];
+// the credentials every answer to is cut
+const CUTTING = new Set<string>();
 const HELD: Array<{ latest: string; gates: Array<() => void> }> = [];
 // every request, for as long as the fake runs: a test reads its own back
 // however many others came in meanwhile
@@ -187,8 +190,8 @@ function written(parts: Array<{ part: string; after?: Promise<void> }>, events: 
   }
 }
 
-function sse(events: Array<[string, object]>, stall: number, cut: boolean, headers: Record<string, string>): Response {
-  const keep = cut ? Math.ceil(events.length / 2) : events.length;
+function sse(events: Array<[string, object]>, stall: number, cut: Sent["cut"], headers: Record<string, string>): Response {
+  const keep = cut === "half" ? Math.ceil(events.length / 2) : cut === "whole" ? events.findLastIndex(([name]) => name === "content_block_stop" || name === "response.output_item.done") + 1 : events.length;
   const stream = new ReadableStream<string>({
     async pull(c) {
       for (const [k, [name, data]] of events.slice(0, keep).entries()) {
@@ -203,7 +206,7 @@ function sse(events: Array<[string, object]>, stall: number, cut: boolean, heade
         c.enqueue("event: " + name + "\ndata: " + JSON.stringify(data) + "\n\n");
         await Bun.sleep(k === 1 && stall > 0 ? stall : 15);
       }
-      if (cut) {
+      if (cut !== null) {
         c.error(new Error("cut"));
         return;
       }
@@ -300,7 +303,7 @@ function failure(vendor: Vendor, model: string, kind: Kind, reset: number): Resp
     return sse([
       ["response.created", { type: "response.created", sequence_number: 0, response: response(model, "in_progress", [], null) }],
       ["response.failed", { type: "response.failed", sequence_number: 1, response: { ...response(model, "failed", [], null), error: body } }],
-    ], 0, false, headers);
+    ], 0, null, headers);
   }
   return typeof body === "string" ? new Response(body, { status: c.status, headers }) : json(c.status, claude ? { ...body, request_id: request } : body, headers);
 }
@@ -567,7 +570,7 @@ async function model(req: Request, vendor: Vendor, url: URL): Promise<Response> 
   // Codex compacting its thread: its summary, as the backend keeps it,
   // taking no order
   const compacting = get(list(get(body, "input")).findLast((i) => get(i, "type") !== EFFORT), "type") === "compaction_trigger";
-  const order: Order = until > Date.now() ? { what: "error", kind: "usage-limit", reset: until } : compacting ? { what: "reply", text: "" } : pick(latest, summary);
+  const order: Order = until > Date.now() ? { what: "error", kind: "usage-limit", reset: until } : compacting ? { what: "reply", text: "" } : [...CUTTING].some((own) => limited.includes(own)) ? { what: "cut", text: "one part", whole: true } : pick(latest, summary);
   // the tools offered: the request's own, and (Codex on a lighter request)
   // those an input item adds; a namespace's tools each as namespace__name,
   // but those of "functions", the model's own namespace
@@ -615,7 +618,7 @@ async function model(req: Request, vendor: Vendor, url: URL): Promise<Response> 
       ...order.calls.filter(([n]) => scripted(n) === undefined).map(block),
     ]
     : [...thought, { text: text.join(""), parts }];
-  const sent: Sent = { blocks, stall: order.what === "stall" ? order.ms : 0, cut: order.what === "cut", pace: order.what === "tool" ? order.pace ?? 0 : 0 };
+  const sent: Sent = { blocks, stall: order.what === "stall" ? order.ms : 0, cut: order.what !== "cut" ? null : order.whole === true ? "whole" : "half", pace: order.what === "tool" ? order.pace ?? 0 : 0 };
   const used = order.what === "reply" && order.used !== undefined ? order.used : cache(got.segs, got.marks, claude ? 20 : Infinity);
   return claude ? anthropic(vendor, name, sent, used) : openai(vendor, name, sent, used);
 }
@@ -640,7 +643,11 @@ async function control(req: Request): Promise<Response> {
     return json(200, {});
   }
   if (url.pathname === "/release") {
-    HELD.find((h) => h.latest.includes(url.searchParams.get("match") ?? ""))?.gates.shift()?.();
+    HELD.find((h) => h.gates.length > 0 && h.latest.includes(url.searchParams.get("match") ?? ""))?.gates.shift()?.();
+    return json(200, {});
+  }
+  if (url.pathname === "/cutting") {
+    CUTTING.add(url.searchParams.get("own") ?? "");
     return json(200, {});
   }
   // the usage limits that reset at until lifted now, as a reset early
