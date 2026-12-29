@@ -50,23 +50,30 @@ export type Call = To & { id: string; folders: string[]; stop: AbortSignal };
 
 // what every part drawn in the app is given. state: what put() last gave for
 // this mon or submon, null for nothing; path: what follows the page's address.
-// Markdown is a component
+// waits: how many things wait on the user in this mon; visit: only for the page.
+// Markdown, Waits and Answers are components
 export type Piece = {
   monland: {
     mon: { id: string; name: string };
     call: (name: string, input?: Record<string, unknown>) => Promise<string>;
     open: (to: To) => void;
-    go: (path: string, how?: { replace?: boolean }) => void;
-    add: (link: { path: string; label: string; answer?: string }) => void;
+    go: (path: string, how?: { replace?: boolean; back?: boolean }) => void;
+    add: (link: { path: string; label: string; name?: string; answer?: string }) => void;
+    view: (picture: HTMLImageElement) => void;
+    note: (text: string) => void;
     Markdown: (props: { text: string; line?: boolean }) => never;
+    Waits: () => never;
+    Answers: (props: { wait: string }) => never;
   };
   state: unknown;
   path: string;
+  waits: number;
   submon?: string;
+  visit?: { no: number; back: boolean; fresh: boolean };
 };
 
 // a line in the user's "Waiting on you"
-export type Wait = { key: string; text: string; since?: number; note?: string; needs?: string; options?: string[]; path?: string; done?: string };
+export type Wait = { key: string; text: string; since?: number; name?: string; note?: string; about?: string; needs?: string; options?: string[]; path?: string; open?: string; done?: string };
 
 // runs: whether it works now
 export type Mon = { id: string; name: string; archived: boolean; submons: Array<{ id: string; name: string; runs: boolean }> };
@@ -184,6 +191,11 @@ export async function forget(name: string): Promise<void> {
 // computer doesn't tell
 export async function usage(): Promise<Use[] | null> {
   return (await request({ $: "usage" })).uses ?? null;
+}
+
+// where the file of a /media/ link is on this computer; null: there is none
+export async function file(link: string): Promise<string | null> {
+  return (await request({ $: "file", link })).value ?? null;
 }
 
 export function notice(text: string | null): void {

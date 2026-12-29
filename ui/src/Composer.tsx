@@ -1,6 +1,7 @@
-import { ArrowUpIcon, CaretDownIcon, FileIcon, ListChecksIcon, MicrophoneIcon, PlusIcon, PuzzlePieceIcon, StopIcon, WarningIcon, XIcon } from "@phosphor-icons/react";
+import { ArrowUpIcon, CaretDownIcon, FileIcon, MicrophoneIcon, PlusIcon, StopIcon, WarningIcon, XIcon } from "@phosphor-icons/react";
 import { cn } from "cn";
 import { useEffect, useId, useRef, useState, type ClipboardEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
+import { LinkIcon } from "./AddonLink.tsx";
 import * as View from "./view.ts";
 import type { Slash } from "../../protocol/app.ts";
 import { Pick } from "../../lib/pick.ts";
@@ -15,7 +16,7 @@ import {
 } from "./kit/kit.ts";
 import { act, holds, note, useMonland, voice } from "./monland.ts";
 import { useGone, useLeaving } from "./leaving.ts";
-import { answer_taken, ref_drop, ref_key, refs_clear, useAnswer, useRefs } from "./refs.ts";
+import { draft_set, ref_drop, refs_clear, refs_moved, useDrafts, useRefs } from "./refs.ts";
 import { ref_md } from "../../lib/ref.ts";
 import { viewer_open } from "./Viewer.tsx";
 
@@ -229,12 +230,13 @@ export function Composer({ mon, name }: { mon: string; name: string }): ReactNod
   const knobs = useMonland((s) => s.knobs);
   const hearing = useMonland((s) => s.hearing);
   const skills = useMonland((s) => s.skills);
-  const draft = "monland.draft." + mon;
-  const [text, setText] = useState(() => sessionStorage.getItem(draft) ?? "");
+  const text = useDrafts((s) => s[mon]) ?? "";
   const [items, setItems] = useState<Item[]>([]);
   const refs = useRefs((s) => s[mon]) ?? [];
-  const answer = useAnswer((s) => s[mon]);
-  const [had, setHad] = useState<string>();
+  const needs = useMonland((s) => s.pieces.find((piece) => piece.needs));
+  useEffect(() => {
+    needs !== undefined && refs_moved(mon, needs);
+  }, [mon, needs]);
   const [stream, setStream] = useState<MediaStream | null>(null);
   const [shown, show_knobs, shut] = useStep(mon, "knobs");
   const [focused, setFocused] = useState(false);
@@ -275,26 +277,9 @@ export function Composer({ mon, name }: { mon: string; name: string }): ReactNod
   const [model, level] = knobs;
 
   const type = (next: string) => {
-    setText(next);
     setAt(0);
-    sessionStorage.setItem(draft, next);
+    draft_set(mon, next);
   };
-
-  if (answer !== had) {
-    setHad(answer);
-    if (answer !== undefined) {
-      type(answer);
-    }
-  }
-  useEffect(() => {
-    if (answer === undefined) {
-      return;
-    }
-    answer_taken(mon);
-    const el = area.current;
-    el?.focus();
-    el?.setSelectionRange(el.value.length, el.value.length);
-  }, [mon, answer]);
 
   const choose = (s: Slash) => {
     type("/" + s.name + " ");
@@ -313,8 +298,8 @@ export function Composer({ mon, name }: { mon: string; name: string }): ReactNod
       return;
     }
     after.current = false;
-    const said = [text.trim(), [...refs.map((r) => ref_md(mon, r)), ...now.map(md_of)].join("\n")].filter((t) => t !== "").join("\n\n");
-    act({ $: "Send", text: said }, () => setText((t) => (t.trim() === "" ? said : t)));
+    const said = [text.trim(), [...refs.map((r) => ref_md(r)), ...now.map(md_of)].join("\n")].filter((t) => t !== "").join("\n\n");
+    act({ $: "Send", text: said }, () => (useDrafts.getState()[mon] ?? "").trim() === "" && draft_set(mon, said));
     now.forEach((i) => i.peek !== "" && URL.revokeObjectURL(i.peek));
     type("");
     setItems([]);
@@ -496,12 +481,12 @@ export function Composer({ mon, name }: { mon: string; name: string }): ReactNod
             {items.length + refs.length === 0 ? null : (
               <AttachmentGroup className="gap-1.5 px-2 pt-2">
                 {refs.map((r) => {
-                  const label = r.label !== "" ? r.label : "to" in r ? r.to : "Todo " + r.id;
+                  const label = r.label || r.name || r.to;
                   return (
-                    <Badge key={ref_key(r)} variant="secondary" className="h-auto max-w-56 gap-1.5 self-center py-1 ps-2.5 pe-1">
-                      {"to" in r ? <PuzzlePieceIcon className="shrink-0 text-act-ink" /> : <ListChecksIcon className="shrink-0 text-act-ink" />}
+                    <Badge key={r.to} variant="secondary" className="h-auto max-w-56 gap-1.5 self-center py-1 ps-2.5 pe-1">
+                      <LinkIcon to={r.to} className="shrink-0 text-act-ink" />
                       <Hint text={label}><span className="truncate">{label}</span></Hint>
-                      <Button variant="ghost" size="icon-xs" aria-label={"Remove " + ("to" in r ? label : "todo " + r.id)} onClick={() => ref_drop(mon, r)}><XIcon /></Button>
+                      <Button variant="ghost" size="icon-xs" aria-label={"Remove " + (r.name ?? label)} onClick={() => ref_drop(mon, r)}><XIcon /></Button>
                     </Badge>
                   );
                 })}

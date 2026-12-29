@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { Ask, Emit, Entry, Img, Item, Step, Spec, Use, VendorApi } from "../../protocol/model.ts";
+import type { Ask, Emit, Entry, Img, Item, Step, ToolShape, Use, VendorApi } from "../../protocol/model.ts";
 import * as config from "../config/config.ts";
 import { get, parse, str, text_of } from "../../lib/json.ts";
 import type { Listed, Model } from "../../lib/pick.ts";
@@ -66,7 +66,7 @@ const SIZES = /(^|-)(mini|nano|pro)(-|$)/;
 
 export namespace OpenAI {
 
-  export function body(ask: Ask, items: Item[], tools: Spec[], max: number) {
+  export function body(ask: Ask, items: Item[], tools: ToolShape[], max: number) {
     const tier = TIERS[ask.speed];
     if (!tier) {
       throw new Error("OpenAI has no speed " + ask.speed);

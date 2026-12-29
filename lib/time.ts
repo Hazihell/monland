@@ -38,15 +38,6 @@ export function clock(at: number, now = Date.now()): string {
   return new Date(at).toLocaleString(undefined, { ...day, hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 }
 
-export function day_short(at: number, now = Date.now()): string {
-  const year = new Date(at).getFullYear() === new Date(now).getFullYear() ? {} : { year: "numeric" } as const;
-  return new Date(at).toLocaleDateString(undefined, { day: "numeric", month: "short", ...year });
-}
-
-export function minute_short(at: number, now = Date.now()): string {
-  return day_short(at, now) + ", " + new Date(at).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
-}
-
 export function again_said(again: Again, now = Date.now()): string {
   return again.until === null ? "once it's back" : again.limit ? "at " + clock(again.until, now) : "in " + Math.max(1, Math.ceil((again.until - now) / 60e3)) + " min";
 }

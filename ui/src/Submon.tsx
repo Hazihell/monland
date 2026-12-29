@@ -1,4 +1,4 @@
-import { AlarmIcon, ArchiveIcon, ArrowClockwiseIcon, ArrowUpIcon, CaretRightIcon, ListChecksIcon } from "@phosphor-icons/react";
+import { AlarmIcon, ArchiveIcon, ArrowClockwiseIcon, ArrowUpIcon } from "@phosphor-icons/react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import * as Call from "../../lib/call.ts";
@@ -10,21 +10,20 @@ import * as View from "./view.ts";
 import { post } from "../../lib/post.ts";
 import { clock } from "../../lib/time.ts";
 import { PICTURE, VIDEO } from "../../lib/media.ts";
-import type { SubmonDetail, SubmonRow, TodoItem as Item } from "../../protocol/app.ts";
+import type { SubmonDetail, SubmonRow } from "../../protocol/app.ts";
 import type { Told } from "../../protocol/hold.ts";
 import { api } from "./api.ts";
 import { Ask } from "./Ask.tsx";
 import { Back } from "./Back.tsx";
 import { Hint } from "./Hint.tsx";
 import {
-  Alert, AlertDescription, AlertTitle, Badge, Button, buttonVariants, Card, CardContent, Collapsible, CollapsibleContent, CollapsibleTrigger, InputGroup,
+  Alert, AlertDescription, AlertTitle, Badge, Button, buttonVariants, Card, CardContent, InputGroup,
   InputGroupAddon, InputGroupButton, InputGroupText, InputGroupTextarea, Marker, MarkerContent, ToggleGroup, ToggleGroupItem,
 } from "./kit/kit.ts";
 import { note, show } from "./monland.ts";
 import { Blocks, PROSE } from "./Markdown.tsx";
 import { SubmonParts } from "./Pieces.tsx";
 import { CallBody, Place, Said, ToolLine, Working } from "./Rows.tsx";
-import { todo_left, TodoList, useTodo } from "./Todo.tsx";
 import { Picture, Video } from "./Viewer.tsx";
 import { useNow, useSubmons, submon_act, submon_live, submon_stoppable, led_by, STATES, SubmonFace, SubmonLine, SubmonState, SubmonStop } from "./Submons.tsx";
 
@@ -217,22 +216,6 @@ function Kin({ mon, row, submons, timers, now }: { mon: string; row: SubmonRow; 
   );
 }
 
-function Plan({ id, todo }: { id: string; todo: Item[] }): ReactNode {
-  const [items, send] = useTodo(todo, "/api/submons/:id/todo", id);
-  const at = items.find((i) => i.state === "doing") ?? items.find((i) => i.state === "open");
-  return (
-    <Collapsible className="mx-[calc(var(--gut)+1.375rem)] mb-2 rounded-2xl border">
-      <CollapsibleTrigger className="group flex min-h-11 w-full items-center gap-2 px-3.5 text-left text-sm">
-        <ListChecksIcon className="size-4 shrink-0 text-act-ink" />
-        <span className="min-w-0 flex-1 truncate">{items.length === 0 ? "Todo" : at === undefined ? "All done" : at.text}</span>
-        {items.length === 0 ? null : <Badge variant="secondary" className="tabular-nums">{items.length - todo_left(items)}/{items.length}</Badge>}
-        <CaretRightIcon className="size-4 shrink-0 text-muted-foreground transition-transform group-aria-expanded:rotate-90" />
-      </CollapsibleTrigger>
-      <CollapsibleContent className="max-h-[45dvh] overflow-y-auto overscroll-contain border-t pb-1"><TodoList items={items} send={send} /></CollapsibleContent>
-    </Collapsible>
-  );
-}
-
 function Archive({ id, name, done }: { id: string; name: string; done: () => void }): ReactNode {
   const [why, setWhy] = useState<string | null>(null);
   const archive = async () => {
@@ -383,7 +366,6 @@ export function SubmonPage({ mon, id }: { mon: string; id: string }): ReactNode 
         {d === null || d.branch === "" ? null : <p><bdi className="block truncate font-mono text-xs leading-5.5">{d.branch}</bdi></p>}
       </div>
       {row === undefined ? null : <Kin mon={mon} row={row} submons={submons} timers={d?.timers ?? []} now={now} />}
-      {d === null || d.archived ? null : <Plan id={id} todo={d.todo} />}
       {d === null || d.archived ? null : <SubmonParts mon={mon} submon={id} puts={d.puts} />}
       <div ref={scroll} className="scroll pb-3" onScroll={scrolled}>
         <div>

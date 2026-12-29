@@ -4,7 +4,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import type { Vendor } from "../../lib/pick.ts";
-import type { Ask, Img, Spec } from "../../protocol/model.ts";
+import type { Ask, Img, ToolShape } from "../../protocol/model.ts";
 import { AskAI } from "../../core/model/model.ts";
 import * as config from "../../core/config/config.ts";
 import { Hold } from "../../core/holders/holders.ts";
@@ -23,7 +23,7 @@ afterAll(() => SERVED.forEach((s) => void s.stop(true)));
 
 const NOTE = "MCP server box_files works again.";
 
-function endpoint(tools: Spec[], prefix: string, out: string): string {
+function endpoint(tools: ToolShape[], prefix: string, out: string): string {
   let noted = false;
   const server = Bun.serve({ port: 0, hostname: "127.0.0.1", async fetch(req) {
     const msg = (await req.json().catch(() => ({}))) as { id?: unknown; method?: string; params?: { protocolVersion?: string; notes?: boolean } };
@@ -42,7 +42,7 @@ function endpoint(tools: Spec[], prefix: string, out: string): string {
   return "http://127.0.0.1:" + server.port + "/";
 }
 
-function hold(ask: Ask, tools: Spec[], shared: Shared = { down: [], views: [] }): { dir: string; p: Bun.Subprocess } {
+function hold(ask: Ask, tools: ToolShape[], shared: Shared = { down: [], views: [] }): { dir: string; p: Bun.Subprocess } {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "turn-"));
   const { server: _server, ...plain } = ask;
   fs.writeFileSync(path.join(dir, "start.json"), JSON.stringify({ tools, sock: path.join(dir, "hold.sock"), turn: { ask: plain, notes: { [ask.vendor === "claude-sub" ? MCP_PREFIX : ""]: [NOTE] }, shared: { ai: shared, limits: [] } } }));
@@ -53,7 +53,7 @@ function hold(ask: Ask, tools: Spec[], shared: Shared = { down: [], views: [] })
 // the test's own linked to it that answers each call out, the process
 // state shared; meanwhile: what the test does while it runs. What it told,
 // once over
-async function held(ask: Ask, tools: Spec[], out: string, meanwhile = (_dir: string) => Promise.resolve(), shared: Shared = { down: [], views: [] }): Promise<ReturnType<typeof Hold.told>> {
+async function held(ask: Ask, tools: ToolShape[], out: string, meanwhile = (_dir: string) => Promise.resolve(), shared: Shared = { down: [], views: [] }): Promise<ReturnType<typeof Hold.told>> {
   const { dir, p } = hold(ask, tools, shared);
   let rest = "";
   await connect(dir, {
@@ -90,6 +90,9 @@ const PNG: Img = { type: "image/png", data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAY
 const VENDORS: Array<[Vendor, string]> = [["claude-sub", "claude-haiku-7-1"], ["claude-api", "claude-haiku-7-1"], ["openai-api", "gpt-9-vega"], ["openai-sub", "gpt-9-vega"]];
 
 test.concurrent.each(VENDORS)("%s: a mon's turn's requests in its holder are AskAI.ask's on the same ask, a tool call's round trip and a picture included", async (vendor, model) => {
+  // Claude Code adds a message once the date changes, so both turns run on one day
+  const left = new Date().setHours(24, 0, 0, 0) - Date.now();
+  await Bun.sleep(left < 30e3 ? left + 1000 : 0);
   const t = tag();
   const tools = Tools.listed(Tools.serve({ note: () => {}, change: () => {}, off: () => [], task_index: () => 0, taken: () => false }, [...Search.TOOLS, ...DEVICE_TOOLS]), mon_id("main"));
   const blocks = [{ text: "<view>\n" + "a line of the view\n".repeat(200) + "</view>\n", mark: true }, { text: "Devices: box.\n", mark: false }, { text: t + ": compare", mark: true }];
@@ -104,7 +107,7 @@ test.concurrent.each(VENDORS)("%s: a mon's turn's requests in its holder are Ask
   expect(told.at(-1)?.ev).toMatchObject({ k: "end", ok: true, text: "ok" });
   expect(unsessioned(await fake.body(t + ": compare"))).toEqual(first);
   expect(unsessioned(await fake.body(t + " result"))).toEqual(second);
-});
+}, 90000);
 
 // (a request's mark is where the view ends but within reach of the last
 // view end a call marked, Prefix.view_blocks)

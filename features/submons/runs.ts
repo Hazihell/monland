@@ -24,7 +24,7 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
-import type { Out, Spec } from "../../protocol/model.ts";
+import type { Out, ToolShape } from "../../protocol/model.ts";
 import { Browser, MEDIA, Setup, type Loss, Worktree } from "../../core/workspace/workspace.ts";
 import { call_gist, call_parse } from "../../lib/call.ts";
 import { z } from "zod";
@@ -43,8 +43,8 @@ import { Team } from "../../core/team/team.ts";
 import { type MonId, SUBMON_ID, type SubmonId } from "../../lib/ids.ts";
 import * as Timer from "../../lib/timer.ts";
 import { Addons } from "../../core/addons/addons.ts";
-import { Todo } from "../todo/todo.ts";
 import { Tools, type By } from "../../core/tools/tools.ts";
+import { Waits } from "../../core/waits/waits.ts";
 import { body, posted, type Route } from "../../core/http/http.ts";
 import type { Api, SubmonDetail, SubmonMode, SubmonRow, Limited } from "../../protocol/app.ts";
 import { PICTURE, VIDEO } from "../../lib/media.ts";
@@ -77,7 +77,7 @@ export const REQUEST = "send needs a request: an id of your own for this message
 
 const AT = "^/api/submons/(" + SUBMON_ID + ")";
 const ON_MEDIA = new RegExp(AT + "/media/([^/]+)$");
-const ON_ONE = new RegExp(AT + "(?:/(say|resume|stop|archive|todo))?$");
+const ON_ONE = new RegExp(AT + "(?:/(say|resume|stop|archive))?$");
 
 const PAGE = 100;
 const PAGE_MOST = 1000;
@@ -181,12 +181,6 @@ export namespace Submons {
     HOOKS.change = change;
     Capacity.sample();
     Holders.boot({ holder: held, told: of_submon(told, () => {}), welcome: of_submon(welcome, undefined), gone: of_submon(gone, undefined), call: of_submon(call, undefined), took: (_, c) => Submon.took(c), mine: (id) => Submon.id_of(id) !== null });
-    Todo.watch((whose) => {
-      const id = Submon.id_of(whose);
-      if (id !== null) {
-        tell_context(id);
-      }
-    });
     Submon.unsent().forEach(deliver);
     ring();
     for (const s of Submon.list(null)) {
@@ -279,12 +273,12 @@ export namespace Submons {
       }
       Setup.arm(s.mon, { repo: s.repo, worktree: s.worktree, dir: s.dir });
     }
-    const launch = { ...sub.launch, context: { ...sub.launch.context, resume: s.provider_session ?? "", run: [Todo.block(s.id), Addons.block(s.id)] }, dropped: Addons.replaced(), whose: { mon: s.mon, submon: s.id } };
+    const launch = { ...sub.launch, context: { ...sub.launch.context, resume: s.provider_session ?? "", run: [Addons.block(s.id)] }, dropped: Addons.replaced(), whose: { mon: s.mon, submon: s.id } };
     return Holders.launch(h, "Monland submon " + s.name, { launch, message, tools: kit_of(s, sub) });
   }
 
   // Monland's tools a submon is offered, as its record says
-  function kit_of(s: Submon, sub: SubmonJob): Spec[] {
+  function kit_of(s: Submon, sub: SubmonJob): ToolShape[] {
     return HOOKS.tools === null ? [] : Tools.kit(HOOKS.tools, s.mon, { memory: s.memory, mcp: sub.mcp, write: s.write, devices: sub.devices, skills: sub.skills, message: s.report === "mon", lead: sub.lead });
   }
 
@@ -362,7 +356,7 @@ export namespace Submons {
   }
 
   function context(id: SubmonId): string {
-    return Todo.block(id).text + Addons.block(id).text;
+    return Addons.block(id).text;
   }
 
   export function tell_context(id: SubmonId): void {
@@ -371,8 +365,8 @@ export namespace Submons {
     HOOKS.change();
   }
 
-  // a link's first message: the holder catches up with its todo list and
-  // the messages it hasn't taken in
+  // a link's first message: the holder catches up with what the addons put
+  // for it and the messages it hasn't taken in
   function welcome(id: SubmonId): void {
     Holders.send(id, { $: "context", text: context(id) });
     Submon.unheard(id).filter((say) => say.mode !== "queue").forEach((say) => Holders.send(id, { $: "say", id: say.id, text: say.text }));
@@ -801,7 +795,7 @@ export namespace Submons {
     Submon.quiet(id);
     ring();
     Submon.set(id, { archived: true });
-    Todo.drop(id);
+    Waits.done(s.mon, "submon " + id);
     Addons.drop(id);
     Holders.forget(holder(s));
     LATELY.delete(id);
@@ -908,7 +902,6 @@ export namespace Submons {
       runs      : Submon.runs(s.id),
       messages      : Submon.says(s.id),
       timers    : Submon.timers(s.id).map(Timer.timer_stored),
-      todo      : Todo.items(s.id),
       puts      : Addons.puts(s.id),
       media     : media(s),
       log       : log(s.id, after, n, before),
@@ -1063,11 +1056,6 @@ export namespace Submons {
     posted(new RegExp(AT + "/say$"), body(z.object({ text: z.string(), request: z.string().min(1).optional(), mode: z.enum(["queue", "steer"]).default("steer") })), (sent, req, p) => acted(req, p, (id) => {
       const out = say(id, { id: sent.request ?? crypto.randomUUID(), text: sent.text, mode: sent.mode }, null);
       return typeof out === "string" ? answer(id, null, { sent: SENT[out] }) : answer(id, out.why);
-    }), http),
-    posted(new RegExp(AT + "/todo$"), (x) => Todo.asked(x, true), (asked, req, p) => acted(req, p, (id) => {
-      const s = Submon.get(id);
-      const items = s === null || s.archived ? "No submon " + id + "." : Todo.change(id, asked);
-      return typeof items === "string" ? answer(id, items) : answer(id, null, { todo: items } satisfies Api["/api/submons/:id/todo"]);
     }), http),
     posted(new RegExp(AT + "(?:/archive)?$"), body(z.object({ force: z.boolean().default(false) }).prefault({})), ({ force }, req, p) => acted(req, p, (id) => answer(id, archive(id, force))), http),
     { path: /^\/api\/submons\//, run: http },

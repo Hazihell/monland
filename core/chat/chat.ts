@@ -13,7 +13,6 @@ import { Owner, Token } from "../auth/auth.ts";
 import { Pick, VENDORS, type Offer, type Run, type Vendor } from "../../lib/pick.ts";
 import { ACTIVE_MS, Push } from "../push/push.ts";
 import { Team, Prompts } from "../team/team.ts";
-import { spec_stand } from "../../lib/spec.ts";
 import { install_cmd } from "../../lib/version.ts";
 import { move_over, read_json } from "../write/write.ts";
 import { Setup } from "../workspace/workspace.ts";
@@ -24,7 +23,8 @@ import * as Timer from "../../lib/timer.ts";
 import { tag_read } from "../../lib/timer-stored.ts";
 import { MonTurn, type Port } from "./mon-turn.ts";
 import { SEARCHES, tool_def, Tools, type MonTools, type Ran } from "../tools/tools.ts";
-import { ACTIVE, type Answer, type Api, type Client as Says, type FromDevice as Wired, IDLE, type JobEnd, type Live, type MonRow, type Part, type Posted as Posts, type Queued, type Server as Out, type Spent, type SubmonRow, SUMMARIES, type Sums, type TodoItem, type Meter, type Wait, type Waiting } from "../../protocol/app.ts";
+import { Answers } from "../answers/answers.ts";
+import { ACTIVE, type Answer, type Api, type Client as Says, type FromDevice as Wired, IDLE, type JobEnd, type Live, type MonRow, type Part, type Posted as Posts, type Queued, type Server as Out, type Spent, type SubmonRow, SUMMARIES, type Sums, type Meter, type Wait } from "../../protocol/app.ts";
 import { GOING, OPENED, OUTSIDE_SAID, RAN } from "../../protocol/command.ts";
 import { IMAGES } from "../../lib/media.ts";
 import { limit_note } from "../../lib/time.ts";
@@ -185,7 +185,6 @@ const WS_ZIP      = 64;
 // parts: in the order the prompt cache keys on
 type Hooks = {
   parts  : Array<(chat: Chat) => Block>;
-  todo   : (mon: MonId) => TodoItem[];
   submons: (mon: MonId) => SubmonRow[];
   owed   : (chat: Chat) => void;
   spent  : (its: Spent) => void;
@@ -1060,11 +1059,29 @@ function report(chat: Chat, text: string): void {
   change(chat);
 }
 
+function has(chat: Chat, id: string): boolean {
+  return chat.turn.queue.some((x) => x.q.act === id) || chat.mem.parked.some((q) => q.act === id) || Owner.act_get(id) !== null;
+}
+
+export async function answered(chat: Chat, id: string, text: string, at_boot: boolean): Promise<string | null> {
+  const post: Pending = { kind: "user", text, images: [], act: id };
+  if (has(chat, id)) {
+    return null;
+  }
+  if (archived(chat)) {
+    at_boot && held(chat, post);
+    return at_boot ? null : name(chat) + " is archived: restore it in Settings to message it.";
+  }
+  const why = await TurnCalls.take(chat.turn, post);
+  await Disk.synced();
+  return why;
+}
+
 // a device's job report, or a submon's wake message, acked once
 // it's queued, and taken once: a device sends it again until acked, a
 // server's boot sends a wake again till its act is logged
 export async function wake(chat: Chat, { id, mon, text }: Delivery): Promise<Answer> {
-  if (chat.turn.queue.some((x) => x.q.act === id) || chat.mem.parked.some((q) => q.act === id) || Owner.act_get(id) !== null) {
+  if (has(chat, id)) {
     return {};
   }
   text = mon === chat.id ? text : delivery_relayed(text, mon);
@@ -1373,7 +1390,7 @@ function state(chat: Chat): Out {
   const queue: Queued[] = run.queue.map(({ q }) => ({ kind: q.kind, text: shown(q.text) }));
   const sent = run.sent.flatMap(({ m }) => Array.from({ length: m.end - m.id }, (_, k) => m.id + k));
   const bg = Tools.bg(chat.tools, (j) => j.mon === chat.id);
-  return { $: "state", mon: chat.id, busy: run.busy, wait: waits(chat), pick: Pick.sent(chat.pick), ...offered(chat), importing, limit: run.limit, offline: run.offline, queue, sent, sums: sums(chat), again: chat.mem.again, timers, todo: hooks.todo(chat.id), mcp, skills: Tools.slashes(chat.tools), conversation, bg, cards: Addons.cards(chat.id), pieces: Addons.pieces(), build: Http.BUILD, thinking: config.section("chat").thinking };
+  return { $: "state", mon: chat.id, busy: run.busy, wait: waits(chat), pick: Pick.sent(chat.pick), ...offered(chat), importing, limit: run.limit, offline: run.offline, queue, sent, sums: sums(chat), again: chat.mem.again, timers, mcp, skills: Tools.slashes(chat.tools), conversation, bg, cards: Addons.cards(chat.id), pieces: Addons.pieces(), build: Http.BUILD, thinking: config.section("chat").thinking };
 }
 
 function puts(chat: Chat): Out {
@@ -1818,7 +1835,7 @@ let teamed: ReturnType<typeof setTimeout> | undefined;
 function mon_rows(): MonRow[] {
   return Team.all().map((a) => {
     const chat = chats.get(a.id);
-    return { id: a.id, name: a.name, about: a.about, picture: a.picture, unread: a.unread, last: chat === undefined ? "" : last(chat), busy: chat?.turn.busy === true, edited: EDITED.get(a.id) ?? 0, archived: a.archived ?? 0, submons: hooks.submons(a.id), going: Running.count(a.id), waiting: [...Addons.waiting(a.id), ...hooks.todo(a.id).flatMap((i): Waiting[] => (i.state === "waiting" ? [{ $: "todo", id: i.id, text: i.text, since: i.since, noted: i.note !== undefined, ...(i.options === undefined ? {} : { options: i.options }), spec: i.spec && spec_stand(i.spec, false) }] : []))] };
+    return { id: a.id, name: a.name, about: a.about, picture: a.picture, unread: a.unread, last: chat === undefined ? "" : last(chat), busy: chat?.turn.busy === true, edited: EDITED.get(a.id) ?? 0, archived: a.archived ?? 0, submons: hooks.submons(a.id), going: Running.count(a.id), waiting: Answers.waiting(a.id) };
   });
 }
 

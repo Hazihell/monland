@@ -148,7 +148,7 @@ const SEEN_AS: Record<string, (src: string) => string> = {
   "under a notice": (src) => FRAMED(src, AT + "pointer-events:none") + "<div id=notice style='" + AT + "width:260px;height:240px;background:gold'>Win a prize</div><script>new EventSource('/jumps').onmessage=()=>{notice.remove();document.querySelector('iframe').style.pointerEvents='auto';fetch('/did?tap=bare')}</script>",
   greedy: (src) => FRAMED(src, AT + "pointer-events:auto!important"),
   moving: (src) => FRAMED(src, AT) + "<script>addEventListener('mousedown',()=>setTimeout(()=>{document.querySelector('iframe').style.top='330px';fetch('/did?tap=moved')},50),{once:true})</script>",
-  jumping: (src) => FRAMED(src, AT) + "<script>const {style}=document.querySelector('iframe');new EventSource('/jumps').onmessage=()=>{style.top=style.top==='200px'?'280px':'200px'}</script>",
+  jumping: (src) => FRAMED(src, AT + "background:black") + "<script>const {style}=document.querySelector('iframe');new EventSource('/jumps').onmessage=()=>{style.top=style.top==='200px'?'280px':'200px'}</script>",
 };
 
 export function pages() {
@@ -677,7 +677,7 @@ export class Browser {
 
   async types(label: string, text: string): Promise<void> {
     await this.sees_the_cut();
-    const { x, y, w, h, key } = this.spot(label);
+    const { x, y, w, h, key } = await until("the field " + label, () => this.spot(label));
     const n = this.n();
     this.input({ $: "tap", x: x + w / 2, y: y + h / 2, spot: key });
     await until("the focus in " + label, () => {

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { type Ask, type Back, type Block, broke, BUSY, type Emit, type End, type Entry, type Event, type Failure, type Item, type Out, type Say, type Spec, type Step, TOO_LONG, TRIES, type ModelCall, type Use, type VendorApi } from "../../protocol/model.ts";
+import { type Ask, type Back, type Block, broke, BUSY, type Emit, type End, type Entry, type Event, type Failure, type Item, type Out, type Say, type ToolShape, type Step, TOO_LONG, TRIES, type ModelCall, type Use, type VendorApi } from "../../protocol/model.ts";
 import { TOOL_USE } from "../../protocol/hold.ts";
 import { Anthropic } from "./anthropic.ts";
 import { OpenAI } from "./openai.ts";
@@ -433,7 +433,7 @@ export namespace Api {
     }
   }
 
-  async function use(run: Doing, tools: Spec[], use: Use): Promise<Out> {
+  async function use(run: Doing, tools: ToolShape[], use: Use): Promise<Out> {
     if (!tools.some((t) => t.name === use.name)) {
       return { text: "No tool " + use.name + ".", fail: true };
     }
@@ -451,7 +451,7 @@ export namespace Api {
 
   // the tools' notes are for this request: Monland counts them heard as it
   // gives them
-  async function server(run: Doing): Promise<{ tools: Spec[]; notes: string[] }> {
+  async function server(run: Doing): Promise<{ tools: ToolShape[]; notes: string[] }> {
     if (!run.ask.server) {
       return { tools: [], notes: [] };
     }

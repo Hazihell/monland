@@ -1,5 +1,5 @@
 import { CaretLeftIcon } from "@phosphor-icons/react";
-import { useCanGoBack, useNavigate, useRouter, useSearch } from "@tanstack/react-router";
+import { useCanGoBack, useNavigate, useRouter, useSearch, type HistoryState } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef, type ReactNode } from "react";
 import { Button } from "./kit/kit.ts";
 import { BESIDE } from "./media.ts";
@@ -19,7 +19,7 @@ window.addEventListener("popstate", (ev) => {
   moved ||= ev.hasUAVisualTransition;
 });
 
-export const STILL = matchMedia("(prefers-reduced-motion: reduce)");
+const STILL = matchMedia("(prefers-reduced-motion: reduce)");
 
 // a browser that can't type a view transition gets none: it would run one
 // at every load, the first paint and a gesture's own among them
@@ -67,12 +67,36 @@ export function steps_of(s: Record<string, unknown>): Needs & Steps {
   return { ...needs_of(s), ...(on(s, "about") ? { about: 1 } : {}), ...(on(s, "knobs") ? { knobs: 1 } : {}), ...(typeof s.card === "string" && CARD.test(s.card) ? { card: s.card, ...(on(s, "full") ? { full: 1 } : {}) } : {}) };
 }
 
+declare module "@tanstack/react-router" {
+  interface HistoryState {
+    over?: true;
+  }
+}
+
+export function is_over(location?: { state: HistoryState }): boolean {
+  return location?.state.over === true;
+}
+
+export function useOverStep(open: boolean, shut: () => void): void {
+  const { history } = useRouter();
+  useEffect(() => {
+    if (open) {
+      history.push(history.location.href, { over: true });
+      return history.subscribe(() => is_over(history.location) || shut());
+    }
+    // its step is left as it closes, and when forward or a reload comes to it
+    const leave = () => is_over(history.location) && history.back();
+    leave();
+    return history.subscribe(leave);
+  }, [history, open, shut]);
+}
+
 function useHide(mon: string): () => void {
   const navigate = useNavigate();
   const router = useRouter();
   return useCallback(() => {
     if ((router.history.location.state as { __TSR_index?: number }).__TSR_index !== 0) {
-      router.history.back();
+      router.history.go(is_over(router.history.location) ? -2 : -1);
     } else {
       void navigate({ to: "/m/$mon", params: { mon }, search: needs_of, replace: true });
     }

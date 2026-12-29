@@ -6,6 +6,7 @@ import { sweep, UNIT_MARK } from "../../lib/proc.ts";
 import { clip } from "../../lib/clip.ts";
 import { err_why } from "../../lib/err.ts";
 import { from_addon, PROTOCOL, type AddonTool, type CalledOut, type FromAddon, type ToAddon, type Value } from "../../protocol/addon.ts";
+import type { Adopted } from "./adopted.ts";
 import { Store, type Addon } from "./store.ts";
 
 type Child = Bun.Subprocess<"pipe", "pipe", "pipe">;
@@ -30,7 +31,8 @@ export type Said = Exclude<FromAddon, { $: "ready" | "pong" | "result" }>;
 type Hooks = {
   settings : () => Promise<Record<string, Value>>;
   said     : (msg: Said, over: AbortSignal, send: Send) => Promise<void>;
-  up       : () => void;
+  old      : () => Adopted | null;
+  up       : (took: Adopted | null) => void;
   ended    : () => void;
   failing  : (why: string) => void;
 };
@@ -198,6 +200,7 @@ function launch(p: Program, main: string, settings: Record<string, Value>): Run 
     run.unanswered += 1;
     write(run, { $: "ping" });
   }, PING_MS);
+  const old = p.hooks.old();
   const refused: string[] = [];
   const heard = (line: string) => {
     run.unanswered = 0;
@@ -214,7 +217,7 @@ function launch(p: Program, main: string, settings: Record<string, Value>): Run 
       clearTimeout(late);
       if (p.phase.$ === "starting" && p.phase.run === run) {
         turn(p, { $: "up", run });
-        p.hooks.up();
+        p.hooks.up(old);
       }
     } else if (msg.$ === "notice") {
       run.notice = msg.text;
@@ -263,7 +266,7 @@ function launch(p: Program, main: string, settings: Record<string, Value>): Run 
       down(p, main, how + (tail.trim() === "" ? "" : ": " + tail.trim()));
     }
   };
-  write(run, { $: "hello", protocol: PROTOCOL, data, settings, saved: Object.keys(p.addon.state.saved), user: Locale.now() });
+  write(run, { $: "hello", protocol: PROTOCOL, data, settings, saved: Object.keys(p.addon.state.saved), user: Locale.now(), ...(old === null ? {} : { old: old.old }) });
   return run;
 }
 

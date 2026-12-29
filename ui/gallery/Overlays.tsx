@@ -1,4 +1,4 @@
-import { ArchiveIcon, BrainIcon, GearSixIcon, ListChecksIcon } from "@phosphor-icons/react";
+import { ArchiveIcon, BrainIcon, GearSixIcon, PlayIcon } from "@phosphor-icons/react";
 import { useState, type ReactNode } from "react";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader,
@@ -21,7 +21,7 @@ export function Overlays(): ReactNode {
             <DropdownMenuContent align="start">
               <DropdownMenuGroup>
                 <DropdownMenuLabel>Atlas</DropdownMenuLabel>
-                <DropdownMenuItem><ListChecksIcon />Todo<DropdownMenuShortcut>3 open</DropdownMenuShortcut></DropdownMenuItem>
+                <DropdownMenuItem><PlayIcon />Running<DropdownMenuShortcut>3 at work</DropdownMenuShortcut></DropdownMenuItem>
                 <DropdownMenuItem><BrainIcon />Memory<DropdownMenuShortcut>42%</DropdownMenuShortcut></DropdownMenuItem>
                 <DropdownMenuItem disabled><GearSixIcon />Disabled</DropdownMenuItem>
               </DropdownMenuGroup>

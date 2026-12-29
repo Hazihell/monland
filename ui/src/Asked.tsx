@@ -1,17 +1,21 @@
 import { CaretRightIcon, HandPalmIcon, PuzzlePieceIcon } from "@phosphor-icons/react";
 import { Link } from "@tanstack/react-router";
+import { cn } from "cn";
 import { useRef, useState, type ReactNode } from "react";
 import { text_of } from "../../lib/json.ts";
 import { post } from "../../lib/post.ts";
 import type { Waiting } from "../../protocol/app.ts";
 import type { Ask } from "../../protocol/addon.ts";
 import { needs_of } from "./Back.tsx";
+import { asked_name, asked_of } from "../../lib/answers.ts";
 import { Dots } from "./Dots.tsx";
 import { Entry } from "./Entry.tsx";
+import type { Kept } from "./kept.ts";
 import { Badge, Button, buttonVariants, Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "./kit/kit.ts";
 import { note, useMonland } from "./monland.ts";
 import { useStill } from "./settled.ts";
 import { useNow } from "./Submons.tsx";
+import { STRUCK } from "./Waiting.tsx";
 
 const MINUTE = 60e3;
 
@@ -33,7 +37,7 @@ export function From({ parts }: { parts: ReactNode[] }): ReactNode {
   return <CardDescription className="flex gap-1.5 wrap-anywhere"><PuzzlePieceIcon className="mt-0.5 size-4 shrink-0" /><Dots parts={parts} /></CardDescription>;
 }
 
-function Question({ ask, since }: { ask: Ask; since: number }): ReactNode {
+function Question({ ask, since, handled = false }: { ask: Ask; since: number; handled?: boolean }): ReactNode {
   const buttons = useRef<HTMLDivElement>(null);
   const { awake, still } = useStill(buttons);
   const [busy, setBusy] = useState(false);
@@ -48,11 +52,11 @@ function Question({ ask, since }: { ask: Ask; since: number }): ReactNode {
       setBusy(false);
     }
   };
-  const off = { disabled: busy || !awake, focusableWhenDisabled: true, className: "data-disabled:opacity-50" };
+  const off = { disabled: busy || handled || !awake, focusableWhenDisabled: true, className: "data-disabled:opacity-50" };
   return (
     <Card size="sm" role="group" aria-label={ask.text} className="gap-3">
       <CardHeader>
-        <CardTitle className="text-base text-pretty wrap-anywhere whitespace-pre-line">{ask.text}</CardTitle>
+        <CardTitle className={cn("text-base text-pretty wrap-anywhere whitespace-pre-line", handled && STRUCK)}>{ask.text}</CardTitle>
         <From parts={[ask.addon ?? "Your mon", WANTS[ask.for], <Age since={since} />]} />
       </CardHeader>
       {ask.input.length === 0 ? null : (
@@ -88,19 +92,23 @@ export function Questions({ waiting }: { waiting: Waiting[] }): ReactNode {
   return waiting.map((w) => (w.$ === "ask" ? <Question key={w.ask.id} ask={w.ask} since={w.since} /> : null));
 }
 
-export function Asked({ mon, waiting, handled = () => false }: { mon: string; waiting: Waiting[]; handled?: (w: Waiting) => boolean }): ReactNode {
-  return (
-    <>
-      <Questions waiting={waiting} />
-      {waiting.map((w) => (w.$ === "put" ? <Entry key={JSON.stringify(w)} mon={mon} w={w} handled={handled(w)} /> : w.$ !== "card" ? null : (
-        <Card key={w.addon + "/" + w.key} size="sm" role="group" aria-label={w.title}>
-          <CardHeader>
-            <CardTitle className="text-base text-pretty wrap-anywhere">{w.title}</CardTitle>
-            <From parts={[w.addon, <Age since={w.since} />]} />
-            <CardAction><Link to="/m/$mon" params={{ mon }} search={needs_of} onClick={() => document.getElementById("card-" + w.addon + "/" + w.key)?.scrollIntoView({ block: "center" })} className={buttonVariants({ variant: "outline", size: "lg" })}>Open<CaretRightIcon /></Link></CardAction>
-          </CardHeader>
-        </Card>
-      )))}
-    </>
-  );
+export function Asked({ all }: { all: Kept[] }): ReactNode {
+  return all.map(({ mon, w, waits }) => {
+    switch (w.$) {
+      case "ask":
+        return <Question key={w.ask.id} ask={w.ask} since={w.since} handled={!waits} />;
+      case "card":
+        return (
+          <Card key={"card/" + w.addon + "/" + w.key} size="sm" role="group" aria-label={w.title}>
+            <CardHeader>
+              <CardTitle className={cn("text-base text-pretty wrap-anywhere", !waits && STRUCK)}>{w.title}</CardTitle>
+              <From parts={[w.addon, <Age since={w.since} />]} />
+              <CardAction className={waits ? undefined : "invisible"}><Link to="/m/$mon" params={{ mon }} search={needs_of} onClick={() => document.getElementById("card-" + w.addon + "/" + w.key)?.scrollIntoView({ block: "center" })} className={buttonVariants({ variant: "outline", size: "lg" })}>Open<CaretRightIcon /></Link></CardAction>
+            </CardHeader>
+          </Card>
+        );
+      default:
+        return <Entry key={asked_name(asked_of(w)) + "/" + w.stamp} mon={mon} w={w} handled={!waits} />;
+    }
+  });
 }

@@ -13,6 +13,7 @@ import { Hold } from "../core/holders/holders.ts";
 import { delivery_text } from "../lib/delivery.ts";
 import { RECORD } from "../protocol/command.ts";
 import { VERSION } from "../protocol/hold.ts";
+import type { Put } from "../protocol/addon.ts";
 import type { MonRow, State, SubmonRow } from "../protocol/app.ts";
 import { get } from "../lib/json.ts";
 import { sweep } from "../lib/proc.ts";
@@ -59,7 +60,7 @@ type Page = {
   status: string; limited: string | null; until: number | null; worktree: string; archived: boolean; timers: Array<{ id: string; at: string }>;
   task: string; model: string; effort: string; meter: { tokens: number; window: number } | null;
   runs: Array<{ n: number; message: string; status: string; attempts: number; why: string; result: string }>;
-  messages: Array<{ id: string; heard: number }>; todo: Array<{ id: number; text: string; state: string; topic: string | null }>; log: Told[];
+  messages: Array<{ id: string; heard: number }>; puts: Put[]; log: Told[];
 };
 
 export async function until<T>(what: string, f: () => T | null | undefined | false | Promise<T | null | undefined | false>, ms = 20000): Promise<T> {
@@ -393,6 +394,16 @@ export class Monland {
     return d;
   }
 
+  private async turn_report(said_with: string): Promise<string> {
+    const asked = async (what: Promise<unknown>) => JSON.stringify(await Promise.race([what.catch(String), Bun.sleep(3000).then(() => "no answer in 3 s")]));
+    const [said, turn, calls] = await Promise.all([
+      asked(chat(this).then((all) => all.slice(all.findIndex((m) => m.text.includes(said_with))))),
+      asked(this.state().then(({ busy, wait, queue }) => ({ busy, wait, queue }))),
+      asked(fake.seen(said_with).then((all) => all.map(({ at, answer }) => ({ at, answer })))),
+    ]);
+    return ["chat: " + said, "turn: " + turn, "model calls: " + calls, "serve.log: " + fs.readFileSync(path.join(this.home, "serve.log"), "utf8").slice(-2000)].join("\n");
+  }
+
   // a submon or several its mon starts in one call of the submon tool, each
   // on its task's options, by default on claude-sub's haiku-7.1
   async submons(...tasks: Json[]): Promise<Submon[]> {
@@ -400,7 +411,9 @@ export class Monland {
     await fake.next(t + ": start", { what: "tool", calls: [["submon", { action: "start", tasks: tasks.map((task) => ({ model: "haiku-7.1", ...task })) }]] });
     await this.tell(t + ": start");
     return await Promise.all(tasks.map(async (task) => {
-      const row = await until("submon " + String(task.name), async () => (await this.listed()).find((x) => x.name === task.name));
+      const row = await until("submon " + String(task.name), async () => (await this.listed()).find((x) => x.name === task.name)).catch(async (err: unknown) => {
+        throw new Error((err as Error).message + "\n" + await this.turn_report(t), { cause: err });
+      });
       const s = new Submon(this, row.id, row.name);
       s.worktree = (await s.page()).worktree;
       return s;

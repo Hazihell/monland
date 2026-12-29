@@ -10,6 +10,7 @@ import { Locale } from "../locale/locale.ts";
 import { Memory } from "../memory/memory.ts";
 import { tool_def, Tools, type ToolDef } from "../tools/tools.ts";
 import { Vault } from "../vault/vault.ts";
+import { Waits } from "../waits/waits.ts";
 import { clip } from "../../lib/clip.ts";
 import { delivery_text } from "../../lib/delivery.ts";
 import { err_why } from "../../lib/err.ts";
@@ -17,7 +18,8 @@ import type { MonId, SubmonId } from "../../lib/ids.ts";
 import { base_of } from "../../lib/places.ts";
 import type { Api, MonRow, Waiting } from "../../protocol/app.ts";
 import type { Block, Out } from "../../protocol/model.ts";
-import { COMMAND_S, field_wrong, INPUTS, LATE_EXIT, PRESS, SIZE, STATE_MOST, type AddonId, type AddonRow, type CalledOut, type EndedCard, type Field, type Known, type Piece, type Put, type SettingShown, type ToAddon, type Use, type Value } from "../../protocol/addon.ts";
+import { COMMAND_S, field_wrong, INPUTS, LATE_EXIT, PRESS, SIZE, STATE_MOST, type AddonId, type AddonRow, type CalledOut, type EndedCard, type Field, type Known, type Old, type Piece, type Put, type SettingShown, type ToAddon, type Use, type Value, type Wait } from "../../protocol/addon.ts";
+import { adopted, type Adopted } from "./adopted.ts";
 import { Asks } from "./asks.ts";
 import { Cards } from "./cards.ts";
 import { Folder, type Copied } from "./folder.ts";
@@ -63,9 +65,11 @@ let MONS: Known[] | null = null;
 
 type Home = {
   uses  : () => Promise<Use[] | null>;
+  file  : (link: string) => string | null;
   says  : (mon: MonId, text: string) => Promise<string | null>;
   leads : (mon: MonId, submon: SubmonId) => boolean;
   put   : (whose: Whose) => void;
+  whose : (id: string) => Omit<Old, "row"> | null;
 };
 
 const in_turn = turns();
@@ -140,7 +144,8 @@ function piece_of(p: Program): { piece: Piece; js: string } | null {
     return null;
   }
   const made = Pieces.of(program);
-  return typeof made !== "object" ? null : { piece: { addon: id, name: program.manifest.name, places: program.manifest.app.places, address: program.manifest.app.address ?? null, press: program.manifest.app.calls.filter((c) => c.press).map((c) => c.name), src: "/api/addons/" + id + "/piece/" + made.hash + ".js" }, js: made.js };
+  const { places, address = null, icon, top, needs, calls } = program.manifest.app;
+  return typeof made !== "object" ? null : { piece: { addon: id, name: program.manifest.name, places, address, ...(icon === undefined ? {} : { icon }), ...(top ? { top } : {}), ...(needs ? { needs } : {}), press: calls.filter((c) => c.press).map((c) => c.name), src: "/api/addons/" + id + "/piece/" + made.hash + ".js" }, js: made.js };
 }
 
 function module_of(p: Program, at: string): Response {
@@ -153,7 +158,7 @@ function module_of(p: Program, at: string): Response {
 
 async function piece_call(tools: Tools, p: Program, asked: PieceCall, stop: AbortSignal, shown = (text: string) => text): Promise<Response> {
   const out = await piece_ran(tools, p, asked, stop);
-  const waits = asked.stamp !== undefined && waits_still(p, asked, asked.stamp);
+  const waits = asked.stamp !== undefined && wait_of(p, asked, asked.stamp) !== undefined;
   return out.fail ? Response.json({ error: shown(out.text) }, { status: 400 }) : Response.json({ text: shown(out.text), ...(waits ? { waits } : {}) } satisfies Api["/api/addons/:id/call"], { headers: { "cache-control": "no-store" } });
 }
 
@@ -174,7 +179,8 @@ async function piece_ran(tools: Tools, p: Program, asked: PieceCall, stop: Abort
   if (call.press && !pressed) {
     return failed("Only the user's own press runs " + name + ": call it at once as they press a button, a link or a field, with nothing awaited before.");
   }
-  if (stamp !== undefined && !waits_still(p, asked, stamp)) {
+  const wait = stamp === undefined ? undefined : wait_of(p, asked, stamp);
+  if (stamp !== undefined && wait === undefined) {
     return failed("This changed as you pressed Done, so nothing was done: read it again.");
   }
   const seat = tools.mons.get(mon);
@@ -184,12 +190,15 @@ async function piece_ran(tools: Tools, p: Program, asked: PieceCall, stop: Abort
   if (submon !== undefined && !HOME.leads(mon, submon)) {
     return failed(none_led(mon, submon));
   }
-  const out = await Programs.call(p, { ...call, timeout: PIECE_CALL_S }, given.data, { mon, ...(submon === undefined ? {} : { submon }), folders: folders_of(mon, seat.mem), until: Date.now() + PIECE_CALL_S * 1e3 }, AbortSignal.any([stop, p.life.signal]));
+  const read = wait === undefined ? {} : { text: wait.text, ...(wait.note === undefined ? {} : { note: wait.note }) };
+  // a press stands though its page has gone since
+  const ends = call.press || wait !== undefined ? p.life.signal : AbortSignal.any([stop, p.life.signal]);
+  const out = await Programs.call(p, { ...call, timeout: PIECE_CALL_S }, { ...given.data, ...read }, { mon, ...(submon === undefined ? {} : { submon }), folders: folders_of(mon, seat.mem), until: Date.now() + PIECE_CALL_S * 1e3 }, ends);
   return out === null ? failed("The addon " + id + " was updated during this call.") : call.press ? await passed_on(mon, out) : out;
 }
 
-function waits_still(p: Program, { mon, name, input }: PieceCall, stamp: string): boolean {
-  return Puts.of(mon).some(([addon, { waits }]) => addon === p.addon.id && waits.some((w) => w.key === input.key && w.done === name && Puts.stamp(w) === stamp));
+function wait_of(p: Program, { mon, name, input }: PieceCall, stamp: string): Wait | undefined {
+  return Puts.of(mon).find(([addon]) => addon === p.addon.id)?.[1].waits.find((w) => w.key === input.key && w.done === name && Waits.stamp(w) === stamp);
 }
 
 async function passed_on(mon: MonId, out: CalledOut): Promise<Out> {
@@ -245,7 +254,7 @@ export namespace Addons {
   export function waiting(mon: MonId): Waiting[] {
     return [...Asks.waiting(mon), ...Cards.waiting(mon), ...shown_for(mon).flatMap(([p, kept]) => kept.waits.map((wait): Waiting => {
       const { note, path, ...w } = wait;
-      return { $: "put", addon: p.addon.id, ...w, noted: note !== undefined, stamp: Puts.stamp(wait), ...(path === undefined ? {} : { to: base_of({ addon: p.addon.id, address: address_of(p) }, mon) + path }) };
+      return { $: "put", addon: p.addon.id, by: shipped(p) || typeof p.addon.program === "string" ? null : p.addon.program.manifest.name, ...w, noted: note !== undefined, stamp: Waits.stamp(wait), ...(path === undefined ? {} : { to: base_of({ addon: p.addon.id, address: address_of(p) }, mon) + path }) };
     }))];
   }
 
@@ -583,7 +592,11 @@ function made(tools: Tools, addon: Addon): Program {
         send(answer(msg.id, err_why(err)));
       }
     }),
-    up       : () => tell_mons(p),
+    old      : () => old_of(p),
+    up       : (took) => {
+      took !== null && Store.save(addon, { adopted: { ...addon.state.adopted, ...took.marks } });
+      tell_mons(p);
+    },
     ended    : () => Cards.drop(tools, addon.id, null),
     failing  : (why) => tools.hub.note("The addon " + addon.id + " keeps ending: it " + why + ". Monland goes on starting it, a minute apart."),
   });
@@ -601,6 +614,12 @@ function run(tools: Tools, p: Program): void {
   } else {
     void Programs.stop(p, "off");
   }
+}
+
+function old_of({ addon: { program, state } }: Program): Adopted | null {
+  const table = typeof program === "string" ? undefined : program.manifest.adopts;
+  const old = table === undefined ? null : adopted(table, HOME.whose, state.adopted);
+  return old === null || old.old.length === 0 ? null : old;
 }
 
 function list(tools: Tools): void {
@@ -746,6 +765,9 @@ async function hear(tools: Tools, p: Program, msg: Said, over: AbortSignal, send
       return;
     case "usage":
       send({ $: "answer", id: msg.id, ok: true, uses: await HOME.uses() });
+      return;
+    case "file":
+      send({ $: "answer", id: msg.id, ok: true, value: HOME.file(msg.link) ?? undefined });
       return;
   }
 }
@@ -917,7 +939,7 @@ function app_of(program: Code): AddonRow["app"] {
   return app === undefined ? null : { places: app.places, address: app.address ?? null, calls: app.calls.map(({ name, info }) => ({ name, info })), failed: typeof made === "string" ? made : null };
 }
 
-const PLACE: Record<Piece["places"][number], string> = { menu: "in the mon menu", page: "a page", head: "that page's head", panel: "a place beside the chat", submon: "a place on a submon's page", card: "a card for a link to its page", settings: "a settings screen" };
+const PLACE: Record<Piece["places"][number], string> = { menu: "in the mon menu", page: "a page", head: "that page's head", lead: "what stays over that page", foot: "what stays under that page", panel: "a place beside the chat", submon: "a place on a submon's page", card: "a card for a link to its page", settings: "a settings screen" };
 
 function line(r: AddonRow): string {
   const now = !r.on ? "off" : r.broken !== null ? "broken (" + r.broken + ")" : r.process === null ? "on" : r.process.state + (r.process.state === "down" ? " (it " + r.process.why + ")" : r.process.state === "up" && r.process.notice !== null ? " (it says: " + r.process.notice + ")" : "");

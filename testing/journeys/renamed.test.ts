@@ -29,6 +29,7 @@ test("a browser the owner used while the app was Monhive opens signed in, with i
   await page.goto(k.url + "/m/" + k.mon);
   expect(await page.getByText("One single chat.").count()).toBe(0);
   expect(await page.getByRole("textbox", { name: "Message Monland" }).inputValue()).toBe("half a thought");
+  await page.getByRole("button", { name: "Remove Todo 1" }).waitFor();
   expect(await page.getByText("the pond").count()).toBe(1);
   expect(await page.evaluate(() => [document.documentElement.dataset.theme, document.documentElement.style.getPropertyValue("--act")])).toEqual(["dark", "#1fa971"]);
   expect((await ctx.cookies()).map((c) => c.name)).toEqual(["monland"]);

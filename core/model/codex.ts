@@ -20,7 +20,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { z } from "zod";
-import type { Out, Spec } from "../../protocol/model.ts";
+import type { Out, ToolShape } from "../../protocol/model.ts";
 import { refusing } from "../commands/commands.ts";
 import { BIN } from "../workspace/workspace.ts";
 import { ChatGPT } from "./chatgpt.ts";
@@ -571,7 +571,7 @@ export namespace Codex {
     return { accessToken: access, chatgptAccountId: auth?.chatgpt_account_id ?? ChatGPT.load()?.tokens.account_id ?? "", chatgptPlanType: auth?.chatgpt_plan_type ?? null };
   }
 
-  function tool(t: Spec): object {
+  function tool(t: ToolShape): object {
     return { type: "function", name: t.name, description: t.info, inputSchema: t.schema, ...(t.defer === true ? { deferLoading: true } : {}) };
   }
 

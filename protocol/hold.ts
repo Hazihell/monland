@@ -11,7 +11,7 @@
 
 import type * as net from "node:net";
 import { z } from "zod";
-import type { End, Event, Failure, Kind, Out, Spec, Whose } from "./model.ts";
+import type { End, Event, Failure, Kind, Out, ToolShape, Whose } from "./model.ts";
 import { by_line, get, list, parse, text_of } from "../lib/json.ts";
 import { VENDORS, type SentPick, type Vendor } from "../lib/pick.ts";
 
@@ -189,7 +189,7 @@ export namespace Wire {
 
   // one of Monland's tools as an MCP listing gives it (a deferred one
   // overrides alwaysLoad on Monland's server, tested 20 Nov 2026)
-  export function listed(t: Spec): object {
+  export function listed(t: ToolShape): object {
     return { name: t.name, description: t.info, inputSchema: t.schema, ...(t.defer === true ? { _meta: { "anthropic/alwaysLoad": false } } : {}) };
   }
 

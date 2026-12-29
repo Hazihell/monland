@@ -55,7 +55,7 @@ export const LATE_EXIT = 3;
 
 const FILE = /^(?!\.\.?\/)[\w.-]+(\/(?!\.\.?\/)[\w.-]+)*$/;
 
-const PLACE_IN_APP = z.enum(["menu", "page", "head", "panel", "submon", "card", "settings"]);
+const PLACE_IN_APP = z.enum(["menu", "page", "head", "lead", "foot", "panel", "submon", "card", "settings"]);
 export type Place = z.infer<typeof PLACE_IN_APP>;
 
 const ADDRESS = z.string().regex(/^[a-z][a-z0-9-]{0,29}$/, "an address is 1 to 30 lowercase letters, digits and dashes, a letter first").refine((word) => !RESERVED.includes(word), { error: (issue) => "Monland has a page at " + String(issue.input) + " itself" });
@@ -74,13 +74,18 @@ export const SHARED = [
 
 const APP_CALL = z.strictObject({ ...CALLED, rerun: z.boolean().default(false), press: z.boolean().default(false) }).refine((c) => !c.press || !c.rerun, "a call for the user's press can't rerun: a press is for one run");
 
+const ICON = z.string().max(2000).regex(/^[Mm][\d\s.,\-MmLlHhVvCcSsQqTtAaZze]*$/, "an icon is what the d of an svg's path has, filled, in a square of 256 by 256");
+
 const APP = z.strictObject({
   experimental : z.literal(true, "the places in the app may still change: say so with \"experimental\": true"),
   file         : z.string().regex(FILE, "file is a file's path inside the addon"),
   places       : z.array(PLACE_IN_APP).min(1).refine(unique, "a place is there twice"),
   address      : ADDRESS.optional(),
+  icon         : ICON.optional(),
+  top          : z.boolean().default(false),
+  needs        : z.boolean().default(false),
   calls        : z.array(APP_CALL).max(50).default([]),
-}).refine((app) => app.places.includes("page") || (app.address === undefined && !app.places.includes("head") && !app.places.includes("card")), "an address, a head and a card are of its page: name page in its places too");
+}).refine((app) => app.places.includes("page") || (app.address === undefined && !app.needs && !app.places.some((place) => ["head", "lead", "foot", "card"].includes(place))), "an address, needs, a head, a lead, a foot and a card are of its page: name page in its places too");
 
 const MANIFEST = z.strictObject({
   protocol : z.literal(PROTOCOL),
@@ -91,13 +96,14 @@ const MANIFEST = z.strictObject({
   tools    : z.array(TOOL).max(50).refine((all) => unique(all.map((t) => t.name)), "two tools have one name").default([]),
   commands : z.array(z.strictObject(CALLED)).max(50).default([]),
   settings : z.array(FIELD).max(50).refine((all) => unique(all.map((f) => f.key)), "two settings have one key").default([]),
+  adopts   : z.string().regex(/^[a-z][a-z0-9_]{0,39}$/, "the name of a table").optional(),
   replaces : z.array(z.string().regex(/^[A-Za-z]\w{0,99}$/, "the name of a tool of a model's own")).max(20).default([]),
   app      : APP.optional(),
 }).refine((m) => m.main !== undefined || called(m).length === 0, "its tools, commands and app calls need a main, the file whose process answers them")
   .refine((m) => unique(called(m).map((x) => x.name)), "two of its tools, commands and app calls have one name");
 export type Manifest = z.infer<typeof MANIFEST>;
 
-export type Piece = { addon: AddonId; name: string; places: Place[]; address: string | null; press?: string[]; src: string };
+export type Piece = { addon: AddonId; name: string; places: Place[]; address: string | null; icon?: string; top?: true; needs?: true; press?: string[]; src: string };
 
 const FRACTION = z.number().min(0).max(1);
 const PLACE = { x: FRACTION, y: FRACTION };
@@ -155,17 +161,21 @@ const WAIT = z.object({
   since   : z.number().optional(),
   note    : TEXT.optional(),
   needs   : LINE.optional(),
+  about   : LINE.optional(),
+  open    : z.string().min(1).max(40).optional(),
+  name    : z.string().min(1).max(40).optional(),
   options : z.array(LINE).min(1).max(4).optional(),
   path    : z.string().max(300).regex(PATH, "a path is what follows its page's address, such as /3 or ?all=1").optional(),
   done    : z.string().optional(),
-}).refine((w) => w.options === undefined || w.path !== undefined, "a wait's options go to the chat with a link: give it a path");
+}).refine((w) => w.path !== undefined || (w.options === undefined && w.open === undefined && w.name === undefined), "a wait's options, open and name are for a link to your page: give it a path");
 export type Wait = z.infer<typeof WAIT>;
 
-export const STATE_MOST = 256 * 2 ** 10;
+export const STATE_MOST = 320 * 2 ** 10;
+const TOLD_MOST = 64 * 2 ** 10;
 const PUT = {
   state : z.json().optional(),
   waits : z.array(WAIT).max(100).refine((all) => unique(all.map((w) => w.key)), "two waits have one key").optional(),
-  text  : z.string().max(50 * 2 ** 10).optional(),
+  text  : z.string().max(TOLD_MOST).optional(),
 };
 
 const SUBMON = z.string().regex(new RegExp("^" + SUBMON_ID + "$"), "no submon's id").brand<"SubmonId">();
@@ -187,6 +197,7 @@ const FROM_ADDON = z.discriminatedUnion("$", [
   z.object({ $: z.literal("read"), ...ASKED, name: NAME, why: z.string().max(2000) }),
   z.object({ $: z.literal("forget"), ...REQUEST, name: NAME }),
   z.object({ $: z.literal("usage"), ...REQUEST }),
+  z.object({ $: z.literal("file"), ...REQUEST, link: z.string() }),
 ]);
 export type FromAddon = z.infer<typeof FROM_ADDON>;
 
@@ -200,14 +211,18 @@ export type Locale = { languages: string[]; zone: string };
 
 export type Known = { id: MonId; name: string; archived: boolean; submons: Array<{ id: SubmonId; name: string; runs: boolean }> };
 
-// data: the addon's own folder; folders: where the calling mon's files
+// a row of the table it adopts, and the mon or submon it is for
+export type Old = { mon: MonId; submon?: SubmonId; row: Record<string, unknown> };
+
+// data: the addon's own folder; old: the rows of the table it adopts, once,
+// and again when an earlier Monland changed one; folders: where the calling mon's files
 // are on this computer, its scratch folder and what the chat was sent; next: send one frame newer than the last;
 // until: when a script's call of a command, or a piece's call, has to be answered, in ms since 1970;
 // press: this one press, which a screen it brings names, to open by itself;
 // n: the frame the user acted on; saved: the names of the secrets it keeps;
 // uses: what usage asked for, null where the computer doesn't tell
 export type ToAddon =
-  | { $: "hello"; protocol: typeof PROTOCOL; data: string; settings: Record<string, Value>; saved: string[]; user: Locale }
+  | { $: "hello"; protocol: typeof PROTOCOL; data: string; settings: Record<string, Value>; saved: string[]; user: Locale; old?: Old[] }
   | { $: "settings"; settings: Record<string, Value>; saved: string[]; user: Locale }
   | { $: "call"; id: string; tool: string; input: Record<string, unknown>; mon: MonId; submon?: SubmonId; folders: string[]; until?: number }
   | { $: "cancel"; id: string }

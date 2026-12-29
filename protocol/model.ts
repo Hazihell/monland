@@ -130,7 +130,7 @@ export type VendorApi<S, E> = {
   idle    : number;
   url     : string;
   headers : (key: string, ask: Ask) => Record<string, string>;
-  body    : (ask: Ask, items: Item[], tools: Spec[], max: number) => unknown;
+  body    : (ask: Ask, items: Item[], tools: ToolShape[], max: number) => unknown;
   start   : (ask: Ask, items: Item[]) => S;
   event   : (sent: unknown) => E;
   read    : (st: S, ev: E, on: Emit) => boolean;
@@ -145,7 +145,7 @@ export const BUSY  = "the AI service is busy or unavailable right now";
 export const TOO_LONG = /prompt is too long|context.length|context (limit|window)|model_context_window_exceeded|too many (input )?tokens/i;
 
 // defer: Claude Code loads it only once the model finds it by ToolSearch
-export type Spec = { name: string; info: string; schema: object; defer?: boolean };
+export type ToolShape = { name: string; info: string; schema: object; defer?: boolean };
 
 export type Whose = { provider: string; account: string };
 

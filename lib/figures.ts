@@ -1,7 +1,7 @@
 import type { Going, Reading, Shares } from "../protocol/command.ts";
 
 type Figure = { n: number; hot: boolean };
-type Figures = Record<"temp" | "cpu" | "memory" | "disk", Figure | null>;
+export type Figures = Record<"temp" | "cpu" | "memory" | "disk", Figure | null>;
 
 const GB = 2 ** 30;
 const MIN = 60;

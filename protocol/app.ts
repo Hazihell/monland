@@ -24,11 +24,19 @@ export type Live = { kind: Kind; text: string; of?: string };
 export type MonRow = { id: MonId; name: string; about: string; picture: string; unread: number; last: string; busy: boolean; archived: number; submons?: SubmonRow[]; edited?: number; waiting: Waiting[]; going?: number };
 
 export type Waiting = { since: number } & (
-  | { $: "todo"; id: number; text: string; noted: boolean; options?: string[]; spec?: SpecStand }
   | { $: "ask"; ask: Ask }
   | { $: "card"; addon: AddonId; key: string; title: string }
-  | ({ $: "put"; addon: AddonId; noted: boolean; stamp: string; to?: string } & Pick<Waits, "key" | "text" | "needs" | "options" | "done">)
+  | { $: "own"; key: string; text: string; noted: boolean; stamp: string; to: string; options?: string[]; say?: string; sent?: Sent }
+  | ({ $: "put"; addon: AddonId; by: string | null; noted: boolean; stamp: string; to?: string; sent?: Sent } & Pick<Waits, "key" | "text" | "needs" | "about" | "open" | "name" | "options" | "done">)
 );
+
+export type Reply = { pick?: string; words?: string };
+
+export type Sent = Reply & { at: number };
+
+export type Asked = { addon: AddonId | null; key: string };
+
+export type Replied = { sent: Array<Asked & { at: number }>; left: Asked[] };
 
 // what a submon waits on: a usage limit's reset, or the connection to its
 // AI service
@@ -52,14 +60,13 @@ export type Meter = { tokens: number; window: number };
 
 // a submon's page: its runs, the messages sent to it (heard: 1 taken
 // in, 0 not yet, -1 dropped as it was stopped; mode answer: one an earlier
-// version kept, to a question its submon asked), its schedules, its todo
-// list, its media files and a page of its log
+// version kept, to a question its submon asked), its schedules,
+// what the addons put for it, its media files and a page of its log
 export type SubmonDetail = SubmonRow & {
   base: string; worktree: string; archived: boolean;
   runs: SubmonRun[];
   messages: Array<{ id: string; text: string; mode: SubmonMode | "answer"; heard: -1 | 0 | 1; at: number }>;
   timers: StoredTimer[];
-  todo: TodoItem[];
   puts: Put[];
   media: string[];
   log: Told[];
@@ -101,7 +108,6 @@ type Offered = { pick: SentPick | null } & Offer;
 
 type ChatSet = {
   timers    : StoredTimer[];
-  todo      : TodoItem[];
   mcp       : McpSwitch[];
   skills    : Slash[];
   conversation      : Conversation | null;
@@ -227,37 +233,6 @@ export type SubmonStatus = "running" | "done" | "failed" | "stopped";
 // queue: taken in once the run at work ends; steer: into it now
 export type SubmonMode = "queue" | "steer";
 
-export const TODO_STATES = ["open", "doing", "waiting", "done"] as const;
-
-// note: what a waiting item's text has no room for, only show gives back,
-// kept once it stops waiting; since: when it turned waiting
-export type TodoItem =
-  { id: number; text: string; topic: string | null; note?: string; files?: TodoFile[]; spec?: Spec }
-  & ({ state: "waiting"; since: number; options?: string[] } | { state: Exclude<(typeof TODO_STATES)[number], "waiting"> });
-
-export type TodoFile = { name: string; url: string };
-
-// n: the line's own for good: one taken out leaves its number unused, one
-// added gets the next
-export type SpecLine = { n: number; text: string; result?: SpecResult };
-
-export const RESULTS = ["done", "missing", "different"] as const;
-
-export type SpecResult = { is: (typeof RESULTS)[number]; proof: string; picture?: string; at: number };
-
-// n null: a line to add; now null: one to take out
-export type LineAsk = { id: string; since: number; why: string } & ({ n: number; now: string | null } | { n: null; now: string });
-
-// was null: a line added; now null: one taken out
-export type LineChange = { at: number; n: number; was: string | null; now: string | null };
-
-// id: names what the owner reads, so a yes is to that and nothing written
-// since; past: each change since the first yes, oldest first
-export type Spec = { lines: SpecLine[]; not?: string }
-  & ({ $: "asked"; id: string; since: number } | { $: "approved"; at: number; asks: LineAsk[]; past: LineChange[] });
-
-export type SpecStand = { says: string; asks: "line" | "change" | null };
-
 export type Pin = {
   id    : number;
   text  : string;
@@ -319,11 +294,10 @@ export type Api = {
   "/api/mons/:id"        : Answer;
   "/api/mons/:id/left"   : { left: string[] };
   "/api/mons/:id/prompts": PromptHistory;
-  "/api/mons/:id/todo"   : { todo: TodoItem[] };
-  "/api/mons/:id/todo/answer": { todo: TodoItem[] };
+  "/api/mons/:id/waits"  : { note?: string };
+  "/api/mons/:id/answers": Replied;
   "/api/instructions"    : PromptHistory;
   "/api/submons/:id"     : SubmonDetail;
-  "/api/submons/:id/todo": { todo: TodoItem[] };
   "/api/computer"        : Reading;
   "/api/running"         : RunningPage;
   "/api/running/:id"     : CommandPage;

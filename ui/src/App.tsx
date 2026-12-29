@@ -2,6 +2,9 @@ import { HandPalmIcon, PlayIcon, SidebarSimpleIcon } from "@phosphor-icons/react
 import { createRootRoute, createRoute, createRouter, lazyRouteComponent, Link, Outlet, parseSearchWith, stringifySearchWith, useLocation, useMatches, useNavigate, useRouter } from "@tanstack/react-router";
 import { cn } from "cn";
 import { Fragment, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
+import { wanting } from "../../lib/answers.ts";
+import { base_of } from "../../lib/places.ts";
+import { To } from "./AddonLink.tsx";
 import { Blank } from "./Blank.tsx";
 import { Avatar, Face, look_of } from "./Avatar.tsx";
 import { Composer } from "./Composer.tsx";
@@ -9,15 +12,14 @@ import { Hint } from "./Hint.tsx";
 import { Badge, Button, buttonVariants, DropdownMenu, DropdownMenuTrigger, Empty, EmptyDescription, EmptyMedia, Input, Spinner, Toaster, toast, TooltipProvider } from "./kit/kit.ts";
 import { useMedia } from "./media.ts";
 import { faded, intro_end, MOODS, mood_of, noted, show, useMonland, welcomed } from "./monland.ts";
-import { Back, needs_of, steps_of, turn, TURNS, useBack, useEdgeBack, useStep } from "./Back.tsx";
-import { Mons, Memory, Running, Todo, usePop } from "./Pages.tsx";
+import { Back, steps_of, turn, TURNS, useBack, useEdgeBack, useStep } from "./Back.tsx";
+import { Mons, Memory, Running, usePop } from "./Pages.tsx";
 import { Menu, Panel, useGoing } from "./Panel.tsx";
-import { AddonPage, AddonSettings, usePieces } from "./Pieces.tsx";
+import { AddonPage, AddonSettings, NEEDS, usePieces } from "./Pieces.tsx";
 import { ThisPc } from "./Running.tsx";
 import { list_set, panel_set, usePrefs } from "./prefs.ts";
 import { Timeline } from "./Timeline.tsx";
 import { Viewer } from "./Viewer.tsx";
-import { TodoPage } from "./TodoPage.tsx";
 import { Waiting } from "./Waiting.tsx";
 
 const APP_LOOK = look_of("av:pill.dot.none.pom.19c2a0.2bb3ff", "");
@@ -111,8 +113,9 @@ const WIDER = matchMedia("(min-width: 80rem)");
 
 // where the ground's lamps sit for each screen
 function lamps(path: string): string {
-  const own = /^\/m\/[^/]+\/(running|todo|memory|tree|s)\b/.exec(path)?.[1] ?? (path.startsWith("/pc") ? "running" : undefined);
-  return own === "tree" ? "memory" : own === "s" || own === "todo" ? "running" : own ?? (/^\/m\/[^/]+$/.test(path) ? "chat" : "team");
+  const [, m, mon, own] = path.split("/");
+  const of_mon = own === undefined ? "chat" : own === "edit" || own === "look" ? "team" : own === "memory" || own === "tree" ? "memory" : "running";
+  return m === "m" && mon !== undefined ? of_mon : m === "pc" ? "running" : "team";
 }
 
 // the view transition's own animations, once they have started: a phone
@@ -296,9 +299,10 @@ function Chat({ mon }: { mon: string }): ReactNode {
   const wider = useMedia(WIDER);
   // here before the menu opens
   usePieces("menu");
+  const asks = usePieces("page").find((piece) => piece.needs);
   const shown = usePrefs((s) => s.panel);
   const going = useGoing(mon);
-  const waits = mon_row?.waiting.length ?? 0;
+  const waits = wanting(mon_row?.waiting ?? []);
   const pop = usePop(going, mon);
   const popWaits = usePop(waits, mon);
   const [menu, openMenu, closeMenu] = useStep(mon, "about");
@@ -340,7 +344,7 @@ function Chat({ mon }: { mon: string }): ReactNode {
               <Menu mon={mon} />
             </DropdownMenu>
           )}
-          {waits > 0 && !panel ? <Link to="/m/$mon/todo" params={{ mon }} search={{ needs: 1 }} className={cn(COUNT_CHIP, "justify-self-end translate-x-[calc(100%+0.5rem)] text-act-ink")} aria-label={waits + " waiting on you"}><HandPalmIcon /><b key={waits} className={popWaits}>{waits}</b></Link> : null}
+          {waits > 0 && !panel ? <To to={asks === undefined ? "/waiting" : base_of(asks, mon) + NEEDS} className={cn(COUNT_CHIP, "justify-self-end translate-x-[calc(100%+0.5rem)] text-act-ink")} aria-label={waits + " waiting on you"}><HandPalmIcon /><b key={waits} className={popWaits}>{waits}</b></To> : null}
           <span ref={setHead} className="col-start-3 flex items-center justify-self-end" />
         </header>
         <Fragment key={mon}>
@@ -373,8 +377,6 @@ const running  = createRoute({ getParentRoute: () => root, path: "/m/$mon/runnin
 const of_mon   = createRoute({ getParentRoute: () => running, path: "$command" });
 const pc       = createRoute({ getParentRoute: () => root, path: "/pc", component: ThisPc });
 const of_team  = createRoute({ getParentRoute: () => pc, path: "$command" });
-const todo     = createRoute({ getParentRoute: () => root, path: "/m/$mon/todo", validateSearch: needs_of, component: () => <Todo mon={todo.useParams().mon} /> });
-const item     = createRoute({ getParentRoute: () => root, path: "/m/$mon/todo/$item", component: () => <TodoPage key={item.useParams().item} mon={item.useParams().mon} id={Number(item.useParams().item)} /> });
 const submon   = createRoute({ getParentRoute: () => root, path: "/m/$mon/s/$submon", component: () => <SubmonPage key={submon.useParams().submon} mon={submon.useParams().mon} id={submon.useParams().submon} /> });
 const memory   = createRoute({ getParentRoute: () => root, path: "/m/$mon/memory", component: () => <Memory mon={memory.useParams().mon} /> });
 const tree     = createRoute({ getParentRoute: () => root, path: "/m/$mon/tree", component: () => <Tree mon={tree.useParams().mon} /> });
@@ -410,7 +412,7 @@ function stringifySearch(search: Record<string, unknown>): string {
   return WRITTEN.get(text) ?? text;
 }
 
-export const router = createRouter({ parseSearch, stringifySearch, routeTree: root.addChildren([home, chat, fresh, edit, look, running.addChildren([of_mon]), pc.addChildren([of_team]), todo, item, submon, memory, tree, claimed, settings, its, waiting]), defaultViewTransition: TURNS && { types: turn } });
+export const router = createRouter({ parseSearch, stringifySearch, routeTree: root.addChildren([home, chat, fresh, edit, look, running.addChildren([of_mon]), pc.addChildren([of_team]), submon, memory, tree, claimed, settings, its, waiting]), defaultViewTransition: TURNS && { types: turn } });
 
 declare module "@tanstack/react-router" {
   interface Register {

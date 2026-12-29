@@ -12,9 +12,11 @@ type Control = { spot: string; stood: Stood[]; pressed: { at: number; call: stri
 type Press = { on: AddonId | null; early: boolean; away: boolean; high: boolean; before: Control["pressed"]; control: Control };
 
 const BOXES = new Map<EventTarget, AddonId>();
-let controls = new Map<Element, Control>();
+const controls = new Map<Element, Control>();
 let due = false;
+let looking = false;
 const REST_PER_LOOK = 5;
+const SLICE = 5;
 let next = 0;
 
 const watch = new MutationObserver(look_soon);
@@ -33,7 +35,7 @@ export function own(el: Element, addon: AddonId): () => void {
       watch.disconnect();
       clearInterval(moves);
       moves = undefined;
-      controls = new Map();
+      controls.clear();
     }
   };
 }
@@ -41,11 +43,16 @@ export function own(el: Element, addon: AddonId): () => void {
 window.addEventListener("scroll", look_soon, { capture: true, passive: true });
 
 function look_soon(): void {
-  if (due || watched().length === 0) {
-    return;
+  if (!due && watched().length > 0) {
+    due = true;
+    looking || look_next();
   }
-  due = true;
-  setTimeout(() => requestAnimationFrame(look), next - performance.now());
+}
+
+// once the frame is painted, and a little at a time: a look at many controls
+// would hold up the page
+function look_next(): void {
+  setTimeout(() => requestAnimationFrame(() => setTimeout(look)), next - performance.now());
 }
 
 function watched(): Element[] {
@@ -54,21 +61,43 @@ function watched(): Element[] {
 }
 
 function look(): void {
-  due = false;
-  const now = performance.now();
-  const gone = new Map([...controls].flatMap(([el, c]) => (el.isConnected ? [] : [[c.spot, c]])));
-  const seen: typeof controls = new Map();
-  for (const box of watched()) {
-    for (const el of controls_in(box)) {
-      const at = place_of(el);
-      const spot = spot_of(el, at);
-      const what = (el.closest("label[data-press]") ?? el).getAttribute("data-press");
-      const was = controls.get(el) ?? (what === null ? undefined : gone.get(spot));
-      seen.set(el, { spot, stood: stands(el, at, what, now, was?.stood ?? []), pressed: was?.pressed ?? null });
+  [due, looking] = [false, true];
+  const gone = gone_by_spot();
+  const before = [...controls.keys()];
+  const all = watched().flatMap(controls_in);
+  let [at, spent] = [0, 0];
+  const slice = () => {
+    const from = performance.now();
+    while (at < all.length && performance.now() - from < SLICE) {
+      const el = all[at++];
+      el.isConnected && look_at(el, gone);
     }
-  }
-  controls = seen;
-  next = performance.now() + REST_PER_LOOK * (performance.now() - now);
+    spent += performance.now() - from;
+    if (at < all.length) {
+      setTimeout(slice);
+      return;
+    }
+    const found = new Set(all);
+    before.forEach((el) => found.has(el) || controls.delete(el));
+    looking = false;
+    next = performance.now() + REST_PER_LOOK * spent;
+    due && look_next();
+  };
+  slice();
+}
+
+function gone_by_spot(): Map<string, Control> {
+  return new Map([...controls].flatMap(([el, c]) => (el.isConnected ? [] : [[c.spot, c]])));
+}
+
+function look_at(el: Element, gone: Map<string, Control>): Control {
+  const at = place_of(el);
+  const spot = spot_of(el, at);
+  const what = (el.closest("label[data-press]") ?? el).getAttribute("data-press");
+  const was = controls.get(el) ?? (what === null ? undefined : gone.get(spot));
+  const control = { spot, stood: stands(el, at, what, performance.now(), was?.stood ?? []), pressed: was?.pressed ?? null };
+  controls.set(el, control);
+  return control;
 }
 
 function last_of({ stood }: Control): Stood {
@@ -255,14 +284,10 @@ function pressed(ev: MouseEvent): Press | null {
   const first = path.findIndex((x) => x instanceof Element && x.matches(CONTROL));
   const box = path.slice(first).find((x) => BOXES.has(x));
   const el = path[first];
-  if (box === undefined || !(el instanceof Element)) {
+  if (box === undefined || !(el instanceof Element) || !watched().some((x) => x === box)) {
     return null;
   }
-  look();
-  const control = controls.get(el);
-  if (control === undefined) {
-    return null;
-  }
+  const control = look_at(el, gone_by_spot());
   const { at } = last_of(control);
   const before = control.pressed !== null && ev.timeStamp - control.pressed.at < DOUBLE_CLICK ? control.pressed : null;
   control.pressed = { at: ev.timeStamp, call: before?.call ?? null };

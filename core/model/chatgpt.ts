@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { z } from "zod";
-import type { Ask, Emit, Item, Refusal, Spec, VendorApi } from "../../protocol/model.ts";
+import type { Ask, Emit, Item, Refusal, ToolShape, VendorApi } from "../../protocol/model.ts";
 import { OpenAI, type Event, type Output, type State } from "./openai.ts";
 import * as config from "../config/config.ts";
 import { err_why } from "../../lib/err.ts";
@@ -246,7 +246,7 @@ export namespace ChatGPT {
   // the body Codex sends, its fields in its order, of openai-api's parts:
   // the system prompt as `instructions` (the backend requires it), no
   // max_output_tokens, cache breakpoints nor tool-call cap
-  function body(ask: Ask, items: Item[], tools: Spec[], max: number): unknown {
+  function body(ask: Ask, items: Item[], tools: ToolShape[], max: number): unknown {
     const api = OpenAI.body({ ...ask, speed: "slow" }, items, tools, max);
     return {
       model               : api.model,

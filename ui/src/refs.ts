@@ -1,14 +1,24 @@
 import "./renamed.ts";
 import { create } from "zustand";
+import type { Piece } from "../../protocol/addon.ts";
 import { parse } from "../../lib/json.ts";
+import { base_of } from "../../lib/places.ts";
 import { ref_label, type Ref } from "../../lib/ref.ts";
 
 const KEY = "monland.refs.";
 
+// what a version kept whose list was the app's own: only the item's number
+type Old = { id: number; label: string };
+
+function kept(mon: string): Array<Ref | Old> {
+  const refs = parse(sessionStorage.getItem(KEY + mon));
+  return Array.isArray(refs) ? refs as Array<Ref | Old> : [];
+}
+
 function stored(): Record<string, Ref[]> {
   return Object.fromEntries(Object.keys(sessionStorage).filter((k) => k.startsWith(KEY)).map((k) => {
-    const refs = parse(sessionStorage.getItem(k));
-    return [k.slice(KEY.length), Array.isArray(refs) ? (refs as Ref[]) : []];
+    const mon = k.slice(KEY.length);
+    return [mon, kept(mon).filter((r) => "to" in r)];
   }));
 }
 
@@ -23,32 +33,38 @@ function put(mon: string, refs: Ref[]): void {
   useRefs.setState({ [mon]: refs });
 }
 
-export const useAnswer = create<Record<string, string | undefined>>(() => ({}));
-
-export function answer_taken(mon: string): void {
-  useAnswer.setState({ [mon]: undefined });
-}
-
-export function ref_key(r: Ref): string {
-  return "to" in r ? r.to : "ref" + r.id;
-}
-
-export type Said = ({ id: number } | { to: string }) & { text: string };
-
-export function ref_add(mon: string, w: Said, answer?: string): void {
-  const now = useRefs.getState()[mon] ?? [];
-  const label = ref_label(w.text);
-  const ref: Ref = "to" in w ? { to: w.to, label } : { id: w.id, label };
-  if (!now.some((r) => ref_key(r) === ref_key(ref))) {
-    put(mon, [...now, ref]);
+// needs: the addon whose page stands in that list's place
+export function refs_moved(mon: string, needs: Piece): void {
+  const refs = kept(mon);
+  if (refs.some((r) => !("to" in r))) {
+    put(mon, refs.map((r) => ("to" in r ? r : { to: base_of(needs, mon) + "#" + r.id, label: r.label, name: needs.name + " " + r.id })));
   }
-  if (answer !== undefined) {
-    useAnswer.setState({ [mon]: answer });
+}
+
+const DRAFT = "monland.draft.";
+
+export const useDrafts = create<Record<string, string | undefined>>(() => Object.fromEntries(Object.entries(sessionStorage).filter(([k]) => k.startsWith(DRAFT)).map(([k, text]) => [k.slice(DRAFT.length), String(text)])));
+
+export function draft_set(mon: string, text: string): void {
+  sessionStorage.setItem(DRAFT + mon, text);
+  useDrafts.setState({ [mon]: text });
+}
+
+export type Said = { to: string; text: string; name?: string };
+
+export function ref_add(mon: string, w: Said, words?: string): void {
+  const now = useRefs.getState()[mon] ?? [];
+  if (!now.some((r) => r.to === w.to)) {
+    put(mon, [...now, { to: w.to, label: ref_label(w.text), ...(w.name === undefined ? {} : { name: ref_label(w.name) }) }]);
+  }
+  const typed = useDrafts.getState()[mon] ?? "";
+  if (words !== undefined && !("\n" + typed + "\n").includes("\n" + words + "\n")) {
+    draft_set(mon, typed.trim() === "" ? words : typed + (typed.endsWith("\n") ? "" : "\n") + words);
   }
 }
 
 export function ref_drop(mon: string, ref: Ref): void {
-  put(mon, (useRefs.getState()[mon] ?? []).filter((r) => ref_key(r) !== ref_key(ref)));
+  put(mon, (useRefs.getState()[mon] ?? []).filter((r) => r.to !== ref.to));
 }
 
 export function refs_clear(mon: string): void {

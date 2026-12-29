@@ -9,11 +9,14 @@ test("a submon call reads in one line as what it does to whom: a start as its fi
   expect(call_gist(call_parse("submon " + JSON.stringify({ action: "stop", name: "builder", why: "done" })))).toBe("stop builder \"done\"");
 });
 
-test("a todo call reads in one line as what it changes: the items added by their text, those updated by id with their new fields, a move, a removal", () => {
-  const add = call_parse("mcp__monland__todo " + JSON.stringify({ action: "add", items: [{ text: "Cut the branch", topic: "release" }, { text: "Write the changelog" }] }));
-  expect([add.name, call_gist(add)]).toEqual(["todo", "add Cut the branch · Write the changelog"]);
-  expect(call_gist(call_parse("todo " + JSON.stringify({ action: "update", items: [{ id: 1, state: "done" }, { id: 2, state: "doing", text: "Write it", topic: "" }] })))).toBe("update 1 done, 2 doing \"Write it\" topic \"\"");
-  expect(call_gist(call_parse("todo " + JSON.stringify({ action: "move", id: 3, to: 1 })))).toBe("move 3 to 1");
-  expect(call_gist(call_parse("todo " + JSON.stringify({ action: "update", items: [{ id: 4, asks: [{ line: 1 }], results: [{ line: 1 }, { line: 2 }] }] })))).toBe("update 4 1 asked change 2 results");
-  expect(call_gist(call_parse("todo " + JSON.stringify({ action: "remove", ids: [4, 5] })))).toBe("remove 4, 5");
+test("a call of an addon's reads in one line as what it does to what: each record of a list by its first field and the others by name, what is too long for the line below", () => {
+  const read = (input: object) => call_parse("mcp__monland__birds__log " + JSON.stringify(input));
+  const add = read({ action: "add", birds: [{ name: "Grey heron", place: "The old mill pond" }, { name: "Kingfisher", rare: true }] });
+  expect([add.name, call_gist(add)]).toEqual(["birds: log", "add Grey heron place \"The old mill pond\" · Kingfisher rare true"]);
+  expect(call_gist(read({ action: "update", birds: [{ id: 1, state: "seen" }, { id: 2, place: "" }] }))).toBe("update 1 state seen · 2 place \"\"");
+  expect(call_gist(read({ action: "move", id: 3, to: 1 }))).toBe("move 3 1");
+  expect(call_gist(read({ action: "remove", ids: [4, 5] }))).toBe("remove 4, 5");
+  const more = read({ action: "update", birds: [{ id: 4, seen: [{ at: "dawn" }], note: "It fished.\nThen it left." }] });
+  expect(more.head).toBe("update 4 seen (1) note");
+  expect(more.blocks).toEqual([{ $: "Code", k: "birds", x: "id 4, seen [{\"at\":\"dawn\"}], note It fished.\nThen it left." }]);
 });
