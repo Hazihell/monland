@@ -108,7 +108,151 @@ function end(w: World, id: string, how: EndedRow["how"]): void {
   w.page = { ...w.page, running: w.page.running.filter((row) => row.id !== id) };
 }
 
+// how much of the CPU each submon or command uses from now on
+function use(w: World, cpu: Record<string, number>): void {
+  const { shares, running } = w.page;
+  w.page = {
+    ...w.page,
+    running : running.map((row) => (row.id in cpu && row.use !== null ? { ...row, use: { ...row.use, cpu: cpu[row.id] } } : row)),
+    shares  : shares === null ? null : { ...shares, mons: shares.mons.map((m) => ({ ...m, cpu: cpu[m.mon] ?? m.cpu, submons: m.submons.map((x) => ({ ...x, cpu: cpu[x.submon] ?? x.cpu })) })) },
+  };
+}
+
+const NAMES = ["Atlas", "Nova", "booking", "checkout", "mails", "Browser tests", "Types", "Full check", "Import", "Late one", "Later one"];
+
+// the rows as they stand, from the top
+const standing = (page: Page) => page.evaluate((names) => [...document.querySelectorAll<HTMLElement>(".scroll a, .scroll button, .panel a, .panel button")]
+  .filter((el) => el.checkVisibility() && !/\/m\/[^/]+$/.test(el.getAttribute("href") ?? "")).sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)
+  .flatMap((el) => names.find((name) => el.textContent.startsWith(name)) ?? []), NAMES);
+
+// presses what stands where a row did, in the very moment the row's new figure is there
+async function press_as_it_changes(page: Page, name: string, figure: string): Promise<() => Promise<string>> {
+  const got = await page.evaluateHandle(({ name, figure }) => {
+    const row = () => [...document.querySelectorAll("a")].find((a) => a.textContent.startsWith(name));
+    const box = row()?.getBoundingClientRect();
+    const { promise, resolve } = Promise.withResolvers<string>();
+    const watch = new MutationObserver(() => {
+      if (box !== undefined && row()?.textContent.includes(figure) === true) {
+        watch.disconnect();
+        const at = document.elementFromPoint(box.x + 60, box.y + box.height / 2);
+        at?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+        resolve(at?.closest("a")?.textContent ?? "nothing");
+      }
+    });
+    watch.observe(document.body, { childList: true, subtree: true, characterData: true });
+    return { promise };
+  }, { name, figure });
+  return () => got.evaluate(({ promise }) => promise);
+}
+
 for (const [size, as] of [["phone", PHONE], ["wide screen", DESK]] as const) {
+  test.concurrent("on a " + size + " This PC has what uses the most on top as someone comes; then only the numbers change, what comes is last, and a press as they change opens the row it was aimed at; a group opened anew has a new order", async () => {
+    const k = await Monland.up();
+    const w = world(k);
+    const page = await open(k, await context(k, as), w, "/pc");
+    const press = (at: Locator) => (as === PHONE ? at.tap() : at.click());
+    await press(button(page, "Nova"));
+    await press(button(page, "Atlas"));
+    await press(button(page, "2 commands"));
+    await link(page, "Types").waitFor();
+    const before = ["Atlas", "booking", "Browser tests", "Types", "checkout", "mails", "Full check", "Nova", "Import"];
+    expect(await standing(page)).toEqual(before);
+    const rows = before.map((name) => (name === "Atlas" || name === "Nova" ? button(page, name) : link(page, name)));
+    const places = async () => await Promise.all(rows.map(top));
+    const were = await places();
+
+    const flipped = { [k.mon]: 0.9, nova: 0.95, mails: 0.3, checkout: 0.1, booking: 0.06, Types: 0.05, "Browser tests": 0.01, Import: 0.5 };
+    use(w, flipped);
+    await link(page, "mails 6 min ·30% CPU").waitFor();
+    await button(page, "Nova Import 95% CPU").waitFor();
+    await told(w);
+    expect(await places()).toEqual(were);
+
+    const late = await dead_once_there(page, "Late one", "Full check");
+    w.page = { ...w.page, running: [{ ...w.page.running[0], id: "Late one", name: "Late one", since: Date.now() - 50 * MIN, use: { cpu: 0.11, memory: GB } }, ...w.page.running] };
+    expect(await late()).toBe(true);
+    expect(await standing(page)).toEqual(before.toSpliced(7, 0, "Late one"));
+    await until("presses taken again", async () => await link(page, "Full check").evaluate((el) => getComputedStyle(el).pointerEvents !== "none"));
+
+    await press(button(page, "2 commands"));
+    await link(page, "Types").waitFor({ state: "detached" });
+    await press(button(page, "2 commands"));
+    await link(page, "Types").waitFor();
+    expect(await standing(page)).toEqual(["Atlas", "booking", "Types", "Browser tests", "checkout", "mails", "Full check", "Late one", "Nova", "Import"]);
+    await press(button(page, "Atlas"));
+    await link(page, "mails").waitFor({ state: "detached" });
+    await press(button(page, "Atlas"));
+    await link(page, "mails").waitFor();
+    expect(await standing(page)).toEqual(["Atlas", "mails", "checkout", "booking", "Types", "Browser tests", "Full check", "Late one", "Nova", "Import"]);
+
+    const pressed = await press_as_it_changes(page, "checkout", "20% CPU");
+    use(w, { ...flipped, checkout: 0.15 });
+    expect(await pressed()).toStartWith("checkout");
+    await page.waitForURL("**/s/checkout");
+    await k.kill();
+  }, 60000);
+
+  test.concurrent("on a " + size + " what a mon runs has a new order as someone comes back to it, and holds it while they look; a moment after they left it is by the last figures they saw, so the answer that follows moves nothing", async () => {
+    const k = await Monland.up();
+    const w = world(k);
+    w.page = { ...w.page, running: [...w.page.running, { ...w.page.running[0], id: "Late one", name: "Late one", use: { cpu: 0.02, memory: GB } }] };
+    const ctx = await context(k, as);
+    await ctx.addInitScript(() => {
+      const [now, later] = [performance.now.bind(performance), { ms: 0 }];
+      performance.now = () => now() + later.ms;
+      addEventListener("later", () => (later.ms += 60e3));
+    });
+    const list = "/m/" + k.mon + (as === PHONE ? "/running" : "");
+    const page = await open(k, ctx, w, list);
+    // a submon's page asks for the figures too, and would know newer ones than the list showed
+    await page.route("**/api/running?*", (route) => (page.url().includes("/s/") ? route.fulfill({ status: 500 }) : route.fallback()));
+    await link(page, "Late one").waitFor();
+    await link(page, "mails").first().waitFor();
+    const first = ["booking", "checkout", "mails", "Full check", "Late one"];
+    expect(await standing(page)).toEqual(first);
+
+    const seen = async (at: string) => {
+      await page.evaluate((x) => {
+        Object.defineProperty(document, "visibilityState", { configurable: true, get: () => x });
+        document.dispatchEvent(new Event("visibilitychange"));
+      }, at);
+    };
+    use(w, { [k.mon]: 0.95, mails: 0.3, "Late one": 0.21 });
+    await link(page, "Late one 9 min ·21% CPU").waitFor();
+    expect(await standing(page)).toEqual(first);
+    await seen("hidden");
+    await seen("visible");
+    const second = ["mails", "booking", "checkout", "Late one", "Full check"];
+    await until("the new order", async () => (await standing(page)).join() === second.join());
+
+    const away = async () => {
+      await link(page, "mails").click();
+      await page.getByLabel("Back to what runs").waitFor();
+    };
+    const back = async () => {
+      await page.goBack();
+      await link(page, "mails").waitFor();
+    };
+    use(w, { mails: 0.01, booking: 0.05, checkout: 0.1 });
+    await link(page, "mails 6 min ·1% CPU").waitFor();
+    await until("presses taken again", async () => await link(page, "mails").evaluate((el) => getComputedStyle(el).pointerEvents !== "none"));
+    await away();
+    use(w, { booking: 0.4, "Full check": 0.4 });
+    await back();
+    const third = ["checkout", "booking", "mails", "Late one", "Full check"];
+    await link(page, "booking 40 min ·40% CPU").waitFor();
+    expect(await standing(page)).toEqual(third);
+    await told(w);
+    expect(await standing(page)).toEqual(third);
+
+    await away();
+    await page.evaluate(() => dispatchEvent(new Event("later")));
+    await back();
+    const fourth = ["booking", "checkout", "mails", "Full check", "Late one"];
+    await until("the new order", async () => (await standing(page)).join() === fourth.join());
+    await k.kill();
+  }, 60000);
+
   test.concurrent("on a " + size + " This PC has a row for each mon with what is at work in it and its use; opened in place it has its submons, then its own commands, and what is left of it, which add up to its row; it stays so after a reload and in Running, not in another browser", async () => {
     const k = await Monland.up();
     const w = world(k);
@@ -124,8 +268,8 @@ for (const [size, as] of [["phone", PHONE], ["wide screen", DESK]] as const) {
     await atlas.click();
     expect(await words(atlas.locator("xpath=.."))).toBe([
       "Atlas 4 submons, 4 commands 50% CPU 8.0 GB",
-      "checkout 1 h 30 min ·6% CPU ·2.0 GB Do checkout 1 submon, 1 command",
       "booking 40 min ·17% CPU ·2.5 GB Do booking 2 commands",
+      "checkout 1 h 30 min ·6% CPU ·2.0 GB Do checkout 1 submon, 1 command",
       "mails 6 min ·3% CPU ·0.5 GB Do mails Says mails",
       "Full check 9 min ·20% CPU ·1.0 GB line of Full check",
       "Atlas itself ·4% CPU ·2.0 GB",
@@ -163,7 +307,7 @@ test.concurrent("nothing moves while someone looks: what ends stays grey in its 
   const page = await open(k, await context(k, PHONE), w, "/pc");
   await button(page, "Atlas").tap();
   await button(page, "2 commands").tap();
-  const rows = ["checkout", "booking", "Browser tests", "Types", "mails", "Full check"].map((name) => link(page, name));
+  const rows = ["booking", "Browser tests", "Types", "checkout", "mails", "Full check"].map((name) => link(page, name));
   const places = async () => [...await Promise.all(rows.map(top)), await top(button(page, "Nova"))];
   const before = await places();
   expect(before).toEqual(before.toSorted((a, b) => a - b));
@@ -430,9 +574,9 @@ test.concurrent("on a wide screen the closed row of the command being read is ma
   await link(page, "Full check").waitFor();
   expect([await marked(atlas), await atlas.getAttribute("aria-expanded"), await atlas.evaluate((el) => el === document.activeElement)]).toEqual([false, "true", true]);
   await page.keyboard.press("Tab");
-  expect(await link(page, "checkout").evaluate((el) => el === document.activeElement)).toBe(true);
+  expect(await link(page, "booking").evaluate((el) => el === document.activeElement)).toBe(true);
   await told(w);
-  expect(await link(page, "checkout").evaluate((el) => el === document.activeElement)).toBe(true);
+  expect(await link(page, "booking").evaluate((el) => el === document.activeElement)).toBe(true);
   await atlas.focus();
   await page.keyboard.press("Space");
   await link(page, "Full check").waitFor({ state: "detached" });

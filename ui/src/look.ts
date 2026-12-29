@@ -1,26 +1,31 @@
 import { useState } from "react";
-import { failed, going, inside, let_go, type Group, type Look, looked, type Row, type SubmonGroup, type Tree, tree, type Trouble } from "../../lib/tree.ts";
+import { failed, going, inside, let_go, type Group, type Look, looked, opened, placed, type Row, type SubmonGroup, type Tree, tree, type Trouble } from "../../lib/tree.ts";
 import type { MonRow } from "../../protocol/app.ts";
-import type { RunningPage, RunningRow } from "../../protocol/command.ts";
+import type { RunningRow } from "../../protocol/command.ts";
 import { type Folds, useFolds } from "./folds.ts";
 import { useMonland } from "./monland.ts";
-import type { Runs } from "./running.ts";
+import type { Page, Runs } from "./running.ts";
 import { useNow } from "./Submons.tsx";
 
 // how long who uses the most is told after it is fine again: a figure around its limit would blink
 const LINGERS = 30e3;
 
-// sure: the team is the server's own, not a copy kept from before
-type Held = { page: RunningPage | null; arrival: RunningPage | null; sure: boolean; rows: Row[]; team: MonRow[]; look: Look; arrived: Trouble[]; most: Trouble[]; hot: number };
+// figures no older than this order the lists as they open, and the first answer moves nothing
+const FRESH = 10e3;
 
-const NOTHING: Look = { mons: [], submons: [], most: [], own: [] };
+// sure: the team is the server's own, not a copy kept from before
+type Held = { page: Page | null; arrival: Page | null; sure: boolean; rows: Row[]; team: MonRow[]; look: Look; arrived: Trouble[]; most: Trouble[]; hot: number };
+
+const NOTHING: Look = { mons: [], submons: [], most: [], own: [], order: [] };
 const FIRST: Held = { page: null, arrival: null, sure: false, rows: [], team: [], look: NOTHING, arrived: [], most: [], hot: 0 };
 
 const ids = (team: MonRow[]) => team.map((m) => m.id);
 
-function next(was: Held, page: RunningPage, its: Pick<Held, "arrival" | "sure" | "rows" | "team">, now: number): Held {
+function next(was: Held, page: Page, its: Pick<Held, "arrival" | "sure" | "rows" | "team">, now: number): Held {
   const came = was.arrival !== its.arrival || !was.sure;
-  const look = looked(came ? NOTHING : was.look, its.team, its.rows, page, now);
+  const same_visit = was.arrival === null || was.arrival === its.arrival;
+  const order = same_visit && was.page !== null && page.at - was.page.at < FRESH ? was.look.order : [];
+  const look = looked(came ? { ...NOTHING, order } : was.look, its.team, its.rows, page, now);
   return {
     ...its,
     page,
@@ -30,7 +35,7 @@ function next(was: Held, page: RunningPage, its: Pick<Held, "arrival" | "sure" |
   };
 }
 
-export type Seen = { all: Tree; look: Look; rows: Row[]; running: RunningRow[] | null; now: number; folds: Folds; arrived: Trouble[]; most: Trouble[]; let_go: (group: Group | null) => void };
+export type Seen = { all: Tree; look: Look; rows: Row[]; running: RunningRow[] | null; now: number; folds: Folds; arrived: Trouble[]; most: Trouble[]; let_go: (group: Group | null) => void; opened: (group: Pick<Group, "submons" | "commands">) => void };
 
 export function useLook({ page, arrival, rows, let_go: rows_go }: Runs): Seen {
   const team = useMonland((s) => s.team);
@@ -44,17 +49,20 @@ export function useLook({ page, arrival, rows, let_go: rows_go }: Runs): Seen {
     setHeld(held);
   }
   const { look, arrived } = held;
+  const in_place = placed(rows, look.order);
   return {
-    all     : tree(page?.shares ?? null, rows, ids(team), look.submons),
-    look, rows, now, folds,
+    all     : tree(page?.shares ?? null, in_place, ids(team), look.submons),
+    rows    : in_place,
+    look, now, folds,
     running: page?.running ?? null,
     arrived,
     most    : now - held.hot < LINGERS ? held.most : [],
     let_go  : (group) => {
       const stays = (id: string) => arrived.some((t) => t.id === id) || (group !== null && (group.id === id || !inside(group, id)));
       rows_go((row) => !stays(row.id));
-      setHeld({ ...held, look: let_go(look, rows.filter((row) => !("at" in row) || stays(row.id)), now, stays) });
+      setHeld((h) => ({ ...h, look: let_go(h.look, rows.filter((row) => !("at" in row) || stays(row.id)), now, stays) }));
     },
+    opened: (group) => page !== null && setHeld((h) => ({ ...h, look: opened(h.look, group, page.pc) })),
   };
 }
 

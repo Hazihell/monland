@@ -174,14 +174,14 @@ function TeamList({ page, shows: { runs, seen, open, on, beside } }: { page: Pag
   }
   const parts = page.shares === null ? [] : parts_of(all, team, listed);
   const drawn = { seen, open, on, again };
-  const orphans = rows.filter((r) => !team.some((m) => m.id === r.mon));
+  const orphans = seen.rows.filter((r) => !team.some((m) => m.id === r.mon));
   const left = orphans.filter((row) => !ran(row)).length;
   return (
     <List seen={seen} at={[...parts.map((p) => p.key), ...groups.flatMap((g) => drawn_of(g, seen)), "", ...(orphans.length === 0 ? [] : ["deleted"]), ...outside.map((r) => r.id), "", ...cut_ids(arrival)]}>
       <Computer pc={page.pc} parts={parts} />
       {groups.length + orphans.length + outside.length === 0 ? <Idle /> : null}
       {groups.map((group) => <MonNode key={group.id} group={group} drawn={drawn} />)}
-      {orphans.length === 0 ? null : <Fold icon={<TerminalWindowIcon size={20} />} name={new Set(orphans.map((row) => row.mon)).size === 1 ? "A deleted mon" : "Deleted mons"} parts={[left > 0 ? n_of(left, "command") : n_of(orphans.length, "command") + " ended"]} open={fold === "open"} marked={orphans.some((row) => row.id === on)} turn={(to) => { !to && runs.let_go((row) => orphans.some((x) => x.id === row.id)); turn(to); }}><Deleted rows={orphans} drawn={drawn} /></Fold>}
+      {orphans.length === 0 ? null : <Fold icon={<TerminalWindowIcon size={20} />} name={new Set(orphans.map((row) => row.mon)).size === 1 ? "A deleted mon" : "Deleted mons"} parts={[left > 0 ? n_of(left, "command") : n_of(orphans.length, "command") + " ended"]} open={fold === "open"} marked={orphans.some((row) => row.id === on)} turn={(to) => { to ? seen.opened({ submons: [], commands: orphans }) : runs.let_go((row) => orphans.some((x) => x.id === row.id)); turn(to); }}><Deleted rows={orphans} drawn={drawn} /></Fold>}
       {outside.length === 0 ? null : <Group name="Started outside Monland">{outside.map((row) => <OutsideRowOf key={row.device + " " + row.id} row={row} gone={!page.outside.some((x) => same_outside(x, row))} now={now} again={again} />)}</Group>}
       <EndedToday mon={null} page={page} arrival={arrival} submons={NO_SUBMONS} open={open} on={on} beside={ended_only(beside, rows)} />
     </List>

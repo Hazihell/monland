@@ -110,7 +110,7 @@ async function two(k: Monland): Promise<[string, string]> {
   return [k.mon, (json.mon as { id: string }).id];
 }
 
-test.concurrent("no row moves while the page is open: one that ends stays in its place and says how, rows go by when they began and never by use, and one that comes makes the presses of that moment do nothing", async () => {
+test.concurrent("no row moves while the page is open: one that ends stays in its place and says how, rows hold the places they came to whatever they use, and one that comes makes the presses of that moment do nothing", async () => {
   const k = await Monland.up();
   const { check, tests, server, late } = rows(...await two(k));
   let its = NOT_YET;

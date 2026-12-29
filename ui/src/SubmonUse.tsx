@@ -33,7 +33,7 @@ export function SubmonUse({ w, runs }: { w: SubmonRow; runs: Runs }): ReactNode 
   return (
     <section className="mx-[calc(var(--gut)+1.375rem)] mb-2 flex min-h-11.5 shrink-999 flex-col rounded-2xl border border-border" aria-label="What it runs">
       {group === undefined || said.length === 0 ? <div className={cn("px-1.5", PART)}>{ended}</div> : (
-        <Collapsible open={fold === "open"} onOpenChange={(to) => { !to && seen.let_go(group); turn(to); }} className="flex min-h-0 flex-col">
+        <Collapsible open={fold === "open"} onOpenChange={(to) => { to ? seen.opened(group) : seen.let_go(group); turn(to); }} className="flex min-h-0 flex-col">
           <CollapsibleTrigger className="group flex min-h-11 w-full shrink-0 items-center gap-2 px-3.5 text-start text-sm tabular-nums">
             <TerminalWindowIcon className="size-4 shrink-0 text-act-ink" />
             <span className="min-w-0 flex-1"><Dots parts={said} /></span>

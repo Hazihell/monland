@@ -23,8 +23,8 @@ type What = keyof Uses;
 type Most = { $: "most"; of: What; mon: MonId; id: string };
 export type Trouble = Most | { $: "failed"; id: SubmonId; name: string; at: number };
 
-// what the lists show, each in the place it got since someone came to them; own: the groups that had something left of their own
-export type Look = { mons: MonId[]; submons: Submon[]; most: Trouble[]; own: string[] };
+// what the lists show; order: all of it and the commands, each in the place it got since someone came; own: the groups that had something left of their own
+export type Look = { mons: MonId[]; submons: Submon[]; most: Trouble[]; own: string[]; order: string[] };
 
 const SHOWN_IN: Uses = { cpu: 0.01, memory: 2 ** 30 / 10 };
 const EACH = ["cpu", "memory"] as const;
@@ -118,23 +118,52 @@ function stands(submons: SubmonRow[], w: SubmonRow, rows: Row[], now: number): b
 
 const listed = (id: MonId, { submons, most }: Look, rows: Row[], now: number): boolean => rows.some((row) => row.mon === id) || submons.some((w) => w.mon === id && (submon_live(w) || submon_troubled(w, now))) || most.some((t) => t.$ === "most" && t.mon === id);
 
+type Thing = { id: string; uses: Uses | null; started: number };
+
+// what a command uses of another computer's memory is no share of this one's
+const thing_of = (row: Row): Thing => ({ id: row.id, uses: !("use" in row) || row.use === null ? null : row.device === "" ? row.use : { cpu: row.use.cpu, memory: 0 }, started: row.since });
+
+const things_in = (group: Pick<Group, "submons" | "commands">): Thing[] => [...group.submons.flatMap((s) => [{ id: s.id, uses: s.uses, started: s.row.started }, ...things_in(s)]), ...group.commands.map(thing_of)];
+
+function heaviest_first(things: Thing[], { memory }: Reading): string[] {
+  const share = ({ uses }: Thing) => (uses === null ? -1 : Math.max(uses.cpu, memory === null ? 0 : uses.memory / memory.total));
+  return things.toSorted((a, b) => share(b) - share(a) || a.started - b.started).map((x) => x.id);
+}
+
+export function placed<T extends { id: string }>(all: T[], order: string[]): T[] {
+  return all.toSorted((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
+}
+
+const ids_of = ({ mons, submons }: Look, rows: Row[]) => new Set<string>([...mons, ...submons.map((w) => w.id), ...rows.map((row) => row.id)]);
+
 export function looked(was: Look, team: Array<Pick<MonRow, "id" | "submons">>, rows: Row[], { shares, pc }: Pick<RunningPage, "shares" | "pc">, now: number): Look {
   const all = team.flatMap((m) => m.submons ?? []);
   const stay = was.submons.map((w) => all.find((x) => x.id === w.id) ?? { ...w, archived: true });
-  const more = all.filter((w) => stands(all, w, rows, now) && !stay.some((x) => x.id === w.id)).sort((a, b) => a.started - b.started);
-  const submons = [...stay, ...more];
+  const submons = [...stay, ...all.filter((w) => stands(all, w, rows, now) && !stay.some((x) => x.id === w.id))];
   const ids = team.map((m) => m.id);
-  const mons = was.mons.filter((id) => ids.includes(id));
   const now_drawn = tree(shares, rows, ids, submons);
   const own = now_drawn.mons.flatMap((m) => [m, ...under(m)]).flatMap((group) => (group.rest === null || was.own.includes(group.id) ? [] : group.id));
-  const look = { mons, submons, most: most(now_drawn, pc), own: [...was.own, ...own] };
-  return { ...look, mons: [...mons, ...ids.filter((id) => !mons.includes(id) && listed(id, look, rows, now))] };
+  const its = { mons: was.mons, submons, most: most(now_drawn, pc), own: [...was.own, ...own], order: was.order };
+  const mons = now_drawn.mons.filter(({ id }) => was.mons.includes(id) || listed(id, its, rows, now));
+  const here_now = ids_of({ ...its, mons: mons.map((m) => m.id) }, rows);
+  const things = [...mons.map((m) => ({ id: m.id, uses: m.uses, started: 0 })), ...now_drawn.mons.flatMap(things_in), ...rows.filter((row) => !ids.includes(row.mon)).map(thing_of)];
+  const order = [...was.order.filter((id) => here_now.has(id)), ...heaviest_first(things.filter(({ id }) => !was.order.includes(id)), pc)];
+  return { ...its, order, mons: placed(mons, order).map((m) => m.id), submons: placed(submons, order) };
+}
+
+// what is in a group gets a new order as the group is opened
+export function opened(look: Look, group: Pick<Group, "submons" | "commands">, pc: Reading): Look {
+  const its = heaviest_first(things_in(group), pc).filter((id) => look.order.includes(id));
+  const order = [...look.order.filter((id) => !its.includes(id)), ...its];
+  return { ...look, order, submons: placed(look.submons, order) };
 }
 
 export function let_go(look: Look, rows: Row[], now: number, keep: (id: string) => boolean): Look {
   const { submons } = look;
   const left = { ...look, own: look.own.filter(keep), submons: submons.filter((w) => keep(w.id) || (w.archived !== true && stands(submons, w, rows, now))) };
-  return { ...left, mons: look.mons.filter((id) => keep(id) || listed(id, left, rows, now) || left.submons.some((w) => w.mon === id && keep(w.id))) };
+  const mons = look.mons.filter((id) => keep(id) || listed(id, left, rows, now) || left.submons.some((w) => w.mon === id && keep(w.id)));
+  const stays = ids_of({ ...left, mons }, rows);
+  return { ...left, mons, order: look.order.filter((id) => stays.has(id)) };
 }
 
 const under = (group: Group): SubmonGroup[] => group.submons.flatMap((s) => [s, ...under(s)]);
