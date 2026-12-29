@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { create } from "zustand";
-import { DAY, midnight } from "../../lib/time.ts";
+import { DAY, midnight, next_midnight } from "../../lib/time.ts";
 import type { EndedAsk, EndedPage, EndedRow, Reading, RunningPage, RunningRow } from "../../protocol/command.ts";
 import { api, failure, type Got } from "./api.ts";
 import { useMonland } from "./monland.ts";
@@ -93,6 +93,15 @@ function kept(was: Row[], page: RunningPage, ends: Row[], lost: Set<string>): Ro
   return [...stay, ...page.running.filter((row) => !was.some((x) => x.id === row.id))].sort((a, b) => a.since - b.since);
 }
 
+function useDay(): number {
+  const [day, setDay] = useState(midnight);
+  useEffect(() => {
+    const timer = setTimeout(() => setDay(midnight()), next_midnight() - Date.now() + 100);
+    return () => clearTimeout(timer);
+  }, [day]);
+  return day;
+}
+
 export function useRunning(mon: string | null): Held & { again: () => Promise<void> } {
   const key = mon ?? "";
   const [held, setHeld] = useState<Held>(() => {
@@ -100,7 +109,7 @@ export function useRunning(mon: string | null): Held & { again: () => Promise<vo
     return { page, arrival: null, rows: page?.running ?? [], why: null };
   });
   const going = useMonland((s) => s.team.reduce((n, m) => n + (mon === null || m.id === mon ? m.going ?? 0 : 0), 0));
-  const latest = useRef<{ visit: number; arrival: Page | null; rows: Row[]; asked: Map<string, number> }>({ visit: 0, arrival: null, rows: [], asked: new Map() });
+  const latest = useRef<{ visit: number; asks: number; told: number; arrival: Page | null; rows: Row[]; asked: Map<string, number> }>({ visit: 0, asks: 0, told: 0, arrival: null, rows: [], asked: new Map() });
   useEffect(() => {
     const left = () => {
       if (document.visibilityState !== "visible") {
@@ -112,7 +121,7 @@ export function useRunning(mon: string | null): Held & { again: () => Promise<vo
     return () => document.removeEventListener("visibilitychange", left);
   }, []);
   const again = useCallback(async () => {
-    const [{ visit }, since] = [latest.current, midnight()];
+    const [{ visit }, since, ask] = [latest.current, midnight(), ++latest.current.asks];
     const got = await api("/api/running", { query: { since: String(since), ...(mon === null ? {} : { mon }) } });
     if (!got.ok) {
       setHeld((was) => ({ ...was, why: failure(got) }));
@@ -122,9 +131,10 @@ export function useRunning(mon: string | null): Held & { again: () => Promise<vo
     const missing = latest.current.arrival === null ? [] : latest.current.rows.filter((row) => !ran(row) && !page.running.some((x) => x.id === row.id)).map((row) => row.id);
     const ends = missing.length === 0 ? null : await ended({ ids: missing });
     const its = latest.current;
-    if (its.visit !== visit) {
+    if (its.visit !== visit || ask < its.told) {
       return;
     }
+    its.told = ask;
     if (its.arrival === null) {
       [its.arrival, its.rows, its.asked] = [page, page.running, new Map<string, number>()];
     } else {
@@ -135,6 +145,7 @@ export function useRunning(mon: string | null): Held & { again: () => Promise<vo
     setHeld({ page, arrival: its.arrival, rows: its.rows, why: null });
   }, [key, mon]);
   const unsure = held.rows.some((row) => !ran(row) && held.page?.running.some((x) => x.id === row.id) === false);
-  usePoll(again, mon !== null && going === 0 && !unsure ? null : EVERY, going);
+  const day = useDay();
+  usePoll(again, mon !== null && going === 0 && !unsure ? null : EVERY, going + " " + day);
   return { ...held, again };
 }

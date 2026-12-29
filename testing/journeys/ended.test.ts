@@ -204,6 +204,60 @@ test.concurrent("last night's cuts can be opened in the open row though today ha
   await k.kill();
 });
 
+test.concurrent("last night's cuts stay open when the day's first command ends", async () => {
+  const k = await Monland.up();
+  kept(k, Array.from({ length: 5 }, (_, i) => ({ id: "night-" + i, name: "Import " + i, how: { $: "cut" as const }, at: Date.now() - (14 + i) * HOUR, since: Date.now() - 20 * HOUR })));
+  const page = await open(k, { ...PHONE, timezoneId: zone_where_it_is(12, Date.now()) }, "/pc");
+  await fold(page, "Ended today").tap();
+  await fold(page, "2 more cut off").tap();
+  const cuts = page.getByRole("link", { name: /^Import/ });
+  await until("all five", async () => await cuts.count() === 5);
+  kept(k, [{ id: "today" }]);
+  await fold(page, "Monland itself").waitFor();
+  expect(await cuts.count()).toBe(5);
+  await k.kill();
+});
+
+test.concurrent("in Running, where nothing is at work, the count starts over at midnight too", async () => {
+  const k = await Monland.up();
+  const midnight = Math.ceil(Date.now() / HOUR) * HOUR;
+  kept(k, [{ id: "evening" }]);
+  const page = await open(k, { ...PHONE, timezoneId: zone_where_it_is(0, midnight) }, "/m/" + k.mon + "/running", (p) => p.clock.install({ time: midnight - 20e3 }));
+  await until("the evening's", async () => words(await fold(page, "Ended today").innerText()) === "Ended today 1 command");
+  await page.clock.fastForward(21e3);
+  await until("the new day", async () => words(await fold(page, "Ended today").innerText()) === "Ended today Nothing yet");
+  await k.kill();
+});
+
+test.concurrent("a first answer that comes a second time, late, takes nothing away of what came after it", async () => {
+  const k = await Monland.up();
+  kept(k, Array.from({ length: 45 }, (_, i) => ({ id: "own-" + i })));
+  const [first, second] = [Promise.withResolvers<true>(), Promise.withResolvers<true>()];
+  let asked = 0;
+  const page = await open(k, PHONE, "/pc", (p) => p.route("**/api/ended?*", async (route) => {
+    asked++;
+    await [first, second].at(asked - 1)?.promise;
+    await route.continue();
+  }));
+  await fold(page, "Ended today").tap();
+  await until("a press taken", async () => await fold(page, "Monland itself").evaluate((el) => getComputedStyle(el).pointerEvents) !== "none");
+  await fold(page, "Monland itself").tap();
+  await until("asked", () => asked === 1);
+  await look(page, "hidden");
+  await look(page, "visible");
+  first.resolve(true);
+  const rows = page.getByRole("link", { name: /^Look at own-/ });
+  await until("the newest 30, asked for again", async () => await rows.count() === 30 && asked === 2);
+  await page.getByRole("button", { name: "Show 15 earlier" }).tap();
+  await until("the rest", async () => await rows.count() === 45);
+  const answered = page.waitForResponse("**/api/ended?*");
+  second.resolve(true);
+  await answered;
+  await Bun.sleep(300);
+  expect(await rows.count()).toBe(45);
+  await k.kill();
+});
+
 test.concurrent("at midnight the open row starts over with the new day, empty until the first command of it ends", async () => {
   const k = await Monland.up();
   const heron = mon_id(((await k.api("POST", "/api/mons", { name: "Heron", about: "Waits.", prompt: "You are Heron." })).json.mon as { id: string }).id);
@@ -249,7 +303,19 @@ test.concurrent("the field stays where it is at every letter, however slow the a
     await page.keyboard.type(letters);
     await until(found + " found", async () => await rows.filter({ visible: true }).count() === found);
   }
+  for (const found of [1, 30]) {
+    await page.keyboard.press("Backspace");
+    await until(found + " found", async () => await rows.filter({ visible: true }).count() === found);
+  }
+  await page.getByRole("button", { name: "Show earlier ones" }).waitFor();
+  for (let left = 3; left > 0; left--) {
+    await page.keyboard.press("Backspace");
+  }
+  await page.getByRole("button", { name: "Show 11 earlier" }).waitFor();
+  await page.evaluate(() => new Promise((ok) => setTimeout(ok, 700)));
   expect((await seen.evaluate((tops) => [...tops])).length).toBe(1);
+  await field.evaluate((el) => el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", isComposing: true, bubbles: true })));
+  expect(await field.evaluate((el) => el === document.activeElement)).toBe(true);
   await page.keyboard.press("Enter");
   expect(await field.evaluate((el) => el === document.activeElement)).toBe(false);
   await k.kill();

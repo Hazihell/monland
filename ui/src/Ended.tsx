@@ -24,6 +24,7 @@ type Shown = { mon: string | null; open: Open; on: string | undefined; now: numb
 const PAGE = 30;
 const EARLIER = 5;
 const TYPED = 250;
+const LONG = 1000;
 
 const ROW = "mx-1.5 flex min-h-14 items-center gap-3 rounded-2xl py-1.5 ps-4 pe-2.5";
 const NAME = "font-medium wrap-anywhere in-[.panel]:text-sm";
@@ -92,7 +93,7 @@ function List({ ask, n, who, foot, shown }: { ask: Whole; n?: number; who?: (row
     const last = rows.at(-1);
     const more = await ended(last === undefined ? asked : { ...asked, before: { at: last.at, id: last.id } });
     setState(more.ok ? "rests" : { why: failure(more) });
-    more.ok && setGot({ ...more.data, rows: [...rows, ...more.data.rows] });
+    more.ok && setGot((was) => ((was?.rows.length ?? 0) === rows.length ? { ...more.data, rows: [...rows, ...more.data.rows] } : was));
     loaded();
   }, [asked, loaded]);
   const none = got === null;
@@ -105,7 +106,7 @@ function List({ ask, n, who, foot, shown }: { ask: Whole; n?: number; who?: (row
     setState("asks");
     void load(rows);
   };
-  const left = whole === undefined ? PAGE : Math.min(PAGE, whole - rows.length);
+  const left = whole === undefined ? 0 : Math.min(PAGE, whole - rows.length);
   return (
     <>
       {rows.map((row) => <CommandLine key={row.id} row={row} who={who?.(row)} shown={shown} />)}
@@ -162,10 +163,13 @@ function Groups({ page, submons, shown }: { page: Page; submons: SubmonRow[]; sh
   const team = useMonland((s) => s.team);
   const name = (id: string) => team.find((m) => m.id === id)?.name ?? "A deleted mon";
   const over = submons.filter((w) => submon_over(submons, w));
-  const [{ since, cut, cuts, all, before }] = useState(() => {
-    const today = page.midnight;
-    return { since: today, cut: page.cut.filter((row) => row.at < today), cuts: page.cuts - page.counts.reduce((sum, c) => sum + c.cut, 0), all: whose(page.counts, over.filter((w) => (w.ended ?? 0) >= today)), before: over.filter((w) => (w.ended ?? 0) < today && !page.counts.some((c) => c.submon === w.id)).sort((a, b) => (b.ended ?? 0) - (a.ended ?? 0)).map((w) => w.id) };
-  });
+  const today = page.midnight;
+  const since_then = whose(page.counts, over.filter((w) => (w.ended ?? 0) >= today));
+  const [all, setAll] = useState(since_then);
+  if (all.length === 0 && since_then.length > 0) {
+    setAll(since_then);
+  }
+  const [{ since, cut, cuts, before }] = useState(() => ({ since: today, cut: page.cut.filter((row) => row.at < today), cuts: page.cuts - page.counts.reduce((sum, c) => sum + c.cut, 0), before: over.filter((w) => (w.ended ?? 0) < today && !page.counts.some((c) => c.submon === w.id)).sort((a, b) => (b.ended ?? 0) - (a.ended ?? 0)).map((w) => w.id) }));
   const [most, setMost] = useState(EARLIER);
   const count_of = (who: Who) => page.counts.find((c) => c.mon === who.mon && c.submon === who.submon);
   const rows = (mine: Who[]) => mine.map((who) => <WhoRow key={id_of(who)} who={who} name={who.submon === undefined ? name(who.mon) + " itself" : who.name} count={count_of(who)} w={submons.find((w) => w.id === who.submon)} since={since} shown={shown} />);
@@ -191,7 +195,7 @@ function Find({ words, find, asks }: { words: string; find: (words: string) => v
   return (
     <InputGroup className="mx-5.5 mt-1 mb-1.5 h-11 w-auto">
       <InputGroupAddon>{asks ? <Spinner className="size-5" /> : <MagnifyingGlassIcon className="size-5" />}</InputGroupAddon>
-      <InputGroupInput className="h-full" type="text" enterKeyHint="search" aria-label="Find a command" placeholder="Find a command" value={words} onChange={(ev) => find(ev.target.value)} onKeyDown={(ev) => (ev.key === "Escape" ? find("") : ev.key === "Enter" ? ev.currentTarget.blur() : undefined)} />
+      <InputGroupInput className="h-full" type="text" maxLength={LONG} enterKeyHint="search" aria-label="Find a command" placeholder="Find a command" value={words} onChange={(ev) => find(ev.target.value)} onKeyDown={(ev) => (ev.nativeEvent.isComposing ? undefined : ev.key === "Escape" ? find("") : ev.key === "Enter" ? ev.currentTarget.blur() : undefined)} />
       {words === "" ? null : <InputGroupAddon align="inline-end" className="py-0 pe-0"><InputGroupButton size="icon-sm" className="size-11" aria-label="Clear" onClick={() => find("")}><XIcon /></InputGroupButton></InputGroupAddon>}
     </InputGroup>
   );
@@ -251,7 +255,11 @@ export function EndedToday({ mon, page, arrival, submons, open, on }: { mon: str
   if (typed === "" && found !== "") {
     setFound("");
   }
-  const steady = useSteady(typed !== "");
+  const [sought, setSought] = useState(false);
+  if (typed !== "" && !sought) {
+    setSought(true);
+  }
+  const steady = useSteady(sought);
   const [loads, setLoads] = useState(0);
   const loaded = useCallback(() => setLoads((n) => n + 1), []);
   const known = useMonland((s) => mon === null || s.greeted);
@@ -264,11 +272,14 @@ export function EndedToday({ mon, page, arrival, submons, open, on }: { mon: str
   const mine = team.find((m) => m.id === mon)?.id;
   return (
     <Loaded value={loaded}>
-      <Fold icon={<ClockCounterClockwiseIcon size={20} />} name="Ended today" parts={count === "" && page.cuts === 0 ? ["Nothing yet"] : parts} open={fold === "open"} turn={turn}>
+      <Fold icon={<ClockCounterClockwiseIcon size={20} />} name="Ended today" parts={count === "" && page.cuts === 0 ? ["Nothing yet"] : parts} open={fold === "open"} turn={(to) => {
+        setSought(false);
+        turn(to);
+      }}>
         <Still at={[chosen_for, String(loads)]}>
           <Find words={words} find={find} asks={typed !== found} />
           <div ref={steady}>
-            {found !== "" || arrival === null || !known ? null : <Groups key={chosen_for} page={page} submons={submons} shown={shown} />}
+            {arrival === null || !known ? null : <div hidden={found !== ""}><Groups key={page.midnight} page={page} submons={submons} shown={shown} /></div>}
             {[...new Set([found, typed])].filter((x) => x !== "").map((x) => <Found key={x} words={x} mon={mine} hidden={x !== found} ready={setFound} shown={shown} />)}
           </div>
         </Still>

@@ -12,7 +12,7 @@ const CUT_SHOWN = 3;
 const ROW = z.object({ device: z.string(), ran: Disk.json(RAN) });
 const COUNT = z.object({ mon: RAN.shape.mon, submon: RAN.shape.submon.nullable(), n: z.number(), cut: z.number(), last: z.number() });
 
-const WORDS_ASKED = 20;
+const WORDS_ASKED = 5;
 
 const from_json = (sql: string) => "(case when json_valid(ran) then " + sql + " end)";
 
@@ -87,10 +87,13 @@ function asked(ask: Exclude<EndedAsk, { ids: string[] }>): [Where[], ((ran: Ran)
   if ("cut" in ask) {
     return [[{ sql: "cut and at >= ?", with: [Date.now() - DAY] }, theirs]];
   }
-  const words = ask.words.split(/\s+/).filter((word) => word !== "");
+  const words = new Map(ask.words.split(/\s+/).filter((word) => word !== "").map((word) => [word.toLowerCase(), word]));
   // the first is only quicker: most rows aren't unpacked for the second
-  const where = words.slice(0, WORDS_ASKED).flatMap((word) => [{ sql: "ran like ? escape '\\'", with: [like(JSON.stringify(word).slice(1, -1))] }, { sql: SAID + " like ? escape '\\'", with: [like(word)] }]);
-  return [[theirs, ...where], ({ name = "", command }) => words.every((word) => (name + "\n" + command).toLowerCase().includes(word.toLowerCase()))];
+  const where = [...words.values()].slice(0, WORDS_ASKED).flatMap((word) => [{ sql: "ran like ? escape '\\'", with: [like(JSON.stringify(word).slice(1, -1))] }, { sql: SAID + " like ? escape '\\'", with: [like(word)] }]);
+  return [[theirs, ...where], ({ name = "", command }) => {
+    const said = (name + "\n" + command).toLowerCase();
+    return [...words.keys()].every((word) => said.includes(word));
+  }];
 }
 
 // SQLite knows only a to z in both cases: any other letter fits any

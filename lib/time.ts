@@ -7,6 +7,10 @@ export function midnight(): number {
   return new Date().setHours(0, 0, 0, 0);
 }
 
+export function next_midnight(): number {
+  return new Date().setHours(24, 0, 0, 0);
+}
+
 // YYYY-MM-DD where this runs
 export function day_here(): string {
   return new Date().toLocaleDateString("sv-SE");

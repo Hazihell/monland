@@ -183,6 +183,39 @@ test.concurrent("a page hidden while an answer is on its way is a new visit when
   await k.kill();
 });
 
+test.concurrent("an answer that comes after a newer one brings no ended command back", async () => {
+  const k = await Monland.up();
+  const t = tag();
+  const { check, server } = rows(...await two(k));
+  let its = NOT_YET;
+  const page = await open(k, PHONE, "/pc", async (p) => (its = await listed(p, { running: [server, check] }, () => ({ rows: [ended(check, { $: "exit", code: 1 })] }))));
+  const row = page.getByRole("link", { name: "Full check" });
+  await row.waitFor();
+  const [asks, answer] = [Promise.withResolvers<true>(), Promise.withResolvers<true>()];
+  await page.route("**/api/running?*", async (route) => {
+    const json = its.page;
+    asks.resolve(true);
+    await answer.promise;
+    await route.fulfill({ json });
+  }, { times: 1 });
+  await asks.promise;
+  its.page = { ...its.page, running: [server] };
+  await fake.next(t + ": go", { what: "tool", calls: [["Bash", { command: gate(t) }]] });
+  await k.submons({ task: t + ": go", name: "worker", memory: false });
+  await until("its end", async () => words(await row.innerText()).includes("Exit code 1"));
+  const seen = await row.evaluateHandle((el) => {
+    const said = new Set<string>();
+    new MutationObserver(() => said.add(document.body.innerText.includes("Exit code 1") ? "ended" : "at work")).observe(document.body, { subtree: true, childList: true, characterData: true });
+    return { said, el };
+  });
+  const answered = page.waitForResponse("**/api/running?*");
+  answer.resolve(true);
+  await answered;
+  await Bun.sleep(1000);
+  expect(await seen.evaluate(({ said }) => said.has("at work"))).toBe(false);
+  await k.kill();
+});
+
 test.concurrent("rows that come before the team wait for it: none is shown as of a deleted mon meanwhile", async () => {
   const k = await Monland.up();
   const { check, server } = rows(...await two(k));

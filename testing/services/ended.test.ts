@@ -114,6 +114,14 @@ test("a command is found by words in its name or its text, in either case and wi
   expect((await get("/api/ended?ask=" + encodeURIComponent(JSON.stringify({ words: "  " })))).status).toBe(400);
 });
 
+test("a search of 900 words doesn't hold the server up", async () => {
+  const at = performance.now();
+  expect(ids(await ended({ words: "rooms ".repeat(899) + "echo", mon: KI }))).toHaveLength(30);
+  expect(ids(await ended({ words: "rooms ".repeat(899) + "zebra", mon: KI }))).toEqual([]);
+  expect(ids(await ended({ words: Array.from({ length: 899 }, (_, i) => "rooms ".slice(i % 5, 5)).join(" ") + " echo rooms zebra", mon: KI }))).toEqual([]);
+  expect(performance.now() - at).toBeLessThan(1500);
+});
+
 test("those cut off in the last 24 hours are told with the newest 3, last night's too, and the rest come when asked for", async () => {
   [1, 2, 3, 20, 25].forEach((hours) => Running.ended(ran("cut-" + hours, CUTS, { since: NOW - 40 * HOUR, at: NOW - hours * HOUR, how: { $: "cut" } }), ""));
   const page = await listed(NOW, CUTS);
