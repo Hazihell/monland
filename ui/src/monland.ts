@@ -53,7 +53,6 @@ const LAST  = "monland.mon";
 const SIGNED = "monland.signed";
 const TEAM   = "monland.team";
 const COPY   = "monland.copy.";
-// the answers marked and not sent yet, by mon (marks.ts)
 export const MARKS = "monland.marks.";
 const COPY_MOST  = 2 ** 19;
 const COPY_PARTS = 120;
@@ -532,7 +531,6 @@ export function show(mon: string | null, read = true): void {
   paint();
 }
 
-// what the server took, before the team it sends next says it too
 export function waits_changed(mon: string, to: (w: Waiting) => Waiting): void {
   v.team = v.team.map((m) => (m.id === mon ? { ...m, waiting: m.waiting.map(to) } : m));
   draw(false);

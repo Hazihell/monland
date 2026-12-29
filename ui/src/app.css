@@ -298,13 +298,14 @@
     }
   }
 
-  /* the bar that sends answers comes and goes, and what is above it stays where it is: without
-     it there is as much room under the last line as it takes */
+  .page.barred {
+    --answers-bar: 5.8125rem;
+  }
   .page.barred > .scroll {
     padding-bottom: 1.5rem;
   }
   .page.barred:not(:has(> .bar)) > .scroll:is(:last-child, :has(+ [data-addon]:empty)) {
-    padding-bottom: calc(5.8125rem + max(0.375rem, env(safe-area-inset-bottom)));
+    padding-bottom: calc(var(--answers-bar) + max(0.375rem, env(safe-area-inset-bottom)));
   }
   .page.barred:has(> .bar) {
     padding-bottom: max(0.375rem, env(safe-area-inset-bottom));

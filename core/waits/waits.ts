@@ -30,7 +30,6 @@ function all(): Row[] {
 
 export namespace Waits {
 
-  // names a wait's words, its note too: a press or an answer is for the ones on screen
   export function stamp({ since: _, ...words }: { since: number; note?: string }): string {
     return Bun.hash(JSON.stringify(words)).toString(36);
   }

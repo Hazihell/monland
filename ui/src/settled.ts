@@ -67,8 +67,7 @@ export const same = (a: Stand | null, b: Stand) => a !== null && Math.max(Math.a
 
 // awake: whether a card's buttons have stood still on the screen, whatever
 // moves them, and nothing lay over them. still: the same as a press comes,
-// which can be before the page shows a move. own: where a press is no sign that
-// something else was there
+// which can be before the page shows a move
 export function useStill(at: RefObject<HTMLElement | null>, own = "[data-slot=card]"): { awake: boolean; still: () => boolean } {
   const [stand, setStand] = useState<Stand | null>(null);
   useEffect(() => {

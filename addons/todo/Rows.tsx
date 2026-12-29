@@ -127,7 +127,6 @@ function Add({ send }: { send: Send }): ReactNode {
   );
 }
 
-// needs: only what waits on the user, or did as the page opened or since
 export const Rows = memo(function Rows({ monland, items, send, submon = false, needs = false, named, met }: Omit<Whose, "submon"> & { items: Shown[]; submon?: boolean; needs?: boolean; named?: number; met?: () => void }): ReactNode {
   const mine = needs ? items.filter((i) => i.state === "waiting") : items;
   const [shown, setShown] = useState(() => laid(mine));

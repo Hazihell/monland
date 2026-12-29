@@ -34,10 +34,8 @@ export type Reply = { pick?: string; words?: string };
 
 export type Sent = Reply & { at: number };
 
-// addon: null for a question of Monland's own
 export type Asked = { addon: AddonId | null; key: string };
 
-// left: what changed, or was withdrawn, before its answer came
 export type Replied = { sent: Array<Asked & { at: number }>; left: Asked[] };
 
 // what a submon waits on: a usage limit's reset

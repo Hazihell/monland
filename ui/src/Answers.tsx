@@ -18,7 +18,6 @@ function useMark(mon: string, w: Asking): Mark | undefined {
 const CHIP = "h-auto min-h-10 max-w-full px-3.5 py-1.5 text-left whitespace-normal text-act-ink wrap-anywhere hover:text-act-ink";
 const ON = "border-act bg-act/16 hover:bg-act/20 dark:border-act dark:bg-act/16 dark:hover:bg-act/20";
 
-// off: it no longer waits, so what was answered only shows
 function Replies({ mon, w, off }: { mon: string; w: Asking; off: boolean }): ReactNode {
   const had = useMark(mon, w);
   const settled = useSettled(w.stamp);
@@ -47,7 +46,6 @@ function Copy({ text }: { text: string }): ReactNode {
   return <Button variant="ghost" size="sm" className="shrink-0 text-act-ink" onClick={copy}>Copy</Button>;
 }
 
-// how the answer to w stands, in place of its age
 export function Status({ mon, w, off }: { mon: string; w: Asking; off: boolean }): ReactNode {
   const had = useMark(mon, w);
   const failed = useMarks((s) => failed_of(w, s.kept[mon]));
@@ -75,7 +73,6 @@ export function Status({ mon, w, off }: { mon: string; w: Asking; off: boolean }
   return <span className="min-w-0 flex-1"><Age since={w.since} /></span>;
 }
 
-// how many questions whose answers go from this page are drawn, by mon
 const useDrawn = create<Partial<Record<string, number>>>(() => ({}));
 
 export function Answers({ mon, w, off }: { mon: string; w: Asking; off: boolean }): ReactNode {
@@ -87,8 +84,6 @@ export function Answers({ mon, w, off }: { mon: string; w: Asking; off: boolean 
   return <Replies key={w.stamp} mon={mon} w={w} off={off} />;
 }
 
-// an addon's own question, as its page draws it. It stays as it was once it
-// no longer waits, till the page goes
 export function ItsAnswers({ mon, addon, wait }: { mon: string; addon: string; wait: string }): ReactNode {
   const now = useMonland((s) => s.team.find((m) => m.id === mon)?.waiting.find((w) => w.$ === "put" && w.addon === addon && w.key === wait));
   const had = useMarks((s) => s.kept[mon]?.marks[addon + "/" + wait]);
@@ -110,7 +105,6 @@ export function ItsAnswers({ mon, addon, wait }: { mon: string; addon: string; w
   );
 }
 
-// at the foot of a page: how many are marked, and what sends them
 export function Bar({ mons, className }: { mons: string[]; className?: string }): ReactNode {
   const team = useMonland((s) => s.team);
   const kept = useMarks((s) => s.kept);

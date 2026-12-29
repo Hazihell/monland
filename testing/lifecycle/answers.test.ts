@@ -16,7 +16,7 @@ const other = async (k: Monland, name: string) => z.object({ id: z.string() }).p
 const waiting = async (k: Monland, mon = k.mon): Promise<Waiting[]> => (await k.team()).find((m) => m.id === mon)?.waiting ?? [];
 const asks = async (k: Monland, mon = k.mon) => (await waiting(k, mon)).filter(takes_answer);
 const users = async (k: Monland, mon = k.mon) => (await chat(k, mon)).filter((m) => m.kind === "user" && m.text.startsWith(">")).map((m) => m.text);
-const send = (k: Monland, id: string, answers: Given[], mon = k.mon, over: string[] = []) => k.api("POST", "/api/mons/" + mon + "/answers", { id, answers, over });
+const send = (k: Monland, id: string, answers: Given[], mon = k.mon, unanswered: string[] = []) => k.api("POST", "/api/mons/" + mon + "/answers", { id, answers, unanswered });
 
 async function given(k: Monland, key: string, answer: { pick?: string; words?: string }, mon = k.mon): Promise<Given> {
   const w = await until("question " + key, async () => (await asks(k, mon)).find((w) => w.key === key));

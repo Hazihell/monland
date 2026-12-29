@@ -40,7 +40,6 @@ function List({ beside, ...piece }: Piece & { beside: boolean }): ReactNode {
   if (named.no !== visit.no) {
     setNamed({ no: visit.no, id: hash_of(path), met: false, back: visit.back });
   }
-  // what waits from elsewhere stands over the list, which moves as more comes
   const settled = useSettled(String(waits));
   const landed = useSettled(named.no + " " + named.met);
   const [arrived] = useState(named.id !== "");

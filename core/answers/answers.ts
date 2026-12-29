@@ -14,14 +14,13 @@ const ASKED = { addon: ADDON, key: z.string() };
 const GIVEN = { ...ASKED, stamp: z.string(), pick: z.string().optional(), words: z.string().max(TEXT_MOST).trim().transform((words) => words || undefined).optional() };
 
 const SEND = z.object({
-  id      : z.uuid(),
-  over    : z.array(z.uuid()).max(20).default([]),
-  answers : z.array(z.object(GIVEN).refine((a) => answer_said(a, "") !== "", "an answer says something")).min(1).max(500).refine((all) => new Set(all.map(asked_name)).size === all.length, "a question is answered once"),
+  id         : z.uuid(),
+  unanswered : z.array(z.uuid()).max(20).default([]),
+  answers    : z.array(z.object(GIVEN).refine((a) => answer_said(a, "") !== "", "an answer says something")).min(1).max(500).refine((all) => new Set(all.map(asked_name)).size === all.length, "a question is answered once"),
 });
 type Send = z.infer<typeof SEND>;
 type Given = Send["answers"][number];
 
-// text: the message to the mon, "" when there was nothing to tell it
 const ROW = z.object({
   id    : z.string(),
   mon   : z.string().brand<"MonId">(),
@@ -34,7 +33,7 @@ type Row = z.infer<typeof ROW>;
 
 type Home = {
   changed : () => void;
-  tell    : (mon: MonId, id: string, text: string, again: boolean) => Promise<string | null>;
+  tell    : (mon: MonId, id: string, text: string, at_boot: boolean) => Promise<string | null>;
 };
 
 const KEPT_MS = 30 * 86400e3;
@@ -45,7 +44,6 @@ const TURNS = new Map<MonId, Promise<unknown>>();
 
 export namespace Answers {
 
-  // a message the server was ended before it reached the mon goes now
   export function boot(home: Home): void {
     HOME = home;
     for (const { mon, id, text } of all().filter((r) => r.text !== "" && Owner.act_get(r.id) === null)) {
@@ -70,7 +68,6 @@ export namespace Answers {
       return Response.json({ error: "Answers are the web app's: a device can't send them." }, { status: 403 });
     }
     const mon = at.split("/")[3] as MonId;
-    // one after the other: the second may have the answers of the first
     const run = (TURNS.get(mon) ?? Promise.resolve()).then(() => sending(mon, send));
     TURNS.set(mon, run.catch(() => {}));
     const got = await run;
@@ -87,7 +84,6 @@ function all(): Row[] {
   return ALL;
 }
 
-// the same words asked anew after they stopped waiting are a new question
 function sent_to(mon: MonId, w: Asking): Sent | undefined {
   const name = asked_name(asked_of(w));
   for (const r of all().filter((r) => r.mon === mon).toReversed()) {
@@ -110,9 +106,7 @@ function forget(gone: (r: Row) => boolean): void {
   ALL = all().filter((r) => !gone(r));
 }
 
-// over: the sends before it no answer came of. One that isn't here yet is
-// taken for empty when it comes after all
-async function sending(mon: MonId, { id, over, answers }: Send): Promise<Replied | string> {
+async function sending(mon: MonId, { id, unanswered, answers }: Send): Promise<Replied | string> {
   const had = all().find((r) => r.id === id);
   if (had !== undefined) {
     return had.reply;
@@ -122,7 +116,7 @@ async function sending(mon: MonId, { id, over, answers }: Send): Promise<Replied
   }
   const at = Date.now();
   const waits = Answers.waiting(mon).filter(takes_answer);
-  const before = all().filter((r) => r.mon === mon && over.includes(r.id));
+  const before = all().filter((r) => r.mon === mon && unanswered.includes(r.id));
   const fresh: Array<{ w: Asking; given: Given }> = [];
   const reply: Replied = { sent: [], left: [] };
   for (const given of answers) {
@@ -141,8 +135,8 @@ async function sending(mon: MonId, { id, over, answers }: Send): Promise<Replied
   const still = (r: Row) => r.sent.some((s) => waits.some((w) => asked_name(asked_of(w)) === asked_name(s)));
   forget((r) => r.mon === mon && r.at < at - KEPT_MS && !still(r));
   const text = fresh.map(told).join("\n\n");
-  const none = over.filter((x) => !all().some((r) => r.id === x)).map((x): Row => ({ id: x, mon, at, text: "", sent: [], reply: { sent: [], left: [] } }));
-  keep([...none, { id, mon, at, text, sent: fresh.map(({ w, given }) => ({ ...given, since: w.since })), reply }]);
+  const blocked = unanswered.filter((x) => !all().some((r) => r.id === x)).map((x): Row => ({ id: x, mon, at, text: "", sent: [], reply: { sent: [], left: [] } }));
+  keep([...blocked, { id, mon, at, text, sent: fresh.map(({ w, given }) => ({ ...given, since: w.since })), reply }]);
   const why = text === "" ? null : await HOME.tell(mon, id, text, false);
   if (why !== null) {
     forget((r) => r.id === id);

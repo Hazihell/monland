@@ -86,9 +86,9 @@ export async function serve(port: number): Promise<void> {
   turned_off.forEach(tools.hub.note);
   Answers.boot({
     changed : Chat.team_soon,
-    tell    : async (mon, id, text, again) => {
+    tell    : async (mon, id, text, at_boot) => {
       const chat = Chat.get(mon);
-      return chat === undefined ? "There is no mon " + mon + "." : await Chat.answered(chat, id, text, again);
+      return chat === undefined ? "There is no mon " + mon + "." : await Chat.answered(chat, id, text, at_boot);
     },
   });
   Submons.boot(tools, async (w) => {

@@ -1057,16 +1057,14 @@ function has(chat: Chat, id: string): boolean {
   return chat.turn.queue.some((x) => x.q.act === id) || chat.mem.parked.some((q) => q.act === id) || Owner.act_get(id) !== null;
 }
 
-// the user's answers to what waited on them; again: from a server's boot,
-// which can't tell anyone that they weren't taken
-export async function answered(chat: Chat, id: string, text: string, again: boolean): Promise<string | null> {
+export async function answered(chat: Chat, id: string, text: string, at_boot: boolean): Promise<string | null> {
   const post: Pending = { kind: "user", text, images: [], act: id };
   if (has(chat, id)) {
     return null;
   }
   if (archived(chat)) {
-    again && held(chat, post);
-    return again ? null : name(chat) + " is archived: restore it in Settings to message it.";
+    at_boot && held(chat, post);
+    return at_boot ? null : name(chat) + " is archived: restore it in Settings to message it.";
   }
   const why = await TurnCalls.take(chat.turn, post);
   await Disk.synced();

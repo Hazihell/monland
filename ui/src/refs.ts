@@ -43,7 +43,6 @@ export function refs_moved(mon: string, needs: Piece): void {
 
 const DRAFT = "monland.draft.";
 
-// what is typed in each mon's box
 export const useDrafts = create<Record<string, string | undefined>>(() => Object.fromEntries(Object.entries(sessionStorage).filter(([k]) => k.startsWith(DRAFT)).map(([k, text]) => [k.slice(DRAFT.length), String(text)])));
 
 export function draft_set(mon: string, text: string): void {
@@ -53,7 +52,6 @@ export function draft_set(mon: string, text: string): void {
 
 export type Said = { to: string; text: string; name?: string };
 
-// words: go after what is typed
 export function ref_add(mon: string, w: Said, words?: string): void {
   const now = useRefs.getState()[mon] ?? [];
   if (!now.some((r) => r.to === w.to)) {
