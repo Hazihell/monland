@@ -155,6 +155,34 @@ test.concurrent("a mon's turn goes to its fallback at once when only its first m
   expect((await fake.seen(t + ": go")).filter((s) => s.model !== "").map((s) => s.vendor)).toEqual(["claude-api"]);
 }, 60e3);
 
+test.concurrent("a mon's turn that went to its fallback says no more that it waits for the connection of its first model's service", async () => {
+  const k = await Monland.up({ vendors: "claude-sub,openai-api", claude: claude_soon_done(), profiles: { both: [SUB.default_model, "openai-api:gpt-9-vega:low:slow"] }, default_model: "both" }, undefined, {}, CLAUDE);
+  const t = tag();
+  await fake.next(t + ": go", { what: "reply", text: ["the fallback's", " reply"] });
+  k.line?.cut();
+  await k.tell(t + ": go");
+
+  await until("the fallback's reply streaming", async () => (await streaming(k)) === "the fallback's", 40e3);
+  await until("no more wait said", async () => (await k.state()).offline === null, 3e3);
+  expect(await k.state()).toMatchObject({ busy: true, offline: null });
+  await fake.release(t + ": go");
+}, 60e3);
+
+test.concurrent("a summary that waits for the connection is asked of the summary model picked meanwhile", async () => {
+  const reached = "claude-api:haiku-7.1:low:slow";
+  const k = await Monland.up({ vendors: "openai-api,claude-api", default_model: reached }, undefined, { anthropic: "sk-ant-api03-test-" + tag() }, OPENAI);
+  const t = tag();
+  k.line?.cut();
+  await fake.next(t + ": one", { what: "reply", text: t + "-answer, a long reply a summary takes in. ".repeat(14) });
+  await k.tell(t + ": one");
+  await until("its summary to wait", async () => (await k.state()).again?.why === "no connection to openai-api");
+  const { version } = (await k.api("GET", "/api/settings")).json as { version: string };
+  expect((await k.api("POST", "/api/settings", { version, set: { summary_model: reached }, keys: {} })).status).toBe(200);
+
+  await until("the summary asked of it", async () => (await fake.seen("Summary: " + t)).some((s) => s.vendor === "claude-api"));
+  await until("no wait left", async () => (await k.state()).again === null);
+}, 60e3);
+
 const SUBMONS = [
   ["claude code", "submon", {}, CLAUDE],
   ["codex", "codex", model("codex"), CHATGPT],
