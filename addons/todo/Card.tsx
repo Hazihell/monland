@@ -30,7 +30,7 @@ export function SpecCard(piece: Piece): ReactNode {
   }
   const item = items.find((i) => i.id === id);
   if (item === undefined) {
-    return <p className={cn(BOX, "text-sm text-muted-foreground")}>This item is gone.</p>;
+    return <p className={cn(BOX, "text-sm text-muted-foreground")}>Todo {id} is gone.</p>;
   }
   const stand = item.spec === undefined ? item.less?.stand ?? null : spec_stand(item.spec, item.state === "done");
   if (stand === null) {

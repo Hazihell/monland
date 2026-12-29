@@ -227,6 +227,27 @@ test.concurrent("what the user reads further up stays where it is as an addon's 
   await k.kill();
 }, 60000);
 
+test.concurrent("what the user reads further up stays where it is as an addon gets what a link is to, and its card is there once the user is back at the chat's end", async () => {
+  const k = await up();
+  for (let n = 1; n <= 2; n++) {
+    await (await writes(k, n)).ends();
+  }
+  const pages = await Promise.all(SCREENS.map(([, as]) => open(k, "/m/" + k.mon, as)));
+  const paths = await Promise.all(pages.map(async (page) => {
+    await page.getByRole("region", { name: "Messages" }).getByText("Note 2 11").waitFor();
+    return await reads_up_to(page, "Note 1 0");
+  }));
+  await call(k, "mine", { bird: "heron" });
+  await Promise.all(pages.map(async (page, n) => {
+    await page.getByRole("group", { name: "Sighting 1", includeHidden: true }).first().waitFor({ state: "attached" });
+    await rests(page);
+    await stayed(paths[n]);
+    await page.getByRole("button", { name: "Latest messages" }).click();
+    await page.getByRole("group", { name: "Sighting 1" }).last().waitFor();
+  }));
+  await k.kill();
+}, 60000);
+
 test.concurrent("what the user reads in a reply stays where it is as the reply ends and its links become cards, which they are once the user is back at the chat's end", async () => {
   const k = await up("heron");
   const pages = await Promise.all(SCREENS.map(([, as]) => open(k, "/m/" + k.mon, as)));

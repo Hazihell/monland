@@ -1,12 +1,13 @@
 import { PuzzlePieceIcon } from "@phosphor-icons/react";
 import { Link, useRouter, type LinkComponentProps } from "@tanstack/react-router";
 import { cn } from "cn";
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 import { MON_ID } from "../../lib/ids.ts";
 import type { Piece } from "../../protocol/addon.ts";
 import { Badge } from "./kit/kit.ts";
 import { useMonland } from "./monland.ts";
-import { Drawn, load, page_at, useThere } from "./Pieces.tsx";
+import { Drawn, is_loaded, load, page_at } from "./Pieces.tsx";
 
 const MON_PAGE = new RegExp("^/m/(" + MON_ID + ")(/[^?#]+)([?#].*)?$");
 
@@ -48,18 +49,31 @@ export function LinkCard({ to, children }: { to: string; children: ReactNode }):
   const at = useAt(to);
   const cards = useContext(LinkCards);
   const held = useContext(LinksHeld);
-  const piece = cards && at?.piece.places.includes("card") === true ? at.piece : null;
-  const there = useThere(piece);
   const came = useContext(CameWhileHeld);
-  const [drawn, setDrawn] = useState(there && !came);
-  if (there && !held && !drawn) {
-    setDrawn(true);
-  }
+  const piece = cards && at?.piece.places.includes("card") === true ? at.piece : null;
+  const box = useRef<HTMLDivElement>(null);
+  // a card may show while links are held only where no link stood before it
+  const may = useRef(piece !== null && is_loaded(piece) && !came);
+  const [shown, setShown] = useState(false);
+  const look = useCallback((first: boolean) => {
+    const full = box.current?.querySelector("[data-addon]:not(:empty)") != null;
+    may.current = full ? may.current || !held : may.current && !first;
+    setShown(full && may.current);
+  }, [held]);
   useEffect(() => piece === null ? undefined : load(piece), [piece]);
-  return at === null || piece === null || !drawn ? children : (
+  useLayoutEffect(() => {
+    if (box.current === null) {
+      return undefined;
+    }
+    look(false);
+    const changes = new MutationObserver(() => flushSync(() => look(false)));
+    changes.observe(box.current, { childList: true, subtree: true });
+    return () => changes.disconnect();
+  }, [piece, look]);
+  return at === null || piece === null ? children : (
     <div>
-      <Drawn piece={piece} place="card" mon={at.mon} path={at.path} />
-      <div className="[[data-addon]:not(:empty)+&]:hidden">{children}</div>
+      <div ref={box} className={cn(!shown && "invisible h-0 overflow-hidden")}><Drawn piece={piece} place="card" mon={at.mon} path={at.path} onFirst={() => look(true)} /></div>
+      {shown ? null : children}
     </div>
   );
 }

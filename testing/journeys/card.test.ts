@@ -85,12 +85,12 @@ test.concurrent.each(SCREENS)("on %s a spec comes into the chat as its card, by 
   expect(await card.getByRole("button").allTextContents()).toEqual(["Read and answer"]);
 
   await app_call(k, "change", { action: "remove", ids: [1] });
-  await chat_of(page).getByText("This item is gone.").waitFor();
+  await chat_of(page).getByText("Todo 1 is gone.").waitFor();
   expect(await card.count()).toBe(0);
 
   await k.api("POST", "/api/addons/todo", { do: "off" });
   await chat_of(page).locator("a[href$='/todo/1']").waitFor();
-  expect(await chat_of(page).getByText("This item is gone.").count()).toBe(0);
+  expect(await chat_of(page).getByText("Todo 1 is gone.").count()).toBe(0);
   await k.kill();
 });
 
