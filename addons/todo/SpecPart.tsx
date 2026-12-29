@@ -2,8 +2,10 @@ import { Collapsible } from "@base-ui/react/collapsible";
 import { Progress } from "@base-ui/react/progress";
 import { cn } from "cn";
 import { useRef, useState, type ReactNode } from "react";
+import { day, minute } from "./dates.ts";
 import { Icon, ICONS } from "./icons.tsx";
-import { spec_count, spec_versions, type Approved, type Ask, type Change, type Line, type Result, type Spec, type Version } from "./item.ts";
+import { is_shipped } from "./format.ts";
+import { by_part, spec_count, spec_versions, type Approved, type Ask, type Change, type File, type Filled, type Line, type Result, type Spec, type Version } from "./item.ts";
 import { Button, Sheet, SheetTitle, useRoomy } from "./kit.tsx";
 import type { Piece } from "./shared.ts";
 import { words, type Piece as Word } from "./words.ts";
@@ -23,15 +25,6 @@ const RESULT: Record<Result["is"], { word: string; tone: string; icon: string }>
 const NUMBER = "w-6 shrink-0 text-end text-muted-foreground tabular-nums";
 
 const NAME = "text-xl font-bold tracking-[-0.015em]";
-
-function day(at: number): string {
-  const year = new Date(at).getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" } as const;
-  return new Date(at).toLocaleDateString(undefined, { day: "numeric", month: "short", ...year });
-}
-
-function minute(at: number): string {
-  return day(at) + ", " + new Date(at).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
-}
 
 function to_ask(id: string): void {
   document.getElementById("ask-" + id)?.scrollIntoView({ block: "start" });
@@ -159,7 +152,26 @@ function Standing({ spec, name }: { spec: Approved; name: string }): ReactNode {
 
 const did = ({ was, now, n }: Change) => (was === null ? "adding line " + n : now === null ? "taking out line " + n : "a new line " + n);
 
-function Older({ v, open, shut }: { v: Version; open: boolean; shut: () => void }): ReactNode {
+const PART = "font-heading text-lg/7 font-bold tracking-[-0.015em]";
+
+function Picture({ monland, file }: { monland: Monland; file: File }): ReactNode {
+  const img = useRef<HTMLImageElement>(null);
+  return (
+    <figure className="max-w-56 shrink-0">
+      <Button variant="ghost" className="h-auto cursor-zoom-in rounded-xl p-0" aria-label={"Open " + file.name} onClick={() => img.current !== null && monland.view(img.current)}>
+        <img ref={img} data-picture src={file.url} alt={file.name} className="h-34 w-auto max-w-56 min-w-30 rounded-xl border border-border bg-popover object-cover object-top" />
+      </Button>
+      <figcaption className="mt-1 text-sm wrap-anywhere text-muted-foreground">{file.name}</figcaption>
+    </figure>
+  );
+}
+
+// tabIndex: a row wider than the page is reached by the keyboard too
+function Pictures({ monland, part }: { monland: Monland; part: Filled }): ReactNode {
+  return part.pictures === undefined ? null : <div role="group" aria-label={"Pictures of " + part.name} tabIndex={0} className="-mx-5.5 mt-2 flex gap-2.5 overflow-x-auto overscroll-x-contain px-5.5 pb-1 outline-none focus-visible:ring-3 focus-visible:ring-ring/30">{part.pictures.map((p) => <Picture key={p.url + p.name} monland={monland} file={p} />)}</div>;
+}
+
+function Older({ spec, v, open, shut }: { spec: Approved; v: Version; open: boolean; shut: () => void }): ReactNode {
   const roomy = useRoomy();
   const { change, lines } = v;
   return (
@@ -170,7 +182,12 @@ function Older({ v, open, shut }: { v: Version; open: boolean; shut: () => void 
         <h3 className="mt-4 mb-2 font-sans text-sm font-semibold">What changed: line {change.n}</h3>
         <Wordings was={change.was} now={change.now} names={["Then", "Now"]} />
         <h3 className="mt-5 mb-2 font-sans text-sm font-semibold">{lines.length === 1 ? "Its line as it was" : "All " + lines.length + " lines as they were"}</h3>
-        <ol className="text-base">{lines.map((l) => <li key={l.n} className="flex gap-3 border-t border-border py-2.5"><span className={NUMBER}>{l.n}</span><span className="min-w-0 flex-1 text-pretty wrap-anywhere">{l.text}</span></li>)}</ol>
+        {by_part(spec, lines).filter(({ all }) => all.length > 0).map(({ part, all }, k) => (
+          <div key={k}>
+            {part === null ? null : <h4 className="pt-2 pb-1 font-semibold">{part.name}</h4>}
+            <ol className="text-base">{all.map((l) => <li key={l.n} className="flex gap-3 border-t border-border py-2.5"><span className={NUMBER}>{l.n}</span><span className="min-w-0 flex-1 text-pretty wrap-anywhere">{l.text}</span></li>)}</ol>
+          </div>
+        ))}
       </div>
       <div className={roomy ? "flex justify-end" : "p-4 pt-2 pb-[max(1rem,env(safe-area-inset-bottom))]"}><Button variant="secondary" className="h-11 px-5 max-sm:w-full" onClick={shut}>Close</Button></div>
     </Sheet>
@@ -192,29 +209,61 @@ function Versions({ spec }: { spec: Approved }): ReactNode {
           <Icon d={ICONS.CARET} className="text-muted-foreground" />
         </button>
       ))}
-      {chosen === undefined ? null : <Older v={chosen} open={open} shut={() => setOpen(false)} />}
+      {chosen === undefined ? null : <Older spec={spec} v={chosen} open={open} shut={() => setOpen(false)} />}
     </>
+  );
+}
+
+function Lines({ monland, lines, asks, say, ...reading }: { monland: Monland; lines: Line[]; asks: Ask[]; say: Say } & Reading): ReactNode {
+  return (
+    <ol className="border-b border-border">
+      {lines.map((l) => {
+        const ask = asks.find((a) => a.n === l.n);
+        return ask === undefined ? <li key={l.n} className="border-t border-border"><OneLine key={l.result?.at} monland={monland} line={l} /></li> : <Asking key={ask.id} monland={monland} ask={ask} line={l} say={say} {...reading} />;
+      })}
+      {asks.filter((a) => a.n === null).map((a) => <Asking key={a.id} monland={monland} ask={a} line={undefined} say={say} {...reading} />)}
+    </ol>
+  );
+}
+
+function Builder({ monland, text }: { monland: Monland; text: string }): ReactNode {
+  return (
+    <Collapsible.Root className="mt-2">
+      <Collapsible.Trigger className="group flex min-h-11 w-full items-center gap-2 text-left font-medium outline-none focus-visible:ring-3 focus-visible:ring-ring/30"><Icon d={ICONS.CARET_BOLD} className="size-3.5 text-muted-foreground transition-transform group-aria-expanded:rotate-90" />For the builder</Collapsible.Trigger>
+      <Collapsible.Panel className="pb-3.5 text-pretty wrap-anywhere"><monland.Markdown text={text} /></Collapsible.Panel>
+    </Collapsible.Root>
   );
 }
 
 export function SpecPart({ monland, spec, say, over, ...reading }: { monland: Monland; spec: Spec; say: Say; over: boolean } & Reading): ReactNode {
   const asks = spec.$ === "approved" ? spec.asks : [];
+  const { format } = spec;
+  const news = by_part(spec, asks.filter((a) => a.n === null));
+  const changes = asks.filter((a) => a.n !== null);
   return (
     <>
-      <div className="mt-7 flex items-baseline justify-between gap-3">
-        <h2 className={NAME}>Spec</h2>
-        <span className="text-sm font-semibold tabular-nums">{spec.$ === "approved" ? spec_count(spec) : spec.lines.length + (spec.lines.length === 1 ? " line" : " lines")}</span>
-      </div>
-      {spec.$ === "approved" ? <Standing spec={spec} name={monland.mon.name} /> : over ? <p className="mt-1 pb-3 text-sm text-muted-foreground">Not approved.</p> : <p className="mt-1 flex items-center gap-1.5 pb-3 font-semibold text-act-ink"><Icon d={ICONS.HAND} className="size-5" />Waiting for your yes</p>}
-      <ol className="border-b border-border">
-        {spec.lines.map((l) => {
-          const ask = asks.find((a) => a.n === l.n);
-          return ask === undefined ? <li key={l.n} className="border-t border-border"><OneLine key={l.result?.at} monland={monland} line={l} /></li> : <Asking key={ask.id} monland={monland} ask={ask} line={l} say={say} {...reading} />;
-        })}
-        {asks.filter((a) => a.n === null).map((a) => <Asking key={a.id} monland={monland} ask={a} line={undefined} say={say} {...reading} />)}
-      </ol>
+      {format !== undefined && spec.$ === "asked" ? null : (
+        <div className="mt-7 flex items-baseline justify-between gap-3">
+          <h2 className={NAME}>Spec</h2>
+          <span className="text-sm font-semibold tabular-nums">{spec.$ === "approved" ? spec_count(spec) : spec.lines.length + (spec.lines.length === 1 ? " line" : " lines")}</span>
+        </div>
+      )}
+      {spec.$ === "approved" ? <Standing spec={spec} name={monland.mon.name} /> : over ? <p className={cn("text-sm text-muted-foreground", format === undefined ? "mt-1 pb-3" : "mt-2")}>Not approved.</p> : <p className={cn("flex items-center gap-1.5 font-semibold text-act-ink", format === undefined ? "mt-1 pb-3" : "mt-2")}><Icon d={ICONS.HAND} className="size-5" />Waiting for your yes</p>}
+      {format === undefined || is_shipped(format.id) ? null : <p className="text-sm text-muted-foreground">Format: {format.name}</p>}
+      {by_part(spec, spec.lines).map(({ part, all }, k) => {
+        const lines = <Lines monland={monland} lines={all} asks={[...changes, ...news[k].all]} say={say} {...reading} />;
+        return part === null ? <div key={k}>{lines}</div> : (
+          <section key={k} className="pt-5" aria-label={part.name}>
+            <h3 className={PART}>{part.name}</h3>
+            <Pictures monland={monland} part={part} />
+            {part.none !== undefined && all.length === 0 ? <p className="pt-1 text-pretty wrap-anywhere text-muted-foreground">Doesn't apply: {part.none}</p> : null}
+            {all.length + news[k].all.length === 0 ? null : <div className="mt-2">{lines}</div>}
+          </section>
+        );
+      })}
       {spec.not === undefined ? null : <p className="py-3.5 text-sm text-pretty wrap-anywhere text-muted-foreground">Not part of it: {spec.not}</p>}
       {spec.$ === "approved" ? <div className={spec.not === undefined ? "pt-3.5" : undefined}><Versions spec={spec} /></div> : null}
+      {spec.builder === undefined ? null : <Builder monland={monland} text={spec.builder} />}
     </>
   );
 }

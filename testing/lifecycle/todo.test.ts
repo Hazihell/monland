@@ -5,11 +5,12 @@ import * as path from "node:path";
 import { z } from "zod";
 import { type MonRow, WIRE } from "../../protocol/app.ts";
 import { chat, down, fake, gate, kill, procs, tag, Monland, until, waiting } from "../rig.ts";
+import { feature } from "../spec.ts";
 import { app_call, items, items_of, mon_lists, puts } from "../todo.ts";
 
 afterAll(down);
 
-const head = (tool: string) => "From the addon todo:\nYour todo list's open, doing and waiting items, as id|state|text, done ones left out (the tool " + tool + " changes it):";
+const head = (tool: string) => "Your todo list's open, doing and waiting items, as id|state|text, done ones left out (the tool " + tool + " changes it):";
 const HEAD = head("todo__list");
 const STEPS = head("todo__steps");
 
@@ -142,7 +143,7 @@ const spec_of = async (k: Monland) => SPEC.parse((await items(k))[0].spec);
 
 const answer = (k: Monland, yes: object, more: object = { pressed: true }) => app_call(k, "answer", { item: 1, yes: true, ...yes }, more);
 
-const with_spec = (t: string) => ({ action: "add", items: [{ text: "Sign in " + t, spec: { lines: ["Open fills the " + t + " screen.", "Close closes it."] } }] });
+const with_spec = (t: string) => ({ action: "add", items: [{ text: "Sign in " + t, spec: feature(["Open fills the " + t + " screen.", "Close closes it."]) }] });
 
 test.concurrent("the user's yes to a spec its mon wrote starts the mon on it, with the spec's count and no line in its turn, and it reads the lines with its tool", async () => {
   const k = await Monland.up();
@@ -194,7 +195,7 @@ test.concurrent("a mon can't say yes with what it can read on a computer, a devi
 
   expect([await as(signin, "/api/addons/todo/call", yes), await as(script, "/api/addons/todo/call", yes), await as("", "/api/addons/todo/call", yes)]).toEqual([403, 401, 401]);
   expect(await as(script, "/api/script/todo__answer", yes.input)).toBeGreaterThanOrEqual(400);
-  await fake.next(t + ": sly", { what: "tool", calls: [["todo__answer", yes.input], ["todo__list", { action: "answer", ...yes.input }], ["todo__list", { action: "update", items: [{ id: 1, spec: { $: "approved", lines: ["Open fills it."] } }] }]] });
+  await fake.next(t + ": sly", { what: "tool", calls: [["todo__answer", yes.input], ["todo__list", { action: "answer", ...yes.input }], ["todo__list", { action: "update", items: [{ id: 1, spec: { $: "approved", ...feature(["Open fills it."]) } }] }]] });
   await turn(k, t + ": sly");
   expect((await answer(k, { id: (await spec_of(k)).id }, {})).status).toBe(400);
   expect((await spec_of(k)).$).toBe("asked");
@@ -281,4 +282,34 @@ test.concurrent("a mon answers while the todo's program is down, with its list a
   await turn(k, t + ": now");
   expect(await sent(t + ": now")).toContain(inside_json(HEAD + "\n1|open|Rest " + t));
   expect((await items(k)).map((i) => i.text)).toEqual(["Rest " + t]);
+});
+
+test.concurrent("a mon is told to write a spec before a new feature and which formats there are, only when asked or nothing at all, as the user set it", async () => {
+  const k = await Monland.up();
+  const t = tag();
+  const rule = "From the addon todo:\nBefore you build a new feature, or a big change to one, write the user a spec on an item of your todo list and wait for their yes: ";
+  const formats = "\nfeature|A new feature, or a big change to one|How it works, Architecture, Design\n\n";
+  await turn(k, t + ": one");
+  const every = await sent(t + ": one");
+  expect(every).toContain(inside_json(rule));
+  expect(every).toContain(inside_json(formats));
+
+  expect((await app_call(k, "when", { when: "ask" })).status).toBe(200);
+  await turn(k, t + ": two");
+  const ask = await sent(t + ": two");
+  expect(ask).toContain(inside_json("From the addon todo:\nWrite the user a spec, on an item of your todo list, only when they ask for one, "));
+  expect(ask).toContain(inside_json(formats));
+
+  expect((await app_call(k, "when", { when: "never" })).status).toBe(200);
+  await turn(k, t + ": three");
+  expect(await sent(t + ": three")).not.toContain("From the addon todo");
+});
+
+test.concurrent("a spec that lacks a part of its format never reaches the user: its mon is told which", async () => {
+  const k = await Monland.up();
+  const t = tag();
+  await fake.next(t + ": plan", { what: "tool", calls: [["todo__list", { action: "add", items: [{ text: "Sign in " + t, spec: { format: "feature", parts: [{ name: "How it works", lines: ["Open works " + t + "."] }, { name: "Design", none: "Nothing new shows." }] } }] }]] });
+  await turn(k, t + ": plan");
+  expect(await items(k)).toEqual([]);
+  expect((await chat(k)).map((m) => m.text).join("\n")).toContain("Architecture");
 });
