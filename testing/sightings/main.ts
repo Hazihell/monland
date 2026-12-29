@@ -27,7 +27,7 @@ function send(msg: FromAddon): void {
 function change({ id, mon, submon }: To, now: Sighting[]): void {
   ALL.set(submon ?? mon, now);
   fs.writeFileSync(FILE, JSON.stringify([...ALL]));
-  const waits = now.filter((s) => !s.kept).map((s) => (s.check === true ? { key: String(s.id), text: "The " + s.bird + " is on the map", note: "It stands by the lake, with its nest.\n\n**Not tested.** The map in winter.", name: "The " + s.bird, path: "/" + s.id, check: true as const, look: { name: "Open the map", url: "https://example.com/map" }, done: "seen", answered: "answer" } : s.asks === true ? { key: String(s.id), text: "Which **" + s.bird + "**?", name: "The " + s.bird, options: ["A male", "A female"], path: "/" + s.id } : { key: String(s.id), text: "Keep the **" + s.bird + "**?", note: "It was " + s.bird + ", *" + (s.unsure === true ? "perhaps" : "surely") + "*.", needs: "Waiting for your yes", about: now.length + " seen in all", name: "Sighting " + s.id, open: "Look at it", options: ["Which " + s.bird + "?"], path: "/" + s.id, done: "keep" }));
+  const waits = now.filter((s) => !s.kept).map((s) => (s.check === true ? { key: String(s.id), text: "The " + s.bird + " is on the map", note: "It stands by the lake, with its nest.\n\n**Not tested.** The map in winter.", name: "The " + s.bird, path: "/" + s.id, check: true as const, look: { name: "Open the map of the " + s.bird, url: "https://example.com/map" }, done: "seen", answered: "answer" } : s.asks === true ? { key: String(s.id), text: "Which **" + s.bird + "**?", name: "The " + s.bird, options: ["A male", "A female"], path: "/" + s.id } : { key: String(s.id), text: "Keep the **" + s.bird + "**?", note: "It was " + s.bird + ", *" + (s.unsure === true ? "perhaps" : "surely") + "*.", needs: "Waiting for your yes", about: now.length + " seen in all", name: "Sighting " + s.id, open: "Look at it", options: ["Which " + s.bird + "?"], path: "/" + s.id, done: "keep" }));
   send({ $: "put", id, mon, submon, state: now, waits: submon === undefined ? waits : undefined, text: "Birds seen: " + now.map((s) => s.id + " " + s.bird + (s.kept ? ", kept" : "")).join("; ") });
 }
 
@@ -38,12 +38,15 @@ function adopt(old: Old[]): void {
   }
 }
 
-function answered(call: Call): { text: string; fail?: true } | null {
+async function answered(call: Call): Promise<{ text: string; fail?: true } | null> {
   const { key, text, request } = call.input;
   const was = ALL.get(call.mon) ?? [];
   const bird = was.find((s) => String(s.id) === key)?.bird ?? "";
   const again = fs.existsSync("answers") && fs.readFileSync("answers", "utf8").includes(String(request));
   fs.appendFileSync("answers", JSON.stringify({ bird, text, request }) + "\n");
+  while (bird.startsWith("snail") && !fs.existsSync("go")) {
+    await Bun.sleep(20);
+  }
   if (bird.startsWith("ghost")) {
     return { text: "The lake is closed.", fail: true };
   }
@@ -68,6 +71,9 @@ function called(call: Call): { text: string; say?: string; fail?: true } {
     case "seen":
       change(call, was.map((s) => (String(s.id) === call.input.key ? { ...s, kept: true } : s)));
       return { text: "seen" };
+    case "back":
+      change(call, was.map((s) => (String(s.id) === call.input.key ? { ...s, kept: false } : s)));
+      return { text: "back" };
     case "rename":
       change(call, was.map((s) => (String(s.id) === call.input.key ? { ...s, bird: String(call.input.bird) } : s)));
       return { text: "renamed" };
@@ -94,7 +100,7 @@ for await (const line of console) {
       send({ $: "ready" });
       break;
     case "call": {
-      const out = msg.tool === "answer" ? answered(msg) : called(msg);
+      const out = msg.tool === "answer" ? await answered(msg) : called(msg);
       out !== null && send({ $: "result", id: msg.id, out: { fail: false, ...out } });
       break;
     }

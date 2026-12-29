@@ -1057,14 +1057,14 @@ function has(chat: Chat, id: string): boolean {
   return chat.turn.queue.some((x) => x.q.act === id) || chat.mem.parked.some((q) => q.act === id) || Owner.act_get(id) !== null;
 }
 
-export async function answered(chat: Chat, id: string, text: string, at_boot: boolean): Promise<string | null> {
+export async function answered(chat: Chat, id: string, text: string, holds: boolean): Promise<string | null> {
   const post: Pending = { kind: "user", text, images: [], act: id };
   if (has(chat, id)) {
     return null;
   }
   if (archived(chat)) {
-    at_boot && held(chat, post);
-    return at_boot ? null : name(chat) + " is archived: restore it in Settings to message it.";
+    holds && held(chat, post);
+    return holds ? null : name(chat) + " is archived: restore it in Settings to message it.";
   }
   const why = await TurnCalls.take(chat.turn, post);
   await Disk.synced();

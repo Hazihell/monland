@@ -1,5 +1,6 @@
 import { Database } from "bun:sqlite";
 import { afterAll, expect, test } from "bun:test";
+import * as fs from "node:fs";
 import * as path from "node:path";
 import { z } from "zod";
 import { takes_answer, to_check, wanting } from "../../lib/answers.ts";
@@ -242,4 +243,19 @@ test.concurrent("an answer to an addon that is down isn't sent, at once, and goe
   expect(await users(k)).toEqual([]);
   await until("it told", async () => ((await send(k, crypto.randomUUID(), [heron], k.mon, [id])).json as { sent: unknown[] }).sent.length === 1);
   expect(await users(k)).toEqual([quoted(k, 1, "heron", "A stork")]);
+});
+
+test.concurrent("an answer its addon took as its mon was archived reaches the mon once it is restored", async () => {
+  const k = await Monland.up();
+  await to_look_at(k, "snail");
+  await other(k, "Nova");
+  const sent = send(k, crypto.randomUUID(), [await not_right(k, "1", "Too slow")]);
+  await until("the addon given it", () => heard(k).length === 1);
+  expect((await k.api("POST", "/api/mons/" + k.mon + "/archive", {})).status).toBe(200);
+  fs.writeFileSync(path.join(k.dir, "addons", "sightings", "data", "go"), "");
+  expect(await sent).toMatchObject({ status: 200, json: { sent: [{ key: "1" }], refused: [] } });
+  expect(await users(k)).toEqual([]);
+  expect((await k.api("POST", "/api/mons/" + k.mon + "/restore", {})).status).toBe(200);
+  await until("the mon told", async () => (await users(k)).length === 1);
+  expect(await users(k)).toEqual([quoted(k, 1, "snail", "Too slow")]);
 });

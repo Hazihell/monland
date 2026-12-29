@@ -41,7 +41,7 @@ type Row = z.infer<typeof ROW>;
 type Home = {
   tools   : Tools;
   changed : () => void;
-  tell    : (mon: MonId, id: string, text: string, at_boot: boolean) => Promise<string | null>;
+  tell    : (mon: MonId, id: string, text: string, holds: boolean) => Promise<string | null>;
 };
 
 const KEPT_MS = 30 * 86400e3;
@@ -60,7 +60,7 @@ export namespace Answers {
       void HOME.tell(mon, id, text, true).then((why) => why !== null && console.error("monland: answers to " + mon + " weren't told: " + why));
     }
     for (const r of all().filter((r) => r.reply.first?.state === "asking")) {
-      void in_turn(r.mon, () => settled(r, r.reply.first?.all ?? [], BOOT_MS, true)).then((got) => typeof got === "string" && console.error("monland: answers to " + r.mon + " weren't told: " + got));
+      void in_turn(r.mon, () => settled(r, r.reply.first?.all ?? [], BOOT_MS)).then((got) => typeof got === "string" && console.error("monland: answers to " + r.mon + " weren't told: " + got));
     }
   }
 
@@ -162,7 +162,7 @@ async function sending(mon: MonId, { id, unanswered, answers }: Send): Promise<R
     return await telling(taken(row, asks), false);
   }
   keep([...blocked, { ...row, reply: { ...reply, first: { state: "asking", all: asks } } }]);
-  return await settled(row, asks, ASK_MS, false);
+  return await settled(row, asks, ASK_MS);
 }
 
 function request_to_repeat(before: Row[], given: Given): string | undefined {
@@ -175,18 +175,18 @@ function taken(row: Row, asks: Ask[]): Row {
   return { ...row, text: asks.map((a) => a.to_mon).join("\n\n"), sent: asks.map(({ addon, key, stamp, pick, words, since }) => ({ addon, key, stamp, pick, words, since })) };
 }
 
-async function settled(row: Row, asks: Ask[], ms: number, at_boot: boolean): Promise<Replied | string> {
+async function settled(row: Row, asks: Ask[], ms: number): Promise<Replied | string> {
   const nos = await Promise.all(asks.map(async ({ addon, key, call, to_addon, request }) => (call === undefined || addon === null ? null : await Addons.give_answer(HOME.tools, row.mon, { addon, name: call, input: { key, text: to_addon, request } }, ms))));
   const refused = asks.flatMap(({ addon, key }, k) => (nos[k] === null ? [] : [{ addon, key, why: nos[k] }]));
   const sent = row.reply.sent.filter((s) => !refused.some((r) => asked_name(r) === asked_name(s)));
   const now = taken({ ...row, reply: { sent, left: row.reply.left, refused, first: { state: "over", all: asks } } }, asks.filter((_, k) => nos[k] === null));
   keep([now]);
-  return await telling(now, at_boot);
+  return await telling(now, true);
 }
 
-async function telling(row: Row, at_boot: boolean): Promise<Replied | string> {
+async function telling(row: Row, holds: boolean): Promise<Replied | string> {
   const { id, mon, text, reply } = row;
-  const why = text === "" ? null : await HOME.tell(mon, id, text, at_boot);
+  const why = text === "" ? null : await HOME.tell(mon, id, text, holds);
   if (why !== null && reply.first !== undefined) {
     keep([{ ...row, text: "", sent: [], reply: { ...reply, first: { ...reply.first, state: "untold" } } }]);
   } else if (why !== null) {

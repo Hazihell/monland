@@ -2,7 +2,7 @@ import { ArrowSquareOutIcon, CaretDownIcon, CaretRightIcon, CheckIcon, HandPalmI
 import { cn } from "cn";
 import { useId, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import * as Md from "../../lib/md.ts";
-import { asked_of, takes_answer, type Asking } from "../../lib/answers.ts";
+import { takes_answer, type Asking } from "../../lib/answers.ts";
 import type { Waiting } from "../../protocol/app.ts";
 import { AddonIcon, To } from "./AddonLink.tsx";
 import { Answers, Status } from "./Answers.tsx";
@@ -64,13 +64,13 @@ function useDone(mon: string, w: Asking, handled: boolean) {
 }
 
 function Look({ name, url }: { name: string; url: string }): ReactNode {
-  const how = buttonVariants({ variant: "ghost", className: "-ms-2 h-auto min-h-11 gap-1 ps-2 pe-0 text-left whitespace-normal text-act-ink wrap-anywhere hover:text-act-ink" });
-  return url.startsWith("/") ? <To to={url} className={how}>{name}<CaretRightIcon weight="bold" /></To> : <a href={url} target="_blank" rel="noreferrer" className={how}>{name}<ArrowSquareOutIcon /></a>;
+  const how = buttonVariants({ variant: "ghost", className: "-ms-2 h-auto min-h-11 max-w-full min-w-0 shrink gap-1 ps-2 pe-0 text-left whitespace-normal text-act-ink wrap-anywhere hover:text-act-ink" });
+  return url.startsWith("/") ? <To to={url} className={how}><span className="min-w-0">{name}</span><CaretRightIcon weight="bold" /></To> : <a href={url} target="_blank" rel="noreferrer" className={how}><span className="min-w-0">{name}</span><ArrowSquareOutIcon /></a>;
 }
 
 export function Check({ mon, w: now, handled }: { mon: string; w: Put; handled: boolean }): ReactNode {
   const id = useId();
-  const told = useMarks((s) => s.sent[sent_name(mon, { ...asked_of(now), stamp: now.stamp })]);
+  const told = useMarks((s) => s.sent[sent_name(mon, now)]);
   const w = now.sent === undefined && told !== undefined ? { ...now, sent: told } : now;
   const { buttons, asleep, tick, went } = useDone(mon, w, handled);
   const over = handled && w.sent === undefined;

@@ -30,8 +30,8 @@ export const useMarks = create<{ kept: Partial<Record<string, Marks>>; going: st
   sent  : {},
 }));
 
-export function sent_name(mon: string, w: Asked & { stamp: string }): string {
-  return mon + "/" + asked_name(w) + "/" + w.stamp;
+export function sent_name(mon: string, w: Asking): string {
+  return mon + "/" + asked_name(asked_of(w)) + "/" + w.stamp + "/" + w.since;
 }
 
 window.addEventListener("storage", ({ key }) => {
@@ -129,7 +129,10 @@ async function send_to(mon: string): Promise<void> {
     const sent = answers.flatMap((g) => got.data.sent.filter((s) => asked_name(s) === asked_name(g)).map(({ at }) => ({ ...g, at })));
     const refused = answers.flatMap((g) => got.data.refused?.filter((r) => asked_name(r) === asked_name(g)).map(({ why }) => ({ ...g, why })) ?? []);
     keep(mon, { marks: kept_of(mon).marks, ...(refused.length === 0 ? {} : { last: { id, unanswered, answers: refused } }) });
-    useMarks.setState((s) => ({ sent: { ...s.sent, ...Object.fromEntries(sent.map((g) => [sent_name(mon, g), { pick: g.pick, words: g.words, at: g.at }])) } }));
+    useMarks.setState((s) => ({ sent: { ...s.sent, ...Object.fromEntries(sent.flatMap((g) => {
+      const w = marks[asked_name(g)]?.w;
+      return w === undefined ? [] : [[sent_name(mon, w), { pick: g.pick, words: g.words, at: g.at }]];
+    })) } }));
     unmark(mon, (name, m) => sent.some((g) => is_of(g, name, m)));
     waits_changed(mon, (w) => {
       const g = takes_answer(w) ? sent.find((g) => g.stamp === w.stamp && asked_name(g) === asked_name(asked_of(w))) : undefined;

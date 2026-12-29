@@ -397,3 +397,40 @@ test.concurrent.each(SCREENS)("on %s what is to check from two mons is counted a
   await home("Waiting on you 1 to check 0");
   await k.kill();
 });
+
+test.concurrent("a check that comes back in the same words after a Not right is one to answer anew, on the page that sent it too", async () => {
+  const k = await Monland.up();
+  await k.api("POST", "/api/addons", { url: sightings() });
+  const call = (name: string, input: object) => k.api("POST", "/api/addons/sightings/call", { mon: k.mon, name, input });
+  await call("show", { bird: "heron" });
+  const page = await open(k, "/waiting", SCREENS[0][1]);
+  const heron = item(page, /^The heron/);
+  const wrong = async () => {
+    await heron.getByRole("button", { name: "Not right", pressed: false }).click();
+    await page.keyboard.type("It is a bittern");
+    await says(page, "1 answer");
+    await rests(page);
+    await bar(page).getByRole("button", { name: "Send" }).click();
+    await heron.getByText(/^Sent/).waitFor();
+  };
+  await wrong();
+  await until("the mon told", async () => (await told(k)).length === 1);
+  expect((await call("back", { key: "1" })).status).toBe(200);
+  await heron.getByText(/^Sent/).waitFor({ state: "detached" });
+  await wrong();
+  await until("the mon told again", async () => (await told(k)).length === 2);
+  await k.kill();
+});
+
+test.concurrent("a long name of what to look at stays inside its check on a narrow phone", async () => {
+  const k = await Monland.up();
+  await k.api("POST", "/api/addons", { url: sightings() });
+  await k.api("POST", "/api/addons/sightings/call", { mon: k.mon, name: "show", input: { bird: "heron_" + "of_the_lake_".repeat(6) } });
+  const page = await open(k, "/waiting", { ...SCREENS[0][1], viewport: { width: 320, height: 640 } });
+  const look = page.getByRole("link", { name: "Open the map" });
+  await look.waitFor();
+  const card = await page.getByRole("article").boundingBox();
+  const over = await look.evaluate((el) => Math.max(...[el, ...el.children].map((x) => x.getBoundingClientRect().right)));
+  expect(over).toBeLessThanOrEqual((card?.x ?? 0) + (card?.width ?? 0));
+  await k.kill();
+});
