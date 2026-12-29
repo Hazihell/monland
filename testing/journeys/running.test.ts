@@ -55,7 +55,7 @@ for (const [size, as] of [["phone", PHONE], ["wide screen", DESK]] as const) {
     await k.tell(t + ": go");
     const page = await open(k, as, "/");
     const home = page.getByRole("link", { name: /^This PC/ }).first();
-    await until("its numbers", async () => /^This PC \d+%/.test(words(await home.innerText())));
+    await until("its numbers", async () => /^This PC (\d+ °C Temp )?\d+% CPU \d+% RAM$/.test(words(await home.innerText())));
     await home.click();
     const row = page.getByRole("link", { name: "Preview " + t });
     await until("its row", async () => /^Preview \w+ \d+ s ·(<1|\d+)% CPU ·(<0\.1|[\d.]+) GB first \w+$/.test(words(await row.innerText())), 15000);
@@ -294,6 +294,30 @@ test.concurrent("on a wide screen the list stays beside the command, the first o
   await page.getByText("output of c1", { exact: true }).waitFor();
   await k.kill();
 });
+
+test.concurrent("the home screen's row has the temperature, the CPU and the RAM beside its name at every width, red when hot, and doesn't grow as they come", async () => {
+  const k = await Monland.up();
+  for (const [as, width] of [[PHONE, 320], [PHONE, 390], [DESK, 1024], [DESK, 1440]] as const) {
+    const looks = { now: null as Reading | null };
+    const page = await open(k, { ...as, viewport: { width, height: 844 } }, "/", (p) => p.route("**/api/computer", async (route) => {
+      await until("numbers to give", () => looks.now !== null, 60000).catch(() => {});
+      await route.fulfill({ json: looks.now }).catch(() => {});
+    }));
+    const row = page.getByRole("link", { name: /^This PC/ }).first();
+    await until("the row", async () => words(await row.innerText()) === "This PC – Temp – CPU – RAM");
+    const high = (await row.boundingBox())?.height;
+    looks.now = { ...PC, temp: 88, cpu: 1, memory: { total: GB, free: 0 } };
+    await until("the numbers", async () => words(await row.innerText()) === "This PC 88 °C Temp 100% CPU 100% RAM");
+    expect(await row.locator(".text-destructive").allInnerTexts()).toEqual(["88 °C", "100%"]);
+    const apart = await row.evaluate((el) => {
+      const boxes = [...el.querySelectorAll("span")].filter((x) => x.childElementCount === 0).map((x) => x.getBoundingClientRect());
+      return boxes[0]?.width !== 0 && boxes.slice(1).every((x) => x.left > (boxes[0]?.right ?? Infinity) && x.right <= el.getBoundingClientRect().right);
+    });
+    expect([width, (await row.boundingBox())?.height, apart, await sideways(page)]).toEqual([width, high, true, 0]);
+    await page.context().close();
+  }
+  await k.kill();
+}, 60000);
 
 const pc_row = (page: Page) => page.getByRole("menuitem", { name: /^This PC/ });
 const menu = async (page: Page) => words(await pc_row(page).innerText());

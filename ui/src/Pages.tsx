@@ -21,6 +21,7 @@ import { Minis, type Mini } from "./Minis.tsx";
 import { Commands } from "./Running.tsx";
 import { useComputer } from "./running.ts";
 import { submon_seed } from "./Submons.tsx";
+import { FIGURES, PcFigure } from "./PcFigure.tsx";
 import { Context, Heading, useContext, useGoing } from "./Panel.tsx";
 
 // what makes a count's badge, keyed by the count, pop in once it changed in
@@ -85,13 +86,15 @@ function Waits({ side }: { side: boolean }): ReactNode {
 
 function Computer({ side }: { side: boolean }): ReactNode {
   const now = useComputer();
-  const { cpu, temp } = figures(now ?? { temp: null, cpu: null, memory: null, disk: null });
+  const all = now === null ? null : figures(now);
   const on = useLocation().pathname.startsWith("/pc");
   return (
     <Item size="xs" className={cn("mx-[calc(var(--gut,0px)+0.375rem)] mb-1 w-auto flex-nowrap gap-3 pe-3.75 text-base font-semibold aria-[current=page]:bg-muted active:bg-muted", side ? "ps-2.25" : "ps-2")} render={<Link to="/pc" aria-current={on ? "page" : undefined} />}>
       <ItemMedia className={side ? "w-14" : "w-17"}><DesktopIcon size={22} /></ItemMedia>
-      This PC
-      <span className="ms-auto text-sm font-normal text-muted-foreground tabular-nums"><Dots parts={[cpu === null ? null : cpu.n + (side ? "%" : "% CPU"), temp === null ? null : <span className={temp.hot ? "text-destructive" : undefined}>{temp.n + " °C"}</span>]} /></span>
+      <span className="whitespace-nowrap">This PC</span>
+      <span className="ms-auto flex gap-3 text-end text-sm/[1.3]">
+        {FIGURES.filter(([key]) => key !== "disk" && (all === null || all[key] !== null)).map((of) => <PcFigure key={of[0]} of={of} all={all} />)}
+      </span>
     </Item>
   );
 }
