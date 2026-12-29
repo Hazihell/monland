@@ -521,7 +521,12 @@ export namespace Commands {
       return false;
     }
     const record = read(path.join(dir, "command.json"), RECORD);
-    return record !== null && again(record, dir);
+    try {
+      return record !== null && again(record, dir);
+    } catch (err) {
+      console.error("monland: the command kept in " + dir + " didn't start again: " + err_why(err));
+      return false;
+    }
   }
 
   function again(before: Kept["record"], dir: string): boolean {
@@ -530,13 +535,7 @@ export namespace Commands {
       return false;
     }
     const record = { ...before, since: Date.now() };
-    try {
-      written(dir, dir, record, how);
-    } catch (err) {
-      fs.rmSync(path.join(dir, "start.json"), { force: true });
-      console.error("monland: command " + record.id + " didn't start again: " + err_why(err));
-      return false;
-    }
+    written(dir, dir, record, how);
     [sock_of(dir), ...["end.json", "told", BEGAN, REVIVES].map((name) => path.join(dir, name))].forEach((file) => fs.rmSync(file, { force: true }));
     const why = started_keeper(dir, record);
     if (why !== null) {

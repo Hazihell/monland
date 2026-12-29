@@ -1,5 +1,6 @@
 import { afterAll, expect, test } from "bun:test";
 import * as fs from "node:fs";
+import * as net from "node:net";
 import * as path from "node:path";
 import type { RunningPage } from "../../protocol/command.ts";
 import { Load } from "../load.ts";
@@ -290,6 +291,60 @@ test.concurrent("a server set to stay on that something killed is told of once, 
   box.start();
   expect(await call(k, { command: "echo back" })).toContain("back");
   expect(server()).toBe(0);
+}, 60e3);
+
+for (const [how, seen] of [["cut as the computer went down", true], ["cut by a power loss", false]] as const) {
+  test.concurrent("a server set to stay on, " + how + ", comes back once there is room on a disk that was full as the computer started", async () => {
+    const { k, box } = await rig();
+    const t = tag();
+    const server = () => procs().filter((p) => p.cmd.includes("serve-" + t) && p.cmd.startsWith("bun")).length;
+    await call(k, { command: "bun -e 'Bun.serve({ port: 0, fetch: () => new Response() }) // serve-" + t + "'", name: "Preview " + t, stays: true });
+    if (seen) {
+      cut_server(box, t);
+      await until("its cut told", async () => await told(k, "cut off") === 1, 15000);
+    }
+    await box.kill();
+    box.end();
+    await until("all of it gone", () => server() === 0);
+    const [data, copy] = [path.join(box.home, ".monland"), path.join(box.home, "copy")];
+    for (const cmd of [["cp", "-a", data, copy], ["mount", "-t", "tmpfs", "-o", "size=8m", "tmpfs", data], ["cp", "-a", copy + "/.", data]]) {
+      expect(Bun.spawnSync(cmd).exitCode).toBe(0);
+    }
+    const [file] = fs.globSync(path.join(data, "commands", "*", "command.json"));
+    fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace(/"since":\d+/, '"since":1000'));
+    fs.globSync(path.join(data, "commands", "*", "revives")).forEach((mark) => fs.utimesSync(mark, 1, 1));
+    const fill = path.join(data, "fill");
+    expect(() => fs.writeFileSync(fill, Buffer.alloc(9e6))).toThrow("ENOSPC");
+
+    const device = box.start();
+    await Bun.sleep(4000);
+    expect([device.exitCode, server()]).toEqual([null, 0]);
+    fs.rmSync(fill);
+    if (seen) {
+      await box.kill();
+      box.start();
+    }
+    await until("it back", () => server() === 1);
+    if (!seen) {
+      expect(await told(k, "cut off")).toBe(0);
+    }
+  }, 60e3);
+}
+
+test.concurrent("a submon's command told to stop and to start in the same instant never started", async () => {
+  const { k, load } = await rig();
+  load.busy = 1;
+  const t = tag();
+  await fake.next(t + ": work", { what: "tool", calls: [["Bash", { command: "MONLAND_ROOM=room echo x > ran-" + t }]] });
+  const s = await k.work("submon", "worker", t + ": work", repo());
+  const { id } = await until("it in the list", async () => (await rows(k)).find((r) => r.waits === true), 15000);
+  const sock = net.createConnection(path.join(k.dir, "submon-commands", id, "sock"));
+  await new Promise((ok) => sock.on("connect", ok));
+  sock.write([{ $: "hello" }, { $: "stop", by: "owner" }, { $: "start" }].map((msg) => JSON.stringify(msg) + "\n").join(""));
+  const end = await until("its end in the list", async () => ((await k.api("GET", "/api/running?")).json as RunningPage).ended.find((r) => r.id === id));
+  expect(end).toMatchObject({ waits: true, how: { $: "stopped", by: "owner" } });
+  expect(fs.existsSync(path.join(s.worktree, "ran-" + t))).toBe(false);
+  sock.destroy();
 }, 60e3);
 
 test.concurrent("one that waited, then ran, and was cut while Monland was down, isn't said to have never started", async () => {

@@ -55,7 +55,7 @@ function mon_add(): MonId {
 async function asked(mon: string): Promise<Array<{ key: string; text: string; note: unknown; options: string[] | undefined }>> {
   return Promise.all(Waits.of(mon).map(async ({ key, text, options }) => {
     const at = "/api/mons/" + mon + "/waits";
-    const res = await Waits.ROUTE.run(new Request("http://127.0.0.1:8788" + at + "?key=" + encodeURIComponent(key)), at, Tools.serve({ note: () => {}, change: () => {}, off: () => [], task_index: () => 0, taken: () => false }, []));
+    const res = await Waits.ROUTE.run(new Request("http://127.0.0.1:8788" + at + "?key=" + encodeURIComponent(key)), at, Tools.serve({ note: () => {}, change: () => {}, off: () => [], task_index: () => 0, who: () => "", taken: () => false }, []));
     return { key, text, note: get(await res.json(), "note"), options };
   }));
 }

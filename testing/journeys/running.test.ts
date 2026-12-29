@@ -80,14 +80,14 @@ for (const [size, as] of [["phone", PHONE], ["wide screen", DESK]] as const) {
 }
 
 for (const [size, as] of [["phone", PHONE], ["wide screen", DESK]] as const) {
-  test.concurrent("on a " + size + " a command that waits says so in its row and on its page, where Start now starts it at once; its row doesn't move, and its page tells both times", async () => {
+  test.concurrent("on a " + size + " a command that waits says so in its row and on its page, where Start now starts it at once; its row doesn't move, and its page tells both times; one stopped as it waits has no word of output", async () => {
     const load = new Load();
     await load.ready;
     load.busy = 1;
     const k = await Monland.up({}, ROOT, {}, load.under);
     const box = await k.device("box");
-    const [t, u] = [tag(), tag()];
-    await fake.next(t + ": go", { what: "tool", calls: [["shell", { device: "box", command: gate(t), name: "Tests " + t, when: "room", timeout: 1 }], ["shell", { device: "box", command: gate(u), name: "Server " + u, stays: true, timeout: 1 }]] });
+    const [t, u, v] = [tag(), tag(), tag()];
+    await fake.next(t + ": go", { what: "tool", calls: [["shell", { device: "box", command: gate(t), name: "Tests " + t, when: "room", timeout: 1 }], ["shell", { device: "box", command: gate(u), name: "Server " + u, stays: true, timeout: 1 }], ["shell", { device: "box", command: gate(v), name: "Never " + v, when: "room", timeout: 1 }]] });
     await k.tell(t + ": go");
     const page = await open(k, as, "/pc");
     const link = (name: string) => page.getByRole("link", { name });
@@ -111,6 +111,10 @@ for (const [size, as] of [["phone", PHONE], ["wide screen", DESK]] as const) {
     await page.goto(k.url + "/pc");
     await until("its row at work", async () => / \d+ s ·/.test(words(await link("Tests " + t).innerText())));
     expect(await names()).toEqual(order);
+    await page.getByRole("button", { name: "Stop Never " + v }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Stop", exact: true }).click();
+    await until("its stop in the row", async () => words(await link("Never " + v).innerText()).includes("You stopped it"));
+    expect(words(await link("Never " + v).innerText())).not.toContain("output");
     [t, u].forEach((x) => fs.writeFileSync(path.join(box.scratch, k.mon, x), ""));
     await k.kill();
   }, 60000);
