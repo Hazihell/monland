@@ -59,14 +59,19 @@ export function draft_set(id: string, draft: Draft | undefined): void {
   SETUP.share({ drafts });
 }
 
-// sent: the draft as the call left with it; what was written since goes on
-// from what the call made
-export function draft_settled(id: string, sent: Draft | undefined, made = id): void {
+// sent: the draft as the call left with it; what was written since stays
+export function draft_dropped(id: string, sent: Draft | undefined): void {
+  if (SETUP.now().drafts.get(id) === sent) {
+    draft_set(id, undefined);
+  }
+}
+
+export function draft_saved(id: string, sent: Draft, as: string): void {
   const { drafts, known } = SETUP.now();
   const later = drafts.get(id);
   draft_set(id, undefined);
   if (later !== undefined && later !== sent) {
-    draft_set(made, { ...later, n: kept_of(known, made).kept.n });
+    draft_set(as, { ...later, n: kept_of(known, as).kept.n });
   }
 }
 

@@ -41,7 +41,7 @@ export function Needs({ picture }: { picture: boolean }): ReactNode {
   return <span className={cn("mt-2 flex items-center gap-1.5 text-sm", picture ? "font-medium text-act-ink" : "text-muted-foreground")}><Icon d={picture ? ICONS.PICTURED : ICONS.PICTURE} className="size-4.25" />{picture ? "Needs a picture" : "Pictures if they help"}</span>;
 }
 
-export function Parts({ parts, set, open }: { parts: Drafted[]; set: (parts: Drafted[]) => void; open: (part: Drafted) => void }): ReactNode {
+export function Parts({ parts, busy, set, open }: { parts: Drafted[]; busy: boolean; set: (parts: Drafted[]) => void; open: (part: Drafted) => void }): ReactNode {
   const list = useRef<HTMLOListElement>(null);
   const [held, setHeld] = useState<Held | null>(null);
   const finger = useRef<Finger>({ y: 0, first: 0, start: 0, frame: 0, on: null });
@@ -105,7 +105,7 @@ export function Parts({ parts, set, open }: { parts: Drafted[]; set: (parts: Dra
           <button type="button" className="flex w-9 shrink-0 cursor-grab touch-none justify-center rounded-2xl pt-4 text-muted-foreground outline-none select-none focus-visible:ring-3 focus-visible:ring-ring/30 active:cursor-grabbing" aria-label={"Move " + part.name + ", " + (k + 1) + " of " + parts.length} onPointerDown={(ev) => take(ev, k)} onPointerMove={(ev) => { finger.current.y = ev.clientY; }} onPointerUp={leave} onPointerCancel={() => leave(null)} onKeyDown={(ev) => step(ev, k)}>
             <Icon d={ICONS.DOTS} className="size-5" />
           </button>
-          <button type="button" className="flex min-w-0 flex-1 gap-2.5 rounded-2xl py-3.5 pe-3.5 text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/30" onClick={() => open(part)}>
+          <button type="button" className="flex min-w-0 flex-1 gap-2.5 rounded-2xl py-3.5 pe-3.5 text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/30" disabled={busy} onClick={() => open(part)}>
             <span className="min-w-0 flex-1 wrap-anywhere">
               <span className="block font-semibold">{part.name}</span>
               <span className="block text-sm/5 text-muted-foreground">{part.says}</span>

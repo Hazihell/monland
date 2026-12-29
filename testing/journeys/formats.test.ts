@@ -227,6 +227,7 @@ test.concurrent("what the user types while a format is saved stays, unsaved, and
   await use.fill("One");
   await save.click();
   await use.fill("One and more");
+  expect([await page.getByRole("button", { name: /^A It/ }).isDisabled(), await page.getByRole("button", { name: "Add a part" }).isDisabled()]).toEqual([true, true]);
   gate.resolve(undefined);
   await said(page, "Constructor is saved.");
   expect(await use.inputValue()).toBe("One and more");

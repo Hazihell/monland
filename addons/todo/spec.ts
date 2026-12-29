@@ -37,10 +37,11 @@ const same_parts = (a: Array<{ name: string }>, b: Array<{ name: string }>): boo
 
 function followed({ format: id, parts }: GivenSpec, was: Spec | undefined, formats: Format[]): Pick<Format, "id" | "name" | "parts"> {
   const kept = was?.format;
-  if (kept?.id === id && same_parts(parts, kept.parts)) {
+  const format = formats.find((f) => f.id === id);
+  const in_order = (f: Pick<Format, "parts"> | undefined) => f !== undefined && named(f.parts) === named(parts);
+  if (kept?.id === id && same_parts(parts, kept.parts) && (in_order(kept) || !in_order(format))) {
     return { ...kept, parts: kept.parts.map(({ name, says, picture }) => ({ name, says, picture })) };
   }
-  const format = formats.find((f) => f.id === id);
   if (format === undefined) {
     throw new Error(formats.length === 0 ? "No format is for you, so you write no specs: the user can change that in the todo's settings." : "You have no format " + id + ": there is " + formats.map((f) => f.id).join(", ") + ".");
   }

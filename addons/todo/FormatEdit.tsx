@@ -7,7 +7,7 @@ import { Icon, ICONS } from "./icons.tsx";
 import { Blank, Button, Input, Sheet, SheetTitle, Sure, Textarea, useRoomy } from "./kit.tsx";
 import { Needs, Parts } from "./Parts.tsx";
 import { PartSheet } from "./PartSheet.tsx";
-import { draft_set, draft_settled, save_of, SETUP, useCall, useDraft, type Drafted, type Listed, type Mon } from "./setup.ts";
+import { draft_dropped, draft_saved, draft_set, save_of, SETUP, useCall, useDraft, type Drafted, type Listed, type Mon } from "./setup.ts";
 import type { Piece } from "./shared.ts";
 
 type Monland = Piece["monland"];
@@ -89,7 +89,7 @@ function Before({ monland, id, at, all }: { monland: Monland; id: string; at: Li
     const sent = SETUP.now().drafts.get(id);
     const { why } = await call("back", { id, version: n });
     setOpen(false);
-    why === undefined && draft_settled(id, sent);
+    why === undefined && draft_dropped(id, sent);
     monland.note(why ?? "Version " + n + " is back.");
   };
   return at.past.length === 0 ? null : (
@@ -111,6 +111,7 @@ const EMPTY: Omit<Drafted, "key"> = { name: "", says: "", picture: false };
 
 export function FormatEdit({ monland, id }: { monland: Monland; id: string }): ReactNode {
   const { at, draft, known } = useDraft(id);
+  const { busy } = SETUP.use();
   const [part, setPart] = useState<{ on: Drafted; at: number; no: number }>({ on: { ...EMPTY, key: "" }, at: -1, no: 0 });
   const [open, setOpen] = useState(false);
   const label = useId();
@@ -139,8 +140,8 @@ export function FormatEdit({ monland, id }: { monland: Monland; id: string }): R
       <div className="pt-3"><label htmlFor={label + "use"} className={cn("block", LABEL)}>Used for</label><Textarea id={label + "use"} className={cn(BOX, "min-h-17")} maxLength={300} value={draft.use} onChange={(ev) => set({ use: ev.target.value })} /></div>
       <Mons mons={draft.mons} all={known.mons} set={(mons) => set({ mons })} />
       <h3 className={HEADING}>Parts</h3>
-      <Parts parts={draft.parts} set={(parts) => set({ parts })} open={(on) => show(on, draft.parts.indexOf(on))} />
-      <Button variant="ghost" className="mt-2 h-11 w-full" disabled={draft.parts.length >= 12} onClick={() => show({ ...EMPTY, key: crypto.randomUUID() }, -1)}><Icon d={ICONS.PLUS} />Add a part</Button>
+      <Parts parts={draft.parts} busy={busy} set={(parts) => set({ parts })} open={(on) => show(on, draft.parts.indexOf(on))} />
+      <Button variant="ghost" className="mt-2 h-11 w-full" disabled={busy || draft.parts.length >= 12} onClick={() => show({ ...EMPTY, key: crypto.randomUUID() }, -1)}><Icon d={ICONS.PLUS} />Add a part</Button>
       {part.no === 0 ? null : <PartSheet key={part.no} open={open} part={part.on} taken={draft.parts.filter((p) => p.key !== part.on.key).map((p) => p.name)} keep={keep} remove={part.at < 0 ? undefined : remove} close={() => setOpen(false)} />}
       {at === undefined ? null : <Before monland={monland} id={id} at={at} all={known.mons} />}
     </>
@@ -150,7 +151,7 @@ export function FormatEdit({ monland, id }: { monland: Monland; id: string }): R
 export function FormatFoot({ monland, id, opens }: { monland: Monland; id: string; opens: (id: string | null) => void }): ReactNode {
   const { at, draft, changed } = useDraft(id);
   const { busy } = SETUP.use();
-  const [no, setNo] = useState<{ why: string; to: typeof draft } | null>(null);
+  const [no, setNo] = useState<{ why: string; to: typeof draft | undefined } | null>(null);
   const call = useCall(monland);
   if (at === undefined && id !== NEW) {
     return null;
@@ -159,16 +160,16 @@ export function FormatFoot({ monland, id, opens }: { monland: Monland; id: strin
   const save = async () => {
     const { id: saved, why } = await call("format", save_of(id, draft));
     if (saved === undefined) {
-      return setNo({ why: why ?? "", to: draft });
+      return setNo({ why: why ?? "", to: SETUP.now().drafts.get(id) });
     }
-    draft_settled(id, draft, saved);
+    draft_saved(id, draft, saved);
     monland.note(draft.name.trim() + " is saved.");
     id === NEW && opens(saved);
   };
   const original = async () => {
     const sent = SETUP.now().drafts.get(id);
     const { why } = at?.original === true ? {} : await call("back", { id, version: 0 });
-    why === undefined && draft_settled(id, sent);
+    why === undefined && draft_dropped(id, sent);
     monland.note(why ?? "This format is as it came.");
   };
   const drop = async () => {

@@ -109,6 +109,8 @@ test("a waiting spec whose parts came in another order is written anew in its ow
   for (const setup of [later, dropped(bug, "bug")]) {
     expect(spec_of(update(add(bug, given), setup, { spec: given })).format?.parts.map((p) => p.name)).toEqual(["What goes wrong", "Cause", "Fix"]);
   }
+  const turned = reformed(bug, "bug", { parts: [BUG.parts[2], BUG.parts[0], BUG.parts[1]] }, 7);
+  expect(spec_of(update(add(bug, { ...given, parts: given.parts.toReversed() }), turned, { spec: given })).format?.parts.map((p) => p.name)).toEqual(["Fix", "What goes wrong", "Cause"]);
 });
 
 test("a line added to a part that didn't apply can be taken out again", () => {
