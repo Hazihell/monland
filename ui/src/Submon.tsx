@@ -22,7 +22,7 @@ import {
 } from "./kit/kit.ts";
 import { note, show } from "./monland.ts";
 import { Blocks, PROSE } from "./Markdown.tsx";
-import { SubmonParts } from "./Pieces.tsx";
+import { SubmonLinks, SubmonParts } from "./Pieces.tsx";
 import { CallBody, Place, Said, ToolLine, Working } from "./Rows.tsx";
 import { Picture, Video } from "./Viewer.tsx";
 import { useNow, useSubmons, submon_act, submon_live, submon_stoppable, led_by, STATES, SubmonFace, SubmonLine, SubmonState, SubmonStop } from "./Submons.tsx";
@@ -366,6 +366,7 @@ export function SubmonPage({ mon, id }: { mon: string; id: string }): ReactNode 
       </div>
       {row === undefined ? null : <Kin mon={mon} row={row} submons={submons} timers={d?.timers ?? []} now={now} />}
       {d === null || d.archived ? null : <SubmonParts mon={mon} submon={id} puts={d.puts} />}
+      {d === null ? null : <SubmonLinks mon={mon} links={d.links} archived={d.archived} />}
       <div ref={scroll} className="scroll pb-3" onScroll={scrolled}>
         <div>
           {d === null ? <Place><Working label="Loading" /></Place> : <Log d={d} log={log} id={id} live={live} earlier={earlier} />}

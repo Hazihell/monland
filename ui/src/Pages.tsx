@@ -4,7 +4,7 @@ import { cn } from "cn";
 import { useEffect, useState, type ReactNode } from "react";
 import type { Pin, SubmonRow } from "../../protocol/app.ts";
 import type * as App from "../../protocol/app.ts";
-import { wanting } from "../../lib/answers.ts";
+import { to_check, wanting } from "../../lib/answers.ts";
 import { figures } from "../../lib/figures.ts";
 import type { MonId } from "../../lib/ids.ts";
 import { Blank } from "./Blank.tsx";
@@ -74,6 +74,7 @@ const COUNT = "ms-auto h-6 min-w-6 px-1.5 font-bold tabular-nums";
 
 function Waits({ side }: { side: boolean }): ReactNode {
   const n = useMonland((s) => s.team.reduce((sum, m) => sum + (m.archived === 0 ? wanting(m.waiting) : 0), 0));
+  const check = useMonland((s) => s.team.reduce((sum, m) => sum + (m.archived === 0 ? to_check(m.waiting) : 0), 0));
   const pop = usePop(n);
   const path = useLocation().pathname;
   const any = useMonland((s) => s.team.some((m) => m.archived === 0));
@@ -81,7 +82,8 @@ function Waits({ side }: { side: boolean }): ReactNode {
     <Item size="xs" className={cn("mx-[calc(var(--gut,0px)+0.375rem)] mb-1 w-auto flex-nowrap gap-3 pe-3.75 text-base font-semibold active:bg-muted", side ? "ps-2.25 aria-[current=page]:bg-muted" : "ps-2", n === 0 && "text-dim")} render={<Link to="/waiting" aria-current={side && path === "/" && any ? "page" : undefined} />}>
       <ItemMedia className={cn(side ? "w-14" : "w-17", n > 0 && "text-act-ink")}><HandPalmIcon size={22} /></ItemMedia>
       Waiting on you
-      <Badge key={n} variant={n === 0 ? "secondary" : "default"} className={cn(COUNT, pop)}>{n}</Badge>
+      {check === 0 ? null : <span className="ms-auto text-sm font-normal whitespace-nowrap text-muted-foreground tabular-nums">{check} to check</span>}
+      <Badge key={n} variant={n === 0 ? "secondary" : "default"} className={cn(COUNT, check > 0 && "ms-0", pop)}>{n}</Badge>
     </Item>
   );
 }

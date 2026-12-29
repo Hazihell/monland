@@ -11,7 +11,8 @@ import { create } from "zustand";
 import { MON_ID, SUBMON_ID } from "../../lib/ids.ts";
 import * as Md from "../../lib/md.ts";
 import { base_of, PATH } from "../../lib/places.ts";
-import type { AddonId, AddonRow, Piece, Place, Put, SHARED } from "../../protocol/addon.ts";
+import type { AddonId, AddonRow, Link as Linked, Piece, Place, Put, SHARED } from "../../protocol/addon.ts";
+import { AddonIcon } from "./AddonLink.tsx";
 import { ItsAnswers, MonBar } from "./Answers.tsx";
 import { api, failure, posting } from "./api.ts";
 import { wanting } from "../../lib/answers.ts";
@@ -345,6 +346,17 @@ export function PanelParts({ mon, held }: { mon: string; held: boolean }): React
 
 export function SubmonParts({ mon, submon, puts }: { mon: string; submon: string; puts: Put[] }): ReactNode {
   return usePieces("submon").map((piece) => <Drawn key={piece.addon} piece={piece} place="submon" mon={mon} submon={{ id: submon, state: puts.find((x) => x.addon === piece.addon)?.state ?? null }} className="mx-[calc(var(--gut)+1.375rem)] mb-2" />);
+}
+
+// what it is for, where no part of the addon's own says it
+export function SubmonLinks({ mon, links, archived }: { mon: string; links: Linked[]; archived: boolean }): ReactNode {
+  const pieces = useMonland((s) => s.pieces);
+  const shown = links.map((link) => ({ ...link, piece: pieces.find((x) => x.addon === link.addon) })).filter(({ piece }) => archived || piece?.places.includes("submon") !== true);
+  return shown.map(({ addon, key, label, piece }) => {
+    const row = <><AddonIcon icon={piece?.icon} className="size-5 shrink-0 text-act-ink" /><span className="min-w-0 flex-1 font-semibold text-pretty wrap-anywhere">{label}</span></>;
+    const how = "mx-[calc(var(--gut)+1.375rem)] mb-2 flex min-h-11 items-center gap-2.5 rounded-2xl border border-border px-3.5 py-2.5";
+    return piece?.places.includes("page") === true ? <Link key={addon} to={base_of(piece, mon) + "/" + key} className={how}>{row}<CaretRightIcon weight="bold" className="size-4 shrink-0 text-muted-foreground" /></Link> : <div key={addon} className={how}>{row}</div>;
+  });
 }
 
 export function page_at(pieces: Piece[], mon: string, pathname: string): { piece: Piece; rest: string } | null {

@@ -2,7 +2,7 @@ import { ArrowUpIcon, PencilSimpleIcon } from "@phosphor-icons/react";
 import { cn } from "cn";
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { create } from "zustand";
-import { asked_name, asked_of, takes_answer, type Asking } from "../../lib/answers.ts";
+import { asked_name, asked_of, is_check, NOT_RIGHT, takes_answer, type Asking } from "../../lib/answers.ts";
 import { clock } from "../../lib/time.ts";
 import type { Reply } from "../../protocol/app.ts";
 import { Age } from "./Asked.tsx";
@@ -41,6 +41,33 @@ function Replies({ mon, w, off }: { mon: string; w: Asking; off: boolean }): Rea
   );
 }
 
+// look, done: what stands beside Not right
+function Verdict({ mon, w, off, look, done }: { mon: string; w: Asking; off: boolean; look?: ReactNode; done?: ReactNode }): ReactNode {
+  const had = useMark(mon, w);
+  const settled = useSettled(w.stamp);
+  const [draft, setDraft] = useState("");
+  const [writes, setWrites] = useState(false);
+  const { pick, words = "" }: Reply = had?.w.stamp === w.stamp ? had : w.sent ?? {};
+  const on = pick === NOT_RIGHT;
+  const flip = () => {
+    setDraft(on ? words : "");
+    setWrites(!on);
+    mark(mon, w, on ? {} : { pick: NOT_RIGHT, words: draft });
+  };
+  return (
+    <div className="grid gap-3" role="group" aria-label="Your verdict">
+      <div className="flex flex-wrap items-center gap-2">
+        {look}
+        <span className="ms-auto flex gap-2">
+          {off && !on ? null : <Button variant="outline" className={cn("h-11 px-3", on && ON + " text-act-ink hover:text-act-ink disabled:opacity-100")} aria-pressed={on} disabled={off || !settled} focusableWhenDisabled={!off} onClick={flip}>{NOT_RIGHT}</Button>}
+          {done}
+        </span>
+      </div>
+      {on ? <Textarea aria-label="What isn't right" placeholder="What isn't right?" rows={1} maxLength={4000} className={cn("min-h-11 rounded-2xl py-2 wrap-anywhere", words !== "" && ON)} autoFocus={writes} readOnly={off} value={words} onChange={(ev) => mark(mon, w, { pick, words: ev.target.value })} /> : null}
+    </div>
+  );
+}
+
 function Copy({ text }: { text: string }): ReactNode {
   const copy = () => void navigator.clipboard.writeText(text).then(() => note("Copied."), () => note("Could not copy: select it and copy it."));
   return <Button variant="ghost" size="sm" className="shrink-0 text-act-ink" onClick={copy}>Copy</Button>;
@@ -49,7 +76,7 @@ function Copy({ text }: { text: string }): ReactNode {
 // an addon turned off or on is gone or back a moment before or after its questions
 const GONE_MS = 1000;
 
-export function Status({ mon, w, off }: { mon: string; w: Asking; off: boolean }): ReactNode {
+export function Status({ mon, w, off, idle = <span className="min-w-0 flex-1"><Age since={w.since} /></span> }: { mon: string; w: Asking; off: boolean; idle?: ReactNode }): ReactNode {
   const had = useMark(mon, w);
   const failed = useMarks((s) => failed_of(w, s.kept[mon]));
   const name = useMonland((s) => s.team.find((m) => m.id === mon)?.name ?? "");
@@ -74,18 +101,18 @@ export function Status({ mon, w, off }: { mon: string; w: Asking; off: boolean }
   if (w.sent !== undefined) {
     return <span className={says + "text-success"}>Sent {clock(w.sent.at)}{to_go(w, had) ? ": " + said_of(w.sent) : ""}</span>;
   }
-  return <span className="min-w-0 flex-1"><Age since={w.since} /></span>;
+  return idle;
 }
 
 const useDrawn = create<Partial<Record<string, number>>>(() => ({}));
 
-export function Answers({ mon, w, off }: { mon: string; w: Asking; off: boolean }): ReactNode {
+export function Answers({ mon, w, off, look, done }: { mon: string; w: Asking; off: boolean; look?: ReactNode; done?: ReactNode }): ReactNode {
   useEffect(() => {
     const add = (n: number) => useDrawn.setState((s) => ({ [mon]: (s[mon] ?? 0) + n }));
     add(1);
     return () => add(-1);
   }, [mon]);
-  return <Replies key={w.stamp} mon={mon} w={w} off={off} />;
+  return is_check(w) ? <Verdict key={w.stamp} mon={mon} w={w} off={off} look={look} done={done} /> : <Replies key={w.stamp} mon={mon} w={w} off={off} />;
 }
 
 export function ItsAnswers({ mon, addon, wait }: { mon: string; addon: string; wait: string }): ReactNode {

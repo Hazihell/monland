@@ -3,7 +3,7 @@ import { Database } from "bun:sqlite";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { chromium, type Browser, type BrowserContextOptions, type Page } from "playwright-core";
-import { example, placed, sightings } from "../addons.ts";
+import { asks_at_starts, example, placed, sightings } from "../addons.ts";
 import { rests } from "../press.ts";
 import { mon_lists } from "../todo.ts";
 import { chat, down, fake, Monland, ROOT, tag, until } from "../rig.ts";
@@ -418,5 +418,26 @@ test.concurrent.each(SCREENS)("on %s an addon whose process ended shows what it 
   await page.goto(k.url + "/m/" + k.mon);
   await said(page, "[The heron](/m/" + k.mon + "/sightings/1)");
   await page.getByRole("region", { name: "Messages" }).getByRole("link", { name: "The heron" }).waitFor();
+  await k.kill();
+});
+
+test.concurrent.each(SCREENS)("on %s a submon's page shows what it is for where an addon draws nothing there itself, and once it is archived for each, open at that addon's page", async (_, as) => {
+  const k = await Monland.up();
+  const input = { type: "object", properties: { id: { type: "number" } }, required: ["id"] };
+  await k.api("POST", "/api/addons", { url: sightings("sightings", (m) => (m.starts = { info: "The sighting it is for.", input })) });
+  await k.api("POST", "/api/addons", { url: asks_at_starts("boats") });
+  await call(k, "mine", { bird: "heron" });
+  const [s] = await k.submons({ task: tag(), name: "sail", sightings: { id: 1 }, boats: { lake: "alps" } });
+  await s.status("done");
+  const page = await open(k, "/m/" + k.mon + "/s/" + s.id, as);
+  await page.getByText("The lake alps").waitFor();
+  expect(await page.getByRole("link", { name: "The lake alps" }).count()).toBe(0);
+  expect(await page.getByText("The heron").count()).toBe(0);
+  await until("it archived", async () => (await k.api("POST", "/api/submons/" + s.id + "/archive", { force: true })).status === 200);
+  await page.reload();
+  await page.getByRole("link", { name: "The heron" }).click();
+  await page.waitForURL("**/m/" + k.mon + "/sightings/1");
+  await page.goBack();
+  await page.getByText("The lake alps").waitFor();
   await k.kill();
 });

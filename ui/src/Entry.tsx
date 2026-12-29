@@ -1,8 +1,8 @@
-import { CaretDownIcon, CaretRightIcon, HandPalmIcon } from "@phosphor-icons/react";
+import { ArrowSquareOutIcon, CaretDownIcon, CaretRightIcon, CheckIcon, HandPalmIcon } from "@phosphor-icons/react";
 import { cn } from "cn";
 import { useId, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import * as Md from "../../lib/md.ts";
-import { takes_answer, type Asking } from "../../lib/answers.ts";
+import { asked_of, takes_answer, type Asking } from "../../lib/answers.ts";
 import type { Waiting } from "../../protocol/app.ts";
 import { AddonIcon, To } from "./AddonLink.tsx";
 import { Answers, Status } from "./Answers.tsx";
@@ -10,7 +10,7 @@ import { api, failure, posting } from "./api.ts";
 import { Age, From } from "./Asked.tsx";
 import { Alert, AlertDescription, Button, buttonVariants, Card, CardContent, Collapsible, CollapsibleContent, CollapsibleTrigger, Spinner } from "./kit/kit.ts";
 import { Blocks, PROSE } from "./Markdown.tsx";
-import { mark_drop } from "./marks.ts";
+import { mark_drop, sent_name, useMarks } from "./marks.ts";
 import { note, useMonland } from "./monland.ts";
 import { useStill } from "./settled.ts";
 import { STRUCK, Tick, ToChat, Words } from "./Waiting.tsx";
@@ -34,18 +34,12 @@ function Stand({ w: { needs, about, open, to, addon }, handled }: { w: Put; hand
   );
 }
 
-export function Entry({ mon, w, handled }: { mon: string; w: Asking; handled: boolean }): ReactNode {
-  const id = useId();
+// Done, at once: pressed: it was, here
+function useDone(mon: string, w: Asking, handled: boolean) {
   const buttons = useRef<HTMLDivElement>(null);
   const { awake, still } = useStill(buttons);
   const [busy, setBusy] = useState(false);
-  const [open, setOpen] = useState(false);
-  const [text, setText] = useState<string | null | undefined>(undefined);
-  const { to } = w;
-  const asks: boolean = takes_answer(w);
-  const by = w.$ === "put" ? w.by : null;
-  const ticks = w.$ === "own" || w.done !== undefined;
-  const said = to === undefined ? null : { to, text: w.text, ...(w.$ === "put" ? { name: w.name } : {}) };
+  const [pressed, setPressed] = useState(false);
   if (handled && busy) {
     setBusy(false);
   }
@@ -57,6 +51,7 @@ export function Entry({ mon, w, handled }: { mon: string; w: Asking; handled: bo
       return false;
     }
     const went = !("waits" in got.data && got.data.waits === true);
+    setPressed(went);
     went && mark_drop(mon, w);
     return went;
   };
@@ -66,6 +61,50 @@ export function Entry({ mon, w, handled }: { mon: string; w: Asking; handled: bo
       void done().then(setBusy);
     }
   };
+  return { buttons, asleep: busy || !awake, tick, pressed };
+}
+
+function Look({ name, url }: { name: string; url: string }): ReactNode {
+  const how = buttonVariants({ variant: "ghost", className: "-ms-2 h-auto min-h-11 gap-1 ps-2 pe-0 text-left whitespace-normal text-act-ink wrap-anywhere hover:text-act-ink" });
+  return url.startsWith("/") ? <To to={url} className={how}>{name}<CaretRightIcon weight="bold" /></To> : <a href={url} target="_blank" rel="noreferrer" className={how}>{name}<ArrowSquareOutIcon /></a>;
+}
+
+export function Check({ mon, w: now, handled }: { mon: string; w: Put; handled: boolean }): ReactNode {
+  const id = useId();
+  // its addon may take it off the list before the page hears it was sent
+  const told = useMarks((s) => s.sent[sent_name(mon, { ...asked_of(now), stamp: now.stamp })]);
+  const w = now.sent === undefined && told !== undefined ? { ...now, sent: told } : now;
+  const { buttons, asleep, tick, pressed } = useDone(mon, w, handled);
+  const over = handled && w.sent === undefined;
+  const done = !handled ? <Button variant="outline" className="h-11 px-3 data-disabled:opacity-50" disabled={asleep} focusableWhenDisabled onClick={tick}>Done</Button>
+    : pressed ? <span className="flex h-11 items-center gap-1 pe-1 font-medium text-success"><CheckIcon weight="bold" />Done</span>
+    : over ? <span className="flex h-11 items-center pe-1 text-muted-foreground">No longer to check</span> : null;
+  return (
+    <Card size="sm" role="article" aria-labelledby={id} className="gap-3">
+      <CardContent>
+        <div className="relative">
+          <p id={id} className={cn("text-lg/6 font-semibold text-pretty wrap-break-word", over && STRUCK)}><Words text={w.text} /></p>
+          {w.to === undefined ? null : <To to={w.to} aria-labelledby={id} className="absolute inset-0 rounded-md outline-none focus-visible:ring-3 focus-visible:ring-ring/30" />}
+        </div>
+        {w.note === undefined ? null : <div className={cn(PROSE, "mt-1.5 text-pretty wrap-break-word")}><Blocks x={Md.md_parse(w.note)} /></div>}
+        {w.by === null ? null : <div className="mt-1.5"><From parts={[w.by, <Age since={w.since} />]} /></div>}
+        <div className="mt-1.5 flex items-center gap-2 text-sm empty:hidden"><Status mon={mon} w={w} off={handled && w.sent === undefined} idle={null} /></div>
+      </CardContent>
+      <CardContent ref={buttons}><Answers mon={mon} w={w} off={handled} look={w.look === undefined ? null : <Look {...w.look} />} done={done} /></CardContent>
+    </Card>
+  );
+}
+
+export function Entry({ mon, w, handled }: { mon: string; w: Asking; handled: boolean }): ReactNode {
+  const id = useId();
+  const { buttons, asleep, tick } = useDone(mon, w, handled);
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState<string | null | undefined>(undefined);
+  const { to } = w;
+  const asks: boolean = takes_answer(w);
+  const by = w.$ === "put" ? w.by : null;
+  const ticks = w.$ === "own" || w.done !== undefined;
+  const said = to === undefined ? null : { to, text: w.text, ...(w.$ === "put" ? { name: w.name } : {}) };
   const flip = () => {
     setOpen(!open);
     if (!open && typeof text !== "string") {
@@ -88,7 +127,7 @@ export function Entry({ mon, w, handled }: { mon: string; w: Asking; handled: bo
             {asks ? <Status mon={mon} w={w} off={handled} /> : <span className="flex-1">{by === null ? <Age since={w.since} /> : null}</span>}
             {noted ? <CollapsibleTrigger render={<Button variant="ghost" size="sm" className={cn("text-act-ink", by !== null && "-ms-2.5")} />}>Note<CaretDownIcon weight="bold" className="size-3.5 transition-transform group-aria-expanded/button:rotate-180" /></CollapsibleTrigger> : null}
             {said === null ? null : <ToChat mon={mon} w={said} say={w.$ === "own" ? w.say : undefined} variant="outline" off={handled} />}
-            {ticks ? <Tick handled={handled} asleep={busy || !awake} press={tick} /> : null}
+            {ticks ? <Tick handled={handled} asleep={asleep} press={tick} /> : null}
           </div>
         </CardContent>
         <CollapsibleContent className={cn(PROSE, "px-(--card-spacing) pt-2 text-sm wrap-break-word text-muted-foreground")}>
