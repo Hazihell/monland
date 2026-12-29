@@ -763,14 +763,17 @@ test.concurrent("a question moved by a card that grows above it takes no click w
   const yes = page.getByRole("group", { name: "Second?" }).getByRole("button", { name: "Yes" });
   await page.getByRole("group", { name: "One step left" }).waitFor();
   await page.getByRole("group", { name: "Second?" }).getByRole("button", { name: "Yes", disabled: false }).waitFor();
-  const moved = yes.evaluate((el) => new Promise<boolean>((ok) => {
+  const answers: string[] = [];
+  page.on("request", (r) => r.url().includes("/api/asks/") && answers.push(r.url()));
+  const pressed = yes.evaluate((el: HTMLElement) => new Promise<void>((ok) => {
     const from = el.getBoundingClientRect().top;
-    const tick = () => (el.getBoundingClientRect().top === from ? requestAnimationFrame(tick) : ok(el.ariaDisabled === "true"));
+    const tick = () => (el.getBoundingClientRect().top === from ? requestAnimationFrame(tick) : ok(el.click()));
     tick();
   }));
   await shows(k, "twin", { title: "One step left, ".repeat(10), waits: true, blocks: [] });
-  expect(await moved).toBe(true);
+  await pressed;
   await page.getByRole("group", { name: "Second?" }).getByRole("button", { name: "Yes", disabled: false }).waitFor();
+  expect(answers).toEqual([]);
   await k.kill();
 });
 
