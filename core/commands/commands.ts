@@ -350,9 +350,11 @@ export namespace Commands {
     }
     const units = folders().flatMap((name) => {
       const dir = path.join(top, name);
-      const record = fs.existsSync(path.join(dir, "told")) && !fs.existsSync(sock_of(dir)) ? null : read(path.join(dir, "command.json"), RECORD);
+      const over = fs.existsSync(path.join(dir, "told")) && ![sock_of(dir), path.join(dir, REVIVES)].some((file) => fs.existsSync(file));
+      const record = over ? null : read(path.join(dir, "command.json"), RECORD);
       return record === null || !mons.includes(record.mon) ? [] : [{ id: record.id, name: record.unit, dir, since: record.since }];
     });
+    units.forEach((u) => fs.rmSync(path.join(u.dir, REVIVES), { force: true }));
     units.forEach(kill);
     for (const u of units) {
       const c = ALL.get(u.id);
