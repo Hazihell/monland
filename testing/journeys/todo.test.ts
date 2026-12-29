@@ -222,8 +222,8 @@ for (const width of [390, 1440]) {
     await k.kill();
   });
 
-  test.concurrent("a link to any other item opens the list with that item in sight and lit for a moment, each time it is pressed, also one folded as done or of another mon, at " + width + " px", async () => {
-    const { k, heron, page, link, at, row, meant, chat_again } = await linked(width);
+  test.concurrent("a link to any other item opens the list with that item in sight and lit for a moment, each time it is pressed, at " + width + " px", async () => {
+    const { k, page, link, at, row, meant, chat_again } = await linked(width);
     await link("chapter").click();
     await meant("Chapter 25", "Chapter 24");
     expect(await at()).toBe("/m/" + k.mon + "/todo#25");
@@ -234,7 +234,11 @@ for (const width of [390, 1440]) {
     await twice();
     await meant("Chapter 25", "Chapter 24");
     expect(await page.getByRole("checkbox", { name: /^Done: / }).count()).toBe(0);
-    await chat_again();
+    await k.kill();
+  });
+
+  test.concurrent("a link to an item folded as done or of another mon opens the list with that item in sight and lit for a moment, and the item's page once it has a spec, at " + width + " px", async () => {
+    const { k, heron, page, link, at, meant, chat_again } = await linked(width);
     await link("cover").click();
     await meant("The old cover", "Chapter 30");
     await chat_again();
