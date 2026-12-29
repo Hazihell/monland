@@ -2,6 +2,8 @@ import { afterAll, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { get, parse } from "../../lib/json.ts";
+import type { Live } from "../../protocol/app.ts";
 import { chat, claude_at, down, fake, gate, model, Monland, shell, SUB, tag, until, waiting } from "../rig.ts";
 
 afterAll(down);
@@ -91,16 +93,51 @@ for (const [name, vendor, more, hosts] of CHATS) {
   }, 60e3);
 }
 
+// what a reply streaming in says so far, as the chat shows it
+async function streaming(k: Monland): Promise<string> {
+  const ws = k.link("&mon=" + k.mon);
+  try {
+    const live = await new Promise<Live[]>((ok) => {
+      ws.onmessage = (m) => {
+        const msg = parse(String(m.data));
+        if (get(msg, "$") === "live") {
+          ok(get(msg, "live") as Live[]);
+        }
+      };
+    });
+    return live.filter((l) => l.kind === "reply").map((l) => l.text).join("");
+  } finally {
+    ws.close();
+  }
+}
+
+test.concurrent("claude code: a mon's turn and a submon's run whose service answers but cuts each answer end, after some tries", async () => {
+  const k = await Monland.up(SUB);
+  const t = tag();
+  const [s] = await k.submons({ task: t + ": wait", name: "kept", memory: false });
+  await s.status("done");
+  await fake.cutting(k.own);
+  await k.tell(t + ": go");
+  await s.say(t + ": more", t + "-r");
+
+  await until("its turn's end", async () => (await since(k, t + ": go")).some((m) => m.text.startsWith("No reply")), 60e3);
+  await s.status("failed", 60e3);
+  expect((await k.state()).offline).toBeNull();
+}, 150e3);
+
 test.concurrent("a mon's turn whose reply is cut midway by a lost connection says it once, whole, once it's back", async () => {
   const k = await Monland.up({}, undefined, {}, OPENAI);
   const t = tag();
   await fake.next(t + ": go", { what: "reply", text: ["the first half,", " the second"] });
-  await fake.next(t + ": go", { what: "reply", text: "the whole reply" });
+  await fake.next(t + ": go", { what: "reply", text: ["the whole", " reply"] });
   await k.tell(t + ": go");
-  await until("its call asked", async () => (await fake.seen(t + ": go")).length > 0);
+  await until("its first half", async () => (await streaming(k)) === "the first half,");
   k.line?.cut();
   await until("the chat to say it waits", async () => (await k.state()).offline === "openai-api");
   k.line?.back();
+  await until("the new reply streaming", async () => (await streaming(k)).endsWith("the whole"), 30e3);
+  expect(await streaming(k)).toBe("the whole");
+  await fake.release(t + ": go");
 
   await until("its reply", async () => (await since(k, t + ": go")).some((m) => m.kind === "reply"), 30e3);
   expect(await since(k, t + ": go")).toEqual([{ kind: "user", text: t + ": go" }, { kind: "reply", text: "the whole reply" }]);

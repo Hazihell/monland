@@ -104,6 +104,10 @@ export const fake = {
   async list(vendor: Vendor, own: string, models: string[] | "garbled" | null, wait = 0): Promise<void> {
     await fetch(CONTROL + "/models", { method: "POST", body: JSON.stringify({ vendor, own, models, wait }) });
   },
+  // every answer to the credentials of own (Monland.own) cut from now on
+  async cutting(own: string): Promise<void> {
+    await fetch(CONTROL + "/cutting?own=" + own);
+  },
   // the usage limits a test's order set to reset at until reset now
   async lift(until: number): Promise<void> {
     await fetch(CONTROL + "/lift?until=" + until);
