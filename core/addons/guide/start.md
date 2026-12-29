@@ -14,6 +14,7 @@ Read a topic when you need it:
 - cards: something on screen in the chat, with fields, buttons or a live picture.
 - app: places of its own in the app, in React: a page with addresses, a row in the menu, a part beside the chat, a card for a link, a settings screen. Experimental.
 - put: what those places draw, what waits on the user, and a text a mon is told, kept by mon and submon. Experimental.
+- starts: a field of yours in the submon tool, a say in each submon that starts, and word of its runs. Experimental.
 - secrets: passwords, money, sending things: asking the user, and keeping a secret.
 - background: work of its own, messages to a mon, files it keeps, starting and stopping.
 - try: dev, check and screenshots.

@@ -22,6 +22,9 @@
       { "name": "wonder", "info": "Logs one and asks the user which it was.", "input": { "type": "object", "properties": { "bird": { "type": "string" } }, "required": ["bird"] } },
       { "name": "rename", "info": "Says which bird it was.", "input": { "type": "object", "properties": { "key": { "type": "string" }, "bird": { "type": "string" } }, "required": ["key", "bird"] } },
       { "name": "doubt", "info": "Says that one wasn't seen well.", "input": { "type": "object", "properties": { "key": { "type": "string" } }, "required": ["key"] } },
+      { "name": "show", "info": "Logs one for the user to check.", "input": { "type": "object", "properties": { "bird": { "type": "string" } }, "required": ["bird"] } },
+      { "name": "seen", "info": "One was checked, on the user's word.", "input": { "type": "object", "properties": { "key": { "type": "string" } }, "required": ["key"] }, "press": true },
+      { "name": "answer", "info": "Takes an answer to one.", "input": { "type": "object", "properties": { "key": { "type": "string" }, "text": { "type": "string" }, "request": { "type": "string" } }, "required": ["key", "text", "request"] }, "press": true },
       { "name": "crash", "info": "Ends its process.", "input": { "type": "object" } }
     ]
   }

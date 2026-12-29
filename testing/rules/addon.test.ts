@@ -40,7 +40,7 @@ test("a manifest's app says that it is experimental, which places it has and whi
   ];
   refused.forEach(([more, why]) => expect(read({ app: { ...app, ...more } })).toBe("its addon.json is wrong: " + why));
   expect(read({ app, tools: [{ name: "now", info: "N.", input: {} }] })).toBe("its addon.json is wrong: two of its tools, commands and app calls have one name");
-  expect(read({ app, main: undefined })).toBe("its addon.json is wrong: its tools, commands and app calls need a main, the file whose process answers them");
+  expect(read({ app, main: undefined })).toBe("its addon.json is wrong: its tools, commands, app calls and starts need a main, the file whose process answers them");
 });
 
 test("a wait's path stays inside its addon's page, and its options need one", () => {
@@ -52,6 +52,26 @@ test("a wait's path stays inside its addon's page, and its options need one", ()
     expect(waits({ path })).toMatchObject({ $: "refused" });
   }
   expect(waits({ options: ["Yes"] })).toMatchObject({ $: "refused" });
+});
+
+test("a manifest's starts names a field of the submon tool, not required unless it says so, and is refused with no main or an id that is such a field already", () => {
+  const starts = { info: "What it is for.", input: { type: "object" } };
+  expect(read({ starts })).toMatchObject({ starts: { required: false } });
+  expect(read({ starts: { ...starts, required: true } })).toMatchObject({ starts: { required: true } });
+  expect(read({ starts, main: undefined })).toBe("its addon.json is wrong: its tools, commands, app calls and starts need a main, the file whose process answers them");
+  expect(read({ starts, id: "repo" })).toBe("its addon.json is wrong: starts can't be used by an addon of this id: the submon tool has a field of that name itself");
+});
+
+test("a check has a call for Done and one for Not right and none of a question's fields, and only a check has a link to look at: a web address or a page of the app's", () => {
+  const got = (more: object) => from_addon(JSON.stringify({ $: "put", id: "1", mon: "m", waits: [{ key: "a", text: "Look", path: "", ...more }] })).$;
+  const check = { check: true, done: "seen", answered: "wrong" };
+  const look = (url: string) => ({ ...check, look: { name: "Open it", url } });
+  for (const fine of [check, look("https://example.com/a?b=1#c"), look("http://127.0.0.1:3000"), look("/m/a/notes/3"), { answered: "wrong" }]) {
+    expect([fine, got(fine)]).toEqual([fine, "put"]);
+  }
+  for (const wrong of [{ ...check, done: undefined }, { ...check, answered: undefined }, { ...check, options: ["Yes"] }, { ...check, needs: "You" }, { ...check, open: "Open" }, { ...look("https://example.com"), check: undefined }, look("javascript:alert(1)"), look("//example.com"), look("/\\example.com"), look("example.com"), look("https://a b")]) {
+    expect([wrong, got(wrong)]).toEqual([wrong, "refused"]);
+  }
 });
 
 test("a line's message comes without fields this side doesn't know, and a line that is none has why, and the id it meant", () => {

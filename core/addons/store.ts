@@ -50,7 +50,8 @@ const STATE = z.object({
 });
 type State = z.infer<typeof STATE>;
 
-export type Code = { manifest: Manifest; inputs: Map<string, z.ZodObject> };
+// starts: the field it adds to a submon's start
+export type Code = { manifest: Manifest; inputs: Map<string, z.ZodObject>; starts: z.ZodObject | null };
 
 // installed: where the code of its commit is; code: where what runs is
 export type Addon = { id: AddonId; dir: string; installed: string; code: string; state: State; program: Code | string };
@@ -349,7 +350,8 @@ export function program(code: string, id?: string): Code | string {
     }
     inputs.set(name, input);
   }
-  return { manifest, inputs };
+  const starts = manifest.starts === undefined ? null : input_of(manifest.starts.input);
+  return typeof starts === "string" ? "the input of its starts can't be used: " + starts : { manifest, inputs, starts };
 }
 
 function input_of(schema: Record<string, unknown>): z.ZodObject | string {

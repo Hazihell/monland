@@ -495,6 +495,10 @@ export function last_before_addons(): string {
   return dir;
 }
 
+export function last_before_links(): string {
+  return checkout(git(ROOT, "log", "--reverse", "--format=%H", "--diff-filter=A", "--", "core/addons/links.ts").split("\n")[0] + "^");
+}
+
 function checkout(commit: string): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "older-"));
   const r = Bun.spawnSync(["sh", "-c", "git -C \"$1\" archive \"$2\" | tar -x -C \"$3\"", "sh", ROOT, commit, dir], { stderr: "pipe" });
@@ -697,6 +701,18 @@ export async function due(k: Monland, id: string): Promise<string> {
 // how many messages in a mon's chat start with text
 export async function said(k: Monland, text: string, mon = k.mon): Promise<number> {
   return (await chat(k, mon)).filter((m) => m.text.startsWith(text)).length;
+}
+
+// a token made in the app's settings for mon, its secret and id
+export async function token(k: Monland, name: string, mon = k.mon): Promise<{ secret: string; id: string }> {
+  const r = await k.api("POST", "/api/tokens", { mon: mon, name });
+  return { secret: String(r.json.secret), id: String(r.json.id) };
+}
+
+// a script's call signed with secret ("": none)
+export async function script_call(k: Monland, secret: string, method: string, p: string, body?: Json): Promise<{ status: number; json: Json }> {
+  const res = await fetch(k.url + p, { method, headers: { ...(secret === "" ? {} : { authorization: "Bearer " + secret }), "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+  return { status: res.status, json: z.record(z.string(), z.unknown()).catch({}).parse(await res.json().catch(() => null)) };
 }
 
 const OLD = /\b(?:sub)?agents?\b|\bextensions?\b|\bworkers?\b|monhive|montroop|\btroop\b/gi;

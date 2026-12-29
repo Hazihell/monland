@@ -24,8 +24,9 @@ Monland sends (ignore what you don't know):
 - `settings { settings, saved, user }`: the user changed them, removed a saved secret, or has another language or time zone.
 - `call { id, tool, input, mon, submon?, folders, until? }`, answered with `result`; tool: a command's or an app call's name too; until: only for those two, the time to answer it by, in ms since 1970; folders: the mon's own on this computer, its scratch folder, which its submons share, and the files of its chat; `cancel { id }`: that call is off.
 - `act { card, action, values, press? }`: a button on a card was pressed; press is an id of this one press, for `screen`. `next { card }`: someone waits for its live picture, newer than the last you sent: send one `frame` as soon as there is one. `input { card, n, inputs }`: what the user did on frame n, in order; drop it if the page has moved since. `size { card, size: { width, height } }`: a phone fills its screen with the live picture and has this much room for it, so draw it in that shape; size null: no longer.
-- `answer { id, ok, value?, uses?, why? }`: to a request of yours.
+- `answer { id, ok, value?, uses?, runs?, why? }`: to a request of yours.
 - `mons { mons }`: once you are ready, and as they change: each mon and its submons (topic put). Experimental.
+- `link { id, mon, by, starts }`, answered with `linked`; `run { submon, key, run, at, status, result?, why? }`: for an addon whose `addon.json` has `starts` (topic starts). Experimental.
 - `ping`, `stop { why }`: you have 5 seconds.
 
 You send:
@@ -33,6 +34,7 @@ You send:
 - `ready`, once you take calls (within 30 seconds). `pong`.
 - `notice { text }`: a line for the user under your name in Settings, such as what is missing on their computer; null takes it away.
 - `result { id, out: { text, fail, imgs?: [{ type, data }], exit?, say? } }`, data in base64; say: from an app call for the user's press, what goes to the mon as their message; exit: for a command that failed, 10 to 99, or 3 if its time was over.
+- `linked { id, out }`: out is `{ links: [{ key, label, text? }] }`, one for each of the starts and in their order, `{ no }`, or null when you can't say. Experimental.
 - Requests, each with an `id` of your own, which the `answer` has (a wrong one gets ok: false and why; a wrong line without an id is only in the log):
   - `tell { id, mon, submon?, text }`: a message to a mon, which starts its turn. At most 30 an hour. A call says which mon it is from.
   - `card { id, mon, card }`: show a card in the mon's chat, or change the one with its key. `uncard { id, card, why? }`: take it away; why: a line for the user who has it open on a phone's whole screen, none when they ended it. Your cards go when your process ends: show them again after `hello` if they still matter, with the keys they had: a phone that had one open opens it again.
@@ -41,6 +43,7 @@ You send:
   - `save { id, name, value, guarded }`: keep a secret, encrypted. `read { id, name, mon, call?, why }`: get it back as `value`; a guarded one asks the user first: keep passwords guarded. `forget { id, name }`.
   - `usage { id }`: what each mon and submon uses now, as `uses` (topic background has its fields); null where the computer can't tell.
   - `file { id, link }`: where the file of a `/media/` link is on this computer, as `value`, left out if there is none. Experimental.
+  - `runs { id, since }`: each start and end since then of the runs of the submons you gave a link, as `runs` (topic starts). Experimental.
 - `frame { card, n, type, data }`: a card's live picture (image/jpeg, image/png or image/webp, in base64), n one more each time. One for each `next`, the first at once.
 
 A card: `{ key, title, waits?, folded?, blocks }`; waits: true when it needs the user, who is notified; folded: true for one the user may want but needn't see, which is a line with its title until they open it, and asks for its live picture only then. At most 10 cards of 64 KB in a chat. Its blocks:

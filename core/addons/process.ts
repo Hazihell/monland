@@ -5,7 +5,7 @@ import { Locale } from "../locale/locale.ts";
 import { sweep, UNIT_MARK } from "../../lib/proc.ts";
 import { clip } from "../../lib/clip.ts";
 import { err_why } from "../../lib/err.ts";
-import { from_addon, PROTOCOL, type AddonTool, type CalledOut, type FromAddon, type ToAddon, type Value } from "../../protocol/addon.ts";
+import { from_addon, PROTOCOL, type AddonTool, type CalledOut, type FromAddon, type Linked, type Starts, type ToAddon, type Value } from "../../protocol/addon.ts";
 import type { Adopted } from "./adopted.ts";
 import { Store, type Addon } from "./store.ts";
 
@@ -13,7 +13,7 @@ type Child = Bun.Subprocess<"pipe", "pipe", "pipe">;
 
 type Under = { end: (out: CalledOut | null) => void; over: AbortController; clock: (runs: boolean) => void };
 
-type Run = { addon: Addon; child: Child; calls: Map<string, Under>; over: AbortController; ended: Promise<void>; stopped: string | null; unanswered: number; since: number; secrets: Set<string>; notice: string | null };
+type Run = { addon: Addon; child: Child; calls: Map<string, Under>; links: Map<string, (out: Linked) => void>; over: AbortController; ended: Promise<void>; stopped: string | null; unanswered: number; since: number; secrets: Set<string>; notice: string | null };
 
 type Phase =
   | { $: "off" }
@@ -26,7 +26,7 @@ type Called = Pick<AddonTool, "name" | "rerun" | "timeout">;
 
 export type Send = (msg: ToAddon, secrets?: string[]) => void;
 
-export type Said = Exclude<FromAddon, { $: "ready" | "pong" | "result" }>;
+export type Said = Exclude<FromAddon, { $: "ready" | "pong" | "result" | "linked" }>;
 
 type Hooks = {
   settings : () => Promise<Record<string, Value>>;
@@ -160,6 +160,33 @@ export namespace Programs {
     }
   }
 
+  // null: no answer it can use by till. One that is down isn't waited for
+  export async function link(p: Program, asked: Starts, till: number, stop: AbortSignal): Promise<Linked> {
+    while (p.phase.$ === "starting" && !stop.aborted && Date.now() < till) {
+      await turned(p, till, stop);
+    }
+    if (p.phase.$ !== "up" || stop.aborted) {
+      return null;
+    }
+    const { run } = p.phase;
+    const id = crypto.randomUUID();
+    const { promise, resolve } = Promise.withResolvers<Linked>();
+    const none = () => resolve(null);
+    const timer = setTimeout(none, till - Date.now());
+    stop.addEventListener("abort", none, { once: true });
+    run.links.set(id, resolve);
+    write(run, { $: "link", id, ...asked });
+    const out = await promise;
+    run.links.delete(id);
+    stop.removeEventListener("abort", none);
+    clearTimeout(timer);
+    return out !== null && "links" in out && out.links.length !== asked.starts.length ? null : out;
+  }
+
+  export function noted(p: Program, text: string): void {
+    note(p.addon, text);
+  }
+
   export function log(addon: Addon, lines: number): string {
     try {
       return fs.readFileSync(log_file(addon), "utf8").trimEnd().split("\n").slice(-lines).join("\n");
@@ -185,7 +212,7 @@ function launch(p: Program, main: string, settings: Record<string, Value>): Run 
   const { cmd, env } = Store.bun(["--no-install", path.join(p.addon.code, main)]);
   const data = path.join(p.addon.dir, "data");
   const child = Bun.spawn(cmd, { cwd: data, env: { ...env, [UNIT_MARK]: p.addon.dir }, stdin: "pipe", stdout: "pipe", stderr: "pipe", detached: !WIN, windowsHide: true });
-  const run: Run = { addon: p.addon, child, calls: new Map(), over: new AbortController(), ended: child.exited.then(() => ended()), stopped: null, unanswered: 0, since: Date.now(), secrets: new Set(), notice: null };
+  const run: Run = { addon: p.addon, child, calls: new Map(), links: new Map(), over: new AbortController(), ended: child.exited.then(() => ended()), stopped: null, unanswered: 0, since: Date.now(), secrets: new Set(), notice: null };
   LIVE.add(run);
   let why: string | null = null;
   const end = (because: string) => {
@@ -208,7 +235,10 @@ function launch(p: Program, main: string, settings: Record<string, Value>): Run 
     if (msg.$ === "refused") {
       refused.push("refused: " + msg.why);
       const call = msg.id === null ? undefined : run.calls.get(msg.id);
-      if (call !== undefined) {
+      const link = msg.id === null ? undefined : run.links.get(msg.id);
+      if (link !== undefined) {
+        link(null);
+      } else if (call !== undefined) {
         call.end({ text: "The addon " + p.addon.id + "'s answer was wrong: " + msg.why, fail: true });
       } else if (msg.id !== null) {
         write(run, { $: "answer", id: msg.id, ok: false, why: msg.why });
@@ -223,6 +253,8 @@ function launch(p: Program, main: string, settings: Record<string, Value>): Run 
       run.notice = msg.text;
     } else if (msg.$ === "result") {
       run.calls.get(msg.id)?.end(msg.out);
+    } else if (msg.$ === "linked") {
+      run.links.get(msg.id)?.(msg.out);
     } else if (msg.$ !== "pong" && !run.over.signal.aborted) {
       void hear(p, run, msg);
     }
@@ -259,6 +291,7 @@ function launch(p: Program, main: string, settings: Record<string, Value>): Run 
     await Promise.race([read, Bun.sleep(LAST_MS)]);
     run.over.abort();
     run.calls.forEach((call) => call.end(null));
+    run.links.forEach((end) => end(null));
     p.hooks.ended();
     if (p.phase === over) {
       const how = why ?? (child.signalCode === null ? "exited with code " + child.exitCode : "was killed by " + child.signalCode);

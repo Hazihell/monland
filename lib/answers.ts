@@ -6,8 +6,27 @@ export function takes_answer(w: Waiting): w is Asking {
   return w.$ === "own" ? w.options !== undefined : w.$ === "put" && w.needs === undefined && w.open === undefined;
 }
 
+export const NOT_RIGHT = "Not right";
+
+export function is_check(w: Waiting): boolean {
+  return w.$ === "put" && w.check === true;
+}
+
+function unanswered(w: Waiting): boolean {
+  return !("sent" in w) || w.sent === undefined;
+}
+
 export function wanting(waiting: Waiting[]): number {
-  return waiting.filter((w) => !("sent" in w) || w.sent === undefined).length;
+  return waiting.filter((w) => unanswered(w) && !is_check(w)).length;
+}
+
+export function to_check(waiting: Waiting[]): number {
+  return waiting.filter((w) => unanswered(w) && is_check(w)).length;
+}
+
+// a check's one answer is Not right, with why
+export function answers_it(w: Asking, { pick, words = "" }: Reply): boolean {
+  return is_check(w) ? pick === NOT_RIGHT && words.trim() !== "" : (pick === undefined ? words.trim() !== "" : w.options?.includes(pick) === true);
 }
 
 export function asked_of(w: Asking): Asked {

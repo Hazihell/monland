@@ -20,7 +20,7 @@ const TOOLS = Tools.serve({ note: () => {}, change: () => {}, off: () => [], tas
 const LED = "0a1b2c3d" as SubmonId;
 const SAID: string[] = [];
 const SHOWN: unknown[][] = [];
-const HOME = { uses: () => Promise.resolve(null), says: (mon: MonId, text: string) => Promise.resolve(mon === "deaf" ? "it is archived." : SAID.push(text) > 0 ? null : ""), file: () => null, leads: (_: MonId, submon: SubmonId) => submon === LED, put: () => void SHOWN.push(Addons.puts(mon_id("m")).map((x) => x.state)), whose: (id: string) => (id === "m" ? { mon: mon_id(id) } : id === LED ? { mon: mon_id("m"), submon: LED } : null) };
+const HOME = { uses: () => Promise.resolve(null), says: (mon: MonId, text: string) => Promise.resolve(mon === "deaf" ? "it is archived." : SAID.push(text) > 0 ? null : ""), file: () => null, leads: (_: MonId, submon: SubmonId) => submon === LED, put: () => void SHOWN.push(Addons.puts(mon_id("m")).map((x) => x.state)), whose: (id: string) => (id === "m" ? { mon: mon_id(id) } : id === LED ? { mon: mon_id("m"), submon: LED } : null), links: { owed: () => [], taken: () => {}, runs: () => [] } };
 
 let COOKIE = "";
 

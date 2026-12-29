@@ -46,7 +46,7 @@
   },
   "testing/lifecycle/script.test.ts": {
     "no-restricted-syntax": {
-      "count": 5
+      "count": 4
     }
   },
   "testing/lifecycle/signin.test.ts": {

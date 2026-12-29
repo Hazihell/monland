@@ -3,7 +3,7 @@ import { Disk } from "../disk/disk.ts";
 import type { MonId, SubmonId } from "../../lib/ids.ts";
 import type { AddonId, FromAddon, Wait } from "../../protocol/addon.ts";
 
-type Said = Extract<FromAddon, { $: "put" }>;
+type Said = Pick<Extract<FromAddon, { $: "put" }>, "mon" | "submon" | "state" | "waits" | "text">;
 
 type Kept = { state: unknown; waits: Array<Wait & { since: number }>; text: string };
 

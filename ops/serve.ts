@@ -74,6 +74,7 @@ export async function serve(port: number): Promise<void> {
       const s = mon === undefined ? Submon.get(id) : null;
       return mon !== undefined ? { mon } : s === null || Team.get(s.mon) === null ? null : { mon: s.mon, submon: s.id };
     },
+    links : Submons.LINKS,
   });
   Chat.boot(tools, hello, {
     parts  : [(c) => Pins.block(c.id, true), (c) => Tools.devices(c.tools, c.id, c.mem.dir, null), (c) => Tools.skills(c.tools, new Set()), (c) => Tools.at_work(c.tools, c.id, Capacity.said(Capacity.now(c.id))), (c) => Addons.block(c.id)],
@@ -85,6 +86,7 @@ export async function serve(port: number): Promise<void> {
   });
   turned_off.forEach(tools.hub.note);
   Answers.boot({
+    tools,
     changed : Chat.team_soon,
     tell    : async (mon, id, text, at_boot) => {
       const chat = Chat.get(mon);

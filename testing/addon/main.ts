@@ -5,6 +5,10 @@ import type { FromAddon, ToAddon, Value } from "../../protocol/addon.ts";
 // one grey dot; what is written after it no viewer reads
 const DOT = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGM4AwAAzgDN1GaQsAAAAABJRU5ErkJggg==", "base64");
 
+if (fs.existsSync("broken")) {
+  process.exit(9);
+}
+
 let settings: Record<string, Value> = {};
 let say = "";
 let picture = "";
@@ -64,6 +68,23 @@ function called({ id, tool, input, mon, submon, folders, until }: Extract<ToAddo
   }
 }
 
+function linked({ id, starts }: Extract<ToAddon, { $: "link" }>, how: string): void {
+  switch (how) {
+    case "silent":
+      return;
+    case "crash":
+      return process.exit(9);
+    case "garbage":
+      return void process.stdout.write(JSON.stringify({ $: "linked", id, out: { links: "all" } }) + "\n");
+    case "null":
+      return send({ $: "linked", id, out: null });
+    default: {
+      const lost = starts.find((s) => s.given?.lake === undefined || s.given.lake === "dry");
+      send({ $: "linked", id, out: lost !== undefined ? { no: "Nothing started: " + lost.name + " needs a lake with water." } : { links: starts.map((s) => ({ key: String(s.given?.lake), label: "The lake " + String(s.given?.lake), text: "You sail on " + String(s.given?.lake) + "." })) } });
+    }
+  }
+}
+
 for await (const line of console) {
   const msg: unknown = JSON.parse(line);
   if (!told(msg)) {
@@ -87,6 +108,13 @@ for await (const line of console) {
       break;
     case "call":
       called(msg);
+      break;
+    case "link":
+      fs.appendFileSync("links", line + "\n");
+      linked(msg, fs.existsSync("how") ? fs.readFileSync("how", "utf8") : "");
+      break;
+    case "run":
+      fs.appendFileSync("runs", line + "\n");
       break;
     case "next":
       wanted = msg.card;

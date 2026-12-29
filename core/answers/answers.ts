@@ -3,10 +3,11 @@ import { Addons } from "../addons/addons.ts";
 import { Owner } from "../auth/auth.ts";
 import { Disk } from "../disk/disk.ts";
 import { body, FULL, full, posted, type Route } from "../http/http.ts";
-import { answer_said, asked_name, asked_of, same_answer, takes_answer, type Asking } from "../../lib/answers.ts";
+import { answer_said, answers_it, asked_name, asked_of, is_check, same_answer, takes_answer, type Asking } from "../../lib/answers.ts";
 import type { MonId } from "../../lib/ids.ts";
 import { TEXT_MOST } from "../../protocol/addon.ts";
 import type { Api, Replied, Sent, Waiting } from "../../protocol/app.ts";
+import type { Tools } from "../tools/tools.ts";
 import { Waits } from "../waits/waits.ts";
 
 const ADDON = z.string().brand<"AddonId">().nullable();
@@ -21,22 +22,36 @@ const SEND = z.object({
 type Send = z.infer<typeof SEND>;
 type Given = Send["answers"][number];
 
+// what the addons are asked to take before their mon is told: call, the app
+// call (none: it has none); said: what the mon is told of it; request: the same
+// each time the same answer is given it. untold: they took it, but the mon
+// couldn't be told
+const ASKED_FIRST = z.object({
+  state : z.enum(["asking", "untold", "over"]),
+  all   : z.array(z.object({ ...GIVEN, since: z.number(), said: z.string(), call: z.string().optional(), text: z.string(), request: z.string() })),
+});
+type Ask = z.infer<typeof ASKED_FIRST>["all"][number];
+
 const ROW = z.object({
   id    : z.string(),
   mon   : z.string().brand<"MonId">(),
   at    : z.number(),
   text  : z.string(),
   sent  : Disk.json(z.array(z.object({ ...GIVEN, since: z.number() }))),
-  reply : Disk.json(z.object({ sent: z.array(z.object({ ...ASKED, at: z.number() })), left: z.array(z.object(ASKED)) })),
+  reply : Disk.json(z.object({ sent: z.array(z.object({ ...ASKED, at: z.number() })), left: z.array(z.object(ASKED)), refused: z.array(z.object({ ...ASKED, why: z.string() })).optional(), first: ASKED_FIRST.optional() })),
 });
 type Row = z.infer<typeof ROW>;
 
 type Home = {
+  tools   : Tools;
   changed : () => void;
   tell    : (mon: MonId, id: string, text: string, at_boot: boolean) => Promise<string | null>;
 };
 
 const KEPT_MS = 30 * 86400e3;
+// the longest a Send waits for the addons its answers are for
+const ASK_MS = 5e3;
+const BOOT_MS = 30e3;
 
 let ALL: Row[] | null = null;
 let HOME: Home;
@@ -48,6 +63,9 @@ export namespace Answers {
     HOME = home;
     for (const { mon, id, text } of all().filter((r) => r.text !== "" && Owner.act_get(r.id) === null)) {
       void HOME.tell(mon, id, text, true).then((why) => why !== null && console.error("monland: answers to " + mon + " weren't told: " + why));
+    }
+    for (const r of all().filter((r) => r.reply.first?.state === "asking")) {
+      void in_turn(r.mon, () => settled(r, r.reply.first?.all ?? [], BOOT_MS, true)).then((got) => typeof got === "string" && console.error("monland: answers to " + r.mon + " weren't told: " + got));
     }
   }
 
@@ -68,12 +86,16 @@ export namespace Answers {
       return Response.json({ error: "Answers are the web app's: a device can't send them." }, { status: 403 });
     }
     const mon = at.split("/")[3] as MonId;
-    const run = (TURNS.get(mon) ?? Promise.resolve()).then(() => sending(mon, send));
-    TURNS.set(mon, run.catch(() => {}));
-    const got = await run;
+    const got = await in_turn(mon, () => sending(mon, send));
     return typeof got === "string" ? Response.json({ error: got }, { status: 400 }) : Response.json(got satisfies Api["/api/mons/:id/answers"]);
   }, () => new Response("answers are posted", { status: 405 }));
 
+}
+
+function in_turn<T>(mon: MonId, run: () => Promise<T>): Promise<T> {
+  const mine = (TURNS.get(mon) ?? Promise.resolve()).then(run);
+  TURNS.set(mon, mine.catch(() => {}));
+  return mine;
 }
 
 function all(): Row[] {
@@ -97,8 +119,8 @@ function sent_to(mon: MonId, w: Asking): Sent | undefined {
 
 function keep(rows: Row[]): void {
   const db = Disk.open();
-  db.transaction(() => rows.forEach((r) => db.query("insert into answers (id, mon, at, text, sent, reply) values (?, ?, ?, ?, ?, ?)").run(r.id, r.mon, r.at, r.text, JSON.stringify(r.sent), JSON.stringify(r.reply)))).immediate();
-  ALL = [...all(), ...rows];
+  db.transaction(() => rows.forEach((r) => db.query("insert or replace into answers (id, mon, at, text, sent, reply) values (?, ?, ?, ?, ?, ?)").run(r.id, r.mon, r.at, r.text, JSON.stringify(r.sent), JSON.stringify(r.reply)))).immediate();
+  ALL = [...all().filter((r) => !rows.some((x) => x.id === r.id)), ...rows];
 }
 
 function forget(gone: (r: Row) => boolean): void {
@@ -108,15 +130,15 @@ function forget(gone: (r: Row) => boolean): void {
 
 async function sending(mon: MonId, { id, unanswered, answers }: Send): Promise<Replied | string> {
   const had = all().find((r) => r.id === id);
-  if (had !== undefined) {
-    return had.reply;
+  if (had !== undefined && (had.reply.first === undefined || had.reply.first.state === "over")) {
+    return replied(had);
   }
   if (full()) {
     return FULL;
   }
   const at = Date.now();
   const waits = Answers.waiting(mon).filter(takes_answer);
-  const before = all().filter((r) => r.mon === mon && unanswered.includes(r.id));
+  const before = all().filter((r) => r.mon === mon && [...unanswered, id].includes(r.id));
   const fresh: Array<{ w: Asking; given: Given }> = [];
   const reply: Replied = { sent: [], left: [] };
   for (const given of answers) {
@@ -125,7 +147,7 @@ async function sending(mon: MonId, { id, unanswered, answers }: Send): Promise<R
     const known = w === undefined ? before.find((r) => r.sent.some((s) => asked_name(s) === asked_name(given) && s.stamp === given.stamp && same_answer(s, given))) : w.sent !== undefined && same_answer(w.sent, given) ? w.sent : undefined;
     if (known !== undefined) {
       reply.sent.push({ addon, key, at: known.at });
-    } else if (w === undefined || (given.pick !== undefined && w.options?.includes(given.pick) !== true)) {
+    } else if (w === undefined || !answers_it(w, given)) {
       reply.left.push({ addon, key });
     } else {
       fresh.push({ w, given });
@@ -134,15 +156,55 @@ async function sending(mon: MonId, { id, unanswered, answers }: Send): Promise<R
   }
   const still = (r: Row) => r.sent.some((s) => waits.some((w) => asked_name(asked_of(w)) === asked_name(s)));
   forget((r) => r.mon === mon && r.at < at - KEPT_MS && !still(r));
-  const text = fresh.map(told).join("\n\n");
   const blocked = unanswered.filter((x) => !all().some((r) => r.id === x)).map((x): Row => ({ id: x, mon, at, text: "", sent: [], reply: { sent: [], left: [] } }));
-  keep([...blocked, { id, mon, at, text, sent: fresh.map(({ w, given }) => ({ ...given, since: w.since })), reply }]);
-  const why = text === "" ? null : await HOME.tell(mon, id, text, false);
-  if (why !== null) {
+  const asks = fresh.map(({ w, given }): Ask => {
+    const call = w.$ === "put" ? Addons.answer_call(mon, w.addon, w.key) : undefined;
+    return { ...given, since: w.since, said: told({ w, given }), call, text: is_check(w) ? given.words ?? "" : answer_said(given, "\n"), request: request_of(before, given) ?? crypto.randomUUID() };
+  });
+  const row: Row = { id, mon, at, text: "", sent: [], reply };
+  if (asks.every((a) => a.call === undefined)) {
+    keep([...blocked, taken(row, asks)]);
+    return await telling(taken(row, asks), false);
+  }
+  keep([...blocked, { ...row, reply: { ...reply, first: { state: "asking", all: asks } } }]);
+  return await settled(row, asks, ASK_MS, false);
+}
+
+// the request an addon was last given this answer with, when it may not have
+// taken it
+function request_of(before: Row[], given: Given): string | undefined {
+  const is = (x: Given) => asked_name(x) === asked_name(given) && x.stamp === given.stamp;
+  const last = before.filter((r) => !r.sent.some(is)).flatMap((r) => r.reply.first?.all.filter(is) ?? []).at(-1);
+  return last !== undefined && same_answer(last, given) ? last.request : undefined;
+}
+
+function taken(row: Row, asks: Ask[]): Row {
+  return { ...row, text: asks.map((a) => a.said).join("\n\n"), sent: asks.map(({ addon, key, stamp, pick, words, since }) => ({ addon, key, stamp, pick, words, since })) };
+}
+
+async function settled(row: Row, asks: Ask[], ms: number, at_boot: boolean): Promise<Replied | string> {
+  const nos = await Promise.all(asks.map(({ addon, key, call, text, request }) => (call === undefined || addon === null ? null : Addons.give_answer(HOME.tools, row.mon, { addon, name: call, input: { key, text, request } }, ms))));
+  const refused = asks.flatMap(({ addon, key }, k) => (nos[k] === null ? [] : [{ addon, key, why: nos[k] }]));
+  const sent = row.reply.sent.filter((s) => !refused.some((r) => asked_name(r) === asked_name(s)));
+  const now = taken({ ...row, reply: { sent, left: row.reply.left, refused, first: { state: "over", all: asks } } }, asks.filter((_, k) => nos[k] === null));
+  keep([now]);
+  return await telling(now, at_boot);
+}
+
+async function telling(row: Row, at_boot: boolean): Promise<Replied | string> {
+  const { id, mon, text, reply } = row;
+  const why = text === "" ? null : await HOME.tell(mon, id, text, at_boot);
+  if (why !== null && reply.first !== undefined) {
+    keep([{ ...row, text: "", sent: [], reply: { ...reply, first: { ...reply.first, state: "untold" } } }]);
+  } else if (why !== null) {
     forget((r) => r.id === id);
   }
   HOME.changed();
-  return why ?? reply;
+  return why ?? replied(row);
+}
+
+function replied({ reply: { sent, left, refused } }: Row): Replied {
+  return { sent, left, ...(refused === undefined ? {} : { refused }) };
 }
 
 function told({ w, given }: { w: Asking; given: Given }): string {

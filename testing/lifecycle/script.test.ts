@@ -5,23 +5,11 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { WIRE } from "../../protocol/app.ts";
-import { chat, down, due, fake, gate, procs, ROOT, said, scheduled, tag, timers, Monland, until } from "../rig.ts";
+import { chat, down, due, fake, gate, procs, ROOT, said, scheduled, script_call, tag, timers, token, Monland, until } from "../rig.ts";
 
 afterAll(down);
 
 type Json = Record<string, unknown>;
-
-// a token made in the app's settings for mon, its secret and id
-async function token(k: Monland, name: string, mon = k.mon): Promise<{ secret: string; id: string }> {
-  const r = await k.api("POST", "/api/tokens", { mon: mon, name });
-  return { secret: String(r.json.secret), id: String(r.json.id) };
-}
-
-// a script's call signed with secret ("": none)
-async function script_call(k: Monland, secret: string, method: string, p: string, body?: Json): Promise<{ status: number; json: Json }> {
-  const res = await fetch(k.url + p, { method, headers: { ...(secret === "" ? {} : { authorization: "Bearer " + secret }), "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
-  return { status: res.status, json: (await res.json().catch(() => ({}))) as Json };
-}
 
 // monland run as a script signed in with secret, stdin given
 async function monland(k: Monland, secret: string, args: string[], stdin = ""): Promise<{ code: number; out: string; err: string }> {
