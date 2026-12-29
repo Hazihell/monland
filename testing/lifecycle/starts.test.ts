@@ -3,7 +3,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { z } from "zod";
 import type { AddonRow } from "../../protocol/addon.ts";
-import { asks_at_starts, kept, pids } from "../addons.ts";
+import { asks_at_starts, commit, kept, pids } from "../addons.ts";
 import { addon_id } from "../ids.ts";
 import { down, fake, gate, kill, last_before_links, Monland, ROOT, script_call, tag, token, until, waiting } from "../rig.ts";
 
@@ -12,7 +12,7 @@ afterAll(down);
 type Json = Record<string, unknown>;
 
 const ASKED = z.object({ starts: z.array(z.object({ name: z.string(), given: z.record(z.string(), z.unknown()).optional(), again: z.boolean() })) });
-const RUN = z.object({ key: z.string(), run: z.number(), status: z.string() });
+const RUN = z.object({ key: z.string(), run: z.number(), status: z.string(), at: z.number() });
 const PAGE = z.object({ status: z.string(), archived: z.boolean(), links: z.array(z.object({ addon: z.string(), key: z.string(), label: z.string() })), runs: z.array(z.object({ status: z.string() })) });
 const TOOL = z.object({ parameters: z.object({ properties: z.object({ tasks: z.object({ items: z.object({ required: z.array(z.string()), properties: z.record(z.string(), z.unknown()) }) }) }) }) });
 
@@ -60,6 +60,14 @@ async function scripted(k: Monland): Promise<(tasks: Json[]) => Promise<{ text: 
 
 async function page(k: Monland, id: string): Promise<z.infer<typeof PAGE>> {
   return PAGE.parse((await k.api("GET", "/api/submons/" + id)).json);
+}
+
+async function missed(k: Monland, from: number): Promise<Array<z.infer<typeof RUN>>> {
+  const t = tag();
+  await fake.next(t, { what: "tool", calls: [["boats__say", { line: JSON.stringify({ $: "runs", id: t, since: from }) }]] });
+  await k.tell(t);
+  const all = await until("the answer", async () => (await fake.last("\"runs\"")).map((x) => x.text.match(/\{.*\}/s)?.[0] ?? "").find((x) => x.includes(t)));
+  return z.object({ runs: z.array(RUN) }).parse(JSON.parse(all)).runs;
 }
 
 const link_of = async (k: Monland, id: string) => (await page(k, id)).links;
@@ -194,15 +202,7 @@ test.concurrent("an addon off while a submon with a link of its runs, goes on by
   await k.api("POST", "/api/addons/boats", { do: "on" });
   await up(k);
   expect(runs(k)).toEqual(["alps 1 running"]);
-
-  const missed = async (from: number): Promise<string[]> => {
-    const u = tag();
-    await fake.next(u, { what: "tool", calls: [["boats__say", { line: JSON.stringify({ $: "runs", id: "r", since: from }) }]] });
-    await k.tell(u);
-    const all = await until("the answer", async () => (await fake.last("\"runs\"")).at(-1)?.text.match(/\{.*\}/s)?.[0]);
-    return z.object({ runs: z.array(RUN) }).parse(JSON.parse(all)).runs.map(said);
-  };
-  expect(await missed(0)).toEqual(["alps 1 running", "alps 1 done", "alps 2 running", "alps 2 done"]);
+  expect((await missed(k, 0)).map(said)).toEqual(["alps 1 running", "alps 1 done", "alps 2 running", "alps 2 done"]);
 }, 60000);
 
 test.concurrent("a script may leave the field out: its submon starts, with no link and the addon not asked", async () => {
@@ -229,3 +229,35 @@ test.concurrent("the version before runs on a database with links, and what it s
   await k.start();
   expect([await link_of(k, s.id), await link_of(k, old.id)]).toEqual([[{ addon: addon_id("boats"), ...ALPS }], []]);
 }, 60000);
+
+test.concurrent("a run stopped and resumed is told as running again, later than its stop, and an addon off meanwhile gets that when it asks from the stop on", async () => {
+  const k = await asking();
+  const t = tag();
+  await fake.next(t + ": sail", { what: "tool", calls: [["Bash", { command: gate(t) }]] });
+  const [s] = await k.submons({ task: t + ": sail", name: "sail", boats: { lake: "alps" } });
+  await until("the command running", () => waiting(t));
+  await k.api("POST", "/api/submons/" + s.id + "/stop", {});
+  await until("its stop told", () => runs(k).length === 2);
+  const stop = lines(k, "runs", RUN)[1].at;
+  await k.api("POST", "/api/addons/boats", { do: "off" });
+  await until("it resumed", async () => (await k.api("POST", "/api/submons/" + s.id + "/resume", {})).status === 200);
+  await s.status("done");
+  await k.api("POST", "/api/addons/boats", { do: "on" });
+  await up(k);
+  const again = await missed(k, stop + 1);
+  expect(again.map(said)).toEqual(["alps 1 running", "alps 1 done"]);
+  expect(again[0].at).toBeGreaterThan(stop);
+}, 60000);
+
+test.concurrent("two addons whose fields name a part of theirs alike are both asked, and a mon still answers", async () => {
+  const k = await Monland.up();
+  for (const id of ["boats", "ships"]) {
+    const url = asks_at_starts(id);
+    commit(url, (m) => (m.starts = { info: "The lake.", input: { type: "object", properties: { lake: { id: "lake", type: "string" } }, required: ["lake"] } }));
+    expect(await k.api("POST", "/api/addons", { url })).toMatchObject({ status: 200 });
+    await up(k, id);
+  }
+  const [s] = await k.submons({ task: tag(), name: "sail", boats: { lake: "alps" }, ships: { lake: "coast" } });
+  await s.status("done");
+  expect((await link_of(k, s.id)).map((x) => x.key).sort()).toEqual(["alps", "coast"]);
+});

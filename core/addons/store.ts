@@ -349,13 +349,15 @@ export function program(code: string, id?: string): Code | string {
     }
     inputs.set(name, input);
   }
-  const starts_input = manifest.starts === undefined ? null : input_of(manifest.starts.input);
+  const starts_input = manifest.starts === undefined ? null : input_of(manifest.starts.input, z.registry());
   return typeof starts_input === "string" ? "the input of its starts can't be used: " + starts_input : { manifest, inputs, starts_input };
 }
 
-function input_of(schema: Record<string, unknown>): z.ZodObject | string {
+// registry: one of its own for what is printed with other addons' parts, whose
+// ids can be the same
+function input_of(schema: Record<string, unknown>, registry?: ReturnType<typeof z.registry>): z.ZodObject | string {
   try {
-    const input = z.fromJSONSchema(schema);
+    const input = z.fromJSONSchema(schema, { registry });
     if (!(input instanceof z.ZodObject)) {
       return "it is no object";
     }

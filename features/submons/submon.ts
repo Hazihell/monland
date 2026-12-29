@@ -76,7 +76,7 @@ type Made = Omit<Submon, "repo" | "base" | "branch" | "status" | "provider_sessi
 export type Report = Submon["report"];
 
 const RUN = { n: z.number(), message: z.string() };
-const RAN = { attempts: z.number(), why: z.string(), result: z.string(), started: z.number() };
+const RAN = { attempts: z.number(), why: z.string(), result: z.string(), started: z.number(), resumed: z.number().nullable() };
 const RUN_ROW: z.ZodType<SubmonRun> = z.discriminatedUnion("status", [
   z.object({ ...RUN, status: z.literal("running"), ...RAN, ended: z.null() }),
   z.object({ ...RUN, status: z.enum(["done", "failed", "stopped"]), ...RAN, ended: z.number() }),
@@ -144,7 +144,7 @@ const NEXT: Record<Status, Partial<Record<Step, Status>>> = {
 // copied as far as they allow. Otherwise columns a later version added stay.
 const TABLES: Record<string, string[]> = {
   submons          : ["id text primary key", "name text not null", "mon text not null", "repo text not null", "base text not null", "branch text not null", "worktree text not null", "account text not null", "model text not null", "provider text not null default ''", "effort text not null default ''", "memory integer not null default 0", "write integer not null default 1", "dir text not null", "status text not null", "provider_session text not null default ''", "ack integer not null default 0", "launches integer not null default 0", "unit text not null default ''", "sock text not null default ''", "last text not null default ''", "made integer not null", "at integer not null", "archived integer not null default 0", "script text not null default ''", "report text not null default 'mon'", "ephemeral integer not null default 0", "lead text not null default ''", "messages integer not null default 0", "link text not null default ''"],
-  submon_runs      : ["submon text not null", "n integer not null", "message text not null", "status text not null", "attempts integer not null default 1", "why text not null default ''", "result text not null default ''", "started integer not null", "ended integer", "primary key (submon, n)"],
+  submon_runs      : ["submon text not null", "n integer not null", "message text not null", "status text not null", "attempts integer not null default 1", "why text not null default ''", "result text not null default ''", "started integer not null", "ended integer", "resumed integer", "primary key (submon, n)"],
   submon_messages  : ["id text primary key", "submon text not null", "text text not null", "mode text not null default 'steer'", "heard integer not null default 0", "at integer not null"],
   submon_calls     : ["id text primary key", "submon text not null", "tool text not null", "input text not null", "out text", "at integer not null"],
   submon_deliveries: ["id text primary key", "mon text not null", "text text not null", "sent integer not null default 0", "at integer not null", "submon text not null default ''"],
@@ -246,8 +246,8 @@ export namespace Submon {
     }).sort((a, b) => a.at - b.at);
   }
 
-  function run_started(submon: SubmonId, { n, started }: SubmonRun): Omit<LinkedRun, "key"> {
-    return { submon, run: n, at: started, status: "running" };
+  function run_started(submon: SubmonId, { n, started, resumed }: SubmonRun): Omit<LinkedRun, "key"> {
+    return { submon, run: n, at: resumed ?? started, status: "running" };
   }
 
   export function latest_news(id: SubmonId, of: "start" | "end"): Omit<LinkedRun, "key"> | undefined {
@@ -517,7 +517,7 @@ export namespace Submon {
     // its holder not launched yet: its unit and socket are named at launch
     db.query("update submons set status = 'running', unit = '', sock = '', at = max(at + 1, ?) where id = ?").run(now, id);
     if (message === null) {
-      db.query("update submon_runs set status = 'running', attempts = attempts + 1, why = '', ended = null where submon = ? and n = ?").run(id, last.n);
+      db.query("update submon_runs set status = 'running', attempts = attempts + 1, why = '', ended = null, resumed = ? where submon = ? and n = ?").run(now, id, last.n);
     } else {
       db.query("insert into submon_runs (submon, n, message, status, started) values (?, ?, ?, 'running', ?)").run(id, last.n + 1, message, now);
     }

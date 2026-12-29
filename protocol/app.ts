@@ -73,7 +73,7 @@ export type SubmonDetail = SubmonRow & {
 };
 
 export type SubmonRun =
-  { n: number; message: string; attempts: number; why: string; result: string; started: number }
+  { n: number; message: string; attempts: number; why: string; result: string; started: number; resumed: number | null }
   & ({ status: "running"; ended: null } | { status: Exclude<SubmonStatus, "running">; ended: number });
 
 export type Progress = { done: number; total: number; why: string | null; msgs: number; open: number[] };

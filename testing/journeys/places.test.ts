@@ -441,3 +441,19 @@ test.concurrent.each(SCREENS)("on %s a submon's page shows what it is for where 
   await page.getByText("The lake alps").waitFor();
   await k.kill();
 });
+
+test.concurrent("what a submon is for shows on its open page once its addon, silent as it started, says it", async () => {
+  const k = await Monland.up();
+  await k.api("POST", "/api/addons", { url: asks_at_starts("boats") });
+  const how = path.join(k.dir, "addons", "boats", "data", "how");
+  await until("it up", () => fs.existsSync(path.dirname(how)));
+  fs.writeFileSync(how, "null");
+  const [s] = await k.submons({ task: tag(), name: "sail", boats: { lake: "coast" } });
+  await s.status("done");
+  const page = await open(k, "/m/" + k.mon + "/s/" + s.id, SCREENS[0][1]);
+  await page.getByRole("heading", { name: "sail" }).waitFor();
+  expect(await page.getByText("The lake coast").count()).toBe(0);
+  fs.rmSync(how);
+  await page.getByText("The lake coast").waitFor({ timeout: 70000 });
+  await k.kill();
+}, 90000);

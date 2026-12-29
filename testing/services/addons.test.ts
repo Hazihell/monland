@@ -816,7 +816,7 @@ test("the guide's example of starts runs as it is: a start without a trip it kno
   for (const status of ["running", "running", "done"] as const) {
     Addons.ran([{ addon: addon_id("g-starts"), key: "alps", label: "Trip: alps" }], { submon, run: 1, at: 5, status });
   }
-  await until("both kept", async () => (await call("g-starts__trips")).text === '{"alps":["s1 run 1: running","s1 run 1: done"],"coast":[]}');
+  await until("both kept", async () => (await call("g-starts__trips")).text === '{"alps":["s1 run 1: running at 5","s1 run 1: done at 5"],"coast":[]}');
 });
 
 test("an addon on the library: a call stopped, an error thrown and a picture reach where they go, a card changed keeps what it does, and an error in a press ends nothing", async () => {

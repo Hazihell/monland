@@ -369,7 +369,14 @@ export namespace Submons {
     return Addons.block(id).text;
   }
 
-  export const LINKS = { owed: Submon.owed_links, taken: Submon.take_link, runs: Submon.linked_runs };
+  export const LINKS = {
+    owed  : Submon.owed_links,
+    taken : (...link: Parameters<typeof Submon.take_link>) => {
+      Submon.take_link(...link);
+      HOOKS.change();
+    },
+    runs  : Submon.linked_runs,
+  };
 
   export function tell_context(id: SubmonId): void {
     Submon.set(id, {});

@@ -22,7 +22,7 @@ type Trips = { seen: number; trips: Record<string, string[]> };
 const all: Trips = await Bun.file(FILE).exists() ? await Bun.file(FILE).json() : { seen: 0, trips: { alps: [], coast: [] } };
 
 async function ran({ submon, key, run, status, at }: Run): Promise<void> {
-  const said = submon + " run " + run + ": " + status;
+  const said = submon + " run " + run + ": " + status + " at " + at;
   if (!all.trips[key].includes(said)) {
     all.trips[key].push(said);
   }
@@ -48,5 +48,5 @@ start({
 - `link(starts, { mon, by })` comes once for a call of the submon tool, before anything starts, with each submon that has your field, or with `required` all of them. by: the submon that starts them, null for the mon. A script may leave the field out: such a start doesn't come to you. Give a link for each, in their order, or `{ no }` for them all: nothing of that call starts then, and the mon reads your words as they are. So say that nothing started, and what to do instead.
 - A link has a key, by which you know it, up to 64 letters, digits, dashes and underscores, and a label, the short text Monland shows for it. Several submons may have the same. text: what the submon is told, as `put`'s text, from its first run on. A submon keeps its link through restarts and once it is archived. On its page Monland shows the label where you draw nothing yourself (the place `submon`), and it opens `/<key>` of your page if you have one.
 - You never hold up a start for long. All addons together have 5 seconds. If you say nothing by then, throw, or your program is down, the submon starts without you and you are asked again later, for it alone, with `again: true`. It runs already then, so `{ no }` only leaves it without a link. The same start may come to you twice: give it the same link. One you gave a link may never start, as when another addon refused the call: count it from its first `run`.
-- `run(run)` comes as a submon with a link of yours starts and ends a run: when it is first started, and each time a message starts it again. status: running, done, failed or stopped; at: when, in ms since 1970; result: its last reply, why: why it failed or was stopped, both cut to 2000 characters. The same one may come twice.
+- `run(run)` comes as a submon with a link of yours starts and ends a run: when it is first started, and each time a message starts it again. One resumed after it failed or was stopped goes on as the same run, running again with a later `at`. status: running, done, failed or stopped; at: when, in ms since 1970; result: its last reply, why: why it failed or was stopped, both cut to 2000 characters. The same one may come twice.
 - `runs(since)`: each start and end since then, the archived submons' too. Ask as you start, for what you missed while you were off or down.
