@@ -164,7 +164,7 @@ export function Panel({ mon }: { mon: string }): ReactNode {
       <Places mon={mon} />
       <Context mon={mon} />
       <Heading>Running</Heading>
-      {held ? <RunList mon={mon} /> : <div className="h-12" />}
+      {held ? <RunList key={mon} mon={mon} /> : <div className="h-12" />}
       <PanelParts mon={mon} held={held} />
       <MonBar mon={mon} className="sticky bottom-0 z-1 -mx-1 mt-auto bg-background" />
     </aside>

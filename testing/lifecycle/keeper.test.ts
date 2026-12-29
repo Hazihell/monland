@@ -71,7 +71,7 @@ for (const signal of ["SIGTERM", "SIGKILL"] as const) {
 
 async function job(k: Monland, t: string): Promise<{ child: string }> {
   const child = "sleep 7" + String(Bun.hash.crc32(t) % 1e6);
-  await fake.next(t + ": go", { what: "tool", calls: [["shell", { device: "box", command: "setsid " + child + " > /dev/null 2>&1 & " + gate(t), timeout: 1 }]] });
+  await fake.next(t + ": go", { what: "tool", calls: [["shell", { device: "box", command: "setsid " + child + " > /dev/null 2>&1 & " + gate(t), timeout: 1, name: "Job " + t }]] });
   await k.tell(t + ": go");
   await until("the job", async () => {
     const { busy, bg } = await k.state();
@@ -83,7 +83,7 @@ async function job(k: Monland, t: string): Promise<{ child: string }> {
 async function stop(k: Monland, t: string): Promise<string | undefined> {
   const { id } = await until("it listed", async () => {
     const { running } = (await k.api("GET", "/api/running")).json as RunningPage;
-    return running.find((c) => c.command.includes(t));
+    return running.find((c) => c.name.includes(t));
   });
   return ((await k.api("POST", "/api/running/" + encodeURIComponent(id) + "/stop")).json as Answer).error;
 }

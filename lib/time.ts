@@ -3,6 +3,10 @@ import type { Vendor } from "./pick.ts";
 
 export const DAY = 864e5;
 
+export function midnight(): number {
+  return new Date().setHours(0, 0, 0, 0);
+}
+
 // YYYY-MM-DD where this runs
 export function day_here(): string {
   return new Date().toLocaleDateString("sv-SE");
@@ -36,6 +40,15 @@ export function moment_said(at: number): string {
 export function clock(at: number, now = Date.now()): string {
   const day = new Date(at).toDateString() === new Date(now).toDateString() ? {} : { weekday: "short", day: "numeric", month: "short" } as const;
   return new Date(at).toLocaleString(undefined, { ...day, hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+}
+
+// one that is past, as a list tells it: the hour alone today
+export function past_said(at: number, now: number): string {
+  const day = (t: number) => new Date(t).toDateString();
+  const hour = clock(at, at);
+  return day(at) === day(now) ? hour
+    : day(at) === day(new Date(now).setDate(new Date(now).getDate() - 1)) ? "yesterday " + hour
+    : new Date(at).toLocaleDateString(undefined, { day: "numeric", month: "short" }) + ", " + hour;
 }
 
 export function again_said(again: Again, now = Date.now()): string {

@@ -48,15 +48,14 @@ function added({ parts, kept }: Output, part: Part | null, at_end: boolean): Out
 }
 
 function Story({ row, passed, now }: { row: Row; passed: Passed[]; now: number }): ReactNode {
-  const end = ran(row) ? ending(row) : null;
+  const end = ran(row) ? ending(row, now) : null;
   const some = passed.slice(-PASSED);
-  const code = ran(row) && row.how.$ === "exit" ? row.how.signal !== undefined ? " (" + row.how.signal + ")" : row.how.code === 0 ? "" : " with exit code " + row.how.code : "";
   return (
     <ol className="mt-3.5 grid gap-1.5 text-sm text-muted-foreground tabular-nums *:flex *:gap-2 [&_svg]:mt-0.5 [&_svg]:shrink-0" aria-label="What happened to it">
       <li><PlayIcon size={16} />{clock(row.since, now)} Started</li>
       {passed.length > some.length ? <li><ArrowsClockwiseIcon size={16} />Monland restarted {passed.length - some.length} times</li> : null}
       {some.map(({ at, updated }) => <li key={at} className="text-foreground"><ArrowsClockwiseIcon size={16} className="text-act-ink" />{clock(at, now)} Monland {updated ? "updated" : "restarted"}, the command went on</li>)}
-      {ran(row) ? <li className={end?.bad === true ? "text-destructive" : "text-foreground"}>{end === null ? <CheckIcon size={16} /> : end.bad ? <XIcon size={16} /> : <StopIcon size={16} />}{clock(row.at, now)} {(end?.said ?? "Ended") + code}</li> : null}
+      {ran(row) ? <li className={end?.bad === true ? "text-destructive" : "text-foreground"}>{end === null ? <CheckIcon size={16} /> : row.how.$ === "stopped" ? <StopIcon size={16} /> : <XIcon size={16} />}{clock(row.at, now)} {end?.said ?? "Ended"}</li> : null}
     </ol>
   );
 }
@@ -237,8 +236,8 @@ export function Command({ id, back }: { id: string; back: string | null }): Reac
         </pre>
         <div className="mt-1 shrink-0">
           <More name="Command and folder">
-            <pre className="font-mono text-xs/5 wrap-anywhere whitespace-pre-wrap">{row.command}</pre>
-            {row.cwd === "" ? null : <p className="mt-2 text-muted-foreground wrap-anywhere">In {row.cwd}</p>}
+            <pre className="font-mono text-xs/5 wrap-anywhere whitespace-pre-wrap">{told.command}</pre>
+            {told.cwd === "" ? null : <p className="mt-2 text-muted-foreground wrap-anywhere">In {told.cwd}</p>}
           </More>
           {over || told.programs.length === 0 ? null : (
             <More name="What it started" end={told.programs.length + (told.programs.length === 1 ? " program" : " programs")}>

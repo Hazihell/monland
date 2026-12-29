@@ -3,7 +3,7 @@ import type { Listed, Offer, SentPick, Vendor } from "../lib/pick.ts";
 import type { DeviceName, MonId, SubmonId, TokenId } from "../lib/ids.ts";
 import type { StoredTimer } from "../lib/timer.ts";
 import type { Ask, AddonId, AddonsPage, Piece, PreviewPage, Put, ShownCard, Wait as Waits } from "./addon.ts";
-import type { At, By, CommandPage, Going, Opened, OutsideAsk, OutsideSaid, Ran, Reading, RunningPage } from "./command.ts";
+import type { At, By, CommandPage, EndedPage, Going, Opened, OutsideAsk, OutsideSaid, Ran, Reading, RunningPage } from "./command.ts";
 import type { Told } from "./hold.ts";
 import type { Again, Kind, Out, Parked, SignInState, Whose } from "./model.ts";
 
@@ -301,6 +301,7 @@ export type Api = {
   "/api/computer"        : Reading;
   "/api/running"         : RunningPage;
   "/api/running/:id"     : CommandPage;
+  "/api/ended"           : EndedPage;
   "/api/act"             : Answer;
   "/api/media"           : { name: string; url: string };
   "/api/tree"            : TreeMeta | (TreeCard | null)[];

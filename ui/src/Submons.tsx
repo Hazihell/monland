@@ -6,7 +6,7 @@ import { text_of } from "../../lib/json.ts";
 import * as Md from "../../lib/md.ts";
 import * as View from "./view.ts";
 import { post } from "../../lib/post.ts";
-import { clock } from "../../lib/time.ts";
+import { clock, DAY } from "../../lib/time.ts";
 import type { Meter, SubmonRow } from "../../protocol/app.ts";
 import { Ask } from "./Ask.tsx";
 import { Face } from "./Avatar.tsx";
@@ -33,10 +33,18 @@ export function led_by(submons: SubmonRow[], w: SubmonRow): SubmonRow[] {
   return submons.filter((x) => x.lead === w.id);
 }
 
+export function submon_troubled(w: SubmonRow, now: number): boolean {
+  return w.status === "failed" && now - (w.ended ?? now) < DAY;
+}
+
 // whether a stop does something to it: it runs, has submons at work, or
 // schedules that would wake it
 export function submon_stoppable(submons: SubmonRow[], w: SubmonRow): boolean {
   return submon_live(w) || w.next !== null || led_by(submons, w).some(submon_live);
+}
+
+export function submon_over(submons: SubmonRow[], w: SubmonRow): boolean {
+  return !submon_stoppable(submons, w);
 }
 
 function submon_waits(submons: SubmonRow[], w: SubmonRow, now: number): string[] {
@@ -45,7 +53,7 @@ function submon_waits(submons: SubmonRow[], w: SubmonRow, now: number): string[]
 }
 
 // what a submon's face is drawn from: the same face wherever it shows
-export function submon_seed(w: SubmonRow): string {
+export function submon_seed(w: Pick<SubmonRow, "id">): string {
   return "session/" + w.id;
 }
 
@@ -160,10 +168,10 @@ function Row({ mon, submons, w, now }: { mon: string; submons: SubmonRow[]; w: S
   );
 }
 
-export function SubmonRows({ mon, ended }: { mon: string; ended: boolean }): ReactNode {
+export function SubmonRows({ mon }: { mon: string }): ReactNode {
   const submons = useSubmons(mon);
   const now = useNow(submons.some(submon_live));
   const leads = submons.filter((w) => !submons.some((x) => x.id === w.lead));
-  const rows = leads.filter((w) => submon_stoppable(submons, w) !== ended).flatMap((w) => [w, ...led_by(submons, w)]).map((w) => <Row key={w.id} mon={mon} submons={submons} w={w} now={now} />);
-  return rows.length === 0 ? null : <><h2 className="px-5.5 pt-2.5 pb-0.5 font-sans text-sm font-semibold text-muted-foreground">{ended ? "Done" : "Submons"}</h2>{rows}</>;
+  const rows = leads.filter((w) => submon_stoppable(submons, w) || submon_troubled(w, now)).flatMap((w) => [w, ...led_by(submons, w)]).map((w) => <Row key={w.id} mon={mon} submons={submons} w={w} now={now} />);
+  return rows.length === 0 ? null : <><h2 className="px-5.5 pt-2.5 pb-0.5 font-sans text-sm font-semibold text-muted-foreground">Submons</h2>{rows}</>;
 }
