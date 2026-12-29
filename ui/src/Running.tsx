@@ -1,9 +1,9 @@
-import { ClockClockwiseIcon, AlarmIcon, StopIcon, WarningCircleIcon } from "@phosphor-icons/react";
+import { ClockClockwiseIcon, AlarmIcon, StopIcon, TerminalWindowIcon, WarningCircleIcon } from "@phosphor-icons/react";
 import { useParams } from "@tanstack/react-router";
 import { cn } from "cn";
 import { useState, type ReactNode } from "react";
-import { figures, size, uses } from "../../lib/figures.ts";
-import { type Tree, tree } from "../../lib/tree.ts";
+import { figures, n_of, size, uses } from "../../lib/figures.ts";
+import { going, type Row, type Tree } from "../../lib/tree.ts";
 import { clock } from "../../lib/time.ts";
 import { timer_every, timer_read, timer_runs, type StoredTimer } from "../../lib/timer.ts";
 import { text_of } from "../../lib/json.ts";
@@ -11,21 +11,24 @@ import { post } from "../../lib/post.ts";
 import type { MonRow, SubmonRow } from "../../protocol/app.ts";
 import type { OutsideRow, Reading, Uses } from "../../protocol/command.ts";
 import { Ask } from "./Ask.tsx";
-import { Face } from "./Avatar.tsx";
 import { Back } from "./Back.tsx";
 import { Blank } from "./Blank.tsx";
 import { Command } from "./Command.tsx";
 import { Dots } from "./Dots.tsx";
-import { EndedToday, type Open, Still } from "./Ended.tsx";
+import { EndedToday, Fold, type Open, Rail, Still } from "./Ended.tsx";
+import { useFold } from "./folds.ts";
 import { Button, Item, ItemContent, ItemDescription, ItemMedia, ItemTitle, Spinner } from "./kit/kit.ts";
+import { drawn as drawn_of, drawn_in, type Seen, useLook } from "./look.ts";
 import { BESIDE, useMedia } from "./media.ts";
 import { act, note, useMonland } from "./monland.ts";
-import { type Page, useRunning, type Row } from "./running.ts";
-import { SubmonRows, submon_live, submon_troubled, useNow, useSubmons } from "./Submons.tsx";
-import { CommandRow } from "./Tree.tsx";
+import { type Page, ran, type Runs, useRunning } from "./running.ts";
+import { useSubmons } from "./Submons.tsx";
+import { Deleted, Inside, MonNode } from "./Tree.tsx";
 
 const of_team: Open = (command) => ({ to: "/pc/$command", params: { command } });
 const of_mon = (mon: string): Open => (command) => ({ to: "/m/$mon/running/$command", params: { mon, command } });
+
+const Idle = () => <p className="px-5.5 py-6 text-center text-muted-foreground">Nothing runs right now.</p>;
 
 function Line({ children }: { children: ReactNode }): ReactNode {
   return <div className="h-lh overflow-hidden text-sm text-muted-foreground tabular-nums">{children}</div>;
@@ -48,28 +51,52 @@ const STOPS: Record<OutsideRow["kind"], string> = {
   container : "The container ends, and only it.",
 };
 
-function OutsideRowOf({ row, now, again }: { row: OutsideRow; now: number; again: () => Promise<void> }): ReactNode {
+const same_outside = (a: OutsideRow, b: OutsideRow) => a.device === b.device && a.id === b.id;
+
+function useOutside(page: Page, arrival: Page | null): OutsideRow[] {
+  const [held, setHeld] = useState({ page, arrival, rows: page.outside });
+  if (held.page === page && held.arrival === arrival) {
+    return held.rows;
+  }
+  const was = held.arrival === arrival ? held.rows : [];
+  const rows = [...was.map((row) => page.outside.find((x) => same_outside(x, row)) ?? row), ...page.outside.filter((row) => !was.some((x) => same_outside(x, row)))];
+  setHeld({ page, arrival, rows });
+  return rows;
+}
+
+function OutsideRowOf({ row, gone, now, again }: { row: OutsideRow; gone: boolean; now: number; again: () => Promise<void> }): ReactNode {
+  const [did, setDid] = useState<"stop" | "mine" | null>(null);
   const tell = (what: "stop" | "mine", failed: string) => async () => {
     const out = await post("/api/outside", { device: row.device, id: row.id, do: what });
     if (out.ok !== true) {
       note(text_of(out.error, failed));
+    } else {
+      setDid(what);
     }
     await again();
     return true;
   };
+  if (gone) {
+    return (
+      <div className="mx-1.5 flex min-h-14 items-start gap-3 px-4 py-2 text-muted-foreground">
+        <span className="grid w-8 shrink-0 place-items-center pt-0.5 text-dim"><WarningCircleIcon size={20} /></span>
+        <span className="min-w-0 flex-1"><span className="block font-medium wrap-anywhere">{row.name}</span><span className="block text-sm">{did === "stop" ? "You stopped it" : did === "mine" ? "It's yours" : "It's over"}</span></span>
+      </div>
+    );
+  }
   return (
-    <div className="mx-1.5 flex items-center gap-2 px-4">
+    <div className="mx-1.5 flex items-start gap-2 px-4">
       <Ask title={"Is " + row.name + " yours?"} about="Then it isn't listed here again." verb="It's mine" no="Not mine" bad={false} yes={tell("mine", "It couldn't be kept.")}>
         <Item size="xs" className="min-w-0 flex-1 flex-nowrap items-start gap-3 px-0 py-2 text-start" render={<button type="button" />}>
-          <ItemMedia className="w-7 pt-0.5 text-destructive"><WarningCircleIcon size={20} weight="fill" /></ItemMedia>
+          <ItemMedia className="w-8 pt-0.5 text-destructive"><WarningCircleIcon size={20} weight="fill" /></ItemMedia>
           <ItemContent className="min-w-0 gap-0.5!">
-            <ItemTitle className="line-clamp-2 w-full wrap-anywhere">{row.name}</ItemTitle>
+            <ItemTitle className="line-clamp-none w-full wrap-anywhere">{row.name}</ItemTitle>
             <Line><Dots parts={[row.kind === "container" ? "container" : row.kind === "cron" ? "crontab" : null, row.since === null ? null : "since " + clock(row.since, now), row.device === "" ? null : "on " + row.device, "Is this yours?"]} /></Line>
           </ItemContent>
         </Item>
       </Ask>
       <Ask hint="Stop" title={"Stop " + row.name + "?"} about={STOPS[row.kind]} verb="Stop" no="Let it run" yes={tell("stop", "It couldn't be stopped.")}>
-        <Button variant="outline" size="icon-lg" className="in-[.offline]:opacity-45" aria-label={"Stop " + row.name}><StopIcon weight="fill" /></Button>
+        <Button variant="outline" size="icon-lg" className="my-1.5 size-11 shrink-0 in-[.offline]:opacity-45" aria-label={"Stop " + row.name}><StopIcon weight="fill" /></Button>
       </Ask>
     </div>
   );
@@ -81,7 +108,7 @@ type Part = { key: string; name: string; n: number; shade: string };
 
 const percent = (use: Uses | null) => Math.round((use?.cpu ?? 0) * 100);
 
-function parts_of({ mons, monland, others }: Tree<Row>, team: MonRow[], shown: Set<string>): Part[] {
+function parts_of({ mons, monland, others }: Tree, team: MonRow[], shown: Set<string>): Part[] {
   const listed = team.filter((m) => shown.has(m.id));
   return [
     ...listed.map((m, i) => ({ key: m.id, name: m.name, n: percent(mons.find((x) => x.id === m.id)?.uses ?? null), shade: SHADES[i % SHADES.length] })),
@@ -114,44 +141,49 @@ function Computer({ pc, parts }: { pc: Reading; parts: Part[] }): ReactNode {
   );
 }
 
+type Shows = { runs: Runs; seen: Seen; open: Open; on: string | undefined; beside: Row | undefined };
+
 const NO_SUBMONS: SubmonRow[] = [];
 
-function TeamList({ page, arrival, rows, open, on, again }: { page: Page; arrival: Page | null; rows: Row[]; open: Open; on: string | undefined; again: () => Promise<void> }): ReactNode {
+const ended_only = (beside: Row | undefined, rows: Row[]) => (beside !== undefined && ran(beside) && !rows.some((row) => row.id === beside.id) ? beside : undefined);
+
+const cut_ids = (arrival: Page | null) => arrival?.cut.map((r) => r.id) ?? [];
+
+function List({ at, seen, children }: { at: string[]; seen: Seen; children: ReactNode }): ReactNode {
+  return (
+    <div onPointerLeave={(ev) => ev.pointerType === "mouse" && ev.currentTarget.querySelector(":focus-visible") === null && seen.let_go(null)}>
+      <Still at={at} by_hand={seen.folds}>{children}</Still>
+    </div>
+  );
+}
+
+function TeamList({ page, shows: { runs, seen, open, on, beside } }: { page: Page; shows: Shows }): ReactNode {
   const team = useMonland((s) => s.team);
-  const now = useNow(true);
-  const [seen, setSeen] = useState<Set<string>>(new Set());
-  const all = tree(page.shares, rows, team);
-  const shown = [...rows.map((r) => r.mon), ...all.mons.filter((m) => percent(m.uses) > 0).map((m) => m.id)];
-  if (shown.some((id) => !seen.has(id))) {
-    setSeen(new Set([...seen, ...shown]));
+  const [listed, setListed] = useState<Set<string>>(new Set());
+  const [fold, turn] = useFold("deleted");
+  const outside = useOutside(page, runs.arrival);
+  const { arrival, again, rows } = runs;
+  const { all, now } = seen;
+  const groups = seen.look.mons.flatMap((id) => all.mons.find((m) => m.id === id) ?? []);
+  const shown = all.mons.filter((m) => percent(m.uses) > 0).map((m) => m.id);
+  if (shown.some((id) => !listed.has(id))) {
+    setListed(new Set([...listed, ...shown]));
   }
   if (team.length === 0) {
     return <Spinner className="mx-5.5 my-2 text-muted-foreground" />;
   }
-  const parts = page.shares === null ? [] : parts_of(all, team, seen);
-  const row_of = (row: Row) => <CommandRow key={row.id} row={row} now={now} who={row.submon_name} open={open} on={row.id === on} again={again} />;
+  const parts = page.shares === null ? [] : parts_of(all, team, listed);
+  const drawn = { seen, open, on, again };
   const orphans = rows.filter((r) => !team.some((m) => m.id === r.mon));
   return (
-    <Still at={[...parts.map((p) => p.key), ...rows.map((r) => r.id), "", ...page.outside.map((r) => r.id), "", ...arrival?.cut.map((r) => r.id) ?? []]}>
+    <List seen={seen} at={[...parts.map((p) => p.key), ...groups.flatMap((g) => drawn_of(g, seen)), "", ...(orphans.length === 0 ? [] : ["deleted"]), ...outside.map((r) => r.id), "", ...cut_ids(arrival)]}>
       <Computer pc={page.pc} parts={parts} />
-      {rows.length + page.outside.length === 0 ? <Blank>Nothing runs right now.</Blank> : null}
-      {team.filter((m) => rows.some((r) => r.mon === m.id)).map((m) => {
-        const use = all.mons.find((x) => x.id === m.id)?.uses ?? null;
-        return (
-          <section key={m.id} className="pb-2" aria-label={m.name}>
-            <div className="flex items-center gap-3 px-5.5 pt-2.5 pb-0.5">
-              <Face picture={m.picture} id={m.id} mood="working" size={30} />
-              <h2 className="min-w-0 truncate font-heading text-lg/7 font-bold tracking-[-0.015em]">{m.name}</h2>
-              {use === null ? null : <span className="ms-auto shrink-0 text-sm text-muted-foreground tabular-nums">{uses(use).join(" · ")}</span>}
-            </div>
-            {rows.filter((r) => r.mon === m.id).map(row_of)}
-          </section>
-        );
-      })}
-      {orphans.length === 0 ? null : <Group name="Of a deleted mon">{orphans.map(row_of)}</Group>}
-      {page.outside.length === 0 ? null : <Group name="Started outside Monland">{page.outside.map((row) => <OutsideRowOf key={row.device + " " + row.id} row={row} now={now} again={again} />)}</Group>}
-      <EndedToday mon={null} page={page} arrival={arrival} submons={NO_SUBMONS} open={open} on={on} />
-    </Still>
+      {groups.length + orphans.length + outside.length === 0 ? <Idle /> : null}
+      {groups.map((group) => <MonNode key={group.id} group={group} drawn={drawn} />)}
+      {orphans.length === 0 ? null : <Fold icon={<TerminalWindowIcon size={20} />} name={new Set(orphans.map((row) => row.mon)).size === 1 ? "A deleted mon" : "Deleted mons"} parts={[n_of(orphans.length, "command")]} open={fold === "open"} marked={orphans.some((row) => row.id === on)} turn={turn}><Deleted rows={orphans} drawn={drawn} /></Fold>}
+      {outside.length === 0 ? null : <Group name="Started outside Monland">{outside.map((row) => <OutsideRowOf key={row.device + " " + row.id} row={row} gone={!page.outside.some((x) => same_outside(x, row))} now={now} again={again} />)}</Group>}
+      <EndedToday mon={null} page={page} arrival={arrival} submons={NO_SUBMONS} open={open} on={on} beside={ended_only(beside, rows)} />
+    </List>
   );
 }
 
@@ -163,12 +195,12 @@ function TimerRow({ timer: stored }: { timer: StoredTimer }): ReactNode {
       <Item size="xs" className="min-w-0 flex-1 flex-nowrap items-start gap-3 px-0 py-2">
         <ItemMedia className="w-7 pt-0.5 text-dim">{timer.$ === "wake" ? <AlarmIcon size={20} /> : <ClockClockwiseIcon size={20} />}</ItemMedia>
         <ItemContent className="min-w-0 gap-0.5!">
-          <ItemTitle className={cn("line-clamp-2 wrap-anywhere in-[.panel]:text-sm", timer.$ === "run" && label === "" && "font-mono text-[0.84em]")}>{timer.$ === "run" && label === "" ? timer.run.command : label}</ItemTitle>
+          <ItemTitle className={cn("line-clamp-none wrap-anywhere in-[.panel]:text-sm", timer.$ === "run" && label === "" && "font-mono text-[0.84em]")}>{timer.$ === "run" && label === "" ? timer.run.command : label}</ItemTitle>
           <ItemDescription className="line-clamp-none">{next(Date.parse(timer.at)) + ", " + timer_every(timer) + timer_runs(timer)}</ItemDescription>
         </ItemContent>
       </Item>
       <Ask hint="Cancel" title="Cancel this timer?" verb="Cancel the timer" no="Keep it" yes={() => act({ $: "Unschedule", id: timer.id })}>
-        <Button variant="outline" className="h-10 in-[.offline]:opacity-45" aria-label="Cancel the timer">Cancel</Button>
+        <Button variant="outline" className="h-11 in-[.offline]:opacity-45" aria-label="Cancel the timer">Cancel</Button>
       </Ask>
     </div>
   );
@@ -182,57 +214,72 @@ function next(at: number): string {
 
 const NO_TIMERS: StoredTimer[] = [];
 
+function Timers({ mon, timers }: { mon: string; timers: StoredTimer[] }): ReactNode {
+  const [fold, turn] = useFold("timers " + mon);
+  const rows = timers.map((t) => <TimerRow key={t.id} timer={t} />);
+  if (rows.length < 2) {
+    return rows;
+  }
+  const first = next(Math.min(...timers.map((t) => Date.parse(t.at))));
+  return <Fold icon={<ClockClockwiseIcon size={20} />} name={n_of(rows.length, "timer")} parts={["Next: " + first.replace(/^T/, "t")]} open={fold === "open"} turn={turn}><Rail>{rows}</Rail></Fold>;
+}
+
 // as tall as a list with nothing in it, so what stands under it doesn't move when the answer comes
 function Waiting(): ReactNode {
   return (
     <div className="relative">
       <Spinner className="absolute mx-5.5 my-2 text-muted-foreground" />
-      <div className="invisible"><Blank>Nothing runs right now.</Blank><div className="h-14" /></div>
+      <div className="invisible"><div className="h-8" /><Idle /><div className="h-14" /></div>
     </div>
   );
 }
 
-function MonList({ mon, held: { page, arrival, rows, why, again }, open, on }: { mon: string; held: ReturnType<typeof useRunning>; open: Open; on: string | undefined }): ReactNode {
+function MonList({ mon, shows: { runs: { page, arrival, rows, why, again }, seen, open, on, beside } }: { mon: string; shows: Shows }): ReactNode {
   const submons = useSubmons(mon);
+  const m = useMonland((s) => s.team.find((x) => x.id === mon));
   const mine = useMonland((s) => s.mon === mon && s.loaded);
   const all = useMonland((s) => s.timers);
   const timers = mine ? all : NO_TIMERS;
-  const now = useNow(rows.length > 0);
-  if (!mine || (page === null && why === null)) {
+  const group = seen.all.mons.find((x) => x.id === mon);
+  if (!mine || m === undefined || group === undefined || (page === null && why === null)) {
     return <Waiting />;
   }
-  const row_of = (row: Row) => <CommandRow key={row.id} row={row} now={now} who={row.submon_name} open={open} on={row.id === on} again={again} />;
-  const live = submons.filter((w) => submon_live(w) || submon_troubled(w, now)).map((w) => w.id);
+  const drawn = { seen, open, on, again };
+  const { submons: live, commands } = going(group);
+  const idle = !m.busy && live.length + commands.length === 0;
   return (
-    <Still at={[...live, "", ...rows.map((r) => r.id), "", ...timers.map((t) => t.id), "", ...arrival?.cut.map((r) => r.id) ?? []]}>
-      {live.length + rows.length + timers.length === 0 ? <Blank>Nothing runs right now.</Blank> : null}
-      <SubmonRows mon={mon} commands={page?.running ?? null} />
-      {rows.length === 0 ? null : <Group name="Commands">{rows.map(row_of)}</Group>}
-      {timers.length === 0 ? null : <Group name="Timers">{timers.map((t) => <TimerRow key={t.id} timer={t} />)}</Group>}
-      {page === null ? null : <EndedToday mon={mon} page={page} arrival={arrival} submons={submons} open={open} on={on} />}
-    </Still>
+    <List seen={seen} at={[...drawn_in(group, seen), "", ...(timers.length > 1 ? ["timers"] : timers.map((t) => t.id)), "", ...cut_ids(arrival)]}>
+      {page?.shares == null ? null : <p className="min-h-8 px-5.5 pb-2 text-muted-foreground tabular-nums">{idle || group.uses === null ? null : m.name + " uses " + uses(group.uses).join(" and ") + " now."}</p>}
+      {group.submons.length + group.commands.length + timers.length === 0 ? <Idle /> : null}
+      {group.submons.length + group.commands.length === 0 ? null : <div className="mx-1.5"><Inside group={group} name={m.name} drawn={drawn} /></div>}
+      <Timers mon={mon} timers={timers} />
+      {page === null ? null : <EndedToday mon={mon} page={page} arrival={arrival} submons={submons} open={open} on={on} beside={ended_only(beside, rows)} />}
+    </List>
   );
 }
 
 export function RunList({ mon }: { mon: string }): ReactNode {
-  return <MonList mon={mon} held={useRunning(mon)} open={of_mon(mon)} on={undefined} />;
+  const runs = useRunning(mon);
+  return <MonList mon={mon} shows={{ runs, seen: useLook(runs), open: of_mon(mon), on: undefined, beside: undefined }} />;
 }
 
 export function Commands({ mon, head }: { mon: string | null; head: ReactNode }): ReactNode {
   const id = useParams({ strict: false, select: (p) => p.command });
   const beside = useMedia(BESIDE);
-  const held = useRunning(mon);
+  const runs = useRunning(mon);
+  const seen = useLook(runs);
   const [first, setFirst] = useState<string | null>(null);
-  const { page, arrival, rows, why, again } = held;
-  const top = rows.at(0)?.id;
-  if (first === null && top !== undefined) {
-    setFirst(top);
+  const [read, setRead] = useState<Row>();
+  const { page, rows, why } = runs;
+  const longest = rows.at(0)?.id;
+  if (first === null && longest !== undefined) {
+    setFirst(longest);
   }
   const back = mon === null ? "/pc" : "/m/" + mon + "/running";
-  const open = mon === null ? of_team : of_mon(mon);
   const on = beside ? id ?? first ?? undefined : undefined;
-  const list = mon !== null ? <MonList mon={mon} held={held} open={open} on={on} />
-    : page !== null ? <TeamList page={page} arrival={arrival} rows={rows} open={open} on={on} again={again} />
+  const shows = { runs, seen, open: mon === null ? of_team : of_mon(mon), on, beside: read?.id === on ? read : undefined };
+  const list = mon !== null ? <MonList mon={mon} shows={shows} />
+    : page !== null ? <TeamList page={page} shows={shows} />
     : why !== null ? <Blank>{why}</Blank>
     : <Spinner className="mx-5.5 my-2 text-muted-foreground" />;
   if (!beside) {
@@ -248,7 +295,7 @@ export function Commands({ mon, head }: { mon: string | null; head: ReactNode })
     <section className="page pb-0!">
       <div className="grid min-h-0 flex-1 grid-cols-[27rem_minmax(0,1fr)] grid-rows-[minmax(0,1fr)]">
         <div className="flex min-h-0 flex-col border-r border-border">{head}<div className="scroll">{list}</div></div>
-        <div className="flex min-h-0 min-w-0 flex-col">{on !== undefined ? <Command key={on} id={on} back={null} /> : page === null ? null : <p className="m-auto text-muted-foreground">Choose a command to see its output.</p>}</div>
+        <div className="flex min-h-0 min-w-0 flex-col">{on !== undefined ? <Command key={on} id={on} back={null} read={setRead} /> : page === null ? null : <p className="m-auto text-muted-foreground">Choose a command to see its output.</p>}</div>
       </div>
     </section>
   );

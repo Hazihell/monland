@@ -140,7 +140,7 @@ test.concurrent("a submon's report shows in its mon's chat as one folded line, w
   await k.kill();
 });
 
-test.concurrent("the owner sees in what runs a submon's task and model, and that it waits on a usage limit till its reset, and opens it", async () => {
+test.concurrent("the owner sees in what runs a submon's task, and that it waits on a usage limit till its reset, and opens it", async () => {
   const k = await Monland.up();
   await fake.next("j3: tally the herons", { what: "error", kind: "usage-limit", reset: Date.now() + 3600e3 });
   const [s] = await k.submons({ task: "j3: tally the herons", name: "tally", model: "haiku-7.1", memory: false });
@@ -150,7 +150,6 @@ test.concurrent("the owner sees in what runs a submon's task and model, and that
 
   const row = page.getByRole("link", { name: /^tally/ });
   await row.getByText("j3: tally the herons").waitFor();
-  await row.getByText(/^haiku-7\.1/).waitFor();
   await row.getByText(/^Usage limit · resets .*\d\d:\d\d$/).waitFor();
   await row.click();
   await page.getByRole("heading", { name: "tally" }).waitFor();
@@ -171,8 +170,9 @@ test.concurrent("the owner sees in what runs a lead's submon under it and what t
   await page.goto(k.url + "/m/" + k.mon + "/running");
 
   const rows = page.getByRole("link", { name: /^j[lw]/ });
+  await rows.nth(0).getByText(/timer .*\d\d:\d\d$/).waitFor();
+  await page.getByRole("button", { name: /^1 submon/ }).click();
   await rows.nth(1).waitFor();
-  await rows.nth(0).getByText(/^Done · \S+ · 1 submon at work · timer /).waitFor();
   const [first, second] = await rows.evaluateAll((all) => all.map((r) => ({ said: r.textContent?.slice(0, 2), x: r.getBoundingClientRect().x })));
   expect([first.said, second.said]).toEqual(["jl", "jw"]);
   expect(second.x).toBeGreaterThan(first.x);
@@ -323,6 +323,7 @@ test.concurrent("a mon's timers show from the copy a browser kept of its chat, a
   }, [key, JSON.stringify(timers)]);
   await page.goto(k.url + "/m/" + k.mon + "/running");
 
+  await page.getByRole("button", { name: /^3 timers/ }).click();
   await page.getByText("Water the plants.", { exact: true }).waitFor();
   expect(await page.getByText("The nightly backup", { exact: true }).count()).toBe(1);
   expect(await page.getByText("make backup", { exact: true }).count()).toBe(1);

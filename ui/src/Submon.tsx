@@ -9,6 +9,7 @@ import { Blank } from "./Blank.tsx";
 import * as View from "./view.ts";
 import { post } from "../../lib/post.ts";
 import { clock } from "../../lib/time.ts";
+import { led_by, submon_live } from "../../lib/tree.ts";
 import { PICTURE, VIDEO } from "../../lib/media.ts";
 import type { SubmonDetail, SubmonRow } from "../../protocol/app.ts";
 import type { Told } from "../../protocol/hold.ts";
@@ -27,7 +28,7 @@ import { CallBody, Place, Said, ToolLine, Working } from "./Rows.tsx";
 import { Picture, Video } from "./Viewer.tsx";
 import { useRunning } from "./running.ts";
 import { SubmonUse } from "./SubmonUse.tsx";
-import { useNow, useSubmons, submon_act, submon_live, submon_stoppable, led_by, STATES, SubmonFace, SubmonLine, SubmonState, SubmonStop } from "./Submons.tsx";
+import { useNow, useSubmons, submon_act, submon_stoppable, STATES, SubmonFace, SubmonLine, SubmonState, SubmonStop } from "./Submons.tsx";
 
 // one submon's page: what it is and does now, how it runs, its log as
 // it comes (newest at the bottom, followed while at the bottom), its
@@ -367,11 +368,11 @@ export function SubmonPage({ mon, id }: { mon: string; id: string }): ReactNode 
         {row !== undefined && !live && !led_by(submons, row).some(submon_live) ? <Archive id={id} name={name} done={archived} /> : null}
       </header>
       <div className="mx-(--gut) px-5.5 pb-3 text-sm leading-5.5 text-muted-foreground">
-        <div>{row === undefined ? d === null ? "" : d.archived ? "Archived" : STATES[d.status] : <SubmonLine w={row} now={now} how />}</div>
+        <div>{row === undefined ? d === null ? "" : d.archived ? "Archived" : STATES[d.status] : <SubmonLine w={row} now={now} />}</div>
         {d === null || d.branch === "" ? null : <p><bdi className="block truncate font-mono text-xs leading-5.5">{d.branch}</bdi></p>}
       </div>
       {row === undefined ? null : <Kin mon={mon} row={row} submons={submons} timers={d?.timers ?? []} now={now} />}
-      {row === undefined ? null : <SubmonUse mon={row.mon} w={row} submons={submons} held={runs} />}
+      {row === undefined ? null : <SubmonUse w={row} runs={runs} />}
       {d === null || d.archived ? null : <SubmonParts mon={mon} submon={id} puts={d.puts} />}
       <div ref={scroll} className="scroll min-h-26 pb-3" onScroll={scrolled}>
         <div>
