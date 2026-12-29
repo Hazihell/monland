@@ -13,7 +13,7 @@
   "app": {
     "experimental": true,
     "file": "app.tsx",
-    "places": ["menu", "page", "head", "lead", "foot", "panel", "submon", "card", "settings"],
+    "places": ["menu", "page", "head", "lead", "foot", "panel", "submon", "card", "settings", "settings-head", "settings-foot"],
     "address": "sightings",
     "icon": "M40 216c96 0 144-48 144-120a36 36 0 0 1 72 0l-36 12c0 84-60 132-180 108z",
     "calls": [

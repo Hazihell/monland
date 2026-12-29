@@ -939,7 +939,7 @@ function app_of(program: Code): AddonRow["app"] {
   return app === undefined ? null : { places: app.places, address: app.address ?? null, calls: app.calls.map(({ name, info }) => ({ name, info })), failed: typeof made === "string" ? made : null };
 }
 
-const PLACE: Record<Piece["places"][number], string> = { menu: "in the mon menu", page: "a page", head: "that page's head", lead: "what stays over that page", foot: "what stays under that page", panel: "a place beside the chat", submon: "a place on a submon's page", card: "a card for a link to its page", settings: "a settings screen" };
+const PLACE: Record<Piece["places"][number], string> = { menu: "in the mon menu", page: "a page", head: "that page's head", lead: "what stays over that page", foot: "what stays under that page", panel: "a place beside the chat", submon: "a place on a submon's page", card: "a card for a link to its page", settings: "a settings screen", "settings-head": "that screen's head", "settings-foot": "what stays under that screen" };
 
 function line(r: AddonRow): string {
   const now = !r.on ? "off" : r.broken !== null ? "broken (" + r.broken + ")" : r.process === null ? "on" : r.process.state + (r.process.state === "down" ? " (it " + r.process.why + ")" : r.process.state === "up" && r.process.notice !== null ? " (it says: " + r.process.notice + ")" : "");
