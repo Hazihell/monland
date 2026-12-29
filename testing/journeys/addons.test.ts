@@ -2129,6 +2129,19 @@ test.concurrent("Open takes a press as soon as the sheet on its way out is off i
   await k.kill();
 });
 
+test.concurrent("a picture open over a card's sheet goes with the sheet as the card ends, and the chat has no step of either left", async () => {
+  const { k, page, screen, sheet } = await handed(undefined, [{ $: "text", text: "![hill](/media/0123456789abcdef.png)" }, ...HANDED.slice(1)]);
+  await sheet();
+  await stands(screen);
+  await screen.getByRole("button", { name: "hill" }).tap();
+  await page.getByRole("dialog", { name: "hill" }).waitFor();
+  await says(k, "viewer", { $: "uncard", id: "r", card: "c", why: "The shop closed." });
+  await until("the chat alone", async () => await page.getByRole("dialog", { name: "hill" }).count() === 0 && new URL(page.url()).search === "");
+  await page.goBack();
+  await page.waitForURL(k.url + "/");
+  await k.kill();
+});
+
 test.concurrent("back from a screen opened while another one's sheet was on its way out is the chat, not that sheet", async () => {
   const { k, page, screen, card } = await handed(undefined, parted(PART));
   const other = HANDED.map((b) => (b.$ === "live" ? { ...b, screen: { place: "other.example", done: "back" } } : b));
