@@ -14,6 +14,8 @@ type Spot = { top: number; tall: number };
 // its own, the page's scrolling meanwhile included
 type Held = { from: number; to: number; dy: number; spots: Spot[] };
 
+type Finger = { y: number; first: number; start: number; frame: number; on: { from: number; spots: Spot[]; box: Element | null } | null };
+
 function moved<T>(all: T[], from: number, to: number): T[] {
   const rest = all.filter((_, k) => k !== from);
   return [...rest.slice(0, to), all[from], ...rest.slice(to)];
@@ -42,33 +44,42 @@ export function Needs({ picture }: { picture: boolean }): ReactNode {
 export function Parts({ parts, set, open }: { parts: Drafted[]; set: (parts: Drafted[]) => void; open: (part: Drafted) => void }): ReactNode {
   const list = useRef<HTMLOListElement>(null);
   const [held, setHeld] = useState<Held | null>(null);
-  const finger = useRef({ y: 0, first: 0, start: 0, frame: 0 });
+  const finger = useRef<Finger>({ y: 0, first: 0, start: 0, frame: 0, on: null });
   useEffect(() => () => cancelAnimationFrame(finger.current.frame), []);
 
-  const follow = (now: Held, box: Element | null) => {
+  const now_held = (): Held | null => {
+    const { y, start, on } = finger.current;
+    const dy = y + (on?.box?.scrollTop ?? 0) - start;
+    return on === null ? null : { from: on.from, spots: on.spots, dy, to: drop_place(on.spots, on.from, dy) };
+  };
+  const follow = () => {
     const at = finger.current;
+    const box = at.on?.box;
     const { top, bottom } = box?.getBoundingClientRect() ?? { top: 0, bottom: innerHeight };
     const went = at.y - at.first;
     const into = went < -MEANT && at.y < top + EDGE ? at.y - top - EDGE : went > MEANT && at.y > bottom - EDGE ? at.y - bottom + EDGE : 0;
     box?.scrollBy(0, Math.max(-1, Math.min(1, into / EDGE)) * FASTEST);
-    const dy = at.y + (box?.scrollTop ?? 0) - at.start;
-    setHeld({ ...now, dy, to: drop_place(now.spots, now.from, dy) });
-    at.frame = requestAnimationFrame(() => follow(now, box));
+    setHeld(now_held());
+    at.frame = requestAnimationFrame(follow);
   };
   const take = (ev: PointerEvent<HTMLButtonElement>, from: number) => {
-    if (ev.button !== 0 || held !== null) {
+    if (ev.button !== 0 || finger.current.on !== null) {
       return;
     }
     ev.currentTarget.setPointerCapture(ev.pointerId);
     const box = scroller(list.current);
-    finger.current.y = finger.current.first = ev.clientY;
-    finger.current.start = ev.clientY + (box?.scrollTop ?? 0);
-    follow({ from, to: from, dy: 0, spots: [...list.current?.children ?? []].map((el) => ({ top: (el as HTMLElement).offsetTop, tall: (el as HTMLElement).offsetHeight })) }, box);
+    const spots = [...list.current?.children ?? []].map((el) => ({ top: (el as HTMLElement).offsetTop, tall: (el as HTMLElement).offsetHeight }));
+    finger.current = { y: ev.clientY, first: ev.clientY, start: ev.clientY + (box?.scrollTop ?? 0), frame: 0, on: { from, spots, box } };
+    follow();
   };
-  const leave = (keep: boolean) => {
+  // a quick finger is up before a frame drew where it went
+  const leave = (up: PointerEvent | null) => {
     cancelAnimationFrame(finger.current.frame);
-    if (held !== null && keep && held.to !== held.from && held.spots.length === parts.length) {
-      set(moved(parts, held.from, held.to));
+    finger.current.y = up?.clientY ?? finger.current.y;
+    const last = now_held();
+    finger.current.on = null;
+    if (up !== null && last !== null && last.to !== last.from && last.spots.length === parts.length) {
+      set(moved(parts, last.from, last.to));
     }
     setHeld(null);
   };
@@ -91,7 +102,7 @@ export function Parts({ parts, set, open }: { parts: Drafted[]; set: (parts: Dra
     <ol ref={list} className="relative flex flex-col gap-2.5 pt-1">
       {parts.map((part, k) => (
         <li key={part.key} style={held === null ? undefined : { transform: "translateY(" + shift(k) + "px)" }} className={cn("relative flex rounded-2xl border border-border bg-popover", held !== null && (k === held.from ? "z-10 shadow-xl ring-1 ring-ring/40" : "transition-transform duration-150"))}>
-          <button type="button" className="flex w-9 shrink-0 cursor-grab touch-none justify-center rounded-2xl pt-4 text-muted-foreground outline-none select-none focus-visible:ring-3 focus-visible:ring-ring/30 active:cursor-grabbing" aria-label={"Move " + part.name + ", " + (k + 1) + " of " + parts.length} onPointerDown={(ev) => take(ev, k)} onPointerMove={(ev) => { finger.current.y = ev.clientY; }} onPointerUp={() => leave(true)} onPointerCancel={() => leave(false)} onKeyDown={(ev) => step(ev, k)}>
+          <button type="button" className="flex w-9 shrink-0 cursor-grab touch-none justify-center rounded-2xl pt-4 text-muted-foreground outline-none select-none focus-visible:ring-3 focus-visible:ring-ring/30 active:cursor-grabbing" aria-label={"Move " + part.name + ", " + (k + 1) + " of " + parts.length} onPointerDown={(ev) => take(ev, k)} onPointerMove={(ev) => { finger.current.y = ev.clientY; }} onPointerUp={leave} onPointerCancel={() => leave(null)} onKeyDown={(ev) => step(ev, k)}>
             <Icon d={ICONS.DOTS} className="size-5" />
           </button>
           <button type="button" className="flex min-w-0 flex-1 gap-2.5 rounded-2xl py-3.5 pe-3.5 text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/30" onClick={() => open(part)}>

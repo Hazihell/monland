@@ -177,6 +177,20 @@ test.concurrent("a part takes another's place once it is half over it, not befor
   };
   expect([await drag(0, apart * 0.4), await drag(1, apart * -0.4), await drag(0, apart * 0.7), await drag(1, apart * -0.7)]).toEqual(["ABC", "ABC", "BAC", "ABC"]);
 
+  await page.evaluate(() => {
+    const draws = window.requestAnimationFrame.bind(window);
+    window.requestAnimationFrame = (then) => window.setTimeout(() => draws(then), 1500);
+    window.setTimeout(() => (window.requestAnimationFrame = draws), 1500);
+  });
+  const flicked = await moves(page).nth(0).boundingBox();
+  await page.mouse.move((flicked?.x ?? 0) + 18, (flicked?.y ?? 0) + 20);
+  await page.mouse.down();
+  await page.mouse.move((flicked?.x ?? 0) + 18, (flicked?.y ?? 0) + 20 + apart);
+  await page.mouse.up();
+  await until("a flick between two frames", async () => (await order(page)).slice(0, 3).join("") === "BAC");
+  await rests(page);
+  await moves(page).nth(1).press("ArrowUp");
+
   const held = moves(page).nth(4);
   await held.evaluate((el) => {
     const page_of = el.closest(".scroll");
