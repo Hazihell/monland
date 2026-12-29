@@ -344,13 +344,13 @@ test.concurrent.each(SCREENS)("on %s what is to check from two mons is counted a
   const nova = await mon(k, "Nova");
   await k.api("POST", "/api/addons", { url: sightings() });
   const t = tag();
-  const ua = crypto.createECDH("prime256v1");
-  ua.generateKeys();
-  await k.api("POST", "/api/webpush", { endpoint: "https://push.example.net/sub-" + t, keys: { p256dh: ua.getPublicKey().toString("base64url"), auth: crypto.randomBytes(16).toString("base64url") } });
   await mon_lists(k, { action: "add", items: [REFUND] });
   const page = await open(k, "/", as);
   const home = (name: string) => page.getByRole("link", { name, exact: true }).waitFor();
   await home("Waiting on you 1");
+  const ua = crypto.createECDH("prime256v1");
+  ua.generateKeys();
+  await k.api("POST", "/api/webpush", { endpoint: "https://push.example.net/sub-" + t, keys: { p256dh: ua.getPublicKey().toString("base64url"), auth: crypto.randomBytes(16).toString("base64url") } });
   for (const [of, bird] of [[k.mon, "heron"], [k.mon, "ghost"], [nova, "crane"], [nova, "stork"]]) {
     await k.api("POST", "/api/addons/sightings/call", { mon: of, name: "show", input: { bird } });
   }
