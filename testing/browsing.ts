@@ -523,9 +523,16 @@ export async function read_picture(jpeg: string): Promise<Picture> {
 }
 
 function shows_a_box({ width, height, colour }: Picture, { x, y, w, h }: Rect, near: number): boolean {
-  const edges = [x, x + w].map((edge) => Math.round(edge * width)).filter((edge) => edge >= near && edge < width - near);
-  return edges.every((edge) => {
-    const lights = Array.from({ length: 2 * near + 1 }, (_, k) => Math.max(...colour(edge - near + k, Math.floor((y + h / 2) * height))));
+  const [across, down] = [Math.floor((x + w / 2) * width), Math.floor((y + h / 2) * height)];
+  const inside = (edges: number[], size: number) => edges.map((edge) => Math.round(edge * size)).filter((edge) => edge >= near && edge < size - near);
+  const sides = inside([x, x + w], width).map((edge) => (k: number) => colour(edge + k, down));
+  const ends = inside([y, y + h], height).map((edge) => (k: number) => colour(across, edge + k));
+  const edges = sides.length > 0 ? sides : ends;
+  if (edges.length === 0) {
+    throw new Error("no edge of it is inside the picture");
+  }
+  return edges.every((colour_by) => {
+    const lights = Array.from({ length: 2 * near + 1 }, (_, k) => Math.max(...colour_by(k - near)));
     return Math.max(...lights) - Math.min(...lights) > 32;
   });
 }
