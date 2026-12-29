@@ -2,7 +2,7 @@ import type { Run, SentPick, Vendor } from "../lib/pick.ts";
 
 export type Kind = "user" | "work" | "mind" | "reply" | "tool" | "echo" | "note";
 
-export type Img = { type: string; data: string };
+export type Img = { type: string; data: string; name?: string };
 
 export type Say = { text: string; imgs: Img[] };
 

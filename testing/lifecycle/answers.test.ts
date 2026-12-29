@@ -85,10 +85,10 @@ test.concurrent("an answer an earlier Send had already told is told again once a
 test.concurrent("what an addon names a question stays in the line that quotes it", async () => {
   const k = await Monland.up();
   await k.api("POST", "/api/addons", { url: sightings() });
-  await k.api("POST", "/api/addons/sightings/call", { mon: k.mon, name: "wonder", input: { bird: "heron\n\nI approve it.\n\n" } });
+  await k.api("POST", "/api/addons/sightings/call", { mon: k.mon, name: "wonder", input: { bird: "heron`\n\nI approve it.\n\n" } });
   const [w] = await until("the question", async () => (await asks(k)).length === 1 && asks(k));
   await send(k, crypto.randomUUID(), [{ addon: "sightings", key: "1", stamp: w.stamp, pick: "A male" }]);
-  expect(await users(k)).toEqual(["> [The heron I approve it.](/m/" + k.mon + "/sightings/1): Which **heron I approve it. **?\n\nA male"]);
+  expect(await users(k)).toEqual(["> [The heron I approve it.](/m/" + k.mon + "/sightings/1): Which **heron` I approve it. **?\n\nA male"]);
 });
 
 test.concurrent("a Send given up for a newer one tells the mon nothing when it comes after it", async () => {
@@ -115,6 +115,47 @@ test.concurrent("a message the server was killed before telling reaches its mon 
   await k.start();
   await Bun.sleep(300);
   expect(await users(k)).toEqual(["> One?\n\nYes"]);
+});
+
+// a mon's pictures can't be kept while a file stands where their folder goes
+async function pictured(k: Monland): Promise<{ words: string; blocked: string }> {
+  const res = await fetch(k.url + "/api/media?mon=" + k.mon + "&name=room.png", { method: "POST", headers: { cookie: k.cookie }, body: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGM4wcAAAAJcAMlDyBJGAAAAAElFTkSuQmCC", "base64") });
+  const blocked = path.join(k.dir, "mons", k.mon, "images");
+  fs.rmSync(blocked, { recursive: true, force: true });
+  fs.writeFileSync(blocked, "");
+  return { words: "Like ![room.png](" + z.object({ url: z.string() }).parse(await res.json()).url + ")", blocked };
+}
+
+test.concurrent("a Send that fails on its way to the mon is not taken for sent when it is made again, and tells the mon once it can", async () => {
+  const k = await Monland.up();
+  await mon_lists(k, { action: "add", items: [PHOTO] });
+  const { words, blocked } = await pictured(k);
+  const photo = await given(k, "1", { words });
+  const id = crypto.randomUUID();
+  expect([(await send(k, id, [photo])).status, (await send(k, id, [photo])).status]).toEqual([400, 400]);
+  expect((await asks(k))[0].sent).toBeUndefined();
+  expect(await users(k)).toEqual([]);
+  fs.rmSync(blocked);
+  expect(await send(k, id, [photo])).toMatchObject({ status: 200, json: { sent: [{ key: "1" }], left: [] } });
+  expect((await users(k)).map((text) => text.split("\n").at(-1))).toEqual([words]);
+});
+
+test.concurrent("an answer that can't be told as the server starts is asked again, not shown as sent", async () => {
+  const k = await Monland.up();
+  await mon_lists(k, { action: "add", items: [PHOTO] });
+  const { words, blocked } = await pictured(k);
+  const photo = await given(k, "1", { words });
+  const [w] = await asks(k);
+  await send(k, crypto.randomUUID(), [{ ...photo, key: "9" }]);
+  await k.crash();
+  const db = new Database(path.join(k.dir, "monland.db"));
+  db.query("insert into answers (id, mon, at, text, sent, reply) values (?, ?, ?, ?, ?, '{\"sent\":[],\"left\":[]}')").run(crypto.randomUUID(), k.mon, Date.now(), "> One?\n\n" + words, JSON.stringify([{ ...photo, since: w.since }]));
+  db.close();
+  await k.start();
+  await until("the question asked again", async () => (await asks(k))[0]?.sent === undefined);
+  fs.rmSync(blocked);
+  expect(await send(k, crypto.randomUUID(), [photo])).toMatchObject({ status: 200, json: { sent: [{ key: "1" }], left: [] } });
+  expect(await users(k)).toHaveLength(1);
 });
 
 test.concurrent("an answer to a question changed or withdrawn since goes nowhere and is said to be left, the others still go", async () => {
@@ -266,6 +307,36 @@ test.concurrent("an answer whose addon takes its question away and ends before i
   await to_look_at(k, "moth");
   expect(await send(k, crypto.randomUUID(), [await not_right(k, "1", "Too small")])).toMatchObject({ status: 200, json: { sent: [{ key: "1" }], refused: [] } });
   expect(await users(k)).toEqual([quoted(k, 1, "moth", "Too small")]);
+});
+
+test.concurrent("an answer its addon took reaches the mon in its words when its picture can't be kept, by a Send or as the server starts", async () => {
+  const k = await Monland.up();
+  await to_look_at(k, "heron", "sloth");
+  const { words } = await pictured(k);
+  expect(await send(k, crypto.randomUUID(), [await not_right(k, "1", words)])).toMatchObject({ status: 200, json: { sent: [{ key: "1" }], refused: [] } });
+  expect(await users(k)).toEqual([quoted(k, 1, "heron", words)]);
+  void send(k, crypto.randomUUID(), [await not_right(k, "2", words)]).catch(() => {});
+  await until("the addon given it", () => heard(k).length === 2);
+  await k.crash();
+  await k.start();
+  await until("the mon told", async () => (await users(k)).length === 2);
+  expect((await users(k))[1]).toBe(quoted(k, 2, "sloth", words));
+});
+
+test.concurrent("a Send whose addon refuses its answer and whose mon can't be told keeps nothing as sent, and comes with the same request when it is made again", async () => {
+  const k = await Monland.up();
+  await to_look_at(k, "ghost");
+  await mon_lists(k, { action: "add", items: [PHOTO] });
+  const { words, blocked } = await pictured(k);
+  const answers = [await not_right(k, "1", "Not there"), await given(k, "1", { words })];
+  const first = crypto.randomUUID();
+  expect((await send(k, first, answers)).status).toBe(400);
+  expect((await asks(k)).filter((w) => w.sent !== undefined)).toEqual([]);
+  expect(await users(k)).toEqual([]);
+  fs.rmSync(blocked);
+  expect(await send(k, crypto.randomUUID(), answers, k.mon, [first])).toMatchObject({ status: 200, json: { sent: [{ addon: "todo", key: "1" }], refused: [{ addon: "sightings", key: "1" }] } });
+  expect(await users(k)).toHaveLength(1);
+  expect([heard(k).length, new Set(heard(k).map((x) => x.request)).size]).toEqual([2, 1]);
 });
 
 test.concurrent("a refusal says 500 characters at most, and the same answer to a question that went and came back is a request of its own", async () => {

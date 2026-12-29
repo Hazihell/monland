@@ -1063,14 +1063,16 @@ function has(chat: Chat, id: string): boolean {
   return chat.turn.queue.some((x) => x.q.act === id) || chat.mem.parked.some((q) => q.act === id) || Owner.act_get(id) !== null;
 }
 
-export async function answered(chat: Chat, id: string, text: string, holds: boolean): Promise<string | null> {
-  const post: Pending = { kind: "user", text, images: [], act: id };
+export async function answered(chat: Chat, id: string, text: string, how: "new" | "again" | "taken"): Promise<string | null> {
   if (has(chat, id)) {
     return null;
   }
+  const images = pictured(chat, text, []);
+  // one an addon took reaches its mon, without its pictures if they can't be kept
+  const post: Pending = { kind: "user", text, images: await (how === "taken" ? images.catch(() => []) : images), act: id };
   if (archived(chat)) {
-    holds && held(chat, post);
-    return holds ? null : name(chat) + " is archived: restore it in Settings to message it.";
+    how !== "new" && held(chat, post);
+    return how === "new" ? name(chat) + " is archived: restore it in Settings to message it." : null;
   }
   const why = await TurnCalls.take(chat.turn, post);
   await Disk.synced();

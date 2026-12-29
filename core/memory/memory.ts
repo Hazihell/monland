@@ -537,8 +537,11 @@ export namespace Memory {
     const fit = (k < 1 || bytes.length > IMAGE) && size.width * size.height <= PIXELS;
     fs.mkdirSync(mem.dir + IMAGES, { recursive: true });
     if (fit) {
-      const out = img.resize(Math.round(size.width * k), Math.round(size.height * k)).jpeg({ quality: 85 });
-      await Bun.write(mem.dir + IMAGES + name + ".jpg", await out.bytes());
+      const out = await img.resize(Math.round(size.width * k), Math.round(size.height * k)).jpeg({ quality: 85 }).bytes().catch(() => null);
+      if (out === null) {
+        return null;
+      }
+      await Bun.write(mem.dir + IMAGES + name + ".jpg", out);
       void Disk.wrote(mem.dir + IMAGES + name + ".jpg");
     }
     await Bun.write(mem.dir + IMAGES + name, bytes);
@@ -625,7 +628,7 @@ export namespace Memory {
     return names.map((name) => {
       const fit = fs.existsSync(mem.dir + IMAGES + name + ".jpg");
       const data = fs.readFileSync(mem.dir + IMAGES + name + (fit ? ".jpg" : "")).toString("base64");
-      return { type: fit ? "image/jpeg" : "image/" + name.split(".")[1], data };
+      return { type: fit ? "image/jpeg" : "image/" + name.split(".")[1], data, name };
     });
   }
 

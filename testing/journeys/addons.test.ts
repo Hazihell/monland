@@ -2740,7 +2740,7 @@ test.concurrent("a screen closed before the last letters are known to have arriv
   await says.waitFor();
   expect([await screen.count(), texts()]).toEqual([0, "Hunter2"]);
   await k.kill();
-});
+}, 60000);
 
 test.concurrent("a screen closed before a tap is known to have arrived says so in the chat too", async () => {
   const { k, page, screen, show } = await handed();

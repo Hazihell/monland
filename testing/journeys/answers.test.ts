@@ -159,7 +159,7 @@ test.concurrent.each(SCREENS)("on %s a question changed or withdrawn once it was
     await page.getByRole("link", { name: /^Waiting on you/ }).click();
   } else {
     await page.getByRole("group", { name: "Monland" }).getByRole("link", { name: "Monland", exact: true }).click();
-    await days.waitFor({ state: "detached" });
+    await photo.waitFor({ state: "detached" });
     await page.goBack();
   }
   await days.waitFor();
@@ -204,11 +204,9 @@ test.concurrent("Send pressed again and again while it goes, and a server killed
   await mon_lists(k, { action: "add", items: [DAYS] });
   const page = await open(k, "/waiting", SCREENS[1][1]);
   let cut = false;
-  await page.routeWebSocket(/\/ws/, (ws) => {
+  await page.routeWebSocket("**/ws*", (ws) => {
     const server = ws.connectToServer();
-    server.onMessage((said) => {
-      cut || ws.send(said);
-    });
+    server.onMessage((news) => cut || ws.send(news));
   });
   await page.reload();
   await page.getByRole("button", { name: "3 days" }).click();

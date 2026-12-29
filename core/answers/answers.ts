@@ -4,6 +4,7 @@ import { Owner } from "../auth/auth.ts";
 import { Disk } from "../disk/disk.ts";
 import { body, FULL, full, posted, type Route } from "../http/http.ts";
 import { answer_said, answers_it, asked_name, asked_of, is_check, same_answer, takes_answer, type Asking } from "../../lib/answers.ts";
+import { err_why } from "../../lib/err.ts";
 import type { MonId } from "../../lib/ids.ts";
 import { TEXT_MOST } from "../../protocol/addon.ts";
 import type { Api, Replied, Sent, Waiting } from "../../protocol/app.ts";
@@ -41,7 +42,7 @@ type Row = z.infer<typeof ROW>;
 type Home = {
   tools   : Tools;
   changed : () => void;
-  tell    : (mon: MonId, id: string, text: string, holds: boolean) => Promise<string | null>;
+  tell    : (mon: MonId, id: string, text: string, how: "new" | "again" | "taken") => Promise<string | null>;
 };
 
 const KEPT_MS = 30 * 86400e3;
@@ -56,11 +57,8 @@ export namespace Answers {
 
   export function boot(home: Home): void {
     HOME = home;
-    for (const { mon, id, text } of all().filter((r) => r.text !== "" && Owner.act_get(r.id) === null)) {
-      void HOME.tell(mon, id, text, true).then((why) => why !== null && console.error("monland: answers to " + mon + " weren't told: " + why));
-    }
-    for (const r of all().filter((r) => r.reply.first?.state === "asking")) {
-      void in_turn(r.mon, () => settled(r, r.reply.first?.all ?? [], true)).then((got) => typeof got === "string" && console.error("monland: answers to " + r.mon + " weren't told: " + got));
+    for (const r of all().filter((r) => r.reply.first?.state === "asking" || (r.text !== "" && Owner.act_get(r.id) === null))) {
+      void in_turn(r.mon, () => (r.text === "" ? settled(r, true) : finished(r, true))).catch(err_why).then((got) => typeof got === "string" && console.error("monland: answers to " + r.mon + " weren't told: " + got));
     }
   }
 
@@ -87,12 +85,6 @@ export namespace Answers {
 
 }
 
-function in_turn<T>(mon: MonId, run: () => Promise<T>): Promise<T> {
-  const mine = (TURNS.get(mon) ?? Promise.resolve()).then(run);
-  TURNS.set(mon, mine.catch(() => {}));
-  return mine;
-}
-
 function all(): Row[] {
   if (ALL === null) {
     Disk.open().run("create table if not exists answers (id text primary key, mon text not null, at integer not null, text text not null, sent text not null, reply text not null)");
@@ -115,12 +107,37 @@ function sent_to(mon: MonId, w: Asking): Sent | undefined {
 function keep(rows: Row[]): void {
   const db = Disk.open();
   db.transaction(() => rows.forEach((r) => db.query("insert or replace into answers (id, mon, at, text, sent, reply) values (?, ?, ?, ?, ?, ?)").run(r.id, r.mon, r.at, r.text, JSON.stringify(r.sent), JSON.stringify(r.reply)))).immediate();
+  remember(rows);
+}
+
+function remember(rows: Row[]): void {
   ALL = [...all().filter((r) => !rows.some((x) => x.id === r.id)), ...rows];
 }
 
 function forget(gone: (r: Row) => boolean): void {
-  all().filter(gone).forEach((r) => Disk.open().query("delete from answers where id = ?").run(r.id));
+  const old = all().filter(gone);
   ALL = all().filter((r) => !gone(r));
+  old.forEach((r) => Disk.open().query("delete from answers where id = ?").run(r.id));
+}
+
+function in_turn<T>(mon: MonId, run: () => Promise<T>): Promise<T> {
+  const got = (TURNS.get(mon) ?? Promise.resolve()).then(run);
+  TURNS.set(mon, got.catch(() => {}));
+  return got;
+}
+
+async function tell(row: Row, again: boolean): Promise<string | null> {
+  const { id, mon, text, sent, reply: { first, ...reply } } = row;
+  const by_addon = first?.all.some((a) => a.call !== undefined && sent.some((s) => asked_name(s) === asked_name(a))) === true;
+  const why = await HOME.tell(mon, id, text, by_addon ? "taken" : again ? "again" : "new").catch(err_why);
+  if (why !== null && first !== undefined) {
+    const untold: Row = { ...row, text: "", sent: [], reply: { ...reply, first: { ...first, state: "untold" } } };
+    remember([untold]);
+    keep([untold]);
+  } else if (why !== null) {
+    forget((r) => r.id === id);
+  }
+  return why;
 }
 
 async function sending(mon: MonId, { id, unanswered, answers }: Send): Promise<Replied | string> {
@@ -158,11 +175,13 @@ async function sending(mon: MonId, { id, unanswered, answers }: Send): Promise<R
   });
   const row: Row = { id, mon, at, text: "", sent: [], reply };
   if (asks.every((a) => a.call === undefined)) {
-    keep([...blocked, taken(row, asks)]);
-    return await telling(taken(row, asks), false);
+    const now = taken(row, asks);
+    keep([...blocked, now]);
+    return await finished(now, false);
   }
-  keep([...blocked, { ...row, reply: { ...reply, first: { state: "asking", all: asks } } }]);
-  return await settled(row, asks, false);
+  const asking: Row = { ...row, reply: { ...reply, first: { state: "asking", all: asks } } };
+  keep([...blocked, asking]);
+  return await settled(asking, false);
 }
 
 type Answered = Given & { since: number };
@@ -177,23 +196,18 @@ function taken(row: Row, asks: Ask[]): Row {
   return { ...row, text: asks.map((a) => a.to_mon).join("\n\n"), sent: asks.map(({ addon, key, stamp, pick, words, since }) => ({ addon, key, stamp, pick, words, since })) };
 }
 
-async function settled(row: Row, asks: Ask[], again: boolean): Promise<Replied | string> {
+async function settled(row: Row, again: boolean): Promise<Replied | string> {
+  const asks = row.reply.first?.all ?? [];
   const nos = await Promise.all(asks.map(async ({ addon, key, call, to_addon, request, since }) => (call === undefined || addon === null ? null : await Addons.give_answer(HOME.tools, row.mon, { addon, name: call, input: { key, text: to_addon, request }, since, again }, again ? BOOT_MS : ASK_MS))));
   const refused = asks.flatMap(({ addon, key }, k) => (nos[k] === null ? [] : [{ addon, key, why: nos[k] }]));
   const sent = row.reply.sent.filter((s) => !refused.some((r) => asked_name(r) === asked_name(s)));
   const now = taken({ ...row, reply: { sent, left: row.reply.left, refused, first: { state: "over", all: asks } } }, asks.filter((_, k) => nos[k] === null));
   keep([now]);
-  return await telling(now, true);
+  return await finished(now, again);
 }
 
-async function telling(row: Row, holds: boolean): Promise<Replied | string> {
-  const { id, mon, text, reply } = row;
-  const why = text === "" ? null : await HOME.tell(mon, id, text, holds);
-  if (why !== null && reply.first !== undefined) {
-    keep([{ ...row, text: "", sent: [], reply: { ...reply, first: { ...reply.first, state: "untold" } } }]);
-  } else if (why !== null) {
-    forget((r) => r.id === id);
-  }
+async function finished(row: Row, again: boolean): Promise<Replied | string> {
+  const why = row.text === "" ? null : await tell(row, again);
   HOME.changed();
   return why ?? replied(row);
 }
@@ -204,7 +218,7 @@ function replied({ reply: { sent, left, refused } }: Row): Replied {
 
 function told({ w, given }: { w: Asking; given: Given }): string {
   const name = w.$ === "put" ? w.name ?? "Question" : "Question";
-  const link = w.to === undefined ? "" : "[" + name.replace(/[[\]\\]/g, "").replace(/\s+/g, " ").trim() + "](" + w.to + "): ";
+  const link = w.to === undefined ? "" : "[" + name.replace(/[[\]\\`]/g, "").replace(/\s+/g, " ").trim() + "](" + w.to + "): ";
   const asked = [w.text.replace(/\s+/g, " ").trim(), ...(w.$ === "own" && w.say !== undefined ? w.say.split("\n") : [])];
   return "> " + link + asked.join("\n> ") + "\n\n" + answer_said(given, "\n");
 }
