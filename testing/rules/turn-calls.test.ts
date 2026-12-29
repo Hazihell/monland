@@ -1,12 +1,13 @@
 import { expect, test } from "bun:test";
 import { TurnCalls } from "../../core/chat/chat.ts";
 
-test("messages taken at once by a run at rest are each in every queue it saves until it is logged", async () => {
+test("messages taken at once by a run at rest, and one that comes as the first is logged, are each in every queue it saves until it is logged", async () => {
   const saves: Array<{ queue: string[]; logged: string[] }> = [];
   const logged: string[] = [];
   let write = (_: unknown) => {};
   const written = new Promise<unknown>((ok) => (write = ok));
   const over = Promise.withResolvers<unknown>();
+  const save = (r: TurnCalls<string, string>) => void saves.push({ queue: TurnCalls.unlogged(r), logged: [...logged] });
   const run = TurnCalls.make<string, string>("r", {
     begin  : () => {},
     failed : () => {},
@@ -18,7 +19,8 @@ test("messages taken at once by a run at rest are each in every queue it saves u
       logged.push(q);
       return q;
     },
-    queued : (r) => saves.push({ queue: r.queue.map((x) => x.q), logged: [...logged] }),
+    save,
+    queued : save,
     again  : () => false,
     pick   : () => ({}) as never,
     ask    : () => null,
@@ -28,11 +30,10 @@ test("messages taken at once by a run at rest are each in every queue it saves u
     change : () => {},
   });
   TurnCalls.take_all(run, ["a", "b", "c"]);
+  void TurnCalls.take(run, "d");
   write(null);
   await over.promise;
 
-  expect(logged).toEqual(["a", "b", "c"]);
-  for (const save of saves) {
-    expect(["a", "b", "c"].filter((q) => !save.logged.includes(q) && !save.queue.includes(q))).toEqual([]);
-  }
+  expect(logged).toEqual(["a", "b", "c", "d"]);
+  expect(saves.map(({ queue, logged }) => [...logged, ...queue])).toEqual([["a", "b", "c"], ["a", "b", "c", "d"], ["a", "b", "c", "d"]]);
 });
