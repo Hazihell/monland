@@ -809,6 +809,7 @@ test.concurrent("on a wide screen what the owner ticks and what the mon removes 
 
   await page.getByRole("link", { name: /^Waiting on you/ }).click();
   await page.waitForURL("**/waiting");
+  await page.locator(".head").getByRole("heading", { name: "Waiting on you" }).waitFor();
   await page.goBack();
   await panel.getByRole("button", { name: "Done 1" }).waitFor();
   expect(await shown()).toEqual(["Open: Write the report", "Open: Tag the release"]);

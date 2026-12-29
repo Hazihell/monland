@@ -40,8 +40,9 @@ export type Item =
   & { id: number; text: string; topic: string | null; note?: string; files?: File[]; spec?: Spec }
   & ({ state: "waiting"; since: number; options?: string[] } | { state: Exclude<State, "waiting"> });
 
-// asks: what waits for the user's yes
-export type Stand = { says: string; asks: "line" | "change" | null };
+export type Stand = { says: string; asks: "line" | "change" | null; unapproved?: true };
+
+export const READS = { line: "Read and approve", change: "Read and answer" };
 
 // what the screens are given; less: the note, files and spec left out, too
 // much to send at each change, but for how the spec stands
@@ -51,6 +52,10 @@ export function spec_waits(spec: Spec): number | null {
   return spec.$ === "asked" ? spec.since : spec.asks.length === 0 ? null : Math.min(...spec.asks.map((a) => a.since));
 }
 
+export function asked_ids(spec: Spec | undefined): string[] {
+  return spec === undefined ? [] : spec.$ === "asked" ? [spec.id] : spec.asks.map((a) => a.id);
+}
+
 export function spec_count({ lines }: Lines): string {
   return lines.filter((l) => l.result?.is === "done").length + " of " + lines.length;
 }
@@ -58,7 +63,8 @@ export function spec_count({ lines }: Lines): string {
 export function spec_stand(spec: Spec, over: boolean): Stand {
   const many = (n: number, one: string) => n + " " + one + (n === 1 ? "" : "s");
   if (spec.$ === "asked") {
-    return { says: many(spec.lines.length, "line"), asks: over ? null : "line" };
+    const says = many(spec.lines.length, "line");
+    return over ? { says, asks: null, unapproved: true } : { says, asks: "line" };
   }
   return over || spec.asks.length === 0 ? { says: spec_count(spec) + " done", asks: null } : { says: many(spec.asks.length, "change") + " asked", asks: "change" };
 }
