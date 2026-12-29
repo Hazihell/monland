@@ -225,16 +225,20 @@ function WorkHead({ row }: { row: Work }): ReactNode {
   );
 }
 
-export function ToolLine({ icon, name, gist, keep_end = false, state, children, aside = null }: {
-  icon: string; name: string; gist: string; keep_end?: boolean; state: "running" | "error" | undefined; children: ReactNode; aside?: ReactNode;
+export function ToolLine({ icon, name, title = "", gist, keep_end = false, state, children, aside = null }: {
+  icon: string; name: string; title?: string; gist: string; keep_end?: boolean; state: "running" | "error" | undefined; children: ReactNode; aside?: ReactNode;
 }): ReactNode {
   return (
     <TraceCollapsible>
       <TraceCollapsibleTrigger className={LINE}>
         <TraceLine status={state} className="flex-1">
           <TraceIcon><ToolIcon name={icon} /></TraceIcon>
-          {name === "" ? null : <TraceTitle className="shrink-0 font-medium">{name}</TraceTitle>}
-          <span className={cn("min-w-0 flex-1 truncate font-mono text-xs", keep_end && "text-left [direction:rtl]")}><bdi>{gist}</bdi></span>
+          {title !== "" ? <TraceTitle className="flex-1"><bdi>{title}</bdi></TraceTitle> : (
+            <>
+              {name === "" ? null : <TraceTitle className="shrink-0 font-medium">{name}</TraceTitle>}
+              <span className={cn("min-w-0 flex-1 truncate font-mono text-xs", keep_end && "text-left [direction:rtl]")}><bdi>{gist}</bdi></span>
+            </>
+          )}
           {aside}
           {state === "error" ? <XCircleIcon weight="fill" className="size-4 shrink-0" aria-label="Failed" /> : null}
         </TraceLine>
@@ -251,7 +255,8 @@ function Line({ row }: { row: Of<"Line"> }): ReactNode {
     <ToolLine
       icon={c.name}
       name={c.name}
-      gist={c.head.trim().replace(/\s*\n\s*/g, " ")}
+      title={c.run?.title}
+      gist={(c.run?.text ?? c.head).trim().replace(/\s*\n\s*/g, " ")}
       keep_end={c.name === "write" || c.name === "edit"}
       state={row.phase !== undefined ? "running" : failed(row) ? "error" : undefined}
       aside={<>{lines === null ? null : <Changed n={lines} />}{c.device === "" ? null : <TraceDescription>{c.device}</TraceDescription>}</>}

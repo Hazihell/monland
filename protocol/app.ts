@@ -47,8 +47,8 @@ export type Limited = "limit" | "offline" | null;
 // person reads; until, the reset of the usage limit it waits on; meter,
 // how full its context was at its latest request (null: none yet, or its
 // window isn't known); last, its latest line, and tool, whether that is a
-// tool call's; started and ended, its latest run's; at, when its record
-// last changed; script: the token's name of the script that started it
+// tool call without a title; started and ended, its latest run's; at, when
+// its record last changed; script: the token's name of the script that started it
 // ("": its mon); lead: the id of the lead that started it ("": its mon);
 // next, when its next schedule comes (null: it has none)
 export type SubmonRow = {

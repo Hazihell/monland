@@ -20,3 +20,32 @@ test("a call of an addon's reads in one line as what it does to what: each recor
   expect(more.head).toBe("update 4 seen (1) note");
   expect(more.blocks).toEqual([{ $: "Code", k: "birds", x: "id 4, seen [{\"at\":\"dawn\"}], note It fished.\nThen it left." }]);
 });
+
+test("a command's line says its title, and one without a title its text from after the `cd`s it starts with, the whole command kept for the opened line", () => {
+  const command = "cd ~/reeds && bun test";
+  const titled = call_parse("shell " + JSON.stringify({ device: "box", name: "Run the tests", command }));
+  expect([titled.run, titled.head, titled.device, call_gist(titled)]).toEqual([{ title: "Run the tests", text: "bun test" }, command, "box", "Run the tests"]);
+  expect(call_parse("shell {\"device\": \"box\", \"name\": \"Run the te").run?.title).toBe("Run the te");
+  const lines = {
+    "cd ~/reeds && bun test": "bun test",
+    "cd ~/reeds; bun test": "bun test",
+    "cd ~/reeds\nbun test\nbun run lint": "bun test",
+    "cd \"/tmp/old mill\" &&\n  cd 'the pond' ; cd a\\ b && ls": "ls",
+    "cd $(git rev-parse --show-toplevel) && cd $HOME/x && ls": "ls",
+    "ls && cd ~/reeds && ls": "ls && cd ~/reeds && ls",
+    "cd ~/reeds || exit 1; ls": "cd ~/reeds || exit 1; ls",
+    "cdrecord x; ls": "cdrecord x; ls",
+    "cd ~/reeds": "cd ~/reeds",
+    "cd ~/reeds && cd pond;": "cd ~/reeds && cd pond;",
+    "\"a b\" \"c\"": "\"a b\" \"c\"",
+  };
+  expect(Object.fromEntries(Object.keys(lines).map((text) => [text, call_gist(call_parse("mcp__monland__shell " + JSON.stringify({ command: text, name: " " })))]))).toEqual(lines);
+});
+
+test("a command run with a model's own tool reads by its description or without its `cd`s, and a connector's tool as any other", () => {
+  const own = call_parse("Bash " + JSON.stringify({ command: "cd ~/reeds && ls -a", description: "List the reeds" }));
+  expect([own.run?.title, call_gist(own), own.blocks[0].x]).toEqual(["List the reeds", "List the reeds", "cd ~/reeds && ls -a"]);
+  expect(call_gist(call_parse("exec_command " + JSON.stringify({ command: "cd ~/reeds && ls -a" })))).toBe("ls -a");
+  expect(call_gist(call_parse("mcp__mill__turn " + JSON.stringify({ command: "start", description: "the wheel" })))).toBe("the wheel");
+  expect(call_parse("mcp__mill__turn " + JSON.stringify({ command: "start", description: "the wheel" })).run).toBeUndefined();
+});

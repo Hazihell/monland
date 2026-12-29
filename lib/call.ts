@@ -1,11 +1,15 @@
 import { get, parse, rec, text_of } from "./json.ts";
 import type * as Md from "./md.ts";
 
-export type Call = { name: string; head: string; device: string; blocks: Md.Code[] };
+// run: the command it runs, as its line shows it: its title ("": none) and
+// its text without the `cd`s before it
+export type Call = { name: string; head: string; device: string; blocks: Md.Code[]; run?: Run };
+
+type Run = { title: string; text: string };
 
 type Input = Record<string, unknown>;
 
-type Shown = { head: string; blocks: Md.Code[] };
+type Shown = Pick<Call, "head" | "blocks" | "run">;
 
 const SHORT = 60;
 
@@ -19,8 +23,14 @@ const MCP = /^mcp__.+?__/;
 
 const THEIRS = /^(?:([A-Za-z0-9-]+)_)?([A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*)__(.+)$/;
 
+const CD = String.raw`cd[^\S\n]+(?:"(?:\\.|[^"\\])*"|'[^']*'|\\.|\$\([^()]*\)|\$(?!\()|[^\s;&|"'\\$])+[^\S\n]*`;
+
+const CDS = new RegExp("^(?:" + CD + String.raw`(?:&&|;|\n)\s*)+`);
+
+const ONLY_CD = new RegExp("^(?:" + CD + ")?$");
+
 const READS = new Map<string, (x: Input) => Shown>([
-  ["shell",    (x) => ({ head: text_of(x.command), blocks: [] })],
+  ["shell",    (x) => ({ head: text_of(x.command), blocks: [], run: run_of(x.command, x.name) })],
   ["read",     (x) => ({ head: text_of(x.path) + lines_show(x.offset, x.limit), blocks: [] })],
   ["write",    (x) => ({ head: text_of(x.path), blocks: text_block(x.content) })],
   ["view_video", (x) => ({ head: text_of(x.path) + range_show(x.start, x.end, x.unit) + (x.step === undefined ? "" : " every " + text_of(x.step, "null")), blocks: [] })],
@@ -45,7 +55,7 @@ export function call_parse(text: string): Call {
     return { name: tool_name(name), device: theirs[1] ?? "", ...input_shown(input) };
   }
   const { device, ...rest } = input;
-  const shown = (READS.get(name) ?? input_shown)(rest);
+  const shown = (READS.get(name) ?? (MCP.test(m[1]) ? input_shown : own_shown))(rest);
   return { name, device: typeof device === "string" ? device : "", ...shown };
 }
 
@@ -55,15 +65,28 @@ export function tool_name(logged: string): string {
   return theirs === null ? name : theirs[2] + ": " + theirs[3];
 }
 
-// a call in one line: its first block's first line, else its head
+// a call in one line: its command's title or first line, else its first
+// block's first line, else its head
 export function call_gist(c: Call): string {
-  const said = c.blocks[0]?.x ?? c.head.trim().replace(/^"(.*)"$/, "$1");
+  const said = c.run !== undefined ? c.run.title || c.run.text : c.blocks[0]?.x ?? c.head.trim().replace(/^"(.*)"$/, "$1");
   return said.split("\n").find((l) => l.trim() !== "")?.trim() ?? "";
 }
 
 export function call_text(c: Call): string {
   const where = c.name.includes(": ") && c.device !== "" ? " · " + c.device : "";
   return [(c.name + " " + c.head).trim() + where, ...c.blocks.map((b) => b.x)].join("\n");
+}
+
+function run_of(command: unknown, title: unknown): Run {
+  const text = text_of(command).trim();
+  const rest = text.replace(CDS, "");
+  return { title: text_of(title).trim(), text: ONLY_CD.test(rest) ? text : rest };
+}
+
+// a tool of a model's own: one that runs a command says what it does in
+// its description
+function own_shown(x: Input): Shown {
+  return typeof x.command === "string" ? { ...input_shown(x), run: run_of(x.command, x.description) } : input_shown(x);
 }
 
 function input_shown(input: Input): Shown {
