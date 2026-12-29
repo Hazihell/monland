@@ -11,6 +11,7 @@ import type { Answer, Api } from "../../protocol/app.ts";
 import { Agent } from "./agent.ts";
 import { BROWSER, Facts, FACTS_SCHEMA } from "./facts.ts";
 import { hash } from "./hash.ts";
+import { Logins } from "./logins.ts";
 import { Pages } from "./pages.ts";
 import { type Ask, Requests } from "./requests.ts";
 
@@ -65,6 +66,10 @@ let MADE = false;
 // by sec-fetch-*, which no script can set. bare: browsers send none to a plain
 // http address, but for the computer itself
 type Came = "by_person" | "bare" | "by_script";
+
+// tell: a note on every open page but those of a login; end: what logins that
+// are gone have open
+export type Open = { logins: () => Set<LoginHash>; tell: (text: string, but: LoginHash | null) => void; end: () => void };
 
 export namespace Owner {
 
@@ -235,23 +240,26 @@ export namespace Owner {
     logins.forEach((login) => Facts.use(open(), login, null));
   }
 
-  function let_in(ticket: string, login: LoginHash, is_browser: boolean, what: string, by: string): boolean {
+  function let_in(open_now: Open, ticket: string, login: LoginHash, is_browser: boolean, what: string, by: LoginHash | null): boolean {
     const db = open();
     const took = db.transaction(() => {
       if (!Requests.use_up(db, ticket)) {
         return false;
       }
       db.query("insert or ignore into logins values (?, ?, ?)").run(login, is_browser ? BROWSER : what, Date.now());
-      Facts.add(db, login, is_browser ? what : "", by);
+      Facts.add(db, login, is_browser ? what : "", by === null ? "monland serve login" : Facts.label(db, by));
       return true;
     }).immediate();
     if (took) {
       Requests.wake(login, true);
+      const said = Agent.called(what) + " is signed in now. Not you? Sign it out in Settings.";
+      open_now.tell(said, by);
+      Push.notify(db, said, { title: "Monland", url: "/settings", tag: "monland-login" }, by);
     }
     return took;
   }
 
-  export async function http(req: Request): Promise<Response | null> {
+  export async function http(req: Request, open_now: Open): Promise<Response | null> {
     const db = open();
     const url = new URL(req.url);
     const as = what_of(token(req));
@@ -267,12 +275,12 @@ export namespace Owner {
           return Response.json({ error: "No key." }, { status: 400 });
         }
         const given = text_of(get(body, "what"), "a device").replace(/[^\w .,:@()-]/g, "").replace(/ +/g, " ").slice(0, 80).trim();
-        const what = given.toLowerCase().replace(/[^a-z]/g, "") === "abrowser" ? "a device" : given;
+        const what = given === "" || given.toLowerCase().replace(/[^a-z]/g, "") === "abrowser" ? "a device" : given;
         const asked = Requests.ask(db, { login: login_hash(key), kind: "computer", what, host: req.headers.get("host") ?? "", here: here(req) });
         return asked === null ? Response.json({ error: "Too many sign-ins waiting: try again in 15 minutes." }, { status: 429 }) : Response.json({ ticket: asked.t, code: asked.code });
       }
       case "/auth": {
-        const res = await auth(req, url);
+        const res = await auth(req, url, open_now);
         Object.entries(WALL).forEach(([name, value]) => res.headers.set(name, value));
         return res;
       }
@@ -292,11 +300,15 @@ export namespace Owner {
       }
       case "/api/logout": {
         forget(req);
+        open_now.end();
         return out();
       }
     }
     if (!owner) {
       return null;
+    }
+    if (/^\/api\/logins(\/|$)/.test(url.pathname)) {
+      return as === BROWSER ? Logins.http(db, req, url.pathname, login_of(req), open_now) : Response.json({ error: "Only a browser sees what is signed in." }, { status: 403 });
     }
     switch (url.pathname) {
       case "/api/me": {
@@ -359,9 +371,9 @@ export namespace Owner {
     return new Response(null, { status: 303, headers: { location: to } });
   }
 
-  async function auth(req: Request, url: URL): Promise<Response> {
+  async function auth(req: Request, url: URL, open_now: Open): Promise<Response> {
     if (req.method === "POST") {
-      return posted(req);
+      return posted(req, open_now);
     }
     if (came(req) === "by_script") {
       return new Response("open this page itself", { status: 403 });
@@ -432,7 +444,7 @@ export namespace Owner {
     return page(Pages.add({ key, https: Facts.https(Facts.browsers(open())), why }));
   }
 
-  async function posted(req: Request): Promise<Response> {
+  async function posted(req: Request, open_now: Open): Promise<Response> {
     const form = await req.formData().catch(() => new FormData());
     const field = (name: string) => {
       const got = form.get(name);
@@ -440,7 +452,7 @@ export namespace Owner {
     };
     const [key, id, code] = [field("key"), field("request"), field("code").replace(/\D/g, "")];
     if (key === "") {
-      return terminal(req, code, relative(field("to")));
+      return terminal(req, code, relative(field("to")), open_now);
     }
     const no = may_let_in(req, "/auth");
     if (no !== null) {
@@ -464,14 +476,14 @@ export namespace Owner {
       Requests.refuse(db, r.login);
       return page(Pages.not_let_in(r));
     }
-    return page(let_in(r.id, r.login, r.kind === "browser", r.what, Facts.label(db, login_of(req))) ? Pages.let_in(r) : Pages.ran_out());
+    return page(let_in(open_now, r.id, r.login, r.kind === "browser", r.what, login_of(req)) ? Pages.let_in(r) : Pages.ran_out());
   }
 
   // a wrong code and no code get one answer, so a guess learns nothing
-  function terminal(req: Request, typed: string, to: string): Response {
+  function terminal(req: Request, typed: string, to: string, open_now: Open): Response {
     const db = open();
     const key = random_token();
-    if (typed.length !== 6 || !let_in(Requests.terminal_id(typed), login_hash(key), true, Agent.what(req), "monland serve login")) {
+    if (typed.length !== 6 || !let_in(open_now, Requests.terminal_id(typed), login_hash(key), true, Agent.what(req), null)) {
       const why = Requests.terminal_missed(db) ? "gone" : "wrong";
       return page(Pages.terminal({ to, why, other: Facts.can_let_in(Facts.browsers(db)) }));
     }

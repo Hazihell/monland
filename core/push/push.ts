@@ -18,6 +18,7 @@ import { read_json, write_whole } from "../write/write.ts";
 import { err_why } from "../../lib/err.ts";
 import { get, text_of } from "../../lib/json.ts";
 import { DATA_DIR } from "../../lib/env.ts";
+import type { LoginHash } from "../../lib/ids.ts";
 
 const SUB = z.object({ endpoint: z.string(), p256dh: z.string(), auth: z.string() });
 
@@ -84,9 +85,9 @@ let KEYS: Keys | Broken | undefined;
 
 export namespace Push {
 
-  // who: the mon whose reply it is, its name and chat
-  export function notify(db: Database, text: string, who: Who): void {
-    browsers(db, text, who);
+  // who: the mon whose reply it is, its name and chat; but: a login not told
+  export function notify(db: Database, text: string, who: Who, but: LoginHash | null = null): void {
+    browsers(db, text, who, but);
   }
 
   function gist(text: string): string {
@@ -95,8 +96,8 @@ export namespace Push {
 
   // a line for each push, whether it went, with no more of the
   // endpoint than its host
-  function browsers(db: Database, text: string, who: Who): void {
-    const subs = db.query("select * from web_pushes").all().map((x) => Disk.row("web_pushes", SUB, x));
+  function browsers(db: Database, text: string, who: Who, but: LoginHash | null): void {
+    const subs = db.query("select * from web_pushes where login is not ?").all(but).map((x) => Disk.row("web_pushes", SUB, x));
     const body = JSON.stringify({ text: gist(text), ...who });
     if (subs.length === 0) {
       console.log("push " + who.title + ": no browser has notifications on");

@@ -1,6 +1,7 @@
 import "./renamed.ts";
 import { create } from "zustand";
-import { get, parse as parsed } from "../../lib/json.ts";
+import { get, parse as parsed, text_of } from "../../lib/json.ts";
+import { post } from "../../lib/post.ts";
 import { MON_ID } from "../../lib/ids.ts";
 import type { StoredTimer } from "../../lib/timer.ts";
 import { until } from "../../lib/wait.ts";
@@ -9,7 +10,7 @@ import { api } from "./api.ts";
 import { ACTIVE, type Answer, IDLE, type MonRow, type McpSwitch, type Progress, RETRY, type Server, type SubmonRow, type Slash, type Conversation, type Waiting, WIRE } from "../../protocol/app.ts";
 import type { Piece, Put, ShownCard } from "../../protocol/addon.ts";
 import type { Mood } from "./Avatar.tsx";
-import { push_clear, push_keep } from "./push.ts";
+import { push_clear, push_keep, push_sub } from "./push.ts";
 
 // a note goes by itself; stale stays, with a button that loads the page again
 type Banner = { $: "note" | "stale"; text: string; low: boolean };
@@ -373,7 +374,13 @@ export function storage_put(key: string, text: string): boolean {
   }
 }
 
+// signing out: its link ends before the answer comes
+let LEAVING = false;
+
 function sign_in(): void {
+  if (LEAVING) {
+    return;
+  }
   [SIGNED, TEAM, ...Object.keys(localStorage).filter((k) => k.startsWith(COPY) || k.startsWith(MARKS))].forEach((k) => localStorage.removeItem(k));
   location.replace("/auth?to=" + encodeURIComponent(location.pathname + location.search + location.hash));
 }
@@ -568,9 +575,17 @@ export function import_flow(): void {
   View.link_send(v, { $: "go", on: Boolean(v.importing?.why) }, (out) => out.error !== undefined && note(out.error));
 }
 
-// signed out: nothing of the session stays in this browser
-export function signed_out(): void {
+// nothing of the session stays in this browser
+export async function sign_out(): Promise<void> {
+  LEAVING = true;
+  const got = await post("/api/logout", {});
+  if (got.ok !== true) {
+    LEAVING = false;
+    note(text_of(got.error));
+    return;
+  }
   Object.keys(localStorage).filter((k) => k.startsWith("monland.") && k !== "monland.look" && k !== "monland.notify" && k !== INTRO).forEach((k) => localStorage.removeItem(k));
+  await push_sub().then((sub) => sub?.unsubscribe()).catch(() => {});
   location.assign("/");
 }
 

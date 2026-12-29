@@ -995,6 +995,22 @@ test.concurrent("a live picture takes taps, drags, scrolls and typed text, each 
   await k.kill();
 });
 
+test.concurrent("a live picture that a browser waited for isn't given once it is signed out", async () => {
+  const k = await Monland.up();
+  await installed(k, "viewer");
+  await shows(k, "viewer", { title: "Page", blocks: [{ $: "live", width: 400, height: 300, takes: ["tap"], spots: [] }] });
+  const signed = await fetch(k.url + "/auth", { method: "POST", redirect: "manual", body: new URLSearchParams({ code: k.code(), to: "/" }) });
+  const cookie = signed.headers.getSetCookie().map((c) => c.split(";")[0]).find((c) => c.startsWith("monland=")) ?? "";
+  const picture = (has: string, as: string) => fetch(k.url + "/api/addons/viewer/cards/c/picture?has=" + has, { headers: { cookie: as } });
+  const frame = await until("its picture", async () => (await picture("", cookie)).headers.get("x-frame"));
+  const [waits, stays] = [picture(frame, cookie), picture(frame, k.cookie)];
+  await Bun.sleep(300);
+  await k.api("POST", "/api/logins/revoke-others", {});
+  await k.api("POST", "/api/addons/viewer/cards/c/input", { frame, inputs: [{ $: "tap", x: 0, y: 0 }] });
+  expect([(await waits).status, (await stays).status]).toEqual([401, 200]);
+  await k.kill();
+});
+
 test.concurrent("a tap and a drag are told on the picture the finger came down on, though another came before it moved or lifted", async () => {
   const k = await Monland.up();
   await installed(k, "viewer");
