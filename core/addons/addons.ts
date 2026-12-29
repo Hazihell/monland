@@ -18,7 +18,7 @@ import type { MonId, SubmonId } from "../../lib/ids.ts";
 import { base_of } from "../../lib/places.ts";
 import type { Api, MonRow, Waiting } from "../../protocol/app.ts";
 import type { Block, Out } from "../../protocol/model.ts";
-import { COMMAND_S, field_wrong, INPUTS, LATE_EXIT, PRESS, SIZE, STATE_MOST, type AddonId, type AddonRow, type EndedCard, type Field, type Known, type Link, type LinkedRun, type Old, type Piece, type Put, type SettingShown, type ToAddon, type Use, type Value, type Wait } from "../../protocol/addon.ts";
+import { COMMAND_S, field_wrong, INPUTS, LATE_EXIT, PRESS, SIZE, STATE_MOST, type AddonId, type AddonRow, type CalledOut, type EndedCard, type Field, type Known, type Link, type LinkedRun, type Old, type Piece, type Put, type SettingShown, type ToAddon, type Use, type Value, type Wait } from "../../protocol/addon.ts";
 import { adopted, type Adopted } from "./adopted.ts";
 import { Asks } from "./asks.ts";
 import { Cards } from "./cards.ts";
@@ -27,7 +27,7 @@ import { Guide } from "./guide.ts";
 import { Links, type Linking, type Records } from "./links.ts";
 export type { Linking } from "./links.ts";
 import { Pieces } from "./pieces.ts";
-import { Programs, type Program, type Ran, type Said, type Send } from "./process.ts";
+import { Programs, type Program, type Said, type Send } from "./process.ts";
 import { Puts, type Whose } from "./puts.ts";
 import { MONLAND, Store, type Addon, type Code } from "./store.ts";
 
@@ -166,7 +166,7 @@ async function piece_call(tools: Tools, p: Program, asked: PieceCall, stop: Abor
   return out.fail ? Response.json({ error: shown(out.text) }, { status: 400 }) : Response.json({ text: shown(out.text), ...(waits ? { waits } : {}) } satisfies Api["/api/addons/:id/call"], { headers: { "cache-control": "no-store" } });
 }
 
-async function piece_ran(tools: Tools, p: Program, asked: PieceCall, stop: AbortSignal, always_stops = false): Promise<Ran> {
+async function piece_ran(tools: Tools, p: Program, asked: PieceCall, stop: AbortSignal, always_stops = false): Promise<Out & { unanswered?: boolean }> {
   const { mon, name, input, submon, pressed, stamp } = asked;
   const { id, program, state } = p.addon;
   if (!state.on || typeof program === "string") {
@@ -197,15 +197,15 @@ async function piece_ran(tools: Tools, p: Program, asked: PieceCall, stop: Abort
   const read = wait === undefined ? {} : { text: wait.text, ...(wait.note === undefined ? {} : { note: wait.note }) };
   // a press stands though its page has gone since
   const ends = always_stops ? stop : call.press || wait !== undefined ? p.life.signal : AbortSignal.any([stop, p.life.signal]);
-  const out = await Programs.call(p, { ...call, timeout: PIECE_CALL_S }, { ...given.data, ...read }, { mon, ...(submon === undefined ? {} : { submon }), folders: folders_of(mon, seat.mem), until: Date.now() + PIECE_CALL_S * 1e3 }, ends);
-  return out === null ? failed("The addon " + id + " was updated during this call.") : call.press ? await passed_on(mon, out) : out;
+  const { out, unanswered } = await Programs.ran(p, { ...call, timeout: PIECE_CALL_S }, { ...given.data, ...read }, { mon, ...(submon === undefined ? {} : { submon }), folders: folders_of(mon, seat.mem), until: Date.now() + PIECE_CALL_S * 1e3 }, ends);
+  return { ...(out === null ? failed("The addon " + id + " was updated during this call.") : call.press ? await passed_on(mon, out) : out), unanswered };
 }
 
 function wait_of(p: Program, { mon, name, input }: PieceCall, stamp: string): Wait | undefined {
   return Puts.of(mon).find(([addon]) => addon === p.addon.id)?.[1].waits.find((w) => w.key === input.key && w.done === name && Waits.stamp(w) === stamp);
 }
 
-async function passed_on(mon: MonId, out: Ran): Promise<Ran> {
+async function passed_on(mon: MonId, out: CalledOut): Promise<Out> {
   const why = out.fail || out.say === undefined ? null : await HOME.says(mon, out.say);
   return why === null ? out : failed("It is kept, but the mon wasn't told: " + why);
 }

@@ -12,9 +12,9 @@ import { Store, type Addon } from "./store.ts";
 type Child = Bun.Subprocess<"pipe", "pipe", "pipe">;
 
 // unanswered: it was handed the call, and never said how it went
-export type Ran = CalledOut & { unanswered?: true };
+type Ran = { out: CalledOut | null; unanswered: boolean };
 
-type Under = { end: (out: Ran | null) => void; over: AbortController; clock: (runs: boolean) => void };
+type Under = { end: (out: CalledOut | null) => void; over: AbortController; clock: (runs: boolean) => void };
 
 type Run = { addon: Addon; child: Child; calls: Map<string, Under>; links: Map<string, (out: Linked) => void>; over: AbortController; ended: Promise<void>; stopped: string | null; unanswered: number; since: number; secrets: Set<string>; notice: string | null };
 
@@ -139,23 +139,27 @@ export namespace Programs {
     }
   }
 
-  export async function call(p: Program, tool: Called, input: Record<string, unknown>, by: By, stop: AbortSignal): Promise<Ran | null> {
+  export async function call(...asked: Parameters<typeof ran>): Promise<CalledOut | null> {
+    return (await ran(...asked)).out;
+  }
+
+  export async function ran(p: Program, tool: Called, input: Record<string, unknown>, by: By, stop: AbortSignal): Promise<Ran> {
     const program = p.addon.program;
-    let handed = false;
-    const fail = (text: string): Ran => ({ text, fail: true, ...(handed ? { unanswered: true } : {}) });
+    let unanswered = false;
+    const fail = (text: string): Ran => ({ out: { text, fail: true }, unanswered });
     for (let again = tool.rerun; ; again = false) {
       const run = await up(p, stop);
       if (p.addon.program !== program && (typeof run !== "string" || p.phase.$ === "off")) {
-        return null;
+        return { out: null, unanswered };
       }
       if (typeof run === "string") {
         return fail(run);
       }
-      const out = await asked(p, run, tool, input, by, stop);
-      if (out !== null) {
-        return out;
+      const got = await asked(p, run, tool, input, by, stop);
+      if (got.out !== null) {
+        return got;
       }
-      handed = true;
+      unanswered = true;
       if (run.stopped !== null) {
         return fail("The addon " + p.addon.id + " " + run.stopped + " during this call, so whether it ran is unknown.");
       }
@@ -376,13 +380,15 @@ async function turned(p: Program, till: number, stop?: AbortSignal): Promise<voi
   clearTimeout(timer);
 }
 
-async function asked(p: Program, run: Run, tool: Called, input: Record<string, unknown>, by: By, stop: AbortSignal): Promise<Ran | null> {
+async function asked(p: Program, run: Run, tool: Called, input: Record<string, unknown>, by: By, stop: AbortSignal): Promise<Ran> {
   const id = crypto.randomUUID();
-  const { promise, resolve } = Promise.withResolvers<Ran | null>();
+  const { promise, resolve } = Promise.withResolvers<CalledOut | null>();
   const over = new AbortController();
+  let unanswered = false;
   const cancel = (text: string) => {
     write(run, { $: "cancel", id });
-    resolve({ text, fail: true, unanswered: true });
+    unanswered = true;
+    resolve({ text, fail: true });
   };
   const stopped = () => cancel("Stopped.");
   let [timer, open]: [Timer | undefined, number] = [undefined, 1];
@@ -404,11 +410,11 @@ async function asked(p: Program, run: Run, tool: Called, input: Record<string, u
   stop.removeEventListener("abort", stopped);
   const for_script = by.until !== undefined;
   if (out === null || for_script) {
-    return out;
+    return { out, unanswered };
   }
   const text = clip();
   text.add(out.text);
-  return { ...out, text: text.text() };
+  return { out: { ...out, text: text.text() }, unanswered };
 }
 
 function write(run: Run, msg: ToAddon): void {

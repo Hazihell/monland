@@ -297,16 +297,18 @@ test.concurrent("an answer an addon finishes as it is turned off reaches the mon
   expect(await users(k)).toEqual([quoted(k, 1, "snail", "Too slow")]);
 });
 
-test.concurrent("an answer an addon was never given isn't told, though its question goes with the addon", async () => {
+test.concurrent("an answer an addon was never given isn't told, though the addon takes its question away meanwhile", async () => {
   const k = await Monland.up();
   await to_look_at(k, "heron");
   const heron = await not_right(k, "1", "A stork");
-  fs.writeFileSync(path.join(k.dir, "addons", "sightings", "data", "slow"), "");
+  const slow = path.join(k.dir, "addons", "sightings", "data", "slow");
+  fs.writeFileSync(slow, "");
   await k.api("POST", "/api/addons/sightings/call", { mon: k.mon, name: "crash", input: {} });
   await until("it starting", async () => await phase(k) === "starting");
   const sent = send(k, crypto.randomUUID(), [heron]);
   await Bun.sleep(500);
-  await k.api("POST", "/api/addons/sightings", { do: "remove" });
+  fs.writeFileSync(slow, "drops");
+  await until("its question gone", async () => (await waiting(k)).length === 0);
   expect(await sent).toMatchObject({ status: 200, json: { sent: [], refused: [{ key: "1" }] } });
   expect(await users(k)).toEqual([]);
 });

@@ -1,4 +1,5 @@
 import * as fs from "node:fs";
+import type { MonId } from "../../lib/ids.ts";
 import type { FromAddon, Old, ToAddon } from "../../protocol/addon.ts";
 
 type Sighting = { id: number; bird: string; kept: boolean; unsure?: true; asks?: true; check?: true };
@@ -101,7 +102,8 @@ for await (const line of console) {
       fs.appendFileSync("starts", process.pid + "\n");
       adopt(msg.old ?? []);
       while (fs.existsSync("slow")) {
-        await Bun.sleep(20);
+        fs.readFileSync("slow", "utf8") === "drops" && [...ALL.keys()].forEach((mon) => change({ id: crypto.randomUUID(), mon: mon as MonId }, []));
+        await Bun.sleep(100);
       }
       send({ $: "ready" });
       break;
