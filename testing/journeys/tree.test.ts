@@ -496,6 +496,7 @@ test.concurrent("a submon that failed stands under its closed mon as the page op
   await page.goto(k.url + "/m/" + k.mon + "/running");
   await link(page, "form-with-all-its-fields-checked Failed").waitFor();
   expect(await words(button(page, "1 command"))).toBe("1 command");
+  await page.close();
   await k.kill();
 }, 60000);
 
