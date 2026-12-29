@@ -101,7 +101,7 @@ const TOLD = z.object({ seq: z.number(), at: z.number(), ev: EV });
 export type Told = z.infer<typeof TOLD>;
 
 // raised with each change to the messages: the upgrade test runs the holders of the version before
-export const VERSION = 17;
+export const VERSION = 18;
 
 const CLIP = 2000;
 
