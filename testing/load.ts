@@ -5,8 +5,6 @@ import * as path from "node:path";
 const GB = 2 ** 30;
 const TICKS = 100;
 
-// what the programs started under it read of the computer: its cores busy, a
-// part of them, and its memory free, in GB of 16
 export class Load {
   busy = 0;
   free = 12;

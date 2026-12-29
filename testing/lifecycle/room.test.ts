@@ -26,7 +26,6 @@ const row = (k: Monland, name: string) => until(name + " in the list", async () 
 const open = ({ k, box }: Rig, t: string) => fs.writeFileSync(path.join(box.scratch, k.mon, t), "");
 const idle = (k: Monland) => until("nothing at work", async () => !(await k.state()).busy);
 
-// its call's result, once the turn is over
 async function call(k: Monland, input: object): Promise<string> {
   const t = tag();
   await idle(k);
@@ -39,7 +38,6 @@ async function call(k: Monland, input: object): Promise<string> {
   }, 20000);
 }
 
-// gives the one command that ran in this data folder the use of a full test run
 function made_heavy(data: string): void {
   const [last] = fs.globSync(path.join(data, "room", "last", "*"));
   fs.writeFileSync(path.join(last, "end.json"), JSON.stringify({ since: 1000, at: 91_000, how: { $: "exit", code: 0 }, used: { cores: 4, memory: 3 * GB } }));
@@ -207,7 +205,6 @@ test.concurrent("a server set to stay on is listed so with its port, starts agai
     box.end();
     await until("all of it gone", () => server() === 0);
     const [file] = fs.globSync(path.join(box.home, ".monland", "commands", "*", "command.json"));
-    // asked for before this computer's start
     fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace(/"since":\d+/, '"since":1000'));
     box.start();
   };

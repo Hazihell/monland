@@ -23,7 +23,6 @@ export const STOP = 10e3;
 export const SHOWN = 2000;
 export const MEASURED = 5000;
 
-// for the processor's time, after Monland's own programs
 export const AFTER_MONLAND = 10;
 
 const LEFT = 5000;
@@ -107,7 +106,7 @@ export async function keep(dir: string): Promise<never> {
   k.end = { since, at, how, unsaved: !out.whole(), pid: k.proc?.pid, cpu, ...(quick ? {} : { used: meter.used(at - since, cpu ?? 0) }) };
   await save(path.join(dir, "end.json"), k.end);
   tell({ $: "end", end: k.end });
-  Last.ended(data, start.key, quick ? null : dir);
+  quick ? Last.forget(data, start.key) : Last.ended(data, start.key, dir);
   if (k.conn !== null) {
     await Promise.race([acked.promise, Bun.sleep(LINGER)]);
   }

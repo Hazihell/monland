@@ -217,8 +217,7 @@ export type Bg = { id: string; request: string; mon: MonId; command: string; sin
 
 // cwd: the mon whose scratch folder it runs in (main: none's; "": an MCP
 // server's); submon: the one of that mon's that started it, whose report a
-// job it moves to is, and task_index: which of its tasks it was for; who: their
-// names
+// job it moves to is, and task_index: which of its tasks it was for
 export type DeviceRequest = { name: string; input: Record<string, unknown>; cwd: MonId | "main" | ""; submon?: SubmonId; task_index?: number; who?: string };
 
 export type SubmonStatus = "running" | "done" | "failed" | "stopped";

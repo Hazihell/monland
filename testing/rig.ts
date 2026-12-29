@@ -179,7 +179,6 @@ export class Monland {
 
   // more: config.json's settings beyond the suite's own; root: the checkout
   // the server runs from; keys: its API keys (keys.json)
-  // under: what starts its programs, as a Load's
   static async up(more: Json = {}, root = ROOT, keys: Json = {}, under: string[] = []): Promise<Monland> {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), "monland-"));
     const k = new Monland(path.join(home, ".monland"), port(), root);

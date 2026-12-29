@@ -1,5 +1,4 @@
-// the line for heavy work, and the figures a mon chooses by. A keeper loads it,
-// so it loads no zod and no env.ts
+// A keeper loads it, so it loads no zod and no env.ts
 
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -12,16 +11,13 @@ import { computer } from "../../lib/computer.ts";
 import { folder, json_of, Last, number, unit_spending, WHENS } from "./last.ts";
 
 const LOOK = 1000;
-// one just started counts with what it needs till what it takes shows
 const SHOWS = { cores: 1000, memory: 10e3 };
 const APART = 250;
 
-// more than this part of the computer no command waits for: its other programs
-// may never leave it. Of the cores a small one, as commands share them: waiting
-// for all it can use leaves some idle, and all the work together ends later
+// measured: the more of the cores a command waits for, the later all the work
+// together ends
 const MOST = { cores: 0.0625, memory: 0.5 };
 const UNKNOWN = 0.25;
-// what one that runs alone leaves to those not in the line
 const ALONE = 0.5;
 
 const TOLD = 10 * 60e3;
@@ -32,15 +28,11 @@ type Whose = { mon: string; submon?: string };
 
 export type Turn = { come: Promise<boolean>; start: () => void; over: () => void };
 
-// data: the folder of Monland's data, which the commands of mons and those of
-// submons share
 export namespace Room {
 
-  // come: true once its turn has; waits: called if that isn't at once
   export function join(data: string, key: string, { id, when, needs }: { id: string; when: When; needs?: Needs }, waits: () => void): Turn {
     const dir = path.join(data, "room", "line");
     const its: Place = { name: String(Date.now()).padStart(15, "0") + "-" + id, id, when, needs: needs ?? Last.of(data, key) ?? { cores: os.availableParallelism(), memory: os.totalmem() * UNKNOWN }, keeper: process_name(process.pid), started: null };
-    // (on a full disk it starts as if no one else waited)
     const put = () => {
       try {
         fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -84,8 +76,6 @@ export namespace Room {
     };
   }
 
-  // the answer, once, to a caller that chose nothing for a command that was
-  // heavy last time; null: it starts
   export async function refused(data: string, key: string, last: Used, whose: Whose, again: string): Promise<string | null> {
     const told = path.join(folder(data, "told"), Bun.hash([key, whose.mon, whose.submon].join(" ")).toString(36));
     const at = fs.statSync(told, { throwIfNoEntry: false })?.mtimeMs;
@@ -141,7 +131,6 @@ function cores(n: number): string {
   return n.toFixed(1) + " cores";
 }
 
-// (one whose keeper was killed is gone from the line)
 function places(data: string): Place[] {
   const dir = path.join(data, "room", "line");
   return (fs.existsSync(dir) ? fs.readdirSync(dir) : []).filter((name) => !name.startsWith(".")).sort().flatMap((name) => {

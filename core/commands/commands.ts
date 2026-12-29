@@ -29,7 +29,6 @@ type Kept = { record: z.infer<typeof RECORD>; dir: string; end: End | null; pid:
 
 export type Use = { id: string; cpu: number; memory: number; last: string };
 
-// again: how one that stays on starts after the computer did
 type Hooks = { changed: () => void; ended: (c: Command, end: End) => void; again?: (c: Asked) => How };
 
 // (one folder for both, and a device on the server's computer would take the server's for its own)
@@ -63,9 +62,7 @@ const UNWATCHED = 1000;
 const APART = 250;
 const RECENT = 10e3;
 
-// a command's part of the processor beside Monland's own units, of 100, when
-// there isn't enough for all
-const WEIGHT = 20;
+const CPU_WEIGHT = 20;
 
 const PART = 64 * 1024;
 const LINE = 300;
@@ -169,7 +166,7 @@ export namespace Commands {
   }
 
   function started_keeper(dir: string, { mon, unit }: Kept["record"]): string | null {
-    const why = transient({ name: unit, dir }, "Monland command of " + mon, [...command(), "keep", dir], {}, ["OOMPolicy=continue", "CPUWeight=" + WEIGHT]);
+    const why = transient({ name: unit, dir }, "Monland command of " + mon, [...command(), "keep", dir], {}, ["OOMPolicy=continue", "CPUWeight=" + CPU_WEIGHT]);
     return why === null || active({ name: unit, dir }) ? null : why;
   }
 
@@ -315,7 +312,6 @@ export namespace Commands {
     });
   }
 
-  // its caller was told that it waits, and is to hear of its start
   export function owe_start(id: string): void {
     fs.writeFileSync(path.join(dir_of(id), OWED), "");
   }

@@ -1,5 +1,4 @@
-// what a command took last time. It starts with every command, so it loads no
-// zod, no env.ts and none of room.ts, which only heavy work needs
+// It starts with every command, so it loads no zod, no env.ts and none of room.ts
 
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -14,22 +13,18 @@ export const WHENS: When[] = ["now", "room", "alone"];
 
 type Took = Used & { ms: number };
 
-// data: the folder of Monland's data, which the commands of mons and those of
-// submons share
 export namespace Last {
 
   export function key_of(cwd: string, command: string): string {
     return Bun.hash(cwd + "\n" + command.trim()).toString(36);
   }
 
-  // dir: its command's folder; null: it was too quick to say anything of the
-  // next one
-  export function ended(data: string, key: string, dir: string | null): void {
+  export function forget(data: string, key: string): void {
+    fs.rmSync(path.join(data, "room", "last", key), { force: true });
+  }
+
+  export function ended(data: string, key: string, dir: string): void {
     try {
-      if (dir === null) {
-        fs.rmSync(path.join(data, "room", "last", key), { force: true });
-        return;
-      }
       const at = path.join(folder(data, "last"), key);
       fs.rmSync(at + ".new", { force: true });
       fs.symlinkSync(dir, at + ".new");
@@ -50,9 +45,7 @@ export namespace Last {
 
 }
 
-// what a command took so far, by looks at it: what ended between two of them
-// without a cgroup to count it is known only by at_least, in µs
-export function metered(read: () => Spending | null): { look: () => void; used: (ms: number, at_least: number) => Used } {
+export function metered(read: () => Spending | null): { look: () => void; used: (ms: number, at_least_us: number) => Used } {
   let [memory, cpu, was] = [0, 0, new Map<string, number>()];
   const look = () => {
     const now = read();
@@ -62,7 +55,7 @@ export function metered(read: () => Spending | null): { look: () => void; used: 
       was = now.cpu;
     }
   };
-  return { look, used: (ms, at_least) => ({ cores: Math.max(cpu, at_least) / 1000 / Math.max(1, ms), memory }) };
+  return { look, used: (ms, at_least_us) => ({ cores: Math.max(cpu, at_least_us) / 1000 / Math.max(1, ms), memory }) };
 }
 
 export function unit_spending(unit: string): () => Spending | null {

@@ -111,7 +111,6 @@ export function words_of(pid: number): string[] {
   return (read("/proc/" + pid + "/cmdline") ?? "").replace(/\0$/, "").split("\0").filter((word, i) => i > 0 || word !== "");
 }
 
-// the lowest TCP port these processes listen on
 export function port_of(pids: number[]): number | undefined {
   const listening = new Map(["tcp", "tcp6"].flatMap((name) => (read("/proc/net/" + name) ?? "").split("\n").slice(1).flatMap((line) => {
     const f = line.trim().split(/\s+/);

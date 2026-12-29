@@ -32,8 +32,6 @@ const AGAIN = "Do something else first, or run it again with your choice before 
 const UNCLAIMED = 10e3;
 const TOGETHER = 500;
 
-// a shell in the line is held till its turn; the program that holds it gone,
-// it doesn't start
 const HELD = "read -r _ <&3 || exit 1; exec 3<&-; ";
 const JOIN = "{ echo 0 > \"$0/cgroup.procs\"; } 2>/dev/null; exec \"$@\"";
 
@@ -184,7 +182,7 @@ function watched({ top, ...whose }: Whose, call: Call, its: Run): Watched {
       if (group?.cgroup !== undefined) {
         cgroup_remove(group.cgroup);
       }
-      Last.ended(data, key, quick || !fs.existsSync(dir) ? null : dir);
+      quick || !fs.existsSync(dir) ? Last.forget(data, key) : Last.ended(data, key, dir);
       return end;
     },
   };

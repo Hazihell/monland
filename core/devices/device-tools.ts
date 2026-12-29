@@ -67,7 +67,6 @@ const TIMEOUT = [1, 3600];
 const TIMEOUT_WRONG = { error: "the seconds to wait for the command, a whole number from " + TIMEOUT[0] + " to " + TIMEOUT[1] + " (then it moves to the background)" };
 
 const WAIT = 60;
-// a server that stays on tells soon whether it started
 const WAIT_ON = 5;
 
 const WHEN = "For heavy work, as a full test run or a build; leave it out for the rest, which starts at once. look: runs nothing, and tells what the computer has free, what runs and waits and for whom, and what this command took last time. now: starts at once. room: waits in line till there is room for it. alone: waits till nothing from the line runs, and later ones wait for its end. Waiting counts in timeout; past it, a message tells you its start, and one its end.";
@@ -247,7 +246,6 @@ export namespace DeviceTools {
     if (when === "look") {
       return { text: await Room.seen(DATA_DIR, key, caller), fail: false };
     }
-    // (a run timer has no one to choose)
     const last = when === undefined && its.tag === undefined && !Commands.started(id) ? Last.of(DATA_DIR, key) : null;
     const no = Last.heavy(last) ? await Room.refused(DATA_DIR, key, last, caller, AGAIN) : null;
     if (no !== null) {
