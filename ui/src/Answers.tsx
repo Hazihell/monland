@@ -46,6 +46,9 @@ function Copy({ text }: { text: string }): ReactNode {
   return <Button variant="ghost" size="sm" className="shrink-0 text-act-ink" onClick={copy}>Copy</Button>;
 }
 
+// an addon turned off or on is gone or back a moment before or after its questions
+const GONE_MS = 1000;
+
 export function Status({ mon, w, off }: { mon: string; w: Asking; off: boolean }): ReactNode {
   const had = useMark(mon, w);
   const failed = useMarks((s) => failed_of(w, s.kept[mon]));
@@ -53,7 +56,8 @@ export function Status({ mon, w, off }: { mon: string; w: Asking; off: boolean }
   const was = off && had !== undefined ? said_of(had) || had.was : was_marked(w, had);
   const gone = off && had !== undefined;
   useEffect(() => {
-    gone && shown_gone(mon, w);
+    const seen = setTimeout(() => gone && shown_gone(mon, w), GONE_MS);
+    return () => clearTimeout(seen);
   }, [gone, mon, w]);
   const says = "min-w-0 flex-1 font-medium text-pretty wrap-anywhere ";
   if (failed !== undefined && !off) {

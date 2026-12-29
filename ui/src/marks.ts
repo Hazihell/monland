@@ -145,8 +145,7 @@ export function shown_gone(mon: string, w: Asking): void {
 }
 
 export function page_left(): void {
-  const { pieces } = useMonland.getState();
-  SHOWN.forEach((names, mon) => unmark(mon, (name, { w }) => names.has(name) && !waits_now(mon, name) && (w.$ === "own" || pieces.some((x) => x.addon === w.addon))));
+  SHOWN.forEach((names, mon) => unmark(mon, (name) => names.has(name) && !waits_now(mon, name)));
   SHOWN.clear();
 }
 
