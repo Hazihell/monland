@@ -103,7 +103,7 @@ function Media({ id, name }: { id: string; name: string }): ReactNode {
 function Step({ name, input, result }: { name: string; input: string; result: { text: string; error: boolean } | undefined }): ReactNode {
   const call = Call.call_parse(name + " " + input);
   return (
-    <ToolLine icon={AS[name] ?? name} name={call.name} gist={Call.call_gist(call)} state={result === undefined ? "running" : result.error ? "error" : undefined}>
+    <ToolLine icon={AS[name] ?? call.name} name={call.name} title={call.run?.title} gist={Call.call_gist(call)} state={result === undefined ? "running" : result.error ? "error" : undefined}>
       <CallBody call={call} />
       {result === undefined ? null : <Blocks x={Md.md_output(result.text)} />}
     </ToolLine>

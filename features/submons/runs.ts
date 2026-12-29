@@ -132,9 +132,9 @@ const SENT: Record<Sent, string> = {
 const FILE = /^[\w][\w.-]{0,200}$/;
 
 // what each submon's log told lately, once known, as far as seq: its
-// latest line and whether it is a tool call's; the reset of the usage
-// limit it waits on (null: none; a new holder waits on none till it says
-// so) and whether it's extra usage's; the tokens of its latest request
+// latest line and whether it is a tool call without a title; the reset of
+// the usage limit it waits on (null: none; a new holder waits on none till
+// it says so) and whether it's extra usage's; the tokens of its latest request
 // (null: none yet) and the window its provider told it measures them
 // against (null: none told)
 type Lately = { seq: number; last: string; tool: boolean; offline: boolean; until: number | null; extra: boolean; used: number | null; window: number | null };
@@ -887,8 +887,8 @@ export namespace Submons {
     if (t.seq <= l.seq) {
       return l;
     }
-    const last = latest_of(t.ev);
-    return { seq: t.seq, last: last === "" ? l.last : last, tool: last === "" ? l.tool : t.ev.k === "tool", offline: t.ev.k === "offline" ? t.ev.on : GOES_ON.has(t.ev.k) ? false : l.offline, until: t.ev.k === "limit" ? t.ev.until : GOES_ON.has(t.ev.k) ? null : l.until, extra: t.ev.k === "limit" ? t.ev.extra === true : l.extra, used: t.ev.k === "used" ? t.ev.tokens : l.used, window: t.ev.k === "used" && t.ev.window !== undefined ? t.ev.window : l.window };
+    const { last, tool } = latest_of(t.ev);
+    return { seq: t.seq, last: last === "" ? l.last : last, tool: last === "" ? l.tool : tool, offline: t.ev.k === "offline" ? t.ev.on : GOES_ON.has(t.ev.k) ? false : l.offline, until: t.ev.k === "limit" ? t.ev.until : GOES_ON.has(t.ev.k) ? null : l.until, extra: t.ev.k === "limit" ? t.ev.extra === true : l.extra, used: t.ev.k === "used" ? t.ev.tokens : l.used, window: t.ev.k === "used" && t.ev.window !== undefined ? t.ev.window : l.window };
   }
 
   // the submon's page, with a page of its log (log)
@@ -1014,8 +1014,13 @@ export namespace Submons {
   }
 
   // what an event shows as the submon's latest line in the app; "": none
-  function latest_of(ev: Ev): string {
-    return line(ev.k === "tool" ? ev.name + " " + call_gist(call_parse(ev.name + " " + ev.input)) : body_of(ev), LINE);
+  function latest_of(ev: Ev): Pick<Lately, "last" | "tool"> {
+    if (ev.k !== "tool") {
+      return { last: line(body_of(ev), LINE), tool: false };
+    }
+    const call = call_parse(ev.name + " " + ev.input);
+    const tool = !call.run?.title;
+    return { last: line((tool ? call.name + " " : "") + call_gist(call), LINE), tool };
   }
 
   // a logged event as a line
