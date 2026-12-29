@@ -31,7 +31,7 @@ function all(): Row[] {
 export namespace Waits {
 
   export function stamp({ since: _, ...words }: { since: number; note?: string }): string {
-    return Bun.hash(JSON.stringify(words)).toString(36);
+    return Bun.hash(JSON.stringify(words, Object.keys(words).sort())).toString(36);
   }
 
   export function watch(changed: () => void): void {

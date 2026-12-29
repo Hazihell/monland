@@ -122,7 +122,7 @@ async function sending(mon: MonId, { id, unanswered, answers }: Send): Promise<R
   for (const given of answers) {
     const { addon, key } = given;
     const w = waits.find((w) => asked_name(asked_of(w)) === asked_name(given) && w.stamp === given.stamp);
-    const known = w?.sent !== undefined && same_answer(w.sent, given) ? w.sent : before.find((r) => r.sent.some((s) => asked_name(s) === asked_name(given) && s.stamp === given.stamp && same_answer(s, given)));
+    const known = w === undefined ? before.find((r) => r.sent.some((s) => asked_name(s) === asked_name(given) && s.stamp === given.stamp && same_answer(s, given))) : w.sent !== undefined && same_answer(w.sent, given) ? w.sent : undefined;
     if (known !== undefined) {
       reply.sent.push({ addon, key, at: known.at });
     } else if (w === undefined || (given.pick !== undefined && w.options?.includes(given.pick) !== true)) {
@@ -147,7 +147,7 @@ async function sending(mon: MonId, { id, unanswered, answers }: Send): Promise<R
 
 function told({ w, given }: { w: Asking; given: Given }): string {
   const name = w.$ === "put" ? w.name ?? "Question" : "Question";
-  const link = w.to === undefined ? "" : "[" + name.replace(/[[\]\\]/g, "") + "](" + w.to + "): ";
+  const link = w.to === undefined ? "" : "[" + name.replace(/[[\]\\]/g, "").replace(/\s+/g, " ").trim() + "](" + w.to + "): ";
   const asked = [w.text.replace(/\s+/g, " ").trim(), ...(w.$ === "own" && w.say !== undefined ? w.say.split("\n") : [])];
   return "> " + link + asked.join("\n> ") + "\n\n" + answer_said(given, "\n");
 }

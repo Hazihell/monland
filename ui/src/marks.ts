@@ -79,7 +79,8 @@ export function mark(mon: string, w: Asking, { pick, words }: Reply): void {
   const was = was_marked(w, kept.marks[name]);
   const { [name]: _, ...marks } = kept.marks;
   const drops = is_sent(w, { pick, words }) || (pick === undefined && words === undefined && was === undefined);
-  keep(mon, { ...kept, marks: drops ? marks : { ...marks, [name]: { w, pick, words, was } } });
+  const last = kept.last && { ...kept.last, answers: kept.last.answers.filter((g) => asked_name(g) !== name) };
+  keep(mon, { marks: drops ? marks : { ...marks, [name]: { w, pick, words, was } }, last });
 }
 
 export function mark_drop(mon: string, w: Asking): void {
@@ -112,8 +113,8 @@ async function send_to(mon: string): Promise<void> {
   if (answers.length === 0 || useMarks.getState().going.includes(mon)) {
     return;
   }
-  const again = last !== undefined && JSON.stringify(last.answers) === JSON.stringify(answers);
-  const { id, unanswered } = again ? last : { id: uuid(), unanswered: last === undefined ? [] : [...last.unanswered, last.id].slice(-UNANSWERED_MOST) };
+  const id = uuid();
+  const unanswered = last === undefined ? [] : [...last.unanswered, last.id].slice(-UNANSWERED_MOST);
   keep(mon, { marks, last: { id, unanswered, answers } });
   useMarks.setState((s) => ({ going: [...s.going, mon] }));
   holds("answers " + mon, true);
@@ -144,7 +145,8 @@ export function shown_gone(mon: string, w: Asking): void {
 }
 
 export function page_left(): void {
-  SHOWN.forEach((names, mon) => unmark(mon, (name) => names.has(name) && !waits_now(mon, name)));
+  const { pieces } = useMonland.getState();
+  SHOWN.forEach((names, mon) => unmark(mon, (name, { w }) => names.has(name) && !waits_now(mon, name) && (w.$ === "own" || pieces.some((x) => x.addon === w.addon))));
   SHOWN.clear();
 }
 

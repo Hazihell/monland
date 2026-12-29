@@ -245,6 +245,45 @@ test.concurrent("what one device sent shows on the other, whose own mark of the 
   await k.kill();
 });
 
+test.concurrent("an answer another device changed after this one's Send lost its reply goes again when it is given again", async () => {
+  const k = await Monland.up();
+  await mon_lists(k, { action: "add", items: [DAYS] });
+  const [phone, laptop] = [await open(k, "/waiting", SCREENS[0][1]), await open(k, "/waiting", SCREENS[1][1])];
+  await phone.route("**/answers", async (r) => {
+    await r.fetch();
+    await r.abort();
+  });
+  await phone.getByRole("button", { name: "3 days" }).click();
+  await bar(phone).getByRole("button", { name: "Send" }).click();
+  await laptop.getByText(/^Sent \d\d:\d\d$/).waitFor();
+  await laptop.getByRole("button", { name: "7 days" }).click();
+  await bar(laptop).getByRole("button", { name: "Send" }).click();
+  await phone.getByRole("button", { name: "7 days", pressed: true }).waitFor();
+  await phone.unroute("**/answers");
+  await phone.getByRole("button", { name: "3 days" }).click();
+  await phone.getByText(/^Sent \d\d:\d\d: 7 days$/).waitFor();
+  await bar(phone).getByRole("button", { name: "Send" }).click();
+  await laptop.getByRole("button", { name: "3 days", pressed: true }).waitFor();
+  await until("the last word told", async () => (await told(k)).map((text) => text.split("\n").at(-1)).join() === "3 days,7 days,3 days");
+  await k.kill();
+});
+
+test.concurrent("what is marked is still marked after its addon was off for a while", async () => {
+  const k = await Monland.up();
+  await mon_lists(k, { action: "add", items: [DAYS] });
+  const page = await open(k, "/waiting", SCREENS[0][1]);
+  await page.getByRole("button", { name: "3 days" }).click();
+  await says(page, "1 answer");
+  await k.api("POST", "/api/addons/todo", { do: "off" });
+  await item(page, /^How many/).waitFor({ state: "detached" });
+  await page.getByRole("button", { name: "Back to your mons" }).click();
+  await k.api("POST", "/api/addons/todo", { do: "on" });
+  await page.getByRole("link", { name: /^Waiting on you\s*1/ }).click();
+  await page.getByRole("button", { name: "3 days", pressed: true }).waitFor();
+  await says(page, "1 answer");
+  await k.kill();
+});
+
 test.concurrent.each(SCREENS)("on %s a spec, an addon's entry that asks for a yes and what Monland itself asks have nothing to mark, and Add to chat leaves what is typed as it is", async (_, as) => {
   const k = await Monland.up();
   expect(await k.api("POST", "/api/addons", { url: sightings() })).toMatchObject({ status: 200 });
@@ -284,6 +323,6 @@ test.concurrent.each(SCREENS)("on %s a tap on a question opens it, and any addon
   await says(page, "1 answer");
   await bar(page).getByRole("button", { name: "Send" }).click();
   await page.getByText(/^Sent \d\d:\d\d$/).waitFor();
-  expect(await told(k)).toEqual(["> [Sighting 1](/m/" + k.mon + "/sightings/1): Which **heron**?\n\nA female"]);
+  expect(await told(k)).toEqual(["> [The heron](/m/" + k.mon + "/sightings/1): Which **heron**?\n\nA female"]);
   await k.kill();
 });

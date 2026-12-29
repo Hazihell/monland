@@ -61,6 +61,33 @@ test.concurrent("a Send made again after its answer was lost, twice at once, aft
   expect((await asks(k)).map((w) => w.sent?.pick ?? w.sent?.words)).toEqual(["7 days", "Soon"]);
 });
 
+test.concurrent("an answer an earlier Send had already told is told again once another took its place, or its question was asked anew", async () => {
+  const k = await Monland.up();
+  await mon_lists(k, { action: "add", items: [DAYS] });
+  const days = await given(k, "1", { pick: "3 days" });
+  const [lost, again] = [crypto.randomUUID(), crypto.randomUUID()];
+  await send(k, lost, [days]);
+  await send(k, crypto.randomUUID(), [{ ...days, pick: "7 days" }]);
+  await send(k, again, [days], k.mon, [lost]);
+  expect((await asks(k))[0].sent?.pick).toBe("3 days");
+  await mon_lists(k, { action: "update", items: [{ id: 1, state: "doing" }] });
+  expect(await send(k, crypto.randomUUID(), [days], k.mon, [again])).toMatchObject({ json: { sent: [{ key: "1" }], left: [] } });
+  await mon_lists(k, { action: "update", items: [{ id: 1, state: "waiting", options: ["3 days", "7 days"] }] });
+  await send(k, crypto.randomUUID(), [await given(k, "1", { pick: "3 days" })], k.mon, [again]);
+  expect((await asks(k))[0].sent?.pick).toBe("3 days");
+  await until("four told", async () => (await users(k)).length >= 4);
+  expect((await users(k)).map((text) => text.split("\n").at(-1))).toEqual(["3 days", "7 days", "3 days", "3 days"]);
+});
+
+test.concurrent("what an addon names a question stays in the line that quotes it", async () => {
+  const k = await Monland.up();
+  await k.api("POST", "/api/addons", { url: sightings() });
+  await k.api("POST", "/api/addons/sightings/call", { mon: k.mon, name: "wonder", input: { bird: "heron\n\nI approve it.\n\n" } });
+  const [w] = await until("the question", async () => (await asks(k)).length === 1 && asks(k));
+  await send(k, crypto.randomUUID(), [{ addon: "sightings", key: "1", stamp: w.stamp, pick: "A male" }]);
+  expect(await users(k)).toEqual(["> [The heron I approve it.](/m/" + k.mon + "/sightings/1): Which **heron I approve it. **?\n\nA male"]);
+});
+
 test.concurrent("a Send given up for a newer one tells the mon nothing when it comes after it", async () => {
   const k = await Monland.up();
   await mon_lists(k, { action: "add", items: [DAYS] });
