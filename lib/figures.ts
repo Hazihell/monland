@@ -23,6 +23,10 @@ export function size(bytes: number): string {
   return gb >= 1000 ? (gb / 1024).toFixed(1) + " TB" : (gb >= 100 ? gb.toFixed(0) : gb.toFixed(1)) + " GB";
 }
 
+export function n_of(n: number, what: string): string {
+  return n.toLocaleString("en-US") + " " + what + (n === 1 ? "" : "s");
+}
+
 export function cpu_said(cpu: number): string {
   const percent = Math.round(cpu * 100);
   return (percent === 0 ? "<1" : percent) + "% CPU";

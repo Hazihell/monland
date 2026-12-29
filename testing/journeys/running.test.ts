@@ -650,3 +650,44 @@ test.concurrent("a command's page says the most memory it has had so far, once i
   expect([await line("c1"), await line("over"), await line("c3"), await line("small")]).toEqual(["running 9 min ·20% CPU ·1.0 GB ·4.8 GB at most so far", "took 9 min ·12% CPU on average ·4.8 GB at most", "running 3 h ·20% CPU ·1.0 GB", "running 3 h ·20% CPU ·1.0 GB ·<0.1 GB at most so far"]);
   await k.kill();
 });
+
+for (const [size, as] of [["phone", PHONE], ["wide screen", DESK]] as const) {
+  test.concurrent("on a " + size + " Stop of a submon names all that ends with it, and what goes on as its computer is offline; one that is done has it while a command it left runs", async () => {
+    const k = await Monland.up();
+    const [t, hand] = [tag(), tag()];
+    await fake.next(t + ": lead", { what: "tool", calls: [["submon", { action: "start", tasks: [{ task: hand + ": work", name: "card-form", model: "haiku-7.1", memory: false }] }]] });
+    await fake.next(hand + ": work", { what: "tool", calls: [["Bash", { command: gate(hand), description: "Wait at the gate" }]] });
+    const [lead] = await k.submons({ task: t + ": lead", name: "checkout-lead", lead: true, memory: false });
+    const form = await until("its submon", async () => (await k.listed()).find((x) => x.name === "card-form"));
+    await until("the lead's run over", async () => (await lead.page()).status === "done" && waiting(hand));
+    const { check, tests } = rows(k.mon, k.mon);
+    const by = { submon: submon_id(form.id), submon_name: "card-form" };
+    const its_own = { ...check, submon: submon_id(lead.id), submon_name: "checkout-lead" };
+    let its = NOT_YET;
+    const page = await open(k, as, "/m/" + k.mon + "/s/" + lead.id, async (p) => (its = await listed(p, { running: [{ ...tests, ...by }] })));
+    const asked = page.getByRole("alertdialog");
+    const ask = async (name: string) => {
+      const n = its.asked;
+      await until("two more answers", () => its.asked > n + 1);
+      await page.getByRole("button", { name: "Stop " + name }).click();
+      const said = [await asked.getByRole("heading").innerText(), words(await asked.getByRole("paragraph").innerText())];
+      await asked.getByRole("button", { name: "Cancel" }).click();
+      await asked.waitFor({ state: "detached" });
+      return said;
+    };
+    expect(await ask("checkout-lead")).toEqual(["Stop checkout-lead, its 1 submon and 1 command?", "They end at once: card-form, Browser tests. Its folder stays, and a message starts it again."]);
+    its.page = { ...its.page, running: [{ ...tests, ...by }, its_own, { ...check, id: "far", name: "Photo export", ...by, device: "laptop", use: null, away: true }] };
+    expect(await ask("checkout-lead")).toEqual(["Stop checkout-lead, its 1 submon and 2 commands?", "They end at once: card-form, Browser tests, Full check. Photo export goes on, as laptop is offline. Its folder stays, and a message starts it again."]);
+    await k.api("POST", "/api/submons/" + form.id + "/stop");
+    its.page = { ...its.page, running: [its_own] };
+    await until("its submon's stop shown", async () => await page.getByRole("link", { name: /^card-form.*Stopped/ }).count() === 1);
+    await until("the lead, told of it, done again", async () => {
+      const { status, runs } = await lead.page();
+      return status === "done" && runs.length === 2 && await page.getByText("Done", { exact: true }).count() > 0;
+    });
+    expect(await ask("checkout-lead")).toEqual(["Stop checkout-lead and its 1 command?", "It ends at once: Full check. Its folder stays, and a message starts it again."]);
+    its.page = { ...its.page, running: [] };
+    await page.getByRole("button", { name: "Stop checkout-lead" }).waitFor({ state: "detached" });
+    await k.kill();
+  }, 60000);
+}

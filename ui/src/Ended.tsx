@@ -2,7 +2,7 @@ import { CaretDownIcon, CaretRightIcon, ClockCounterClockwiseIcon, MagnifyingGla
 import { Link, type LinkProps } from "@tanstack/react-router";
 import { cn } from "cn";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { lasted } from "../../lib/figures.ts";
+import { lasted, n_of } from "../../lib/figures.ts";
 import { past_said } from "../../lib/time.ts";
 import type { SubmonRow } from "../../protocol/app.ts";
 import type { EndedAsk, EndedCount, EndedRow } from "../../protocol/command.ts";
@@ -31,10 +31,6 @@ const NAME = "font-medium wrap-anywhere in-[.panel]:text-sm";
 const RED = "font-semibold text-destructive";
 
 const Loaded = createContext(() => {});
-
-function n_of(n: number, what: string): string {
-  return n.toLocaleString("en-US") + " " + what + (n === 1 ? "" : "s");
-}
 
 const cut_off = (n: number) => (n === 0 ? null : <span className={RED}>{n.toLocaleString("en-US")} cut off</span>);
 
@@ -164,7 +160,7 @@ const Head = ({ children, end }: { children: string; end?: number }) => <h3 clas
 function Groups({ page, submons, shown }: { page: Page; submons: SubmonRow[]; shown: Shown }): ReactNode {
   const team = useMonland((s) => s.team);
   const name = (id: string) => team.find((m) => m.id === id)?.name ?? "A deleted mon";
-  const over = submons.filter((w) => submon_over(submons, w));
+  const over = submons.filter((w) => submon_over(submons, w, page.running));
   const today = page.midnight;
   const since_then = whose(page.counts, over.filter((w) => (w.ended ?? 0) >= today));
   const [all, setAll] = useState(since_then);
@@ -268,7 +264,7 @@ export function EndedToday({ mon, page, arrival, submons, open, on }: { mon: str
   const shown = { mon, open, on, now };
   const n = page.counts.reduce((sum, c) => sum + c.n, 0);
   const chosen_for = page.midnight + (n === 0 ? " none yet" : "");
-  const over = submons.filter((w) => submon_over(submons, w) && (w.ended ?? 0) >= page.midnight).length;
+  const over = submons.filter((w) => submon_over(submons, w, page.running) && (w.ended ?? 0) >= page.midnight).length;
   const count = [over === 0 ? "" : n_of(over, "submon"), n === 0 ? "" : n_of(n, "command")].filter((x) => x !== "").join(", ");
   const parts = [count, cut_off(page.cuts)];
   const mine = team.find((m) => m.id === mon)?.id;

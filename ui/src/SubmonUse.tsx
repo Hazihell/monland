@@ -2,25 +2,24 @@ import { CaretRightIcon, TerminalWindowIcon } from "@phosphor-icons/react";
 import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
 import type { ReactNode } from "react";
-import { uses } from "../../lib/figures.ts";
+import { n_of, uses } from "../../lib/figures.ts";
 import { type Group, tree } from "../../lib/tree.ts";
 import type { SubmonRow } from "../../protocol/app.ts";
 import { Dots } from "./Dots.tsx";
 import { Down, EndedOf, type Open } from "./Ended.tsx";
 import { useFold } from "./folds.ts";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./kit/kit.ts";
-import { ran, useRunning, type Row } from "./running.ts";
+import { ran, type useRunning, type Row } from "./running.ts";
 import { led_by, SubmonFace, submon_live, useNow } from "./Submons.tsx";
 import { CommandRow, Itself } from "./Tree.tsx";
 
 // it gives way first in a low window, so the log and the message box under it stay in sight
 const PART = "max-h-[40dvh] min-h-0 overflow-y-auto overscroll-contain";
 
-const n_of = (n: number, what: string) => (n === 0 ? null : n + " " + what + (n === 1 ? "" : "s"));
+const some = (n: number, what: string) => (n === 0 ? null : n_of(n, what));
 
-export function SubmonUse({ mon, w, submons }: { mon: SubmonRow["mon"]; w: SubmonRow; submons: SubmonRow[] }): ReactNode {
+export function SubmonUse({ mon, w, submons, held: { page, rows, again } }: { mon: SubmonRow["mon"]; w: SubmonRow; submons: SubmonRow[]; held: ReturnType<typeof useRunning> }): ReactNode {
   const led = led_by(submons, w);
-  const { page, rows, again } = useRunning(mon, [w, ...led]);
   const [fold, turn] = useFold(w.id);
   const now = useNow(rows.some((row) => !ran(row)));
   if (page === null) {
@@ -32,7 +31,7 @@ export function SubmonUse({ mon, w, submons }: { mon: SubmonRow["mon"]; w: Submo
   const count = page.counts.find((c) => c.submon === w.id);
   const open: Open = (command) => ({ to: "/m/$mon/running/$command", params: { mon, command } });
   const ended = count === undefined ? null : <EndedOf mon={mon} submon={w.id} count={count} since={page.midnight} open={open} />;
-  const said = [n_of(led.filter(submon_live).length, "submon"), n_of(running, "command"), ...(at === undefined || at.uses === null ? [] : uses(at.uses))].filter((x) => x !== null);
+  const said = [some(led.filter(submon_live).length, "submon"), some(running, "command"), ...(at === undefined || at.uses === null ? [] : uses(at.uses))].filter((x) => x !== null);
   if (at === undefined || (said.length === 0 && ended === null)) {
     return null;
   }
@@ -51,7 +50,7 @@ export function SubmonUse({ mon, w, submons }: { mon: SubmonRow["mon"]; w: Submo
               return its === undefined || (!submon_live(x) && its.uses === null && its.commands.every(ran)) ? [] : [(
                 <Link key={x.id} to="/m/$mon/s/$submon" params={{ mon, submon: x.id }} className="flex min-h-13 items-center gap-3 px-2 py-1">
                   <SubmonFace w={x} size={28} />
-                  <span className="min-w-0 flex-1"><span className="block font-medium wrap-anywhere">{x.name}</span><span className="block text-sm text-muted-foreground tabular-nums"><Dots parts={[n_of(its.commands.filter((row) => !ran(row)).length, "command"), ...(its.uses === null ? [] : uses(its.uses))]} /></span></span>
+                  <span className="min-w-0 flex-1"><span className="block font-medium wrap-anywhere">{x.name}</span><span className="block text-sm text-muted-foreground tabular-nums"><Dots parts={[some(its.commands.filter((row) => !ran(row)).length, "command"), ...(its.uses === null ? [] : uses(its.uses))]} /></span></span>
                   <span className="grid size-8 shrink-0 place-items-center text-dim"><CaretRightIcon size={16} /></span>
                 </Link>
               )];

@@ -206,7 +206,7 @@ function MonList({ mon, held: { page, arrival, rows, why, again }, open, on }: {
   return (
     <Still at={[...live, "", ...rows.map((r) => r.id), "", ...timers.map((t) => t.id), "", ...arrival?.cut.map((r) => r.id) ?? []]}>
       {live.length + rows.length + timers.length === 0 ? <Blank>Nothing runs right now.</Blank> : null}
-      <SubmonRows mon={mon} />
+      <SubmonRows mon={mon} commands={page?.running ?? []} />
       {rows.length === 0 ? null : <Group name="Commands">{rows.map(row_of)}</Group>}
       {timers.length === 0 ? null : <Group name="Timers">{timers.map((t) => <TimerRow key={t.id} timer={t} />)}</Group>}
       {page === null ? null : <EndedToday mon={mon} page={page} arrival={arrival} submons={submons} open={open} on={on} />}

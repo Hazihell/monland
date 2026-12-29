@@ -414,6 +414,22 @@ export namespace Submon {
     return s === null ? [] : kept(opened(), { id: key, mon: s.mon, submon: id, text });
   }
 
+  export function mark_told(id: SubmonId, keys: string[]): void {
+    const s = get(id);
+    const db = opened();
+    s !== null && db.transaction(() => keys.forEach((key) => db.query("insert or ignore into submon_deliveries (id, mon, submon, text, sent, at) values (?, ?, ?, '', 1, ?)").run(key, s.mon, id, Date.now())))();
+  }
+
+  export function told(key: string): boolean {
+    return opened().query("select 1 from submon_deliveries where id = ? and sent = 1").get(key) !== null;
+  }
+
+  // its done, once what it waited for is stopped: a device's job can be a moment behind
+  export function settle(id: SubmonId): Effect[] {
+    const db = opened();
+    return db.transaction(() => settled(db, id, () => false)).immediate();
+  }
+
   // the server's own step out of work (its holder gone or never started,
   // or stopped), with the wake that tells its mon, if any, and its
   // lead's done if that left nothing under it; a stop with no note (a

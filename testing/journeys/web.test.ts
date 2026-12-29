@@ -177,7 +177,7 @@ test.concurrent("the owner sees in what runs a lead's submon under it and what t
   expect([first.said, second.said]).toEqual(["jl", "jw"]);
   expect(second.x).toBeGreaterThan(first.x);
   await page.getByRole("button", { name: "Stop jl" }).click();
-  await page.getByRole("alertdialog", { name: "Stop jl and its submons?" }).getByRole("button", { name: "Cancel" }).click();
+  await page.getByRole("alertdialog", { name: /^Stop jl(,| and) its 1 submon/ }).getByRole("button", { name: "Cancel" }).click();
   await page.getByRole("alertdialog").waitFor({ state: "detached" });
   expect(waiting(t)).toBe(true);
   await page.getByRole("link", { name: /^jw/ }).click();
@@ -188,7 +188,7 @@ test.concurrent("the owner sees in what runs a lead's submon under it and what t
   await kin.getByRole("link", { name: /^jw/ }).waitFor();
   await kin.getByText(/^Timer .*\d\d:\d\d, then again$/).waitFor();
   await page.getByRole("button", { name: "Stop jl" }).click();
-  await page.getByRole("alertdialog", { name: "Stop jl and its submons?" }).getByRole("button", { name: "Stop" }).click();
+  await page.getByRole("alertdialog", { name: /^Stop jl(,| and) its 1 submon/ }).getByRole("button", { name: "Stop" }).click();
   await until("its submon's command killed", () => !waiting(t));
   await k.kill();
 });

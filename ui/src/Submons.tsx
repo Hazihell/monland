@@ -2,21 +2,19 @@ import { CaretRightIcon, StopIcon } from "@phosphor-icons/react";
 import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
 import { useEffect, useState, type ReactNode } from "react";
+import { n_of } from "../../lib/figures.ts";
 import { text_of } from "../../lib/json.ts";
 import * as Md from "../../lib/md.ts";
 import * as View from "./view.ts";
 import { post } from "../../lib/post.ts";
 import { clock, DAY } from "../../lib/time.ts";
 import type { Meter, SubmonRow } from "../../protocol/app.ts";
+import type { RunningRow } from "../../protocol/command.ts";
 import { Ask } from "./Ask.tsx";
 import { Face } from "./Avatar.tsx";
 import { Button, Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle, Progress } from "./kit/kit.ts";
 import { note, useMonland, submon_mood } from "./monland.ts";
 import { Dots } from "./Dots.tsx";
-
-// a mon's submons as the app shows them: in its list of what runs,
-// each lead's submons under it (each opens its page, one at work stops
-// from there), and what they do
 
 const NO_SUBMONS: SubmonRow[] = [];
 
@@ -37,14 +35,17 @@ export function submon_troubled(w: SubmonRow, now: number): boolean {
   return w.status === "failed" && now - (w.ended ?? now) < DAY;
 }
 
-// whether a stop does something to it: it runs, has submons at work, or
-// schedules that would wake it
-export function submon_stoppable(submons: SubmonRow[], w: SubmonRow): boolean {
-  return submon_live(w) || w.next !== null || led_by(submons, w).some(submon_live);
+export function submon_stoppable(submons: SubmonRow[], w: SubmonRow, rows: RunningRow[]): boolean {
+  return submon_live(w) || w.next !== null || led_by(submons, w).some(submon_live) || commands_of(submons, w, rows).some((row) => row.away !== true);
 }
 
-export function submon_over(submons: SubmonRow[], w: SubmonRow): boolean {
-  return !submon_stoppable(submons, w);
+export function submon_over(submons: SubmonRow[], w: SubmonRow, rows: RunningRow[]): boolean {
+  return !submon_stoppable(submons, w, rows);
+}
+
+function commands_of(submons: SubmonRow[], w: SubmonRow, rows: RunningRow[]): RunningRow[] {
+  const mine = [w, ...led_by(submons, w)];
+  return rows.filter((row) => mine.some((x) => x.id === row.submon));
 }
 
 function submon_waits(submons: SubmonRow[], w: SubmonRow, now: number): string[] {
@@ -119,13 +120,28 @@ function SubmonMeter({ m }: { m: Meter }): ReactNode {
   );
 }
 
-export function SubmonStop({ submons, w }: { submons: SubmonRow[]; w: SubmonRow }): ReactNode {
-  const lead = led_by(submons, w).length > 0 || w.next !== null;
+function stop_asked(submons: SubmonRow[], w: SubmonRow, rows: RunningRow[]): { title: string; about: string } {
+  const led = led_by(submons, w).filter(submon_live);
+  const commands = commands_of(submons, w, rows);
+  const [on, ends] = [commands.filter((row) => row.away === true), commands.filter((row) => row.away !== true)];
+  const its = [n_of(led.length, "submon"), n_of(ends.length, "command")].filter((_, i) => [led, ends][i].length > 0);
+  const names = [...led, ...ends].map((x) => x.name);
+  const about = [
+    names.length === 0 ? "It ends at once." : (submon_live(w) || names.length > 1 ? "They end" : "It ends") + " at once: " + names.join(", ") + ".",
+    w.next === null ? "" : "Its timers are cancelled.",
+    ...on.map((row) => row.name + " goes on, as " + row.device + " is offline."),
+    (w.branch === "" ? "Its folder stays" : "Its worktree and branch stay") + ", and a message starts it again.",
+  ];
+  return { title: "Stop " + w.name + (its.length === 0 ? "?" : its.length === 1 ? " and its " + its[0] + "?" : ", its " + its.join(" and ") + "?"), about: about.filter((x) => x !== "").join(" ") };
+}
+
+export function SubmonStop({ submons, w, rows }: { submons: SubmonRow[]; w: SubmonRow; rows: RunningRow[] }): ReactNode {
+  const [asked, setAsked] = useState({ title: "", about: "" });
   return (
     <Ask
       hint="Stop"
-      title={"Stop " + w.name + (lead ? " and its submons?" : "?")}
-      about={lead ? "They stop at once and its timers are cancelled; worktrees and branches stay, and a message starts each again." : "It stops at once; its worktree and branch stay, and a message starts it again."}
+      {...asked}
+      before_open={() => setAsked(stop_asked(submons, w, rows))}
       verb="Stop"
       yes={() => void submon_act(w.id, "stop")}
     >
@@ -144,9 +160,9 @@ export async function submon_act(id: string, act: "say" | "stop" | "resume" | "a
   return out;
 }
 
-function Row({ mon, submons, w, now }: { mon: string; submons: SubmonRow[]; w: SubmonRow; now: number }): ReactNode {
+function SubmonLineRow({ mon, submons, w, rows, now }: { mon: string; submons: SubmonRow[]; w: SubmonRow; rows: RunningRow[]; now: number }): ReactNode {
   const sub = submons.some((x) => x.id === w.lead);
-  const stoppable = submon_stoppable(submons, w);
+  const stoppable = submon_stoppable(submons, w, rows);
   const how = submon_how(w);
   return (
     <div className={cn("relative flex items-center gap-1 ps-3.5 pe-5.5", sub && "ps-11.5 before:absolute before:inset-y-0 before:start-9.25 before:w-0.5 before:rounded-full before:bg-border")}>
@@ -163,15 +179,15 @@ function Row({ mon, submons, w, now }: { mon: string; submons: SubmonRow[]; w: S
         </ItemContent>
         {stoppable ? null : <ItemActions className="self-center text-dim"><CaretRightIcon size={16} /></ItemActions>}
       </Item>
-      {stoppable ? <SubmonStop submons={submons} w={w} /> : null}
+      {stoppable ? <SubmonStop submons={submons} w={w} rows={rows} /> : null}
     </div>
   );
 }
 
-export function SubmonRows({ mon }: { mon: string }): ReactNode {
+export function SubmonRows({ mon, commands }: { mon: string; commands: RunningRow[] }): ReactNode {
   const submons = useSubmons(mon);
   const now = useNow(submons.some(submon_live));
   const leads = submons.filter((w) => !submons.some((x) => x.id === w.lead));
-  const rows = leads.filter((w) => submon_stoppable(submons, w) || submon_troubled(w, now)).flatMap((w) => [w, ...led_by(submons, w)]).map((w) => <Row key={w.id} mon={mon} submons={submons} w={w} now={now} />);
+  const rows = leads.filter((w) => submon_stoppable(submons, w, commands) || submon_troubled(w, now)).flatMap((w) => [w, ...led_by(submons, w)]).map((w) => <SubmonLineRow key={w.id} mon={mon} submons={submons} w={w} rows={commands} now={now} />);
   return rows.length === 0 ? null : <><h2 className="px-5.5 pt-2.5 pb-0.5 font-sans text-sm font-semibold text-muted-foreground">Submons</h2>{rows}</>;
 }

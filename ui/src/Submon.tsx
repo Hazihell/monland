@@ -25,6 +25,7 @@ import { Blocks, PROSE } from "./Markdown.tsx";
 import { SubmonParts } from "./Pieces.tsx";
 import { CallBody, Place, Said, ToolLine, Working } from "./Rows.tsx";
 import { Picture, Video } from "./Viewer.tsx";
+import { useRunning } from "./running.ts";
 import { SubmonUse } from "./SubmonUse.tsx";
 import { useNow, useSubmons, submon_act, submon_live, submon_stoppable, led_by, STATES, SubmonFace, SubmonLine, SubmonState, SubmonStop } from "./Submons.tsx";
 
@@ -299,7 +300,9 @@ export function SubmonPage({ mon, id }: { mon: string; id: string }): ReactNode 
   const scroll = useRef<HTMLDivElement>(null);
   const held = useRef({ bottom: true, height: 0, first: -1 });
   const live = row !== undefined && submon_live(row);
-  const stoppable = row !== undefined && submon_stoppable(submons, row);
+  const runs = useRunning(mon, row === undefined ? [] : [row, ...led_by(submons, row)]);
+  const running = runs.page?.running ?? [];
+  const stoppable = row !== undefined && submon_stoppable(submons, row, running);
   const now = useNow(live);
   useEffect(() => {
     show(mon, false);
@@ -359,7 +362,7 @@ export function SubmonPage({ mon, id }: { mon: string; id: string }): ReactNode 
         <Back to={"/m/" + mon + "/running"} label="Back to what runs" />
         {row === undefined ? null : <SubmonFace w={row} size={40} />}
         <Hint text={name}><h1 className="text-2xl/tight wrap-anywhere max-[30rem]:line-clamp-2 min-[30.01rem]:truncate min-[30.01rem]:text-3xl/tight">{name}</h1></Hint>
-        {stoppable && row !== undefined ? <SubmonStop submons={submons} w={row} /> : null}
+        {stoppable && row !== undefined ? <SubmonStop submons={submons} w={row} rows={running} /> : null}
         {stopped ? <Hint text="Resume"><Button size="icon-lg" aria-label="Resume" onClick={() => void submon_act(id, "resume")}><ArrowClockwiseIcon weight="bold" /></Button></Hint> : null}
         {row !== undefined && !live && !led_by(submons, row).some(submon_live) ? <Archive id={id} name={name} done={archived} /> : null}
       </header>
@@ -368,7 +371,7 @@ export function SubmonPage({ mon, id }: { mon: string; id: string }): ReactNode 
         {d === null || d.branch === "" ? null : <p><bdi className="block truncate font-mono text-xs leading-5.5">{d.branch}</bdi></p>}
       </div>
       {row === undefined ? null : <Kin mon={mon} row={row} submons={submons} timers={d?.timers ?? []} now={now} />}
-      {row === undefined ? null : <SubmonUse mon={row.mon} w={row} submons={submons} />}
+      {row === undefined ? null : <SubmonUse mon={row.mon} w={row} submons={submons} held={runs} />}
       {d === null || d.archived ? null : <SubmonParts mon={mon} submon={id} puts={d.puts} />}
       <div ref={scroll} className="scroll min-h-26 pb-3" onScroll={scrolled}>
         <div>

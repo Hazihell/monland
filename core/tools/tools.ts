@@ -655,11 +655,11 @@ export namespace Tools {
     LOOKS.get(got.look)?.(got);
   }
 
-  export function stop(tools: Tools, device: DeviceName, id: string): string | null {
+  export function stop(tools: Tools, device: DeviceName, id: string, by: StoppedBy): string | null {
     if (!links(tools, device)) {
       return "The device " + device + " is offline, so it can't be stopped now.";
     }
-    stop_command(tools, device, id, "owner");
+    stop_command(tools, device, id, by);
     return null;
   }
 
