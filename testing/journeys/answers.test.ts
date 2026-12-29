@@ -159,6 +159,7 @@ test.concurrent.each(SCREENS)("on %s a question changed or withdrawn once it was
     await page.getByRole("link", { name: /^Waiting on you/ }).click();
   } else {
     await page.getByRole("group", { name: "Monland" }).getByRole("link", { name: "Monland", exact: true }).click();
+    await days.waitFor({ state: "detached" });
     await page.goBack();
   }
   await days.waitFor();
