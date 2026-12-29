@@ -2,12 +2,11 @@
 
 import * as fs from "node:fs";
 import type * as net from "node:net";
-import * as os from "node:os";
 import * as path from "node:path";
 import { by_line, get, parse, str, text_of } from "../../lib/json.ts";
 import { cgroup_make, cgroup_remove, COMMAND_MARK, end_all, group_pids, group_reading, marked, process_name, process_runs, type Group } from "../../lib/proc.ts";
 import type { By, End, FromKeeper, Needs, When } from "../../protocol/command.ts";
-import { AFTER_MONLAND, copied, exit_of, logged, MEASURED, SHOWN, STOP } from "./keeper.ts";
+import { after_monland, copied, exit_of, logged, MEASURED, SHOWN, STOP } from "./keeper.ts";
 import { Last, metered } from "./last.ts";
 import type { Room, Turn } from "./room.ts";
 
@@ -26,14 +25,14 @@ const CALLS = "calls";
 // of a call's file: it has its result, its command runs
 const ANSWERED = ".answered";
 const RAN = ".ran";
-const SAID = /^\s*MONLAND_ROOM=(now|room|alone|look)(?:,(\d+(?:\.\d+)?),(\d+(?:\.\d+)?))?\s*(?:;\s*|\s|$)/;
+const SAID = /^\s*MONLAND_ROOM=(now|room|alone|look)(?:,(\d+(?:\.\d+)?),(\d+(?:\.\d+)?))?\s*(?:(?:;|&&)\s*|\s|$)/;
 const NOT_STARTED = 75;
-const AGAIN = "Do something else first, or run it again with your choice before it: MONLAND_ROOM=now, MONLAND_ROOM=room (it waits till there is room for it) or MONLAND_ROOM=alone (it waits till it has the computer to itself). One that waits may take long: run it in the background, and its end wakes you.";
+const AGAIN = "Do something else first, or run it again with your choice at its very start: MONLAND_ROOM=now, MONLAND_ROOM=room (it waits till there is room for it) or MONLAND_ROOM=alone (it waits till it has the computer to itself). One that waits may take long: run it in the background, and its end wakes you.";
 const UNCLAIMED = 10e3;
 const TOGETHER = 500;
 
+const JOIN = "{ echo 0 > \"$0/cgroup.procs\"; } 2>/dev/null; ";
 const HELD = "read -r _ <&3 || exit 1; exec 3<&-; ";
-const JOIN = "{ echo 0 > \"$0/cgroup.procs\"; } 2>/dev/null; exec \"$@\"";
 
 export function folder_of(id: string): string {
   return /^[\w-]{1,64}$/.test(id) ? id : Bun.hash(id).toString(36);
@@ -167,7 +166,7 @@ function watched({ top, ...whose }: Whose, call: Call, its: Run): Watched {
       quick || meter.look();
       turn?.over();
       await halted;
-      const end: End = { since, at, ...(quick ? {} : { used: meter.used(at - since, 0) }), how: by === null ? how : { $: "stopped", by }, ...(by === "owner" && its.waited?.() === true ? { said: true } : {}) };
+      const end: End = { since, at, ...(began === null ? { unstarted: true } : {}), ...(quick ? {} : { used: meter.used(at - since, 0) }), how: by === null ? how : { $: "stopped", by }, ...(by === "owner" && its.waited?.() === true ? { said: true } : {}) };
       try {
         await making;
         if (making !== null && door !== null) {
@@ -182,7 +181,9 @@ function watched({ top, ...whose }: Whose, call: Call, its: Run): Watched {
       if (group?.cgroup !== undefined) {
         cgroup_remove(group.cgroup);
       }
-      quick || !fs.existsSync(dir) ? Last.forget(data, key) : Last.ended(data, key, dir);
+      if (began !== null) {
+        quick || !fs.existsSync(dir) ? Last.forget(data, key) : Last.ended(data, key, dir);
+      }
       return end;
     },
   };
@@ -200,18 +201,21 @@ export async function run_within(job: string, cwd: string, shell: string, line: 
     process.exit(0);
   }
   const last = when === undefined ? Last.of(data, key) : null;
-  const no = Last.heavy(last) ? await (await room()).refused(data, key, last, whose, AGAIN) : null;
+  const no = Last.heavy(last) ? await (await room()).refused(data, key, last, { ...whose, id: call.id }, AGAIN) : null;
   if (no !== null) {
     fs.writeSync(1, no + "\n");
     process.exit(NOT_STARTED);
   }
+  if (when !== undefined) {
+    Last.chose(data, key, whose);
+  }
   const waits = when === "room" || when === "alone";
-  os.setPriority(AFTER_MONLAND);
+  after_monland();
   const cgroup = cgroup_make("command-" + folder_of(call.id)) ?? undefined;
   const env: Record<string, string | undefined> = { ...process.env, PWD: cwd, OLDPWD: undefined, [COMMAND_MARK]: call.id };
   const argv = [shell, "-c", when === undefined ? line : line.replace(call.command.slice(0, call.command.length - choice.command.length).trim(), "")];
   const since = Date.now();
-  const proc = Bun.spawn(cgroup === undefined && !waits ? argv : ["/bin/sh", "-c", (waits ? HELD : "") + JOIN, cgroup ?? "", ...argv], { cwd, env, stdio: ["inherit", "inherit", "inherit", ...(waits ? ["pipe" as const] : [])] });
+  const proc = Bun.spawn(cgroup === undefined && !waits ? argv : ["/bin/sh", "-c", JOIN + (waits ? HELD : "") + "exec \"$@\"", cgroup ?? "", ...argv], { cwd, env, stdio: ["inherit", "inherit", "inherit", ...(waits ? ["pipe" as const] : [])] });
   const root = process_name(proc.pid);
   const file = fs.readlinkSync("/proc/self/fd/1");
   const its = watched(whose, call, { cwd, since, group: () => ({ root, cgroup }), file, waited, choice });
@@ -228,8 +232,12 @@ export async function run_within(job: string, cwd: string, shell: string, line: 
     void its.line((await room()).join(data, key, { id: call.id, when, needs: choice.needs }, say)).then((come) => {
       const held = proc.stdio[3];
       if (come && typeof held === "number") {
-        its.begin();
-        fs.writeSync(held, "\n");
+        try {
+          fs.writeSync(held, "\n");
+          its.begin();
+        } catch {
+          // stopped at that very moment
+        }
       }
     });
   } else {
@@ -336,7 +344,7 @@ function grouped(id: string, mark: string): Group | null {
       more.forEach((pid) => {
         moved.add(pid);
         try {
-          os.setPriority(pid, AFTER_MONLAND);
+          after_monland(pid);
           fs.writeFileSync(path.join(cgroup, "cgroup.procs"), String(pid));
         } catch (err) {
           if (process_runs(process_name(pid))) {

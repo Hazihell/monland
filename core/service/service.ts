@@ -785,6 +785,10 @@ function kind(u: Unit): Kind {
   return fs.existsSync(pid_file(u)) ? DETACHED : SYSTEMD_UNIT;
 }
 
+// of 100, what Monland's own units have
+const CPU_WEIGHT = 20;
+export const AFTER_MONLAND = "CPUWeight=" + CPU_WEIGHT;
+
 export function transient(u: Unit, about: string, cmd: string[], env: Record<string, string>, systemd_props: string[] = []): string | null {
   return (systemd() ? SYSTEMD_UNIT : DETACHED).start(u, about, cmd, env, systemd_props);
 }

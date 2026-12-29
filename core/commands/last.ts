@@ -11,6 +11,8 @@ const HEAVY = { cores: 1, ms: 30e3, memory: 2 * 2 ** 30 };
 
 export const WHENS: When[] = ["now", "room", "alone"];
 
+export type Whose = { mon: string; submon?: string };
+
 type Took = Used & { ms: number };
 
 export namespace Last {
@@ -25,7 +27,8 @@ export namespace Last {
 
   export function ended(data: string, key: string, dir: string): void {
     try {
-      const at = path.join(folder(data, "last"), key);
+      const at = path.join(data, "room", "last", key);
+      fs.mkdirSync(path.dirname(at), { recursive: true, mode: 0o700 });
       fs.rmSync(at + ".new", { force: true });
       fs.symlinkSync(dir, at + ".new");
       fs.renameSync(at + ".new", at);
@@ -37,6 +40,15 @@ export namespace Last {
     const used = get(end, "used");
     const [since, at, its_cores, memory] = [get(end, "since"), get(end, "at"), get(used, "cores"), get(used, "memory")].map(number);
     return since === null || at === null || its_cores === null || memory === null ? null : { ms: at - since, cores: its_cores, memory };
+  }
+
+  // where it says that this caller was given the figures instead of a start
+  export function told_file(data: string, key: string, { mon, submon }: Whose): string {
+    return path.join(data, "room", "told", Bun.hash([key, mon, submon].join(" ")).toString(36));
+  }
+
+  export function chose(data: string, key: string, whose: Whose): void {
+    fs.rmSync(told_file(data, key, whose), { force: true });
   }
 
   export function heavy(last: Took | null): last is Took {
@@ -62,12 +74,6 @@ export function unit_spending(unit: string): () => Spending | null {
   const uid = process.getuid?.() ?? 0;
   const dir = cgroup_dir("/user.slice/user-" + uid + ".slice/user@" + uid + ".service/app.slice/" + unit + ".service");
   return () => (dir === null ? procs_reading(marked(unit)) : cgroup_reading(dir));
-}
-
-export function folder(data: string, name: "last" | "told"): string {
-  const dir = path.join(data, "room", name);
-  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-  return dir;
 }
 
 export function json_of(file: string): unknown {

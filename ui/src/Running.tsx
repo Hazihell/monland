@@ -40,7 +40,7 @@ function CommandRow({ row, now, mine, open, on, again }: { row: Row; now: number
   const who = row.submon_name ?? (over && !mine ? mon : undefined);
   const place = row.device === "" ? null : "on " + row.device;
   const parts = over
-    ? [end === null ? null : <span className={end.bad ? "font-semibold text-destructive" : undefined}>{end.said}</span>, who === undefined ? null : <Whose>{who}</Whose>, clock(row.at, now), row.how.$ === "cut" ? null : "took " + lasted(row.at - row.since), place]
+    ? [end === null ? null : <span className={end.bad ? "font-semibold text-destructive" : undefined}>{end.said}</span>, who === undefined ? null : <Whose>{who}</Whose>, clock(row.at, now), row.how.$ === "cut" || row.waits === true ? null : "took " + lasted(row.at - row.since), place]
     : [who === undefined ? null : <Whose>{who}</Whose>, ...(waiting(row) ? ["waits for room"] : [lasted(now - row.since), row.stays === true ? "stays on" : null, row.port === undefined ? null : "port " + row.port]), ...(row.use === null || waiting(row) || row.stays === true ? [] : uses(row.use)), row.away === true ? row.device + " is offline" : place];
   return (
     <div className={cn("mx-1.5 flex items-center gap-2 rounded-2xl px-4", on && "bg-muted")}>

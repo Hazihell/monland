@@ -52,12 +52,13 @@ function added({ parts, kept }: Output, part: Part | null, at_end: boolean): Out
 function Story({ row, passed, now }: { row: Row; passed: Passed[]; now: number }): ReactNode {
   const end = ran(row) ? ending(row) : null;
   const waits = waiting(row);
+  const never = row.waits === true;
   const some = passed.slice(-PASSED);
   const code = ran(row) && row.how.$ === "exit" ? row.how.signal !== undefined ? " (" + row.how.signal + ")" : row.how.code === 0 ? "" : " with exit code " + row.how.code : "";
   return (
     <ol className="mt-3.5 grid gap-1.5 text-sm text-muted-foreground tabular-nums *:flex *:gap-2 [&_svg]:mt-0.5 [&_svg]:shrink-0" aria-label="What happened to it">
       {row.asked === undefined ? null : <li className={waits ? "text-foreground" : undefined}><HourglassIcon size={16} />{clock(row.asked, now)} {waits ? "Waits for room" : "Waited for room"}</li>}
-      {waits ? null : <li><PlayIcon size={16} />{clock(row.since, now)} Started</li>}
+      {never ? null : <li><PlayIcon size={16} />{clock(row.since, now)} Started</li>}
       {passed.length > some.length ? <li><ArrowsClockwiseIcon size={16} />Monland restarted {passed.length - some.length} times</li> : null}
       {some.map(({ at, updated }) => <li key={at} className="text-foreground"><ArrowsClockwiseIcon size={16} className="text-act-ink" />{clock(at, now)} Monland {updated ? "updated" : "restarted"}, the command {waits ? "kept its place" : "went on"}</li>)}
       {ran(row) ? <li className={end?.bad === true ? "text-destructive" : "text-foreground"}>{end === null ? <CheckIcon size={16} /> : end.bad ? <XIcon size={16} /> : <StopIcon size={16} />}{clock(row.at, now)} {(end?.said ?? "Ended") + code}</li> : null}
@@ -214,7 +215,7 @@ export function Command({ id, back }: { id: string; back: string | null }): Reac
   const mon = mons.find((m) => m.id === row.mon);
   const count = new Map<string, number>();
   told.programs.forEach((name) => count.set(name, (count.get(name) ?? 0) + 1));
-  const empty = !kept ? (!ran(row) && row.away === true ? row.device + " is offline, so its output can't be read now." : "Its output isn't kept.") : over ? "It printed nothing." : waits ? "It hasn't started yet." : "Nothing printed yet.";
+  const empty = !kept ? (!ran(row) && row.away === true ? row.device + " is offline, so its output can't be read now." : "Its output isn't kept.") : over ? row.waits === true ? "It never started." : "It printed nothing." : waits ? "It hasn't started yet." : "Nothing printed yet.";
   return (
     <>
       {head}
@@ -223,7 +224,7 @@ export function Command({ id, back }: { id: string; back: string | null }): Reac
         <div className="mt-1.5 flex flex-wrap items-center gap-x-2 text-muted-foreground tabular-nums">
           <Face picture={mon?.picture ?? ""} id={row.mon} mood={over ? "idle" : "working"} size={22} />
           <span className="text-foreground">{mon?.name ?? "A mon"}{row.submon_name === undefined ? "" : ", " + row.submon_name}</span>
-          <Dots parts={ran(row) ? ["took " + lasted(row.at - row.since), row.device === "" ? null : "on " + row.device] : [(waits ? "waits for room, " : "running ") + lasted(now - row.since), row.stays === true ? "stays on" : null, row.port === undefined ? null : "port " + row.port, ...(row.use === null || waits ? [] : uses(row.use)), row.away === true ? row.device + " is offline" : row.device === "" ? null : "on " + row.device]} />
+          <Dots parts={ran(row) ? [row.waits === true ? null : "took " + lasted(row.at - row.since), row.device === "" ? null : "on " + row.device] : [(waits ? "waits for room, " : "running ") + lasted(now - row.since), row.stays === true ? "stays on" : null, row.port === undefined ? null : "port " + row.port, ...(row.use === null || waits ? [] : uses(row.use)), row.away === true ? row.device + " is offline" : row.device === "" ? null : "on " + row.device]} />
         </div>
         <Story row={row} passed={told.passed} now={now} />
         <div className="mt-4 flex h-6 shrink-0 items-center gap-3">

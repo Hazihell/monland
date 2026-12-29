@@ -99,13 +99,13 @@ export async function run(given: string | undefined): Promise<void> {
       if (c.state.$ === "running" && Commands.owes_start(c.id) && !outs.has(BEGAN + c.id)) {
         put({ $: "done", id: BEGAN + c.id, mon: c.mon, submon: c.submon, text: DeviceTools.started(c, c.state.since), ok: true });
       }
-      if (c.state.$ !== "ended" || outs.has(end_id(c.id))) {
+      if (c.state.$ !== "ended" || outs.has(told_as(c, c.state))) {
         continue;
       }
       if (stopped_in_call.delete(c.id)) {
         Commands.told(c.id);
       } else {
-        put({ $: "done", id: end_id(c.id), ...end_of(c, c.state) });
+        put({ $: "done", id: told_as(c, c.state), ...end_of(c, c.state) });
       }
     }
     const running = jobs.filter((c) => c.state.$ !== "ended").map((c) => ({ id: DeviceTools.job_id(c.id), request: c.id, mon: c.mon, command: c.command, since: c.since, tag: c.tag, submon: c.submon, task_index: c.task_index, waits: c.state.$ === "waiting" }));
@@ -182,6 +182,8 @@ export async function run(given: string | undefined): Promise<void> {
           }, REFUSED);
         } else if (msg.id.startsWith(ENDED)) {
           Commands.told(msg.id.slice(ENDED.length));
+        } else if (msg.id.startsWith(CUT)) {
+          Commands.told(msg.id.split(" ")[1]);
         } else if (msg.id.startsWith(BEGAN)) {
           Commands.start_told(msg.id.slice(BEGAN.length));
         }
@@ -259,9 +261,19 @@ export async function run(given: string | undefined): Promise<void> {
 
 const ENDED = "end ";
 const BEGAN = "began ";
+const CUT = "cut ";
 
-export function end_id(request: string): string {
+function end_id(request: string): string {
   return ENDED + request;
+}
+
+// one that starts again after a cut has more than one end, each told once
+function told_as({ id, stays }: Command, { how, since }: End): string {
+  return stays === true && how.$ === "cut" ? CUT + id + " " + since : end_id(id);
+}
+
+export function ends(told: string, request: string): boolean {
+  return told === end_id(request) || told.startsWith(CUT + request + " ");
 }
 
 function end_of(c: Command, end: End): JobEnd {

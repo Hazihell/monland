@@ -23,7 +23,7 @@ export const STOP = 10e3;
 export const SHOWN = 2000;
 export const MEASURED = 5000;
 
-export const AFTER_MONLAND = 10;
+const AFTER_MONLAND = 10;
 
 const LEFT = 5000;
 
@@ -70,7 +70,7 @@ export async function keep(dir: string): Promise<never> {
   });
   await new Promise<void>((ok) => server.listen(start.sock, ok));
 
-  os.setPriority(AFTER_MONLAND);
+  after_monland();
   if (turn !== null) {
     await Promise.race([turn.come, halted.promise]);
   }
@@ -103,10 +103,12 @@ export async function keep(dir: string): Promise<never> {
   looks.forEach(clearTimeout);
   quick || meter.look();
   turn?.over();
-  k.end = { since, at, how, unsaved: !out.whole(), pid: k.proc?.pid, cpu, ...(quick ? {} : { used: meter.used(at - since, cpu ?? 0) }) };
+  k.end = { since, at, how, unsaved: !out.whole(), pid: k.proc?.pid, cpu, ...(k.proc === null && k.stopped !== null ? { unstarted: true } : {}), ...(quick ? {} : { used: meter.used(at - since, cpu ?? 0) }) };
   await save(path.join(dir, "end.json"), k.end);
   tell({ $: "end", end: k.end });
-  quick ? Last.forget(data, start.key) : Last.ended(data, start.key, dir);
+  if (k.proc !== null) {
+    quick ? Last.forget(data, start.key) : Last.ended(data, start.key, dir);
+  }
   if (k.conn !== null) {
     await Promise.race([acked.promise, Bun.sleep(LINGER)]);
   }
@@ -116,6 +118,11 @@ export async function keep(dir: string): Promise<never> {
   server.close();
   fs.rmSync(start.sock, { force: true });
   process.exit(0);
+}
+
+// (a nice above it is kept: only root may lower one)
+export function after_monland(pid = 0): void {
+  os.setPriority(pid, Math.max(os.getPriority(pid), AFTER_MONLAND));
 }
 
 export function exit_of(proc: Bun.Subprocess): Extract<End["how"], { $: "exit" }> {
@@ -131,7 +138,7 @@ function started(dir: string): Start {
   const needs = get(line, "needs");
   return {
     key  : text_of(get(x, "key")),
-    ...(line === undefined ? {} : { line: { id: text_of(get(line, "id")), when: WHENS.find((w) => w === get(line, "when")) ?? "room", ...(needs === undefined ? {} : { needs: needs as Needs }) } }),
+    ...(line === undefined ? {} : { line: { id: text_of(get(line, "id")), when: WHENS.find((w) => w === get(line, "when")) ?? "room", stays: get(line, "stays") === true, ...(needs === undefined ? {} : { needs: needs as Needs }) } }),
     argv : list(get(x, "argv")).map((word) => text_of(word)),
     cwd  : text_of(get(x, "cwd")),
     env  : rec(env) ? Object.fromEntries(Object.entries(env).map(([name, value]) => [name, text_of(value)])) : {},

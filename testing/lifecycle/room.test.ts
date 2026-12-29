@@ -15,6 +15,7 @@ type Rig = { k: Monland; load: Load; box: Box };
 
 async function rig(): Promise<Rig> {
   const load = new Load();
+  await load.ready;
   const k = await Monland.up({}, ROOT, {}, load.under);
   return { k, load, box: await k.device("box") };
 }
@@ -105,8 +106,12 @@ test.concurrent("the user starts one that waits at once, and stops one, which ne
   await call(k, { command: gate(go), name: go, when: "alone", timeout: 1 });
   expect((await k.api("POST", "/api/running/" + (await row(k, go)).id + "/start")).json).toEqual({});
   await until("it at work", () => waiting(go));
+  expect((await rows(k)).map((r) => r.name)).toContain(go);
   expect((await k.api("POST", "/api/running/" + (await row(k, no)).id + "/stop")).json).toEqual({});
-  await until("the stop told", async () => await told(k, "stopped by the user") === 1);
+  await until("the stop told", async () => await told(k, "stopped by the user before it started") === 1);
+  const page = await until("its end in the list", async () => ((await k.api("GET", "/api/running?")).json as RunningPage).ended.find((r) => r.name === no));
+  expect(page).toMatchObject({ waits: true, how: { $: "stopped", by: "owner" } });
+  expect((await k.api("GET", "/api/running/" + page.id)).status).toBe(200);
   load.busy = 0;
   await Bun.sleep(3000);
   expect(waiting(no)).toBe(false);
@@ -153,6 +158,39 @@ test.concurrent("a command that was heavy last time and comes with no choice sta
   expect(times()).toBe(2);
   expect(await call(k, { command, when: "now" })).toContain("(exit 0");
   expect(times()).toBe(3);
+
+  made_heavy(path.join(box.home, ".monland"));
+  expect(await call(k, { command })).toContain("Not started");
+  await call(k, { command, when: "room", name: "Big " + t, timeout: 1 });
+  await k.api("POST", "/api/running/" + (await row(k, "Big " + t)).id + "/stop");
+  await until("its stop told", async () => await told(k, "stopped by the user before it started") === 1);
+  expect(await call(k, { command })).toContain("This command last time: 1 min, 4.0 cores");
+  expect(times()).toBe(3);
+}, 90e3);
+
+test.concurrent("a server that stays on, started in line, doesn't keep the line from the ones after it", async () => {
+  const its = await rig();
+  const { k } = its;
+  const [server, alone] = [tag(), tag()];
+  await call(k, { command: gate(server), when: "room", stays: true });
+  await call(k, { command: gate(alone), when: "alone", timeout: 1 });
+  await until("the next one at work", () => waiting(alone), 20e3);
+  expect(waiting(server)).toBe(true);
+  [server, alone].forEach((t) => open(its, t));
+}, 60e3);
+
+test.concurrent("the user stops a submon's command that waits: it never runs, and the submon has its result at once", async () => {
+  const { k, load } = await rig();
+  load.busy = 1;
+  const t = tag();
+  await fake.next(t + ": work", { what: "tool", calls: [["Bash", { command: "MONLAND_ROOM=room echo x > ran-" + t }]] });
+  const s = await k.work("submon", "worker", t + ": work", repo());
+  const { id } = await until("it in the list", async () => (await rows(k)).find((r) => r.waits === true), 15000);
+  expect((await k.api("POST", "/api/running/" + id + "/stop")).json).toEqual({});
+  await until("its result", () => s.logged().some(({ ev }) => ev.k === "result" && ev.text.includes("(stopped by the user)")), 5000);
+  load.busy = 0;
+  await Bun.sleep(3000);
+  expect(fs.existsSync(path.join(s.worktree, "ran-" + t))).toBe(false);
 }, 60e3);
 
 test.concurrent("a submon's own shell takes the same choice before its command: it waits in the same line, then runs once; a heavy one with none gets the figures and hasn't started", async () => {
@@ -213,13 +251,23 @@ test.concurrent("a server set to stay on is listed so with its port, starts agai
   expect(starts()).toBe(2);
   expect(await told(k, "cut off")).toBe(0);
 
+  // cut while the computer goes down, the device still up
+  procs().filter((p) => p.cmd.includes("serve-" + t) || / keep .*\/commands\//.test(p.cmd) && p.cmd.includes(box.home)).forEach((p) => process.kill(p.pid, "SIGKILL"));
+  await until("its cut told", async () => await told(k, "starts again only when the computer does") === 1, 15000);
+  expect(server()).toBe(0);
+  const [cut] = fs.globSync(path.join(box.home, ".monland", "commands", "*", "revives"));
+  fs.utimesSync(cut, 1, 1);
+  await restarted();
+  await until("it back again", () => server() === 1);
+  expect(starts()).toBe(3);
+
   const { id } = await until("it in the list", async () => (await rows(k)).find((r) => r.name === "Preview " + t && r.use !== null));
   expect((await k.api("POST", "/api/running/" + id + "/stop")).json).toEqual({});
   await until("its stop told", async () => await told(k, "stopped by the user") === 1);
   await restarted();
   await until("the device back", async () => (await call(k, { command: "echo back" })).includes("back"));
   await Bun.sleep(1000);
-  expect([starts(), server()]).toEqual([2, 0]);
+  expect([starts(), server()]).toEqual([3, 0]);
 }, 90e3);
 
 test.concurrent("a mon's and a submon's commands give way to Monland's own programs for the processor", async () => {

@@ -82,6 +82,7 @@ for (const [size, as] of [["phone", PHONE], ["wide screen", DESK]] as const) {
 for (const [size, as] of [["phone", PHONE], ["wide screen", DESK]] as const) {
   test.concurrent("on a " + size + " a command that waits says so in its row and on its page, where Start now starts it at once; its row doesn't move, and its page tells both times", async () => {
     const load = new Load();
+    await load.ready;
     load.busy = 1;
     const k = await Monland.up({}, ROOT, {}, load.under);
     const box = await k.device("box");

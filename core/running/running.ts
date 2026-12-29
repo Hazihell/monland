@@ -56,7 +56,7 @@ export namespace Running {
 
   function recount(): void {
     const now = new Map<MonId, number>();
-    for (const { mon } of known().filter(long)) {
+    for (const { mon } of known().filter((c) => long(c))) {
       now.set(mon, (now.get(mon) ?? 0) + 1);
     }
     const same = now.size === counts.size && [...now].every(([mon, n]) => counts.get(mon) === n);
@@ -70,8 +70,8 @@ export namespace Running {
     return [...Commands.list().filter((c) => c.state.$ !== "ended"), ...theirs];
   }
 
-  function long({ since }: { since: number }): boolean {
-    return Date.now() - since >= SHOWN;
+  function long({ asked, since }: { asked?: number; since: number }, at = Date.now()): boolean {
+    return at - (asked ?? since) >= SHOWN;
   }
 
   export function limit(): void {
@@ -83,8 +83,8 @@ export namespace Running {
   }
 
   export function ended(ran: Ran, device: string): void {
-    if (ran.at - ran.since >= SHOWN) {
-      opened().query("insert or ignore into ended_commands (id, mon, at, device, ran) values (?, ?, ?, ?, ?)").run(ran.id, ran.mon, ran.at, device, JSON.stringify(ran));
+    if (long(ran, ran.at)) {
+      opened().query("insert or replace into ended_commands (id, mon, at, device, ran) values (?, ?, ?, ?, ?)").run(ran.id, ran.mon, ran.at, device, JSON.stringify(ran));
     }
   }
 
@@ -106,7 +106,7 @@ export namespace Running {
         const mon = q.get("mon");
         const mine = (row: { mon: string }) => mon === null || row.mon === mon;
         const [pc, shares, running, outside] = await Promise.all([figures(), mon === null ? on?.meter.shares() ?? null : null, going(), mon === null ? outsides() : []]);
-        const ended = Disk.readable(opened().query("select device, ran from ended_commands where at >= ? order by at desc").all(Number(q.get("since") ?? 0)), (x) => shown(ENDED.parse(x))).filter(mine);
+        const ended = Disk.readable(opened().query("select device, ran from ended_commands where at >= ? order by at desc").all(Number(q.get("since") ?? 0)), (x) => shown(ENDED.parse(x))).filter((row) => mine(row) && !running.some((r) => r.id === row.id));
         return Response.json({ pc: shares === null ? pc : { ...pc, cpu: shares.cpu }, shares, running: running.filter(mine), outside, ended } satisfies Api["/api/running"]);
       },
     },
@@ -164,7 +164,7 @@ export namespace Running {
     }
     const { tools } = on;
     const [own, ...theirs] = await Promise.all([within(), ...Tools.names(tools).map((device) => asked(tools, device))]);
-    return [...own, ...theirs.flat()].filter(long).sort((a, b) => (a.asked ?? a.since) - (b.asked ?? b.since));
+    return [...own, ...theirs.flat()].filter((row) => long(row)).sort((a, b) => (a.asked ?? a.since) - (b.asked ?? b.since));
   }
 
   async function within(): Promise<RunningRow[]> {
@@ -216,8 +216,8 @@ export namespace Running {
     return { id, mon, submon, name: named(name, command), command, cwd, since, asked, stays, waits, port, use: { cpu, memory }, last, ...called(submon), device };
   }
 
-  function shown({ device, ran: { id, mon, submon, name, command, cwd, since, asked, stays, at, how } }: z.infer<typeof ENDED>): EndedRow {
-    return { id, mon, submon, name: named(name, command), command, cwd, since, asked, stays, at, how, ...called(submon), device };
+  function shown({ device, ran: { id, mon, submon, name, command, cwd, since, asked, stays, waits, at, how } }: z.infer<typeof ENDED>): EndedRow {
+    return { id, mon, submon, name: named(name, command), command, cwd, since, asked, stays, waits, at, how, ...called(submon), device };
   }
 
   function called(submon: SubmonId | undefined): { submon_name?: string } {
@@ -238,7 +238,7 @@ export namespace Running {
     const device = Tools.names(on.tools).find((name) => name === row.device) ?? null;
     const own = Commands.part(id, at);
     const got: Opened | null = own !== null ? { part: own, programs: Commands.programs(id) } : await opened_on(on.tools, device === null ? Tools.names(on.tools) : [device], id, at);
-    return { row, passed: passed(row.since, "at" in row ? row.at : Date.now()), part: got?.part ?? null, programs: got?.programs ?? [] };
+    return { row, passed: passed(row.asked ?? row.since, "at" in row ? row.at : Date.now()), part: got?.part ?? null, programs: got?.programs ?? [] };
   }
 
   async function opened_on(tools: Tools, devices: DeviceName[], id: string, at: At): Promise<Opened | null> {

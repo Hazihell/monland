@@ -247,9 +247,12 @@ export namespace DeviceTools {
       return { text: await Room.seen(DATA_DIR, key, caller), fail: false };
     }
     const last = when === undefined && its.tag === undefined && !Commands.started(id) ? Last.of(DATA_DIR, key) : null;
-    const no = Last.heavy(last) ? await Room.refused(DATA_DIR, key, last, caller, AGAIN) : null;
+    const no = Last.heavy(last) ? await Room.refused(DATA_DIR, key, last, { ...caller, id }, AGAIN) : null;
     if (no !== null) {
       return { text: no, fail: true };
+    }
+    if (when !== undefined) {
+      Last.chose(DATA_DIR, key, caller);
     }
     const asked = { id, mon: at.mon, command, cwd: mon_dir(at.mon), device: server.device, ...(its.tag === undefined ? {} : { tag: its.tag }), ...(its.name === undefined ? {} : { name: its.name }), ...(by === null ? {} : { submon: by.submon, task_index: by.ask }), who, when, needs, stays: its.stays };
     const why = Commands.begin(asked, started_with(asked, its.env));
@@ -277,8 +280,8 @@ export namespace DeviceTools {
 
   export function report(c: Command, end: End): { text: string; ok: boolean } {
     const { text, file } = output(c);
-    const took = end.how.$ === "cut" ? "" : " in " + Math.round((end.at - end.since) / 1000) + " s";
-    return { text: delivery_text("job", job_id(c.id), c.device + ": " + ended(end) + took + ", output in " + file + (end.unsaved === true ? " (" + UNSAVED + ")" : "") + fenced(text)), ok: succeeded(end) };
+    const took = end.how.$ === "cut" || end.unstarted === true ? "" : " in " + Math.round((end.at - end.since) / 1000) + " s";
+    return { text: delivery_text("job", job_id(c.id), c.device + ": " + ended(end, c.stays) + took + ", output in " + file + (end.unsaved === true ? " (" + UNSAVED + ")" : "") + fenced(text)), ok: succeeded(end) };
   }
 
   export function started(c: Command, since: number): string {
@@ -293,16 +296,16 @@ export namespace DeviceTools {
     return "j" + (Bun.hash.crc32(request) % 1e6);
   }
 
-  function ended({ how }: End): string {
+  function ended({ how, unstarted }: End, stays?: boolean): string {
     switch (how.$) {
       case "exit": {
         return how.signal === undefined ? "exit " + how.code : "killed by " + how.signal;
       }
       case "stopped": {
-        return stopped_by(how.by);
+        return stopped_by(how.by) + (unstarted === true ? " before it started" : "");
       }
       case "cut": {
-        return "cut off: the computer restarted or something killed it, so it didn't finish and isn't started again";
+        return "cut off: the computer restarted or something killed it, so it didn't finish and " + (stays === true ? "starts again only when the computer does" : "isn't started again");
       }
     }
   }

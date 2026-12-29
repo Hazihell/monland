@@ -68,7 +68,7 @@ export function ending({ how }: EndedRow): { said: string; bad: boolean } | null
 }
 
 export function waiting(row: Row): boolean {
-  return "waits" in row && row.waits === true;
+  return !ran(row) && row.waits === true;
 }
 
 type Held = { page: RunningPage | null; rows: Row[]; why: string | null };

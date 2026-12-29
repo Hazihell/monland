@@ -8,7 +8,7 @@ import { get, str, text_of } from "../../lib/json.ts";
 import { group_reading, process_name, process_runs, spent, type Reading as Spending } from "../../lib/proc.ts";
 import type { Needs, Reading, Used, When } from "../../protocol/command.ts";
 import { computer } from "../../lib/computer.ts";
-import { folder, json_of, Last, number, unit_spending, WHENS } from "./last.ts";
+import { json_of, Last, number, unit_spending, WHENS, type Whose } from "./last.ts";
 
 const LOOK = 1000;
 const SHOWS = { cores: 1000, memory: 10e3 };
@@ -24,13 +24,11 @@ const TOLD = 10 * 60e3;
 
 type Place = { name: string; id: string; when: When; needs: Needs; keeper: string; started: number | null };
 
-type Whose = { mon: string; submon?: string };
-
 export type Turn = { come: Promise<boolean>; start: () => void; over: () => void };
 
 export namespace Room {
 
-  export function join(data: string, key: string, { id, when, needs }: { id: string; when: When; needs?: Needs }, waits: () => void): Turn {
+  export function join(data: string, key: string, { id, when, needs, stays }: { id: string; when: When; needs?: Needs; stays?: boolean }, waits: () => void): Turn {
     const dir = path.join(data, "room", "line");
     const its: Place = { name: String(Date.now()).padStart(15, "0") + "-" + id, id, when, needs: needs ?? Last.of(data, key) ?? { cores: os.availableParallelism(), memory: os.totalmem() * UNKNOWN }, keeper: process_name(process.pid), started: null };
     const put = () => {
@@ -38,14 +36,26 @@ export namespace Room {
         fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
         fs.writeFileSync(path.join(dir, "." + its.name), JSON.stringify(its), { mode: 0o600 });
         fs.renameSync(path.join(dir, "." + its.name), path.join(dir, its.name));
-      } catch {}
+      } catch {
+        // (on a full disk: the others would wait for its end)
+        fs.rmSync(path.join(dir, its.name), { force: true });
+      }
     };
     const { promise, resolve } = Promise.withResolvers<null>();
     let left = false;
+    const over = () => {
+      left = true;
+      resolve(null);
+      fs.rmSync(path.join(dir, its.name), { force: true });
+    };
     const start = () => {
       if (its.started === null && !left) {
         its.started = Date.now();
         put();
+        if (stays === true) {
+          // it has no end for the line to wait for
+          setTimeout(over, SHOWS.memory);
+        }
       }
       resolve(null);
     };
@@ -62,32 +72,26 @@ export namespace Room {
         }
         await Promise.race([promise, Bun.sleep(LOOK)]);
       }
-      return !left;
+      return its.started !== null;
     };
     put();
-    return {
-      come : come(),
-      start,
-      over : () => {
-        left = true;
-        resolve(null);
-        fs.rmSync(path.join(dir, its.name), { force: true });
-      },
-    };
+    return { come: come(), start, over };
   }
 
-  export async function refused(data: string, key: string, last: Used, whose: Whose, again: string): Promise<string | null> {
-    const told = path.join(folder(data, "told"), Bun.hash([key, whose.mon, whose.submon].join(" ")).toString(36));
+  export async function refused(data: string, key: string, last: Used, { id, ...whose }: Whose & { id: string }, again: string): Promise<string | null> {
+    const told = Last.told_file(data, key, whose);
     const at = fs.statSync(told, { throwIfNoEntry: false })?.mtimeMs;
+    const same = at !== undefined && fs.readFileSync(told, "utf8") === id;
     fs.rmSync(told, { force: true });
-    if (at !== undefined && Date.now() - at < TOLD) {
+    if (at !== undefined && !same && Date.now() - at < TOLD) {
       return null;
     }
     const line = places(data);
     if (!line.some((p) => p.started === null || p.when === "alone") && fits({ when: "room", needs: last }, await computer("/", data)(), line)) {
       return null;
     }
-    fs.writeFileSync(told, "", { mode: 0o600 });
+    fs.mkdirSync(path.dirname(told), { recursive: true, mode: 0o700 });
+    fs.writeFileSync(told, id, { mode: 0o600 });
     return "Not started: it was heavy last time, and there is no room for that now.\n" + await seen(data, key, whose) + "\n" + again;
   }
 
@@ -119,12 +123,15 @@ export namespace Room {
   }
 
   export function tidy(data: string): void {
-    const last = folder(data, "last");
-    fs.readdirSync(last).filter((key) => !fs.existsSync(path.join(last, key))).forEach((key) => fs.rmSync(path.join(last, key), { force: true }));
-    const told = folder(data, "told");
-    fs.readdirSync(told).filter((key) => Date.now() - fs.statSync(path.join(told, key)).mtimeMs > TOLD).forEach((key) => fs.rmSync(path.join(told, key), { force: true }));
+    const files = (name: string) => names(path.join(data, "room", name)).map((key) => path.join(data, "room", name, key));
+    const old = (file: string) => Date.now() - (fs.statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? 0) > TOLD;
+    [...files("last").filter((file) => !fs.existsSync(file)), ...files("told").filter(old)].forEach((file) => fs.rmSync(file, { force: true }));
   }
 
+}
+
+function names(dir: string): string[] {
+  return fs.existsSync(dir) ? fs.readdirSync(dir).filter((name) => !name.startsWith(".")) : [];
 }
 
 function cores(n: number): string {
@@ -133,7 +140,7 @@ function cores(n: number): string {
 
 function places(data: string): Place[] {
   const dir = path.join(data, "room", "line");
-  return (fs.existsSync(dir) ? fs.readdirSync(dir) : []).filter((name) => !name.startsWith(".")).sort().flatMap((name) => {
+  return names(dir).sort().flatMap((name) => {
     const x = json_of(path.join(dir, name));
     const keeper = text_of(get(x, "keeper"));
     if (x !== null && process_runs(keeper)) {
@@ -163,7 +170,7 @@ type Going = { id: string; name: string; who: string; mon: string; submon?: stri
 function going(data: string): Going[] {
   return ["commands", "submon-commands"].flatMap((top) => {
     const at = path.join(data, top);
-    return (fs.existsSync(at) ? fs.readdirSync(at) : []).filter((name) => !name.startsWith(".") && fs.existsSync(path.join(at, name, "sock"))).flatMap((name) => {
+    return names(at).filter((name) => fs.existsSync(path.join(at, name, "sock"))).flatMap((name) => {
       const x = json_of(path.join(at, name, "command.json"));
       const [id, group] = [text_of(get(x, "id")), get(x, "group")];
       const own = group === undefined ? unit_spending(text_of(get(x, "unit"))) : () => group_reading(id, { root: text_of(get(group, "root")), cgroup: str(get(group, "cgroup")), mark: str(get(group, "mark")) });
