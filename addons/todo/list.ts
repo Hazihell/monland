@@ -1,4 +1,4 @@
-import { READS, asking, spec_count, spec_stand, spec_waits, type File, type Item, type Shown, type State } from "./item.ts";
+import { READS, asked_ids, spec_count, spec_stand, spec_waits, type File, type Item, type Shown, type State } from "./item.ts";
 import { one_line, refuse } from "./line.ts";
 import { spec_answered, spec_changed, spec_told, type Answer, type Given, type Means } from "./spec.ts";
 
@@ -169,12 +169,11 @@ export function list_said(items: Item[], notes: boolean): string {
 
 const CARD = "The user reads and approves on the item's page. Lead them there with its card: this link on a line of its own in your message. A yes in the chat approves nothing, so point them to the card then.";
 
-// what a call leaves the mon to do: was, the items before it
-export function next_said(mon: string, was: Item[], items: Item[]): string {
-  const before = (item: Item) => was.find((i) => i.id === item.id);
-  const cards = items.filter((i) => asking(i.spec).some((id) => !asking(before(i)?.spec).includes(id)));
+export function next_said(mon: string, before: Item[], items: Item[]): string {
+  const was = (item: Item) => before.find((i) => i.id === item.id);
+  const cards = items.filter((i) => asked_ids(i.spec).some((id) => !asked_ids(was(i)?.spec).includes(id)));
   const unchecked = items.flatMap((i) => {
-    const lines = i.spec?.$ === "approved" && i.state === "done" && before(i)?.state !== "done" ? i.spec.lines.filter((l) => l.result === undefined) : [];
+    const lines = i.spec?.$ === "approved" && i.state === "done" && was(i)?.state !== "done" ? i.spec.lines.filter((l) => l.result === undefined) : [];
     return lines.length === 0 ? [] : ["Not checked yet in the spec of item " + i.id + ": line " + lines.map((l) => l.n).join(", ") + ". Have a submon that didn't build it check them, and record what it finds with results."];
   });
   return [...(cards.length === 0 ? [] : [CARD, ...cards.map((i) => linked(mon, i, "/"))]), ...unchecked].map((x) => "\n" + x).join("");

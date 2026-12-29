@@ -148,7 +148,6 @@ test.concurrent.each(SCREENS)("on %s a reply's line that is a link to an addon's
   await k.kill();
 });
 
-// where the line that starts with this stands, each time a frame paints it elsewhere, and how many cards are drawn then
 async function painted(page: Page, line: string): Promise<() => Promise<string[]>> {
   const seen = await page.evaluateHandle((line) => {
     const all: string[] = [];

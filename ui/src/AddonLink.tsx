@@ -38,25 +38,21 @@ export function AddonLink({ to, away, children }: { to: string; away: ReactNode;
   return at === null ? away : <Badge variant="secondary" className="h-auto max-w-full shrink py-1 align-middle no-underline" render={<To to={to} />}><AddonIcon icon={at.piece.icon} className="shrink-0" /><span className="truncate">{children}</span></Badge>;
 }
 
-// whether a link on a line of its own is the card of the page it leads to
 export const LinkCards = createContext(false);
 
-// whether the user reads further up in the chat: a link they may have on the
-// screen then stays one, as a card in its place would move what they read
-export const ReadsUp = createContext(false);
+export const LinksHeld = createContext(false);
 
-// whether what this is in came to the chat, or was written to its end, since
-export const CameSince = createContext(false);
+export const CameWhileHeld = createContext(false);
 
 export function LinkCard({ to, children }: { to: string; children: ReactNode }): ReactNode {
   const at = useAt(to);
   const cards = useContext(LinkCards);
-  const up = useContext(ReadsUp);
+  const held = useContext(LinksHeld);
   const piece = cards && at?.piece.places.includes("card") === true ? at.piece : null;
   const there = useThere(piece);
-  const came = useContext(CameSince);
+  const came = useContext(CameWhileHeld);
   const [drawn, setDrawn] = useState(there && !came);
-  if (there && !up && !drawn) {
+  if (there && !held && !drawn) {
     setDrawn(true);
   }
   useEffect(() => piece === null ? undefined : load(piece), [piece]);

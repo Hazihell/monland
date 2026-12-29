@@ -9,11 +9,11 @@ const PICTURES = 3;
 
 type Standing = { icon: string; tone: string; says: string; more: string };
 
-function standing({ says, asks, dropped }: Stand): Standing {
+function standing({ says, asks, unapproved }: Stand): Standing {
   switch (asks) {
     case "line": return { icon: ICONS.HAND, tone: "text-act-ink", says: "Waiting for your yes", more: says };
     case "change": return { icon: ICONS.HAND, tone: "text-act-ink", says, more: "" };
-    case null: return dropped === true ? { icon: ICONS.MISSING, tone: "text-muted-foreground", says: "Not approved", more: says } : { icon: ICONS.DONE, tone: "text-success", says: "Approved", more: says };
+    case null: return unapproved === true ? { icon: ICONS.MISSING, tone: "text-muted-foreground", says: "Not approved", more: says } : { icon: ICONS.DONE, tone: "text-success", says: "Approved", more: says };
   }
 }
 
