@@ -147,7 +147,7 @@ async function sending(mon: MonId, { id, unanswered, answers }: Send): Promise<R
 
 function told({ w, given }: { w: Asking; given: Given }): string {
   const name = w.$ === "put" ? w.name ?? "Question" : "Question";
-  const link = w.to === undefined ? "" : "[" + name.replace(/[[\]\\]/g, "").replace(/\s+/g, " ").trim() + "](" + w.to + "): ";
+  const link = w.to === undefined ? "" : "[" + name.replace(/[[\]\\`]/g, "").replace(/\s+/g, " ").trim() + "](" + w.to + "): ";
   const asked = [w.text.replace(/\s+/g, " ").trim(), ...(w.$ === "own" && w.say !== undefined ? w.say.split("\n") : [])];
   return "> " + link + asked.join("\n> ") + "\n\n" + answer_said(given, "\n");
 }
