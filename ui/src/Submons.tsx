@@ -35,7 +35,7 @@ export function submon_troubled(w: SubmonRow, now: number): boolean {
   return w.status === "failed" && now - (w.ended ?? now) < DAY;
 }
 
-export function submon_stoppable(submons: SubmonRow[], w: SubmonRow, rows: RunningRow[]): boolean {
+export function submon_stoppable(submons: SubmonRow[], w: SubmonRow, rows: RunningRow[] | null): boolean {
   return submon_live(w) || w.next !== null || led_by(submons, w).some(submon_live) || commands_of(submons, w, rows).some((row) => row.away !== true);
 }
 
@@ -43,9 +43,9 @@ export function submon_over(submons: SubmonRow[], w: SubmonRow, rows: RunningRow
   return !submon_stoppable(submons, w, rows);
 }
 
-function commands_of(submons: SubmonRow[], w: SubmonRow, rows: RunningRow[]): RunningRow[] {
+function commands_of(submons: SubmonRow[], w: SubmonRow, rows: RunningRow[] | null): RunningRow[] {
   const mine = [w, ...led_by(submons, w)];
-  return rows.filter((row) => mine.some((x) => x.id === row.submon));
+  return (rows ?? []).filter((row) => mine.some((x) => x.id === row.submon));
 }
 
 function submon_waits(submons: SubmonRow[], w: SubmonRow, now: number): string[] {
@@ -120,22 +120,23 @@ function SubmonMeter({ m }: { m: Meter }): ReactNode {
   );
 }
 
-function stop_asked(submons: SubmonRow[], w: SubmonRow, rows: RunningRow[]): { title: string; about: string } {
+// rows: null while what runs isn't known yet
+function stop_asked(submons: SubmonRow[], w: SubmonRow, rows: RunningRow[] | null): { title: string; about: string } {
   const led = led_by(submons, w).filter(submon_live);
   const commands = commands_of(submons, w, rows);
   const [on, ends] = [commands.filter((row) => row.away === true), commands.filter((row) => row.away !== true)];
   const its = [n_of(led.length, "submon"), n_of(ends.length, "command")].filter((_, i) => [led, ends][i].length > 0);
   const names = [...led, ...ends].map((x) => x.name);
   const about = [
-    names.length === 0 ? "It ends at once." : (submon_live(w) || names.length > 1 ? "They end" : "It ends") + " at once: " + names.join(", ") + ".",
+    rows === null ? "All of it ends at once." : names.length === 0 ? "It ends at once." : (submon_live(w) || names.length > 1 ? "They end" : "It ends") + " at once: " + names.join(", ") + ".",
     w.next === null ? "" : "Its timers are cancelled.",
     ...on.map((row) => row.name + " goes on, as " + row.device + " is offline."),
     (w.branch === "" ? "Its folder stays" : "Its worktree and branch stay") + ", and a message starts it again.",
   ];
-  return { title: "Stop " + w.name + (its.length === 0 ? "?" : its.length === 1 ? " and its " + its[0] + "?" : ", its " + its.join(" and ") + "?"), about: about.filter((x) => x !== "").join(" ") };
+  return { title: "Stop " + w.name + (rows === null ? " and all it runs?" : its.length === 0 ? "?" : its.length === 1 ? " and its " + its[0] + "?" : ", its " + its.join(" and ") + "?"), about: about.filter((x) => x !== "").join(" ") };
 }
 
-export function SubmonStop({ submons, w, rows }: { submons: SubmonRow[]; w: SubmonRow; rows: RunningRow[] }): ReactNode {
+export function SubmonStop({ submons, w, rows }: { submons: SubmonRow[]; w: SubmonRow; rows: RunningRow[] | null }): ReactNode {
   const [asked, setAsked] = useState({ title: "", about: "" });
   return (
     <Ask
@@ -160,7 +161,7 @@ export async function submon_act(id: string, act: "say" | "stop" | "resume" | "a
   return out;
 }
 
-function SubmonLineRow({ mon, submons, w, rows, now }: { mon: string; submons: SubmonRow[]; w: SubmonRow; rows: RunningRow[]; now: number }): ReactNode {
+function SubmonLineRow({ mon, submons, w, rows, now }: { mon: string; submons: SubmonRow[]; w: SubmonRow; rows: RunningRow[] | null; now: number }): ReactNode {
   const sub = submons.some((x) => x.id === w.lead);
   const stoppable = submon_stoppable(submons, w, rows);
   const how = submon_how(w);
@@ -184,7 +185,7 @@ function SubmonLineRow({ mon, submons, w, rows, now }: { mon: string; submons: S
   );
 }
 
-export function SubmonRows({ mon, commands }: { mon: string; commands: RunningRow[] }): ReactNode {
+export function SubmonRows({ mon, commands }: { mon: string; commands: RunningRow[] | null }): ReactNode {
   const submons = useSubmons(mon);
   const now = useNow(submons.some(submon_live));
   const leads = submons.filter((w) => !submons.some((x) => x.id === w.lead));

@@ -194,7 +194,7 @@ export namespace Running {
     const known = KNOWN.get(device) ?? [];
     const away = !Tools.links(tools, device);
     const still = away ? known : known.filter((x) => sent.some((c) => c.id === x.row.id));
-    return [...still, ...sent.filter((c) => !still.some((x) => x.row.id === c.id)).map((c) => row_of({ ...c, ...NONE }, device))].map((x) => ({ ...x, row: { ...x.row, use: null, ...(away ? { away } : {}) } }));
+    return [...still, ...sent.filter((c) => !still.some((x) => x.row.id === c.id)).map((c) => row_of({ ...c, ...NONE }, device))].map((x) => ({ ...x, row: { ...x.row, use: null, ...(away ? { away, device } : {}) } }));
   }
 
   async function outsides(): Promise<OutsideRow[]> {

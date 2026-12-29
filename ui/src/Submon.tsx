@@ -301,7 +301,7 @@ export function SubmonPage({ mon, id }: { mon: string; id: string }): ReactNode 
   const held = useRef({ bottom: true, height: 0, first: -1 });
   const live = row !== undefined && submon_live(row);
   const runs = useRunning(mon, row === undefined ? [] : [row, ...led_by(submons, row)]);
-  const running = runs.page?.running ?? [];
+  const running = runs.page?.running ?? null;
   const stoppable = row !== undefined && submon_stoppable(submons, row, running);
   const now = useNow(live);
   useEffect(() => {

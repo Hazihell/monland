@@ -751,7 +751,7 @@ export namespace Submons {
     const who = by === "user" ? "the user" : by === "mon" && s.lead !== null ? Team.get(s.mon)?.name ?? "its mon" : null;
     const fx = Submon.move(id, "stop", why, who === null ? null : { about: "stop " + attempt(run), text: "by " + who + ". " + kept(s) + ": send it a message to go on." }, jobs);
     if (fx === null) {
-      after(id, by === "user" && below > 0 ? Submon.settle(id) : []);
+      after(id, who !== null && below > 0 ? Submon.settle(id) : []);
       return below > 0 ? null : Submon.label(s) + " is " + s.status + " already.";
     }
     Holders.stop(holder(s));

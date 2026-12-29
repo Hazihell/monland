@@ -664,8 +664,19 @@ for (const [size, as] of [["phone", PHONE], ["wide screen", DESK]] as const) {
     const by = { submon: submon_id(form.id), submon_name: "card-form" };
     const its_own = { ...check, submon: submon_id(lead.id), submon_name: "checkout-lead" };
     let its = NOT_YET;
-    const page = await open(k, as, "/m/" + k.mon + "/s/" + lead.id, async (p) => (its = await listed(p, { running: [{ ...tests, ...by }] })));
+    const listing = Promise.withResolvers<true>();
+    const page = await open(k, as, "/m/" + k.mon + "/s/" + lead.id, async (p) => {
+      its = await listed(p, { running: [{ ...tests, ...by }] });
+      await p.route("**/api/running?*", async (route) => {
+        await listing.promise;
+        await route.fallback();
+      });
+    });
     const asked = page.getByRole("alertdialog");
+    await page.getByRole("button", { name: "Stop checkout-lead" }).click();
+    expect(await asked.getByRole("heading").innerText()).toBe("Stop checkout-lead and all it runs?");
+    await asked.getByRole("button", { name: "Cancel" }).click();
+    listing.resolve(true);
     const ask = async (name: string) => {
       const n = its.asked;
       await until("two more answers", () => its.asked > n + 1);
