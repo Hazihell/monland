@@ -5,15 +5,18 @@ import { Locale } from "../locale/locale.ts";
 import { sweep, UNIT_MARK } from "../../lib/proc.ts";
 import { clip } from "../../lib/clip.ts";
 import { err_why } from "../../lib/err.ts";
-import { from_addon, PROTOCOL, type AddonTool, type CalledOut, type FromAddon, type ToAddon, type Value } from "../../protocol/addon.ts";
+import { from_addon, PROTOCOL, type AddonTool, type CalledOut, type FromAddon, type Linked, type Starts, type ToAddon, type Value } from "../../protocol/addon.ts";
 import type { Adopted } from "./adopted.ts";
 import { Store, type Addon } from "./store.ts";
 
 type Child = Bun.Subprocess<"pipe", "pipe", "pipe">;
 
+// unanswered: it was handed the call, and never said how it went
+type Ran = { out: CalledOut | null; unanswered: boolean };
+
 type Under = { end: (out: CalledOut | null) => void; over: AbortController; clock: (runs: boolean) => void };
 
-type Run = { addon: Addon; child: Child; calls: Map<string, Under>; over: AbortController; ended: Promise<void>; stopped: string | null; unanswered: number; since: number; secrets: Set<string>; notice: string | null };
+type Run = { addon: Addon; child: Child; calls: Map<string, Under>; links: Map<string, (out: Linked) => void>; over: AbortController; ended: Promise<void>; stopped: string | null; unanswered: number; since: number; secrets: Set<string>; notice: string | null };
 
 type Phase =
   | { $: "off" }
@@ -26,7 +29,7 @@ type Called = Pick<AddonTool, "name" | "rerun" | "timeout">;
 
 export type Send = (msg: ToAddon, secrets?: string[]) => void;
 
-export type Said = Exclude<FromAddon, { $: "ready" | "pong" | "result" }>;
+export type Said = Exclude<FromAddon, { $: "ready" | "pong" | "result" | "linked" }>;
 
 type Hooks = {
   settings : () => Promise<Record<string, Value>>;
@@ -136,21 +139,27 @@ export namespace Programs {
     }
   }
 
-  export async function call(p: Program, tool: Called, input: Record<string, unknown>, by: By, stop: AbortSignal): Promise<CalledOut | null> {
+  export async function call(...asked: Parameters<typeof ran>): Promise<CalledOut | null> {
+    return (await ran(...asked)).out;
+  }
+
+  export async function ran(p: Program, tool: Called, input: Record<string, unknown>, by: By, stop: AbortSignal): Promise<Ran> {
     const program = p.addon.program;
-    const fail = (text: string): CalledOut => ({ text, fail: true });
+    let unanswered = false;
+    const fail = (text: string): Ran => ({ out: { text, fail: true }, unanswered });
     for (let again = tool.rerun; ; again = false) {
       const run = await up(p, stop);
       if (p.addon.program !== program && (typeof run !== "string" || p.phase.$ === "off")) {
-        return null;
+        return { out: null, unanswered };
       }
       if (typeof run === "string") {
         return fail(run);
       }
-      const out = await asked(p, run, tool, input, by, stop);
-      if (out !== null) {
-        return out;
+      const got = await asked(p, run, tool, input, by, stop);
+      if (got.out !== null) {
+        return got;
       }
+      unanswered = true;
       if (run.stopped !== null) {
         return fail("The addon " + p.addon.id + " " + run.stopped + " during this call, so whether it ran is unknown.");
       }
@@ -158,6 +167,32 @@ export namespace Programs {
         return fail("The addon " + p.addon.id + " stopped during this call, so whether it ran is unknown: check before calling it again. It is being started again.");
       }
     }
+  }
+
+  export async function link(p: Program, asked: Starts, till: number, stop: AbortSignal): Promise<Linked> {
+    while (p.phase.$ === "starting" && !stop.aborted && Date.now() < till) {
+      await turned(p, till, stop);
+    }
+    if (p.phase.$ !== "up" || stop.aborted) {
+      return null;
+    }
+    const { run } = p.phase;
+    const id = crypto.randomUUID();
+    const { promise, resolve } = Promise.withResolvers<Linked>();
+    const none = () => resolve(null);
+    const timer = setTimeout(none, till - Date.now());
+    stop.addEventListener("abort", none, { once: true });
+    run.links.set(id, resolve);
+    write(run, { $: "link", id, ...asked });
+    const out = await promise;
+    run.links.delete(id);
+    stop.removeEventListener("abort", none);
+    clearTimeout(timer);
+    return out !== null && "links" in out && out.links.length !== asked.starts.length ? null : out;
+  }
+
+  export function noted(p: Program, text: string): void {
+    note(p.addon, text);
   }
 
   export function log(addon: Addon, lines: number): string {
@@ -185,7 +220,7 @@ function launch(p: Program, main: string, settings: Record<string, Value>): Run 
   const { cmd, env } = Store.bun(["--no-install", path.join(p.addon.code, main)]);
   const data = path.join(p.addon.dir, "data");
   const child = Bun.spawn(cmd, { cwd: data, env: { ...env, [UNIT_MARK]: p.addon.dir }, stdin: "pipe", stdout: "pipe", stderr: "pipe", detached: !WIN, windowsHide: true });
-  const run: Run = { addon: p.addon, child, calls: new Map(), over: new AbortController(), ended: child.exited.then(() => ended()), stopped: null, unanswered: 0, since: Date.now(), secrets: new Set(), notice: null };
+  const run: Run = { addon: p.addon, child, calls: new Map(), links: new Map(), over: new AbortController(), ended: child.exited.then(() => ended()), stopped: null, unanswered: 0, since: Date.now(), secrets: new Set(), notice: null };
   LIVE.add(run);
   let why: string | null = null;
   const end = (because: string) => {
@@ -208,7 +243,10 @@ function launch(p: Program, main: string, settings: Record<string, Value>): Run 
     if (msg.$ === "refused") {
       refused.push("refused: " + msg.why);
       const call = msg.id === null ? undefined : run.calls.get(msg.id);
-      if (call !== undefined) {
+      const link = msg.id === null ? undefined : run.links.get(msg.id);
+      if (link !== undefined) {
+        link(null);
+      } else if (call !== undefined) {
         call.end({ text: "The addon " + p.addon.id + "'s answer was wrong: " + msg.why, fail: true });
       } else if (msg.id !== null) {
         write(run, { $: "answer", id: msg.id, ok: false, why: msg.why });
@@ -223,6 +261,8 @@ function launch(p: Program, main: string, settings: Record<string, Value>): Run 
       run.notice = msg.text;
     } else if (msg.$ === "result") {
       run.calls.get(msg.id)?.end(msg.out);
+    } else if (msg.$ === "linked") {
+      run.links.get(msg.id)?.(msg.out);
     } else if (msg.$ !== "pong" && !run.over.signal.aborted) {
       void hear(p, run, msg);
     }
@@ -259,6 +299,7 @@ function launch(p: Program, main: string, settings: Record<string, Value>): Run 
     await Promise.race([read, Bun.sleep(LAST_MS)]);
     run.over.abort();
     run.calls.forEach((call) => call.end(null));
+    run.links.forEach((end) => end(null));
     p.hooks.ended();
     if (p.phase === over) {
       const how = why ?? (child.signalCode === null ? "exited with code " + child.exitCode : "was killed by " + child.signalCode);
@@ -339,12 +380,14 @@ async function turned(p: Program, till: number, stop?: AbortSignal): Promise<voi
   clearTimeout(timer);
 }
 
-async function asked(p: Program, run: Run, tool: Called, input: Record<string, unknown>, by: By, stop: AbortSignal): Promise<CalledOut | null> {
+async function asked(p: Program, run: Run, tool: Called, input: Record<string, unknown>, by: By, stop: AbortSignal): Promise<Ran> {
   const id = crypto.randomUUID();
   const { promise, resolve } = Promise.withResolvers<CalledOut | null>();
   const over = new AbortController();
+  let unanswered = false;
   const cancel = (text: string) => {
     write(run, { $: "cancel", id });
+    unanswered = true;
     resolve({ text, fail: true });
   };
   const stopped = () => cancel("Stopped.");
@@ -367,11 +410,11 @@ async function asked(p: Program, run: Run, tool: Called, input: Record<string, u
   stop.removeEventListener("abort", stopped);
   const for_script = by.until !== undefined;
   if (out === null || for_script) {
-    return out;
+    return { out, unanswered };
   }
   const text = clip();
   text.add(out.text);
-  return { ...out, text: text.text() };
+  return { out: { ...out, text: text.text() }, unanswered };
 }
 
 function write(run: Run, msg: ToAddon): void {

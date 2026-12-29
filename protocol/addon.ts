@@ -88,6 +88,10 @@ const APP = z.strictObject({
 }).refine((app) => app.places.includes("page") || (app.address === undefined && !app.needs && !app.places.some((place) => ["head", "lead", "foot", "card"].includes(place))), "an address, needs, a head, a lead, a foot and a card are of its page: name page in its places too")
   .refine((app) => app.places.includes("settings") || !app.places.some((place) => place === "settings-head" || place === "settings-foot"), "a settings-head and a settings-foot are of its settings screen: name settings in its places too");
 
+export const START_FIELDS = ["task", "name", "model", "effort", "memory", "repo", "base", "branch", "write", "mcp", "browser", "parts", "report", "ephemeral", "lead"] as const;
+
+const STARTS = z.strictObject({ info: CALLED.info, input: CALLED.input, required: z.boolean().default(false) });
+
 const MANIFEST = z.strictObject({
   protocol : z.literal(PROTOCOL),
   id       : ID,
@@ -100,7 +104,9 @@ const MANIFEST = z.strictObject({
   adopts   : z.string().regex(/^[a-z][a-z0-9_]{0,39}$/, "the name of a table").optional(),
   replaces : z.array(z.string().regex(/^[A-Za-z]\w{0,99}$/, "the name of a tool of a model's own")).max(20).default([]),
   app      : APP.optional(),
-}).refine((m) => m.main !== undefined || called(m).length === 0, "its tools, commands and app calls need a main, the file whose process answers them")
+  starts   : STARTS.optional(),
+}).refine((m) => m.main !== undefined || (called(m).length === 0 && m.starts === undefined), "its tools, commands, app calls and starts need a main, the file whose process answers them")
+  .refine((m) => m.starts === undefined || !START_FIELDS.some((name) => name === m.id), "starts can't be used by an addon of this id: the submon tool has a field of that name itself")
   .refine((m) => unique(called(m).map((x) => x.name)), "two of its tools, commands and app calls have one name");
 export type Manifest = z.infer<typeof MANIFEST>;
 
@@ -168,7 +174,12 @@ const WAIT = z.object({
   options : z.array(LINE).min(1).max(4).optional(),
   path    : z.string().max(300).regex(PATH, "a path is what follows its page's address, such as /3 or ?all=1").optional(),
   done    : z.string().optional(),
-}).refine((w) => w.path !== undefined || (w.options === undefined && w.open === undefined && w.name === undefined), "a wait's options, open and name are for a link to your page: give it a path");
+  answered: z.string().optional(),
+  check   : z.literal(true).optional(),
+  look    : z.object({ name: z.string().min(1).max(40), url: z.string().max(2000).regex(/^(?:https?:\/\/|\/(?![/\\]))[^\s\\]+$/i, "a url is an https:// or http:// address, or a page of the app's, such as /m/…") }).optional(),
+}).refine((w) => w.check === undefined || (w.done !== undefined && w.answered !== undefined && w.options === undefined && w.needs === undefined && w.open === undefined), "a check has done and answered, and no options, needs or open: Monland draws its Done and Not right")
+  .refine((w) => w.look === undefined || w.check !== undefined, "look is a check's")
+  .refine((w) => w.path !== undefined || (w.options === undefined && w.open === undefined && w.name === undefined), "a wait's options, open and name are for a link to your page: give it a path");
 export type Wait = z.infer<typeof WAIT>;
 
 export const STATE_MOST = 320 * 2 ** 10;
@@ -180,6 +191,10 @@ const PUT = {
 };
 
 const SUBMON = z.string().regex(new RegExp("^" + SUBMON_ID + "$"), "no submon's id").brand<"SubmonId">();
+
+const LINK = z.object({ key: KEY, label: LINE, text: z.string().max(TOLD_MOST).optional() });
+const LINKED = z.union([z.object({ no: z.string().min(1).max(4000) }), z.object({ links: z.array(LINK).max(500) })]).nullable();
+export type Linked = z.infer<typeof LINKED>;
 
 // n: the n-th frame of its card; scope: what an always holds for; guarded:
 // the user is asked before it is read back
@@ -199,6 +214,8 @@ const FROM_ADDON = z.discriminatedUnion("$", [
   z.object({ $: z.literal("forget"), ...REQUEST, name: NAME }),
   z.object({ $: z.literal("usage"), ...REQUEST }),
   z.object({ $: z.literal("file"), ...REQUEST, link: z.string() }),
+  z.object({ $: z.literal("linked"), id: z.string(), out: LINKED }),
+  z.object({ $: z.literal("runs"), ...REQUEST, since: z.number() }),
 ]);
 export type FromAddon = z.infer<typeof FROM_ADDON>;
 
@@ -214,6 +231,13 @@ export type Known = { id: MonId; name: string; archived: boolean; submons: Array
 
 // a row of the table it adopts, and the mon or submon it is for
 export type Old = { mon: MonId; submon?: SubmonId; row: Record<string, unknown> };
+
+export type Start = { submon: SubmonId; name: string; given?: Record<string, unknown>; again: boolean };
+export type Starts = { mon: MonId; by: SubmonId | null; starts: Start[] };
+
+export type Link = { addon: AddonId; key: string; label: string };
+
+export type LinkedRun = { submon: SubmonId; key: string; run: number; at: number; status: "running" | "done" | "failed" | "stopped"; result?: string; why?: string };
 
 // data: the addon's own folder; old: the rows of the table it adopts, once,
 // and again when an earlier Monland changed one; folders: where the calling mon's files
@@ -231,8 +255,10 @@ export type ToAddon =
   | { $: "next"; card: string }
   | { $: "input"; card: string; n: number; inputs: Input[] }
   | { $: "size"; card: string; size: Size }
-  | { $: "answer"; id: string; ok: boolean; value?: string; uses?: Use[] | null; why?: string }
+  | { $: "answer"; id: string; ok: boolean; value?: string; uses?: Use[] | null; runs?: LinkedRun[]; why?: string }
   | { $: "mons"; mons: Known[] }
+  | { $: "link"; id: string } & Starts
+  | { $: "run" } & LinkedRun
   | { $: "ping" }
   | { $: "stop"; why: "off" | "update" | "remove" };
 

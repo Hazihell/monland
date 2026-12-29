@@ -1,6 +1,6 @@
 import { afterEach, expect, setSystemTime, test } from "bun:test";
 import { slash_find, view_act, view_adopt, view_body, view_copy, view_hear, view_new, view_switch, view_tail } from "../../ui/src/view.ts";
-import type { AddonId } from "../../protocol/addon.ts";
+import { addon_id } from "../ids.ts";
 import type { Server } from "../../protocol/app.ts";
 
 // as the server lists them: by name, then by device
@@ -223,7 +223,7 @@ test("a turn over, its thoughts stay by their reply and its busy notices go", ()
 });
 
 test("the addons' places are there from a copy until the server says, and stay as another mon's chat is opened, whatever its copy had, over a link that dropped too", () => {
-  const places = (src: string) => [{ addon: "lake" as AddonId, name: "Lake", places: ["menu" as const], address: null, src }];
+  const places = (src: string) => [{ addon: addon_id("lake"), name: "Lake", places: ["menu" as const], address: null, src }];
   const copy = (mon: string, src: string) => view_copy(Object.assign(view_new(mon), { pieces: places(src) }), 0);
   // as a version from before the addons' places kept it
   const bare = (mon: string) => copy(mon, "").map((msg) => Object.fromEntries(Object.entries(msg).filter(([key]) => key !== "pieces")) as Server);

@@ -29,7 +29,7 @@ beforeAll(async () => {
   COOKIE = /^monland=[^;]+/.exec(res?.headers.get("set-cookie") ?? "")?.[0] ?? "";
   const mem = Memory.load(DIR + "/mons/m", () => ({ system: "", own: "", searches: 0, server: "" }), () => {});
   TOOLS.mons.set(M, { mem, note: () => {}, report: () => {}, timed: () => {}, ran: () => {}, manages: () => true });
-  await Addons.boot(TOOLS, 8788, { uses: () => Promise.resolve(null), says: () => Promise.resolve(null), file: () => null, leads: () => true, put: () => {}, whose: () => null });
+  await Addons.boot(TOOLS, 8788, { uses: () => Promise.resolve(null), says: () => Promise.resolve(null), file: () => null, leads: () => true, put: () => {}, whose: () => null, links: { owed: () => [], taken: () => {}, runs: () => [] } });
 });
 
 afterAll(async () => {

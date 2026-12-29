@@ -9,7 +9,7 @@ import type { Ask } from "../../protocol/addon.ts";
 import { needs_of } from "./Back.tsx";
 import { asked_name, asked_of } from "../../lib/answers.ts";
 import { Dots } from "./Dots.tsx";
-import { Entry } from "./Entry.tsx";
+import { Check, Entry } from "./Entry.tsx";
 import type { Kept } from "./kept.ts";
 import { Badge, Button, buttonVariants, Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "./kit/kit.ts";
 import { note, useMonland } from "./monland.ts";
@@ -107,8 +107,10 @@ export function Asked({ all }: { all: Kept[] }): ReactNode {
             </CardHeader>
           </Card>
         );
-      default:
-        return <Entry key={asked_name(asked_of(w)) + "/" + w.stamp} mon={mon} w={w} handled={!waits} />;
+      default: {
+        const key = asked_name(asked_of(w)) + "/" + w.stamp;
+        return w.$ === "put" && w.check === true ? <Check key={key} mon={mon} w={w} handled={!waits} /> : <Entry key={key} mon={mon} w={w} handled={!waits} />;
+      }
     }
   });
 }

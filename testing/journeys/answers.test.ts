@@ -1,7 +1,9 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
+import * as crypto from "node:crypto";
 import { chromium, type Browser, type BrowserContextOptions, type Page } from "playwright-core";
 import { sightings } from "../addons.ts";
-import { chat, down, Monland, until } from "../rig.ts";
+import { chat, down, fake, Monland, tag, until } from "../rig.ts";
+import { rests } from "../press.ts";
 import { feature } from "../spec.ts";
 import { mon_lists } from "../todo.ts";
 
@@ -334,5 +336,123 @@ test.concurrent.each(SCREENS)("on %s a tap on a question opens it, and any addon
   await bar(page).getByRole("button", { name: "Send" }).click();
   await page.getByText(/^Sent \d\d:\d\d$/).waitFor();
   expect(await told(k)).toEqual(["> [The heron](/m/" + k.mon + "/sightings/1): Which **heron**?\n\nA female"]);
+  await k.kill();
+});
+
+test.concurrent.each(SCREENS)("on %s what is to check from two mons is counted apart in grey and sends no notification; Done goes at once, Not right asks why and goes with the answers, and no card moves", async (_, as) => {
+  const k = await Monland.up();
+  const nova = await mon(k, "Nova");
+  await k.api("POST", "/api/addons", { url: sightings() });
+  const t = tag();
+  await mon_lists(k, { action: "add", items: [REFUND] });
+  const page = await open(k, "/", as);
+  const home = (name: string) => page.getByRole("link", { name, exact: true }).waitFor();
+  await home("Waiting on you 1");
+  const ua = crypto.createECDH("prime256v1");
+  ua.generateKeys();
+  await k.api("POST", "/api/webpush", { endpoint: "https://push.example.net/sub-" + t, keys: { p256dh: ua.getPublicKey().toString("base64url"), auth: crypto.randomBytes(16).toString("base64url") } });
+  for (const [of, bird] of [[k.mon, "heron"], [k.mon, "ghost"], [nova, "crane"], [nova, "stork"]]) {
+    await k.api("POST", "/api/addons/sightings/call", { mon: of, name: "show", input: { bird } });
+  }
+  await home("Waiting on you 4 to check 1");
+  expect(await page.getByLabel(/waiting on you$/).allTextContents()).toEqual(["1"]);
+
+  await page.goto(k.url + "/waiting");
+  const [heron, ghost, crane, stork] = ["heron", "ghost", "crane", "stork"].map((bird) => item(page, new RegExp("^The " + bird)));
+  await heron.getByText("The map in winter.").waitFor();
+  expect(await heron.getByRole("link", { name: "Open the map" }).getAttribute("href")).toBe("https://example.com/map");
+  await crane.getByRole("button", { name: "Done", exact: true }).scrollIntoViewIfNeeded();
+  await rests(page);
+  const before = await tops(page);
+  await crane.getByRole("button", { name: "Done", exact: true }).click();
+  await until("it struck", () => crane.getByText("The crane is on the map").evaluate((el) => getComputedStyle(el.closest("p") ?? el).textDecorationLine === "line-through"));
+  expect(await crane.getByRole("button").count()).toBe(0);
+  expect(await tops(page)).toEqual(before);
+
+  await heron.getByRole("button", { name: "Not right" }).click();
+  expect(await bar(page).count()).toBe(0);
+  await page.keyboard.type("It is a bittern");
+  await says(page, "1 answer");
+  await heron.getByRole("button", { name: "Not right" }).click();
+  await bar(page).waitFor({ state: "detached" });
+  await heron.getByRole("button", { name: "Not right" }).click();
+  await ghost.getByRole("button", { name: "Not right" }).click();
+  await page.keyboard.type("No one there");
+  await stork.getByRole("button", { name: "Not right" }).click();
+  await page.keyboard.type("Too small");
+  await answer(page, "Card").click();
+  await says(page, "4 answers");
+  await page.reload();
+  await says(page, "4 answers");
+  expect(await heron.getByRole("textbox").inputValue()).toBe("It is a bittern");
+  expect(await fake.pushes("/sub-" + t)).toEqual([]);
+  await bar(page).getByRole("button", { name: "Send" }).click();
+  await ghost.getByText("Not sent. The lake is closed.").waitFor();
+  await says(page, "1 answer not sent");
+  await until("the others sent", async () => await page.getByText(/^Sent \d\d:\d\d$/).count() === 3);
+  const link = (of: string, n: number, bird: string) => "> [The " + bird + "](/m/" + of + "/sightings/" + n + "): The " + bird + " is on the map\n\nNot right\n";
+  expect([await told(k), await told(k, nova)]).toEqual([[link(k.mon, 1, "heron") + "It is a bittern\n\n> [Todo 1](/m/" + k.mon + "/todo#1): Refund to the card, or as credit?\n\nCard"], [link(nova, 2, "stork") + "Too small"]]);
+
+  await page.goto(k.url + "/");
+  await home("Waiting on you 1 to check 0");
+  await k.kill();
+});
+
+test.concurrent("a check that comes back in the same words after a Done or a Not right is one to answer anew, on the page that answered it too", async () => {
+  const k = await Monland.up();
+  await k.api("POST", "/api/addons", { url: sightings() });
+  const call = (name: string, input: object) => k.api("POST", "/api/addons/sightings/call", { mon: k.mon, name, input, pressed: true });
+  await call("show", { bird: "heron" });
+  await call("show", { bird: "crane" });
+  const page = await open(k, "/waiting", SCREENS[0][1]);
+  const heron = item(page, /^The heron/);
+  const wrong = async () => {
+    await heron.getByRole("button", { name: "Not right", pressed: false }).click();
+    await page.keyboard.type("It is a bittern");
+    await says(page, "1 answer");
+    await rests(page);
+    const before = await tops(page);
+    await bar(page).getByRole("button", { name: "Send" }).click();
+    await heron.getByText(/^Sent/).waitFor();
+    expect(await tops(page)).toEqual(before);
+  };
+  await wrong();
+  await until("the mon told", async () => (await told(k)).length === 1);
+  expect((await call("back", { key: "1" })).status).toBe(200);
+  await heron.getByText(/^Sent/).waitFor({ state: "detached" });
+  await wrong();
+  await until("the mon told again", async () => (await told(k)).length === 2);
+
+  await call("back", { key: "1" });
+  await heron.getByRole("button", { name: "Not right", pressed: false }).waitFor();
+  await rests(page);
+  await heron.getByRole("button", { name: "Done", exact: true }).click();
+  await heron.getByText("Done", { exact: true }).waitFor();
+  await until("it gone", async () => await heron.getByRole("button").count() === 0);
+  await call("back", { key: "1" });
+  await heron.getByRole("button", { name: "Done", exact: true }).waitFor();
+  await call("seen", { key: "1" });
+  await heron.getByText("No longer to check").waitFor();
+
+  await call("back", { key: "1" });
+  await heron.getByRole("button", { name: "Not right", pressed: false }).click();
+  await page.keyboard.type("It is a bittern");
+  await says(page, "1 answer");
+  await call("seen", { key: "1" });
+  await heron.getByText("No longer to check").waitFor();
+  expect(await heron.getByRole("button", { name: "Not right" }).count()).toBe(0);
+  await k.kill();
+});
+
+test.concurrent("a long name of what to look at stays inside its check on a narrow phone", async () => {
+  const k = await Monland.up();
+  await k.api("POST", "/api/addons", { url: sightings() });
+  await k.api("POST", "/api/addons/sightings/call", { mon: k.mon, name: "show", input: { bird: "of_the_lake_".repeat(3) } });
+  const page = await open(k, "/waiting", { ...SCREENS[0][1], viewport: { width: 320, height: 640 } });
+  const look = page.getByRole("link", { name: /^the of_the_lake/ });
+  await look.waitFor();
+  const card = await page.getByRole("article").boundingBox();
+  const over = await look.evaluate((el) => Math.max(...[el, ...el.children].map((x) => x.getBoundingClientRect().right)));
+  expect(over).toBeLessThanOrEqual((card?.x ?? 0) + (card?.width ?? 0));
   await k.kill();
 });

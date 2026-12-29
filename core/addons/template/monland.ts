@@ -74,7 +74,18 @@ export type Piece = {
 };
 
 // a line in the user's "Waiting on you"
-export type Wait = { key: string; text: string; since?: number; name?: string; note?: string; about?: string; needs?: string; options?: string[]; path?: string; open?: string; done?: string };
+export type Wait = { key: string; text: string; since?: number; name?: string; note?: string; about?: string; needs?: string; options?: string[]; path?: string; open?: string; done?: string; answered?: string; check?: true; look?: { name: string; url: string } };
+
+// a submon about to start, or with again one that runs or ran already; given:
+// your field of the submon tool, as addon.json has it; none when it was left out
+export type Start = { submon: string; name: string; given?: Record<string, unknown>; again: boolean };
+
+// key: yours, for what it is for; label: the text Monland shows for it; text:
+// what the submon is told, as put()'s
+export type Link = { key: string; label: string; text?: string };
+
+// a run of a submon you gave a link, that started or ended; run: the n-th of its
+export type Run = { submon: string; key: string; run: number; at: number; status: "running" | "done" | "failed" | "stopped"; result?: string; why?: string };
 
 // runs: whether it works now
 export type Mon = { id: string; name: string; archived: boolean; submons: Array<{ id: string; name: string; runs: boolean }> };
@@ -92,6 +103,9 @@ export type Does = {
   begin?: () => unknown;
   changed?: () => unknown;
   mons?: () => unknown;
+  // a link for each, in their order, or no: why none of them may start
+  link?: (starts: Start[], who: { mon: string; by: string | null }) => Link[] | { no: string } | Promise<Link[] | { no: string }>;
+  run?: (run: Run) => unknown;
   end?: (why: "off" | "update" | "remove") => unknown;
 };
 
@@ -104,7 +118,7 @@ export type CardDoes = {
 };
 
 type Known = { settings: Record<string, Value>; saved: string[]; user: { languages: string[]; zone: string } };
-type Answer = { id: string; ok: boolean; value?: string; uses?: Use[] | null; why?: string };
+type Answer = { id: string; ok: boolean; value?: string; uses?: Use[] | null; runs?: Run[]; why?: string };
 type Heard =
   | Known & { $: "hello" | "settings" }
   | { $: "call"; id: string; tool: string; input: Record<string, unknown>; mon: string; submon?: string; folders: string[] }
@@ -115,6 +129,8 @@ type Heard =
   | { $: "size"; card: string; size: Size }
   | Answer & { $: "answer" }
   | { $: "mons"; mons: Mon[] }
+  | { $: "link"; id: string; mon: string; by: string | null; starts: Start[] }
+  | Run & { $: "run" }
   | { $: "ping" }
   | { $: "stop"; why: "off" | "update" | "remove" };
 
@@ -134,6 +150,9 @@ export function start(does: Does): void {
   const lacks = [...told.filter((name) => !made.includes(name)).map((name) => name + " isn't in start()'s tools"), ...made.filter((name) => !told.includes(name)).map((name) => name + " isn't in addon.json's tools, commands or app calls")];
   if (lacks.length > 0) {
     throw new Error("The tools don't match: " + lacks.join(", "));
+  }
+  if ("starts" in manifest && does.link === undefined) {
+    throw new Error("addon.json has starts, so start() needs link");
   }
   console.log = console.info = console.debug = console.error;
   // with Monland gone, a write is an EPIPE
@@ -197,6 +216,12 @@ export async function usage(): Promise<Use[] | null> {
 // where the file of a /media/ link is on this computer; null: there is none
 export async function file(link: string): Promise<string | null> {
   return (await request({ $: "file", link })).value ?? null;
+}
+
+// each start and end since then of the runs of the submons you gave a link, the
+// oldest first; since: in ms since 1970
+export async function runs(since: number): Promise<Run[]> {
+  return (await request({ $: "runs", since })).runs ?? [];
 }
 
 export function notice(text: string | null): void {
@@ -271,6 +296,12 @@ async function heard(does: Does, msg: Heard): Promise<void> {
       ({ mons } = msg);
       await does.mons?.();
       return;
+    case "link":
+      await linked(does, msg);
+      return;
+    case "run":
+      await does.run?.(msg);
+      return;
     case "ping":
       send({ $: "pong" });
       return;
@@ -280,6 +311,16 @@ async function heard(does: Does, msg: Heard): Promise<void> {
       } finally {
         process.exit(0);
       }
+  }
+}
+
+async function linked(does: Does, { id, mon, by, starts }: Extract<Heard, { $: "link" }>): Promise<void> {
+  try {
+    const out = await does.link?.(starts, { mon, by });
+    send({ $: "linked", id, out: Array.isArray(out) ? { links: out } : out ?? null });
+  } catch (err) {
+    console.error(err);
+    send({ $: "linked", id, out: null });
   }
 }
 

@@ -14,7 +14,7 @@ import { err_why } from "../../lib/err.ts";
 import type { Ask, AddonRow, AddonsPage, ShownCard, Use, Value } from "../../protocol/addon.ts";
 import type { Out } from "../../protocol/model.ts";
 import { commit, example, kept, pids, type Raw } from "../addons.ts";
-import { mon_id } from "../ids.ts";
+import { addon_id, mon_id, submon_id } from "../ids.ts";
 import { git, procs, until } from "../rig.ts";
 
 const TOOLS = Tools.serve({ note: () => {}, change: () => {}, off: () => [], task_index: () => 0, who: () => "", taken: () => false }, [Addons.TOOL]);
@@ -34,7 +34,7 @@ beforeAll(async () => {
   COOKIE = /^monland=[^;]+/.exec(res?.headers.get("set-cookie") ?? "")?.[0] ?? "";
   const mem = Memory.load(DIR + "/mons/m", () => ({ system: "", own: "", searches: 0, server: "" }), () => {});
   TOOLS.mons.set(M, { mem, note: () => {}, report: (text) => HEARD.push(text), timed: () => {}, ran: () => {}, manages: () => true });
-  await Addons.boot(TOOLS, 8788, { uses: () => Promise.resolve(USES), says: () => Promise.resolve(null), file: (link) => (link === "/media/heron.png" ? "/files/heron.png" : null), leads: () => true, put: () => {}, whose: () => null });
+  await Addons.boot(TOOLS, 8788, { uses: () => Promise.resolve(USES), says: () => Promise.resolve(null), file: (link) => (link === "/media/heron.png" ? "/files/heron.png" : null), leads: () => true, put: () => {}, whose: () => null, links: { owed: () => [], taken: () => {}, runs: () => [] } });
 });
 
 afterAll(async () => {
@@ -149,7 +149,7 @@ test("a bad line is refused, answered when it has an id, and never quoted in the
   await call("bad__say", { line: "password hunter2", waits: false });
   await call("bad__say", { line: '{"$":"frame","card":"hunter2 hunter2"}', waits: false });
 
-  expect(await says("bad", { $: "launch", key: "hunter2" })).toMatchObject({ ok: false, why: "$: Invalid discriminator value. Expected 'ready' | 'pong' | 'notice' | 'result' | 'frame' | 'card' | 'uncard' | 'tell' | 'put' | 'ask' | 'save' | 'read' | 'forget' | 'usage' | 'file'" });
+  expect(await says("bad", { $: "launch", key: "hunter2" })).toMatchObject({ ok: false, why: "$: Invalid discriminator value. Expected 'ready' | 'pong' | 'notice' | 'result' | 'frame' | 'card' | 'uncard' | 'tell' | 'put' | 'ask' | 'save' | 'read' | 'forget' | 'usage' | 'file' | 'linked' | 'runs'" });
   expect(await says("bad", { $: "tell", mon: "nobody", text: "hi" })).toMatchObject({ ok: false, why: "There is no mon nobody." });
   expect((await call("bad__say", { line: '{"$":"result","id":"CALL","out":"hunter2"}' })).text).toStartWith("The addon bad's answer was wrong: out: Invalid input");
   const log = (await call("addon", { action: "log", id: "bad" })).text;
@@ -241,7 +241,7 @@ test("an addon without a main has no process, is on or off, keeps its settings, 
     delete m.main;
     m.tools = [];
   };
-  expect(await call("addon", { action: "install", url: example("toolless", (m) => delete m.main) })).toEqual({ text: "its addon.json is wrong: its tools, commands and app calls need a main, the file whose process answers them", fail: true });
+  expect(await call("addon", { action: "install", url: example("toolless", (m) => delete m.main) })).toEqual({ text: "its addon.json is wrong: its tools, commands, app calls and starts need a main, the file whose process answers them", fail: true });
   await installed("plain", plain);
 
   expect(await post("/api/addons/plain/settings", { set: { greeting: "hey", token: "s3cret" } })).toMatchObject({ on: true, broken: null, process: null, settings: [{ value: "hey" }, { set: true }, { value: null }] });
@@ -737,7 +737,7 @@ test("the guide's first page names every topic, and one it hasn't is refused wit
   const start = (await call("addon", { action: "guide" })).text;
   const no = await call("addon", { action: "guide", topic: "marketplace" });
   const topics = /Its topics: start, (.*)\./.exec(no.text)?.[1].split(", ") ?? [];
-  expect([no.fail, topics.length]).toEqual([true, 11]);
+  expect([no.fail, topics.length]).toEqual([true, 12]);
   for (const topic of topics) {
     expect(start).toContain("\n- " + topic + ": ");
     expect((await call("addon", { action: "guide", topic })).fail).toBe(false);
@@ -803,6 +803,20 @@ test("the guide's example of background work runs as it is: its notice, and a me
   await post("/api/addons/g-back", { do: "on" });
   await until("the mon told", () => HEARD.some((text) => /^\[Addon g-back\] The disk has only \d+ KB left\.$/.test(text)));
   await until("its notice gone", async () => ((await row("g-back")).process as { notice?: string | null }).notice === null);
+});
+
+test("the guide's example of starts runs as it is: a start without a trip it knows is refused, one with it has its link, and its runs are kept once each", async () => {
+  const main = await guide("starts");
+  const { starts } = parsed(/```json\n([\s\S]*?)```/.exec((await call("addon", { action: "guide", topic: "starts" })).text)?.[1] ?? "") as { starts: object };
+  await authored("g-starts", main, ["trips"], { starts });
+  const submon = submon_id("s1");
+  const link = (trip: string) => Addons.link({ mon: M, by: null, script: false }, [{ submon, name: "Ruby", given: { "g-starts": { trip } } }], new AbortController().signal);
+  expect(await link("moon")).toEqual({ no: "Nothing started: Ruby needs the trip it is for, one of alps, coast." });
+  expect(await link("alps")).toEqual([{ links: [{ $: "link", addon: addon_id("g-starts"), key: "alps", label: "Trip: alps" }], texts: [{ addon: addon_id("g-starts"), text: "You work on the trip alps." }] }]);
+  for (const status of ["running", "running", "done"] as const) {
+    Addons.ran([{ addon: addon_id("g-starts"), key: "alps", label: "Trip: alps" }], { submon, run: 1, at: 5, status });
+  }
+  await until("both kept", async () => (await call("g-starts__trips")).text === '{"alps":["s1 run 1: running at 5","s1 run 1: done at 5"],"coast":[]}');
 });
 
 test("an addon on the library: a call stopped, an error thrown and a picture reach where they go, a card changed keeps what it does, and an error in a press ends nothing", async () => {

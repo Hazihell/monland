@@ -4,7 +4,7 @@ import * as path from "node:path";
 import type { Value } from "../protocol/addon.ts";
 import { git, ROOT } from "./rig.ts";
 
-export type Raw = { id: string; name: string; protocol: number; main?: string; tools: Array<{ name: string; timeout?: number; input: object }>; commands?: Array<{ name: string; info: string; input: object }>; settings: Array<{ key: string; def?: Value }>; app?: { address?: string; places?: string[]; [key: string]: unknown } };
+export type Raw = { id: string; name: string; protocol: number; main?: string; tools: Array<{ name: string; timeout?: number; input: object }>; commands?: Array<{ name: string; info: string; input: object }>; settings: Array<{ key: string; def?: Value }>; starts?: { info: string; input: object; required?: boolean }; app?: { address?: string; places?: string[]; [key: string]: unknown } };
 
 export function placed(id: string, code: string, places = ["menu", "page"]): string {
   const input = { type: "object", properties: { text: { type: "string" } } };
@@ -18,6 +18,10 @@ export function needing(id: string, needs: string): string {
   fs.writeFileSync(path.join(dir, "built.ts"), "import * as fs from 'node:fs';\nexport function built() { fs.appendFileSync(" + JSON.stringify(needs + ".builds") + ", 'built\\n'); return fs.readFileSync(" + JSON.stringify(needs) + ", 'utf8'); }\n");
   commit(dir, () => {});
   return dir;
+}
+
+export function asks_at_starts(id: string, required = true): string {
+  return example(id, (m) => (m.starts = { info: "The lake it sails on.", input: { type: "object", properties: { lake: { type: "string" } }, required: ["lake"] }, required }));
 }
 
 export function sightings(id = "sightings", change: (manifest: Raw) => void = () => {}, files: Record<string, string> = {}): string {

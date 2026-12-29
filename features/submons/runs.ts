@@ -42,7 +42,7 @@ import type { Delivery } from "../../lib/delivery.ts";
 import { Team } from "../../core/team/team.ts";
 import { type MonId, SUBMON_ID, type SubmonId } from "../../lib/ids.ts";
 import * as Timer from "../../lib/timer.ts";
-import { Addons } from "../../core/addons/addons.ts";
+import { Addons, type Linking } from "../../core/addons/addons.ts";
 import { Running } from "../../core/running/running.ts";
 import { Tools, type By } from "../../core/tools/tools.ts";
 import { Waits } from "../../core/waits/waits.ts";
@@ -253,8 +253,16 @@ export namespace Submons {
       after(s.id, Submon.move(s.id, "failed", why, about === null ? null : { about, text: why }, jobs) ?? []);
       return why;
     }
+    tell_addons(s.id, "start");
     HOOKS.change();
     return null;
+  }
+
+  function tell_addons(id: SubmonId, of: "start" | "end"): void {
+    const s = Submon.get(id);
+    const links = s === null ? [] : Submon.links(s);
+    const run = links.length === 0 ? undefined : Submon.latest_news(id, of);
+    run !== undefined && Addons.ran(links, run);
   }
 
   // its holder on its launch, in its folder (a worktree on no
@@ -293,10 +301,13 @@ export namespace Submons {
   }
 
   // a submon made (SubmonTool), its record written in its folder
-  export function add(s: Parameters<typeof Submon.add>[0], sub: SubmonJob, task: string): Submon {
+  export function add(s: Parameters<typeof Submon.add>[0], sub: SubmonJob, task: string, texts: Linking["texts"]): Submon {
     fs.mkdirSync(s.dir, { recursive: true, mode: 0o700 });
     fs.writeFileSync(path.join(s.dir, SUB), JSON.stringify(sub) + "\n", { mode: 0o600 });
-    return Submon.add(s, task);
+    return Disk.open().transaction(() => {
+      texts.forEach((text) => Addons.brief(s.mon, s.id, text));
+      return Submon.add(s, task);
+    })();
   }
 
   // submons made together launched: the first now, the rest once it has
@@ -359,6 +370,15 @@ export namespace Submons {
   function context(id: SubmonId): string {
     return Addons.block(id).text;
   }
+
+  export const LINKS = {
+    owed  : Submon.owed_links,
+    taken : (...link: Parameters<typeof Submon.take_link>) => {
+      Submon.take_link(...link);
+      HOOKS.change();
+    },
+    runs  : Submon.linked_runs,
+  };
 
   export function tell_context(id: SubmonId): void {
     Submon.set(id, {});
@@ -466,6 +486,7 @@ export namespace Submons {
         deliver(f.delivery);
       } else if (f.do === "over") {
         [...CALLS.values()].filter((c) => c.submon === id).forEach((c) => c.stop.abort());
+        tell_addons(id, "end");
       } else {
         next_run(id);
       }
@@ -914,6 +935,7 @@ export namespace Submons {
       messages      : Submon.says(s.id),
       timers    : Submon.timers(s.id).map(Timer.timer_stored),
       puts      : Addons.puts(s.id),
+      links     : Submon.links(s),
       media     : media(s),
       log       : log(s.id, after, n, before),
     };

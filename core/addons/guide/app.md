@@ -55,7 +55,7 @@ What each is given:
 
 - `state`: what your program last put for this mon with `put` (topic put), null for nothing. It comes with the chat and changes by itself, so a list or a count needs no call and is there at once, also while your program is down. On a submon's page it is that submon's. A card for a mon whose chat isn't the one open has null.
 - `path`, and `submon` on a submon's page.
-- `waits`: how many things wait on the user in this mon, yours and all others, but for those they answered.
+- `waits`: how many things wait on the user in this mon, yours and all others, but for those they answered and for checks.
 - `visit`, for the page only: `{ no, back, fresh }`. no: which time in a row the page is arrived at: a link to where it is already adds one. back: this time by the browser's back or forward, so a page that jumps to what its address names can stay where it was. fresh: false while `state` may be older than what the server has.
 - `monland.mon`: `{ id, name }`.
 - `monland.call(name, input)` runs the function of that name in `start`'s `tools` and gives its text, or throws its error. Only the `calls` in `addon.json` can be called, each within 60 seconds. `rerun`: true for one that only reads. `press`: true for one that only the user may run (below).

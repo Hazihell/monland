@@ -1,7 +1,7 @@
 import { create } from "zustand";
-import { answer_said, asked_name, asked_of, same_answer, takes_answer, type Asking } from "../../lib/answers.ts";
+import { answer_said, answers_it, asked_name, asked_of, same_answer, takes_answer, type Asking } from "../../lib/answers.ts";
 import { get, parse } from "../../lib/json.ts";
-import type { Asked, MonRow, Reply } from "../../protocol/app.ts";
+import type { Asked, MonRow, Reply, Sent } from "../../protocol/app.ts";
 import { api, posting } from "./api.ts";
 import { holds, MARKS, note, storage_put, useMonland, waits_changed } from "./monland.ts";
 import { uuid } from "./view.ts";
@@ -10,7 +10,7 @@ export type Mark = Reply & { w: Asking; was?: string };
 
 type Given = Reply & Asked & { stamp: string };
 
-type Last = { id: string; unanswered: string[]; answers: Given[]; why?: string | null };
+type Last = { id: string; unanswered: string[]; answers: Array<Given & { why?: string }>; why?: string | null };
 
 type Marks = { marks: Partial<Record<string, Mark>>; last?: Last };
 
@@ -24,10 +24,15 @@ function stored(key: string): Marks {
   return get(kept, "marks") === undefined ? NONE : kept as Marks;
 }
 
-export const useMarks = create<{ kept: Partial<Record<string, Marks>>; going: string[] }>(() => ({
+export const useMarks = create<{ kept: Partial<Record<string, Marks>>; going: string[]; sent: Partial<Record<string, Sent>> }>(() => ({
   kept  : Object.fromEntries(Object.keys(localStorage).filter((k) => k.startsWith(MARKS)).map((k) => [k.slice(MARKS.length), stored(k)])),
   going : [],
+  sent  : {},
 }));
+
+export function sent_name(mon: string, w: Asking): string {
+  return mon + "/" + asked_name(asked_of(w)) + "/" + w.stamp + "/" + w.since;
+}
 
 window.addEventListener("storage", ({ key }) => {
   if (key?.startsWith(MARKS) === true) {
@@ -62,7 +67,7 @@ export function said_of(reply: Reply): string {
 }
 
 export function to_go(w: Asking, m: Mark | undefined): m is Mark {
-  return m?.w.stamp === w.stamp && said_of(m) !== "" && !(w.sent !== undefined && same_answer(w.sent, m));
+  return m?.w.stamp === w.stamp && answers_it(w, m) && !(w.sent !== undefined && same_answer(w.sent, m));
 }
 
 function is_sent({ sent }: Asking, { pick, words = "" }: Reply): boolean {
@@ -99,7 +104,8 @@ const is_of = (g: Given, name: string, m: Mark) => asked_name(g) === name && g.s
 export function failed_of(w: Asking, { marks, last }: Marks = NONE): string | null | undefined {
   const name = asked_name(asked_of(w));
   const m = marks[name];
-  return last !== undefined && to_go(w, m) && last.answers.some((g) => is_of(g, name, m)) ? last.why : undefined;
+  const tried = to_go(w, m) ? last?.answers.find((g) => is_of(g, name, m)) : undefined;
+  return tried === undefined ? undefined : tried.why ?? last?.why;
 }
 
 export function send(mons: string[]): void {
@@ -121,7 +127,12 @@ async function send_to(mon: string): Promise<void> {
   const got = await api("/api/mons/:id/answers", { id: mon, init: { ...posting({ id, unanswered, answers }), signal: AbortSignal.timeout(SEND_MOST_MS) } });
   if (got.ok) {
     const sent = answers.flatMap((g) => got.data.sent.filter((s) => asked_name(s) === asked_name(g)).map(({ at }) => ({ ...g, at })));
-    keep(mon, { marks: kept_of(mon).marks });
+    const refused = answers.flatMap((g) => got.data.refused?.filter((r) => asked_name(r) === asked_name(g)).map(({ why }) => ({ ...g, why })) ?? []);
+    keep(mon, { marks: kept_of(mon).marks, ...(refused.length === 0 ? {} : { last: { id, unanswered, answers: refused } }) });
+    useMarks.setState((s) => ({ sent: { ...s.sent, ...Object.fromEntries(sent.flatMap((g) => {
+      const w = marks[asked_name(g)]?.w;
+      return w === undefined ? [] : [[sent_name(mon, w), { pick: g.pick, words: g.words, at: g.at }]];
+    })) } }));
     unmark(mon, (name, m) => sent.some((g) => is_of(g, name, m)));
     waits_changed(mon, (w) => {
       const g = takes_answer(w) ? sent.find((g) => g.stamp === w.stamp && asked_name(g) === asked_name(asked_of(w))) : undefined;

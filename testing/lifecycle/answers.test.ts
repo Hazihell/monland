@@ -3,9 +3,10 @@ import { afterAll, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { z } from "zod";
-import { takes_answer } from "../../lib/answers.ts";
+import { takes_answer, to_check, wanting } from "../../lib/answers.ts";
+import type { AddonRow } from "../../protocol/addon.ts";
 import type { Waiting } from "../../protocol/app.ts";
-import { sightings } from "../addons.ts";
+import { kept, sightings } from "../addons.ts";
 import { chat, down, fake, kill, Monland, procs, tag, until } from "../rig.ts";
 import { feature } from "../spec.ts";
 import { app_call, mon_lists } from "../todo.ts";
@@ -21,7 +22,7 @@ const users = async (k: Monland, mon = k.mon) => (await chat(k, mon)).filter((m)
 const send = (k: Monland, id: string, answers: Given[], mon = k.mon, unanswered: string[] = []) => k.api("POST", "/api/mons/" + mon + "/answers", { id, answers, unanswered });
 
 async function given(k: Monland, key: string, answer: { pick?: string; words?: string }, mon = k.mon): Promise<Given> {
-  const w = await until("question " + key, async () => (await asks(k, mon)).find((w) => w.key === key));
+  const w = await until("question " + key, async () => (await asks(k, mon)).find((w) => w.$ === "put" && w.addon === "todo" && w.key === key));
   return { addon: "todo", key, stamp: w.stamp, ...answer };
 }
 
@@ -223,4 +224,202 @@ test.concurrent("a spec to approve, an addon's entry that asks for a yes, and a 
   expect((await app_call(k, "whole", { id: 1 })).json.text).toContain("\"asked\"");
   const device = await fetch(k.url + "/api/mons/" + k.mon + "/answers", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: crypto.randomUUID(), answers }) });
   expect(device.status).toBe(401);
+});
+
+async function to_look_at(k: Monland, ...birds: string[]): Promise<void> {
+  expect(await k.api("POST", "/api/addons", { url: sightings() })).toMatchObject({ status: 200 });
+  for (const bird of birds) {
+    expect(await k.api("POST", "/api/addons/sightings/call", { mon: k.mon, name: "show", input: { bird } })).toMatchObject({ status: 200 });
+  }
+  await until("all of them", async () => (await waiting(k)).length === birds.length);
+}
+
+async function not_right(k: Monland, key: string, words: string): Promise<Given> {
+  const w = (await asks(k)).find((w) => w.key === key);
+  return { addon: "sightings", key, stamp: w?.stamp ?? "", pick: "Not right", words };
+}
+
+const heard = (k: Monland) => kept(k.dir, "sightings", "answers").split("\n").filter(Boolean).map((line) => z.object({ bird: z.string(), text: z.string(), request: z.string() }).parse(JSON.parse(line)));
+const quoted = (k: Monland, key: number, bird: string, why: string) => "> [The " + bird + "](/m/" + k.mon + "/sightings/" + key + "): The " + bird + " is on the map\n\nNot right\n" + why;
+
+test.concurrent("a check is counted apart, takes only Not right with why, which its addon gets first and then its mon, and Done tells the mon nothing", async () => {
+  const k = await Monland.up();
+  await to_look_at(k, "heron", "crane");
+  expect([wanting(await waiting(k)), to_check(await waiting(k))]).toEqual([0, 2]);
+  const heron = await not_right(k, "1", "It is a stork");
+  for (const no of [{ ...heron, words: " " }, { ...heron, pick: undefined }, { ...heron, pick: "Right" }]) {
+    expect(await send(k, crypto.randomUUID(), [no])).toMatchObject({ status: 200, json: { sent: [], left: [{ key: "1" }] } });
+  }
+  const id = crypto.randomUUID();
+  expect(await send(k, id, [heron])).toMatchObject({ status: 200, json: { sent: [{ key: "1" }], left: [], refused: [] } });
+  expect(heard(k)).toMatchObject([{ bird: "heron", text: "It is a stork" }]);
+  expect(await users(k)).toEqual([quoted(k, 1, "heron", "It is a stork")]);
+
+  const crane = await until("the crane left", async () => (await asks(k)).length === 1 && (await asks(k))[0]);
+  expect((await k.api("POST", "/api/addons/sightings/call", { mon: k.mon, name: "seen", input: { key: "2" }, pressed: true, stamp: crane.stamp })).status).toBe(200);
+  await until("none left", async () => (await waiting(k)).length === 0);
+  expect(await users(k)).toHaveLength(1);
+});
+
+test.concurrent("an answer its addon refuses, or says nothing to, is not told and says why, while the others go; sent again it comes with the same request", async () => {
+  const k = await Monland.up();
+  await to_look_at(k, "ghost", "sloth", "heron");
+  await mon_lists(k, { action: "add", items: [DAYS] });
+  const [ghost, sloth, heron] = [await not_right(k, "1", "Not there"), await not_right(k, "2", "Too slow"), await not_right(k, "3", "A stork")];
+  const first = crypto.randomUUID();
+  const got = await send(k, first, [ghost, sloth, heron, await given(k, "1", { pick: "3 days" })]);
+  expect(got).toMatchObject({ status: 200, json: { sent: [{ addon: "sightings", key: "3" }, { addon: "todo", key: "1" }], left: [], refused: [{ key: "1", why: "The lake is closed." }, { key: "2", why: "The addon sightings didn't answer in time." }] } });
+  expect(await users(k)).toEqual([quoted(k, 3, "heron", "A stork") + "\n\n> [Todo 1](/m/" + k.mon + "/todo#1): How many days before the stay can a guest cancel?\n\n3 days"]);
+  expect((await asks(k)).filter((w) => w.sent === undefined).map((w) => w.key)).toEqual(["1", "2"]);
+
+  expect(await send(k, crypto.randomUUID(), [{ ...ghost, words: "Gone" }, sloth], k.mon, [first])).toMatchObject({ json: { sent: [{ key: "2" }], refused: [{ key: "1" }] } });
+  expect(await until("the second told", async () => (await users(k))[1])).toBe(quoted(k, 2, "sloth", "Too slow"));
+  const requests = (bird: string) => new Set(heard(k).filter((x) => x.bird === bird).map((x) => x.request));
+  expect([requests("sloth").size, requests("ghost").size, new Set(heard(k).map((x) => x.request)).size]).toEqual([1, 2, 4]);
+}, 40000);
+
+test.concurrent("a server killed as an addon is given an answer gives it again with the same request as it starts, and the mon is told once", async () => {
+  const k = await Monland.up();
+  await to_look_at(k, "sloth");
+  const id = crypto.randomUUID();
+  const sloth = await not_right(k, "1", "Too slow");
+  void send(k, id, [sloth]).catch(() => {});
+  await until("the addon given it", () => heard(k).length === 1);
+  await k.crash();
+  await k.start();
+  await until("the mon told", async () => (await users(k)).length > 0);
+  expect(await send(k, id, [sloth])).toMatchObject({ status: 200, json: { sent: [{ key: "1" }] } });
+  expect(await users(k)).toEqual([quoted(k, 1, "sloth", "Too slow")]);
+  expect(heard(k)).toHaveLength(2);
+  expect(new Set(heard(k).map((x) => x.request)).size).toBe(1);
+}, 40000);
+
+test.concurrent("answers an addon took for a mon at work reach it once each after the server and the mon's call are killed", async () => {
+  const k = await Monland.up();
+  const keys = ["1", "2", "3", "4", "5"];
+  await to_look_at(k, ...keys.map((key) => "finch " + key));
+  const answers = await Promise.all(keys.map((key) => not_right(k, key, "Answer " + key)));
+  const t = tag();
+  await fake.next(t, { what: "stall", ms: 60000 });
+  await k.tell(t);
+  await until("the mon at work", async () => (await fake.seen(t)).length > 0);
+  for (const answer of answers) {
+    expect((await send(k, crypto.randomUUID(), [answer])).status).toBe(200);
+  }
+  await k.crash();
+  procs().filter((p) => p.cmd.includes(k.dir) && p.cmd.includes("hold")).forEach((p) => kill(p.pid));
+  await k.start();
+  await until("all told", async () => (await users(k)).length >= keys.length);
+  await Bun.sleep(800);
+  expect((await users(k)).map((text) => text.split("\n").at(-1))).toEqual(keys.map((key) => "Answer " + key));
+});
+
+test.concurrent("an answer to an addon that is down isn't sent, at once, and goes once it is back", async () => {
+  const k = await Monland.up();
+  await to_look_at(k, "heron");
+  const heron = await not_right(k, "1", "A stork");
+  await k.api("POST", "/api/addons/sightings/call", { mon: k.mon, name: "crash", input: {} });
+  await until("it down", async () => ((await k.api("GET", "/api/addons")).json as { addons: AddonRow[] }).addons.find((a) => a.id === "sightings")?.process?.state === "down");
+  const id = crypto.randomUUID();
+  expect(await send(k, id, [heron])).toMatchObject({ json: { sent: [], refused: [{ why: "The addon sightings isn't running." }] } });
+  expect(await users(k)).toEqual([]);
+  await until("it told", async () => ((await send(k, crypto.randomUUID(), [heron], k.mon, [id])).json as { sent: unknown[] }).sent.length === 1);
+  expect(await users(k)).toEqual([quoted(k, 1, "heron", "A stork")]);
+});
+
+test.concurrent("an answer its addon took as its mon was archived reaches the mon once it is restored", async () => {
+  const k = await Monland.up();
+  await to_look_at(k, "snail");
+  await other(k, "Nova");
+  const sent = send(k, crypto.randomUUID(), [await not_right(k, "1", "Too slow")]);
+  await until("the addon given it", () => heard(k).length === 1);
+  expect((await k.api("POST", "/api/mons/" + k.mon + "/archive", {})).status).toBe(200);
+  fs.writeFileSync(path.join(k.dir, "addons", "sightings", "data", "go"), "");
+  expect(await sent).toMatchObject({ status: 200, json: { sent: [{ key: "1" }], refused: [] } });
+  expect(await users(k)).toEqual([]);
+  expect((await k.api("POST", "/api/mons/" + k.mon + "/restore", {})).status).toBe(200);
+  await until("the mon told", async () => (await users(k)).length === 1);
+  expect(await users(k)).toEqual([quoted(k, 1, "snail", "Too slow")]);
+});
+
+test.concurrent("an answer whose addon takes its question away and ends before it says so reaches the mon", async () => {
+  const k = await Monland.up();
+  await to_look_at(k, "moth");
+  expect(await send(k, crypto.randomUUID(), [await not_right(k, "1", "Too small")])).toMatchObject({ status: 200, json: { sent: [{ key: "1" }], refused: [] } });
+  expect(await users(k)).toEqual([quoted(k, 1, "moth", "Too small")]);
+});
+
+test.concurrent("an answer its addon took reaches the mon in its words when its picture can't be kept, by a Send or as the server starts", async () => {
+  const k = await Monland.up();
+  await to_look_at(k, "heron", "sloth");
+  const { words } = await pictured(k);
+  expect(await send(k, crypto.randomUUID(), [await not_right(k, "1", words)])).toMatchObject({ status: 200, json: { sent: [{ key: "1" }], refused: [] } });
+  expect(await users(k)).toEqual([quoted(k, 1, "heron", words)]);
+  void send(k, crypto.randomUUID(), [await not_right(k, "2", words)]).catch(() => {});
+  await until("the addon given it", () => heard(k).length === 2);
+  await k.crash();
+  await k.start();
+  await until("the mon told", async () => (await users(k)).length === 2);
+  expect((await users(k))[1]).toBe(quoted(k, 2, "sloth", words));
+});
+
+test.concurrent("a Send whose addon refuses its answer and whose mon can't be told keeps nothing as sent, and comes with the same request when it is made again", async () => {
+  const k = await Monland.up();
+  await to_look_at(k, "ghost");
+  await mon_lists(k, { action: "add", items: [PHOTO] });
+  const { words, blocked } = await pictured(k);
+  const answers = [await not_right(k, "1", "Not there"), await given(k, "1", { words })];
+  const first = crypto.randomUUID();
+  expect((await send(k, first, answers)).status).toBe(400);
+  expect((await asks(k)).filter((w) => w.sent !== undefined)).toEqual([]);
+  expect(await users(k)).toEqual([]);
+  fs.rmSync(blocked);
+  expect(await send(k, crypto.randomUUID(), answers, k.mon, [first])).toMatchObject({ status: 200, json: { sent: [{ addon: "todo", key: "1" }], refused: [{ addon: "sightings", key: "1" }] } });
+  expect(await users(k)).toHaveLength(1);
+  expect([heard(k).length, new Set(heard(k).map((x) => x.request)).size]).toEqual([2, 1]);
+});
+
+test.concurrent("a refusal says 500 characters at most, and the same answer to a question that went and came back is a request of its own", async () => {
+  const k = await Monland.up();
+  await to_look_at(k, "ghosts");
+  const first = crypto.randomUUID();
+  const got = await send(k, first, [await not_right(k, "1", "No one there")]);
+  expect(z.object({ refused: z.array(z.object({ why: z.string().length(500) })).length(1) }).safeParse(got.json).success).toBe(true);
+  for (const name of ["seen", "back"]) {
+    await k.api("POST", "/api/addons/sightings/call", { mon: k.mon, name, input: { key: "1" }, pressed: true });
+  }
+  await send(k, crypto.randomUUID(), [await not_right(k, "1", "No one there")], k.mon, [first]);
+  expect(heard(k).map((x) => x.text)).toEqual(["No one there", "No one there"]);
+  expect(new Set(heard(k).map((x) => x.request)).size).toBe(2);
+});
+
+const phase = async (k: Monland) => ((await k.api("GET", "/api/addons")).json as { addons: AddonRow[] }).addons.find((a) => a.id === "sightings")?.process?.state;
+
+test.concurrent("an answer an addon finishes as it is turned off reaches the mon", async () => {
+  const k = await Monland.up();
+  await to_look_at(k, "snail");
+  const sent = send(k, crypto.randomUUID(), [await not_right(k, "1", "Too slow")]);
+  await until("the addon given it", () => heard(k).length === 1);
+  const off = k.api("POST", "/api/addons/sightings", { do: "off" });
+  await until("it stopping", async () => await phase(k) !== "up");
+  fs.writeFileSync(path.join(k.dir, "addons", "sightings", "data", "go"), "");
+  expect(await sent).toMatchObject({ status: 200, json: { sent: [{ key: "1" }], refused: [] } });
+  await off;
+  expect(await users(k)).toEqual([quoted(k, 1, "snail", "Too slow")]);
+});
+
+test.concurrent("an answer an addon was never given isn't told, though the addon takes its question away meanwhile", async () => {
+  const k = await Monland.up();
+  await to_look_at(k, "heron");
+  const heron = await not_right(k, "1", "A stork");
+  const slow = path.join(k.dir, "addons", "sightings", "data", "slow");
+  fs.writeFileSync(slow, "");
+  await k.api("POST", "/api/addons/sightings/call", { mon: k.mon, name: "crash", input: {} });
+  await until("it starting", async () => await phase(k) === "starting");
+  const sent = send(k, crypto.randomUUID(), [heron]);
+  await Bun.sleep(500);
+  fs.writeFileSync(slow, "drops");
+  await until("its question gone", async () => (await waiting(k)).length === 0);
+  expect(await sent).toMatchObject({ status: 200, json: { sent: [], refused: [{ key: "1" }] } });
+  expect(await users(k)).toEqual([]);
 });

@@ -1,4 +1,5 @@
 import type { DeviceName, MonId, SubmonId, TimerId } from "../lib/ids.ts";
+import type { AddonId } from "../protocol/addon.ts";
 
 export function mon_id(id: string): MonId {
   return id as MonId;
@@ -14,4 +15,8 @@ export function timer_id(id: string): TimerId {
 
 export function device_name(name: string): DeviceName {
   return name as DeviceName;
+}
+
+export function addon_id(id: string): AddonId {
+  return id as AddonId;
 }

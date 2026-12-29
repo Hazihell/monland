@@ -18,12 +18,14 @@ import type { MonId, SubmonId } from "../../lib/ids.ts";
 import { base_of } from "../../lib/places.ts";
 import type { Api, MonRow, Waiting } from "../../protocol/app.ts";
 import type { Block, Out } from "../../protocol/model.ts";
-import { COMMAND_S, field_wrong, INPUTS, LATE_EXIT, PRESS, SIZE, STATE_MOST, type AddonId, type AddonRow, type CalledOut, type EndedCard, type Field, type Known, type Old, type Piece, type Put, type SettingShown, type ToAddon, type Use, type Value, type Wait } from "../../protocol/addon.ts";
+import { COMMAND_S, field_wrong, INPUTS, LATE_EXIT, PRESS, SIZE, STATE_MOST, type AddonId, type AddonRow, type CalledOut, type EndedCard, type Field, type Known, type Link, type LinkedRun, type Old, type Piece, type Put, type SettingShown, type ToAddon, type Use, type Value, type Wait } from "../../protocol/addon.ts";
 import { adopted, type Adopted } from "./adopted.ts";
 import { Asks } from "./asks.ts";
 import { Cards } from "./cards.ts";
 import { Folder, type Copied } from "./folder.ts";
 import { Guide } from "./guide.ts";
+import { Links, type Linking, type Records } from "./links.ts";
+export type { Linking } from "./links.ts";
 import { Pieces } from "./pieces.ts";
 import { Programs, type Program, type Said, type Send } from "./process.ts";
 import { Puts, type Whose } from "./puts.ts";
@@ -43,6 +45,7 @@ const ANSWERS_MS = 500;
 const PREVIEW_MS = 3600e3;
 const PIECE_CALL_S = 60;
 const PUT_MS = 100;
+const NO_MOST = 500;
 
 const ALL = new Map<AddonId, Program>();
 // of those in dev: the files last tried, and why they don't run
@@ -70,6 +73,7 @@ type Home = {
   leads : (mon: MonId, submon: SubmonId) => boolean;
   put   : (whose: Whose) => void;
   whose : (id: string) => Omit<Old, "row"> | null;
+  links : Records;
 };
 
 const in_turn = turns();
@@ -162,7 +166,7 @@ async function piece_call(tools: Tools, p: Program, asked: PieceCall, stop: Abor
   return out.fail ? Response.json({ error: shown(out.text) }, { status: 400 }) : Response.json({ text: shown(out.text), ...(waits ? { waits } : {}) } satisfies Api["/api/addons/:id/call"], { headers: { "cache-control": "no-store" } });
 }
 
-async function piece_ran(tools: Tools, p: Program, asked: PieceCall, stop: AbortSignal): Promise<Out> {
+async function piece_ran(tools: Tools, p: Program, asked: PieceCall, stop: AbortSignal, always_stops = false): Promise<Out & { unanswered?: boolean }> {
   const { mon, name, input, submon, pressed, stamp } = asked;
   const { id, program, state } = p.addon;
   if (!state.on || typeof program === "string") {
@@ -192,9 +196,9 @@ async function piece_ran(tools: Tools, p: Program, asked: PieceCall, stop: Abort
   }
   const read = wait === undefined ? {} : { text: wait.text, ...(wait.note === undefined ? {} : { note: wait.note }) };
   // a press stands though its page has gone since
-  const ends = call.press || wait !== undefined ? p.life.signal : AbortSignal.any([stop, p.life.signal]);
-  const out = await Programs.call(p, { ...call, timeout: PIECE_CALL_S }, { ...given.data, ...read }, { mon, ...(submon === undefined ? {} : { submon }), folders: folders_of(mon, seat.mem), until: Date.now() + PIECE_CALL_S * 1e3 }, ends);
-  return out === null ? failed("The addon " + id + " was updated during this call.") : call.press ? await passed_on(mon, out) : out;
+  const ends = always_stops ? stop : call.press || wait !== undefined ? p.life.signal : AbortSignal.any([stop, p.life.signal]);
+  const { out, unanswered } = await Programs.ran(p, { ...call, timeout: PIECE_CALL_S }, { ...given.data, ...read }, { mon, ...(submon === undefined ? {} : { submon }), folders: folders_of(mon, seat.mem), until: Date.now() + PIECE_CALL_S * 1e3 }, ends);
+  return { ...(out === null ? failed("The addon " + id + " was updated during this call.") : call.press ? await passed_on(mon, out) : out), unanswered };
 }
 
 function wait_of(p: Program, { mon, name, input }: PieceCall, stamp: string): Wait | undefined {
@@ -212,6 +216,19 @@ function none_led(mon: MonId, submon: SubmonId): string {
 
 function live(p: Program): boolean {
   return p.addon.state.on && typeof p.addon.program !== "string";
+}
+
+function askers(): Program[] {
+  return [...ALL.values()].filter((p) => live(p) && typeof p.addon.program !== "string" && p.addon.program.starts_input !== null);
+}
+
+function handed(p: Program): void {
+  void Links.hand_over(p, HOME.links, ({ mon, submon }, text) => {
+    if (HOME.leads(mon, submon)) {
+      Puts.put(p.addon.id, { mon, submon, text });
+      put_soon(submon);
+    }
+  });
 }
 
 function shown_for(whose: Whose): Array<[Program, ReturnType<typeof Puts.of>[number][1]]> {
@@ -253,9 +270,26 @@ export namespace Addons {
 
   export function waiting(mon: MonId): Waiting[] {
     return [...Asks.waiting(mon), ...Cards.waiting(mon), ...shown_for(mon).flatMap(([p, kept]) => kept.waits.map((wait): Waiting => {
-      const { note, path, ...w } = wait;
-      return { $: "put", addon: p.addon.id, by: shipped(p) || typeof p.addon.program === "string" ? null : p.addon.program.manifest.name, ...w, noted: note !== undefined, stamp: Waits.stamp(wait), ...(path === undefined ? {} : { to: base_of({ addon: p.addon.id, address: address_of(p) }, mon) + path }) };
+      const { note, path, answered: _, ...w } = wait;
+      return { $: "put", addon: p.addon.id, by: shipped(p) || typeof p.addon.program === "string" ? null : p.addon.program.manifest.name, ...w, ...(w.check === undefined ? { noted: note !== undefined } : { noted: false, note }), stamp: Waits.stamp(wait), ...(path === undefined ? {} : { to: base_of({ addon: p.addon.id, address: address_of(p) }, mon) + path }) };
     }))];
+  }
+
+  export function answer_call(mon: MonId, addon: AddonId, key: string): string | undefined {
+    return shown_for(mon).find(([p]) => p.addon.id === addon)?.[1].waits.find((w) => w.key === key)?.answered;
+  }
+
+  export async function give_answer(tools: Tools, mon: MonId, { addon, name, input, since, again }: { addon: AddonId; name: string; input: { key: string; text: string; request: string }; since: number; again: boolean }, ms: number): Promise<string | null> {
+    // one that was handed the answer and took its wait away has taken it
+    const none = (why: string, handed: boolean) => (handed && !Puts.of(mon).some(([id, { waits }]) => id === addon && waits.some((w) => w.key === input.key && w.since === since)) ? null : "The addon " + addon + " " + why);
+    const p = ALL.get(addon);
+    if (p === undefined || p.phase.$ === "off" || p.phase.$ === "down") {
+      return none("isn't running.", again);
+    }
+    const late = AbortSignal.timeout(ms);
+    const out = await piece_ran(tools, p, { mon, name, input, pressed: true }, late, true);
+    const handed = out.unanswered === true;
+    return !out.fail ? null : late.aborted ? none("didn't answer in time.", again || handed) : handed ? none("stopped as it was given this.", true) : out.text.slice(0, NO_MOST);
   }
 
   export function puts(whose: Whose): Put[] {
@@ -267,6 +301,32 @@ export namespace Addons {
   }
 
   export const drop = Puts.drop;
+
+  export function starts(): Array<{ addon: AddonId; info: string; input: z.ZodObject; required: boolean }> {
+    return askers().flatMap(({ addon: { id, program } }) => {
+      const [field, input = null] = typeof program === "string" ? [] : [program.manifest.starts, program.starts_input];
+      return field === undefined || input === null ? [] : [{ addon: id, info: field.info, input, required: field.required }];
+    }).sort((a, b) => (a.addon < b.addon ? -1 : 1));
+  }
+
+  export function link(who: Parameters<typeof Links.ask>[1], tasks: Parameters<typeof Links.ask>[2], stop: AbortSignal): Promise<{ no: string } | Linking[]> {
+    return Links.ask(askers(), who, tasks, stop);
+  }
+
+  export function brief(mon: MonId, submon: SubmonId, { addon, text }: Linking["texts"][number]): void {
+    Puts.put(addon, { mon, submon, text });
+  }
+
+  export function hand_over(): void {
+    askers().forEach(handed);
+  }
+
+  export function ran(links: Link[], run: Omit<LinkedRun, "key">): void {
+    links.forEach(({ addon, key }) => {
+      const p = ALL.get(addon);
+      p !== undefined && Programs.tell(p, { $: "run", ...run, key });
+    });
+  }
 
   export function replaced(): string[] {
     return [...new Set([...ALL.values()].flatMap(({ addon: { program, state } }) => (state.on && typeof program !== "string" ? program.manifest.replaces : [])))].sort();
@@ -596,6 +656,7 @@ function made(tools: Tools, addon: Addon): Program {
     up       : (took) => {
       took !== null && Store.save(addon, { adopted: { ...addon.state.adopted, ...took.marks } });
       tell_mons(p);
+      askers().includes(p) && handed(p);
     },
     ended    : () => Cards.drop(tools, addon.id, null),
     failing  : (why) => tools.hub.note("The addon " + addon.id + " keeps ending: it " + why + ". Monland goes on starting it, a minute apart."),
@@ -769,6 +830,9 @@ async function hear(tools: Tools, p: Program, msg: Said, over: AbortSignal, send
     case "file":
       send({ $: "answer", id: msg.id, ok: true, value: HOME.file(msg.link) ?? undefined });
       return;
+    case "runs":
+      send({ $: "answer", id: msg.id, ok: true, runs: HOME.links.runs(addon.id, { since: msg.since }) });
+      return;
   }
 }
 
@@ -776,7 +840,7 @@ function put(p: Program, msg: Extract<Said, { $: "put" }>): string | null {
   const { mon, submon, state, waits = [] } = msg;
   const { program } = p.addon;
   const app = typeof program === "string" ? undefined : program.manifest.app;
-  const lost = waits.find((w) => w.done !== undefined && app?.calls.some((c) => c.name === w.done) !== true);
+  const lost = waits.flatMap((w) => [w.done, w.answered]).find((name) => name !== undefined && app?.calls.some((c) => c.name === name) !== true);
   if (submon !== undefined && !HOME.leads(mon, submon)) {
     return none_led(mon, submon);
   }
@@ -784,7 +848,7 @@ function put(p: Program, msg: Extract<Said, { $: "put" }>): string | null {
     return "What waits on the user is a mon's, not a submon's.";
   }
   if (lost !== undefined) {
-    return "Its addon.json has no app call " + lost.done + ".";
+    return "Its addon.json has no app call " + lost + ".";
   }
   if (waits.some((w) => w.path !== undefined) && app?.places.includes("page") !== true) {
     return "A wait has a path, but the addon has no page.";

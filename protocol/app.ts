@@ -2,7 +2,7 @@ import type { Done } from "../lib/import.ts";
 import type { Listed, Offer, SentPick, Vendor } from "../lib/pick.ts";
 import type { DeviceName, MonId, SubmonId, TokenId } from "../lib/ids.ts";
 import type { StoredTimer } from "../lib/timer.ts";
-import type { Ask, AddonId, AddonsPage, Piece, PreviewPage, Put, ShownCard, Wait as Waits } from "./addon.ts";
+import type { Ask, AddonId, AddonsPage, Link, Piece, PreviewPage, Put, ShownCard, Wait as Waits } from "./addon.ts";
 import type { At, By, CommandPage, EndedPage, Going, Opened, OutsideAsk, OutsideSaid, Ran, Reading, RunningPage } from "./command.ts";
 import type { Told } from "./hold.ts";
 import type { Again, Kind, Out, Parked, SignInState, Whose } from "./model.ts";
@@ -27,7 +27,7 @@ export type Waiting = { since: number } & (
   | { $: "ask"; ask: Ask }
   | { $: "card"; addon: AddonId; key: string; title: string }
   | { $: "own"; key: string; text: string; noted: boolean; stamp: string; to: string; options?: string[]; say?: string; sent?: Sent }
-  | ({ $: "put"; addon: AddonId; by: string | null; noted: boolean; stamp: string; to?: string; sent?: Sent } & Pick<Waits, "key" | "text" | "needs" | "about" | "open" | "name" | "options" | "done">)
+  | ({ $: "put"; addon: AddonId; by: string | null; noted: boolean; stamp: string; to?: string; sent?: Sent } & Pick<Waits, "key" | "text" | "needs" | "about" | "open" | "name" | "options" | "done" | "check" | "look" | "note">)
 );
 
 export type Reply = { pick?: string; words?: string };
@@ -36,7 +36,7 @@ export type Sent = Reply & { at: number };
 
 export type Asked = { addon: AddonId | null; key: string };
 
-export type Replied = { sent: Array<Asked & { at: number }>; left: Asked[] };
+export type Replied = { sent: Array<Asked & { at: number }>; left: Asked[]; refused?: Array<Asked & { why: string }> };
 
 // what a submon waits on: a usage limit's reset, or the connection to its
 // AI service
@@ -68,12 +68,13 @@ export type SubmonDetail = SubmonRow & {
   messages: Array<{ id: string; text: string; mode: SubmonMode | "answer"; heard: -1 | 0 | 1; at: number }>;
   timers: StoredTimer[];
   puts: Put[];
+  links: Link[];
   media: string[];
   log: Told[];
 };
 
 export type SubmonRun =
-  { n: number; message: string; attempts: number; why: string; result: string; started: number }
+  { n: number; message: string; attempts: number; why: string; result: string; started: number; resumed: number | null }
   & ({ status: "running"; ended: null } | { status: Exclude<SubmonStatus, "running">; ended: number });
 
 export type Progress = { done: number; total: number; why: string | null; msgs: number; open: number[] };

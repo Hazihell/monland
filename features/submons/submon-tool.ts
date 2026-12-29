@@ -20,6 +20,8 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { z } from "zod";
 import type { Block, Out } from "../../protocol/model.ts";
+import { START_FIELDS } from "../../protocol/addon.ts";
+import { Addons, type Linking } from "../../core/addons/addons.ts";
 import { Brief, PARTS, type Part } from "./brief.ts";
 import { Browser, MEDIA, MINUTES, Setup, Worktree } from "../../core/workspace/workspace.ts";
 import * as config from "../../core/config/config.ts";
@@ -47,10 +49,15 @@ const ACTIONS = ["start", "send", "read", "stop", "list", "archive"] as const;
 // a task's own model and effort, null for its mon's
 type Role = { model: string | null; effort: string | null };
 
+// a branch of its own, and its repo's git folder
+type On = { git: string; branch: string };
+
 // a task checked: its name, model and effort as its mon's pick makes
 // them, its account, the parts of its context, and where it works, by the
 // repo's top folder
-type Task = { task: string; name: string; role: Role; pick: Pick; account: Launch["account"]; parts: Set<Part>; write: boolean; report: Report; ephemeral: boolean; lead: boolean; place: Place };
+type Task = { task: string; name: string; role: Role; pick: Pick; account: Launch["account"]; parts: Set<Part>; write: boolean; report: Report; ephemeral: boolean; lead: boolean; place: Place; on: On | null; id: SubmonId; given: Record<string, unknown> };
+
+const STARTING = new Map<SubmonId, { mon: MonId; name: string; on: On | null }>();
 
 // each vendor's account for a mon whose Claude account is claude
 const ACCOUNTS: Record<Vendor, (claude: string) => Launch["account"]> = {
@@ -97,13 +104,23 @@ export namespace SubmonTool {
       parts  : z.array(z.enum(PARTS)).describe("In place of memory, mcp and browser: every part of " + (lead ? "your mon's" : "your") + " context it starts with (view: " + (lead ? "its" : "your") + " view and memory tools; pins; devices: the devices and their tools; skills; mcp; browser). [] for a bare submon: only its brief, how to report, the addon tools every submon has and its provider's own tools. Default: as memory, mcp and browser say, the rest all.").optional(),
       report : z.enum(["mon", "none"]).describe("none: nothing it does wakes you; read it for its result. Default mon: it reports to you.").optional(),
       ephemeral: z.boolean().describe("true: archived once its run is over, its folder and transcript removed, its record kept. Default false.").optional(),
-    };
+    } satisfies Record<Exclude<(typeof START_FIELDS)[number], "lead">, z.ZodType>;
+  }
+
+  // one left out is the addon's to refuse, as a script may leave it out
+  function asking<S extends z.ZodObject>(task: S): S {
+    const asked = Addons.starts();
+    if (asked.length === 0) {
+      return task;
+    }
+    const fields = Object.fromEntries(asked.map(({ addon, info, input }) => [addon, input.describe(info).optional()]));
+    return task.extend(fields).meta({ required: ["task", ...asked.filter((a) => a.required).map((a) => a.addon)] }) as z.ZodObject as S;
   }
 
   function lead_input() {
     return z.object({
       action  : z.enum(ACTIONS),
-      tasks   : z.array(z.looseObject(task_fields(true))).optional(),
+      tasks   : z.array(asking(z.looseObject(task_fields(true)))).optional(),
       name    : z.string().describe("The submon's name, for send, read, stop and archive.").optional(),
       text    : z.string().optional(),
       mode    : z.enum(["steer", "queue"]).optional(),
@@ -118,7 +135,7 @@ export namespace SubmonTool {
   function mon_input() {
     return lead_input().extend({
       action  : z.enum([...ACTIONS, "setup"]),
-      tasks   : z.array(z.object({ ...task_fields(false), lead: z.boolean().describe("true: a lead, which starts submons of its own, for work that outlasts one run, such as a program of changes it hands out, checks and sees through: it gets this tool (its submons get none) and the schedule tool, for timers of its own; its submons' ends and its timers each reach it in its run, or start its next one. Not with ephemeral. Default false.").optional() })).optional(),
+      tasks   : z.array(asking(z.object({ ...task_fields(false), lead: z.boolean().describe("true: a lead, which starts submons of its own, for work that outlasts one run, such as a program of changes it hands out, checks and sees through: it gets this tool (its submons get none) and the schedule tool, for timers of its own; its submons' ends and its timers each reach it in its run, or start its next one. Not with ephemeral. Default false.").optional() }))).optional(),
       repo    : z.string().describe("Setup: the repo's folder (~ is the home folder).").optional(),
       command : z.string().describe(COMMAND).optional(),
     });
@@ -160,6 +177,15 @@ export namespace SubmonTool {
     if (typeof tasks === "string") {
       return { text: tasks, fail: true };
     }
+    tasks.forEach((t) => STARTING.set(t.id, { mon, name: t.name, on: t.on }));
+    try {
+      return await starting(mon, tasks, script, lead, signal);
+    } finally {
+      tasks.forEach((t) => STARTING.delete(t.id));
+    }
+  }
+
+  async function starting(mon: MonId, tasks: Task[], script: string | null, lead: SubmonId | null, signal: AbortSignal): Promise<Out> {
     const view = tasks.some((t) => t.parts.has("view")) ? await HOOKS.view(mon) : [];
     if (typeof view === "string") {
       return { text: view + " Nothing started.", fail: true };
@@ -171,9 +197,16 @@ export namespace SubmonTool {
     if (no !== null) {
       return { text: no, fail: true };
     }
-    const made = tasks.map((t) => start(mon, t, t.parts.has("view") ? view : [], script, lead));
+    const linked = await links_of(mon, tasks, script, lead, signal);
+    if (typeof linked === "string") {
+      return { text: linked, fail: true };
+    }
+    const made = tasks.map((t, k) => start(mon, t, t.parts.has("view") ? view : [], script, lead, linked[k]));
     const ids = made.flatMap((m) => (typeof m === "string" ? [] : [m.id]));
     Submons.begin(ids);
+    if (linked.some((l) => l.links.some((x) => x.$ === "owed"))) {
+      Addons.hand_over();
+    }
     const said = made.map((m, k) => {
       const t = tasks[k];
       const s = typeof m === "string" ? null : Submon.get(m.id);
@@ -189,6 +222,15 @@ export namespace SubmonTool {
     const asks = lead !== null ? [] : repos.filter((r) => Setup.mark_asked(mon, r)).map((repo) => "\n\n" + Prompts.prompt("submons-setup", { repo }));
     const started = live.map((m) => ({ id: m.id, name: m.name }));
     return { text: (any ? "Started " : "") + said.join("; ") + "." + (any ? " This computer now: " + Capacity.said(Capacity.now(mon, lead)) + "." : "") + asks.join(""), fail: !any, data: { started } };
+  }
+
+  async function links_of(mon: MonId, tasks: Task[], script: string | null, lead: SubmonId | null, signal: AbortSignal): Promise<Linking[] | string> {
+    const stop = new AbortController();
+    const stopped = () => signal.reason !== TURN_OVER && stop.abort();
+    signal.addEventListener("abort", stopped);
+    const got = await Addons.link({ mon, by: lead, script: script !== null }, tasks.map(({ id, name, given }) => ({ submon: id, name, given })), stop.signal);
+    signal.removeEventListener("abort", stopped);
+    return stop.signal.aborted ? "Stopped. Nothing started." : "no" in got ? got.no : Capacity.refused(Capacity.now(mon, lead)) ?? got;
   }
 
   // the parts of its context a task starts with: the parts given ([]:
@@ -221,9 +263,9 @@ export namespace SubmonTool {
     if (!transients()) {
       return "Submons run as systemd user units, and systemd-run isn't here. Nothing started.";
     }
-    const taken = new Set(Submon.names(mon, null));
-    // each task's branch and its repo's git folder, so no two clash
-    const branches: Array<{ git: string; branch: string }> = [];
+    const taken = new Set([...Submon.names(mon, null), ...[...STARTING.values()].filter((t) => t.mon === mon).map((t) => t.name)]);
+    const branches: On[] = [];
+    const starting = [...STARTING.values()].flatMap((t) => t.on ?? []);
     const offer = Models.offer(a.account);
     const offered = new Set(Pick.offered(offer.vendors, offer));
     const out: Task[] = [];
@@ -254,20 +296,24 @@ export namespace SubmonTool {
       const write = t.write !== false;
       const named = (t.branch ?? "").trim();
       const branch = top !== null && write ? named || "monland/" + name : null;
-      const other = top === null || branch === null ? undefined : branches.find((b) => b.git === top.git && Worktree.clash(b.branch, branch))?.branch;
+      const on = top === null || branch === null ? null : { git: top.git, branch };
+      const beside = (all: On[]) => on === null ? undefined : all.find((b) => b.git === on.git && Worktree.clash(b.branch, on.branch))?.branch;
+      const other = beside(branches);
+      const soon = beside(starting);
       const no_branch = named !== "" && branch === null ? (top === null ? "branch needs a repo: without one it works in a folder of its own" : "branch needs write true: with write false it works on no branch") :
         top === null || branch === null ? null :
         other !== undefined ? "another of these tasks works on branch " + other + " in this repo" + (other === branch ? " already: give each its own" : ", so git can't keep " + branch + " beside it: pick another name") :
+        soon !== undefined ? "a submon that is just starting works on branch " + soon + " in this repo: pick another name" :
         Worktree.taken({ repo: top.dir, branch });
       if (no_branch !== null) {
         return refused(k, task, no_branch);
       }
       taken.add(name);
-      if (top !== null && branch !== null) {
-        branches.push({ git: top.git, branch });
+      if (on !== null) {
+        branches.push(on);
       }
       const place: Place = top === null ? { repo: null, base: null, branch: null } : { repo: top.dir, base: Worktree.named(top.dir, (t.base ?? "").trim() || "HEAD"), branch };
-      out.push({ task, name, role, pick, account: ACCOUNTS[pick.vendor](a.account), parts, place, write, report, ephemeral: t.ephemeral === true, lead: t.lead === true });
+      out.push({ task, name, role, pick, account: ACCOUNTS[pick.vendor](a.account), parts, place, write, report, ephemeral: t.ephemeral === true, lead: t.lead === true, on, id: short_id(8) as SubmonId, given: t });
     }
     return out;
   }
@@ -339,7 +385,7 @@ export namespace SubmonTool {
 
   // a task's record and launch, its folder or worktree made; its holder not
   // launched yet. A string: why it can't be
-  function start(mon: MonId, t: Task, view: Block[], script: string | null, lead: SubmonId | null): Submon | string {
+  function start(mon: MonId, t: Task, view: Block[], script: string | null, lead: SubmonId | null, { links, texts }: Linking): Submon | string {
     const a = Team.get(mon);
     if (a === null) {
       return "No mon " + mon + ".";
@@ -351,7 +397,7 @@ export namespace SubmonTool {
       return why;
     }
     fs.mkdirSync(folder, { recursive: true });
-    const id = short_id(8) as SubmonId;
+    const { id } = t;
     const dir = path.join(DIR, id);
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     if (t.place.repo !== null) {
@@ -363,7 +409,7 @@ export namespace SubmonTool {
     const { model, speed, effort } = Models.run(t.pick, t.account.id);
     const launch: Omit<Launch, "dir" | "tools"> = { account: t.account, model, effort: effort ?? "", speed, system, own: "", context: { resume: "", first, run: [], task: t.task }, cwd: folder, write: t.write, web: SEARCHES, dropped: [] };
     const kit = { mcp: t.parts.has("mcp"), devices: t.parts.has("devices"), skills: t.parts.has("skills"), lead: t.lead };
-    return Submons.add({ id, name: t.name, mon, ...t.place, worktree: folder, provider: t.account.provider, account: t.account.id, model, effort: effort ?? "", memory: t.parts.has("view"), write: t.write, dir, script, lead, report: t.report, ephemeral: t.ephemeral }, { launch, ...kit }, t.task);
+    return Submons.add({ id, name: t.name, mon, ...t.place, worktree: folder, provider: t.account.provider, account: t.account.id, model, effort: effort ?? "", memory: t.parts.has("view"), write: t.write, dir, script, lead, report: t.report, ephemeral: t.ephemeral, link: links }, { launch, ...kit }, t.task, texts);
   }
 
 }

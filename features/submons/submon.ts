@@ -16,6 +16,7 @@ import type { Out } from "../../protocol/model.ts";
 import { Disk } from "../../core/disk/disk.ts";
 import { Team } from "../../core/team/team.ts";
 import type { MonId, SubmonId } from "../../lib/ids.ts";
+import type { AddonId, Link, LinkedRun } from "../../protocol/addon.ts";
 import { timer_fired, timer_say, timer_stored, type Timer } from "../../lib/timer.ts";
 import { TIMER } from "../../lib/timer-stored.ts";
 import { Wire, type Told } from "../../protocol/hold.ts";
@@ -34,6 +35,12 @@ const MON = z.string().brand<"MonId">();
 const NAMED = Disk.none(z.string());
 const STATUS = z.enum(["running", "done", "failed", "stopped"]);
 const REPORT = z.enum(["mon", "none"]).catch("mon");
+const ADDON = z.string().brand<"AddonId">();
+const LINKED = z.discriminatedUnion("$", [
+  z.object({ $: z.literal("link"), addon: ADDON, key: z.string(), label: z.string() }),
+  z.object({ $: z.literal("owed"), addon: ADDON, given: z.record(z.string(), z.unknown()).optional() }),
+]);
+const LINKS = Disk.none(Disk.json(z.array(LINKED))).transform((all) => all ?? []).catch([]);
 
 // A submon (one its mon started with the submon tool) is a session:
 // it runs on its provider's driver, as its job file says (Submons). repo:
@@ -57,7 +64,7 @@ const SUBMON_ROW = z.object({
   provider: z.string(), account: z.string(), model: z.string(), effort: z.string(), memory: Disk.FLAG, write: Disk.FLAG,
   dir: z.string(), status: STATUS, provider_session: NAMED, ack: z.number(), launches: z.number(),
   unit: z.string(), sock: z.string(), last: z.string(), made: z.number(), at: z.number(), archived: Disk.FLAG,
-  script: NAMED, lead: Disk.none(ID), report: REPORT, ephemeral: Disk.FLAG, messages: z.number(),
+  script: NAMED, lead: Disk.none(ID), report: REPORT, ephemeral: Disk.FLAG, messages: z.number(), link: LINKS,
 }).transform(({ repo, base, branch, ...s }) => {
   const at: Place = repo === null ? { repo, base: null, branch: null } : { repo, base, branch };
   return { ...s, ...at };
@@ -65,12 +72,12 @@ const SUBMON_ROW = z.object({
 
 export type Submon = z.infer<typeof SUBMON_ROW>;
 
-type Made = Omit<Submon, "repo" | "base" | "branch" | "status" | "provider_session" | "ack" | "launches" | "unit" | "sock" | "last" | "made" | "at" | "archived" | "messages"> & Place;
+type Made = Omit<Submon, "repo" | "base" | "branch" | "status" | "provider_session" | "ack" | "launches" | "unit" | "sock" | "last" | "made" | "at" | "archived" | "messages" | "link"> & Place & { link?: Submon["link"] };
 
 export type Report = Submon["report"];
 
 const RUN = { n: z.number(), message: z.string() };
-const RAN = { attempts: z.number(), why: z.string(), result: z.string(), started: z.number() };
+const RAN = { attempts: z.number(), why: z.string(), result: z.string(), started: z.number(), resumed: z.number().nullable() };
 const RUN_ROW: z.ZodType<SubmonRun> = z.discriminatedUnion("status", [
   z.object({ ...RUN, status: z.literal("running"), ...RAN, ended: z.null() }),
   z.object({ ...RUN, status: z.enum(["done", "failed", "stopped"]), ...RAN, ended: z.number() }),
@@ -137,8 +144,8 @@ const NEXT: Record<Status, Partial<Record<Step, Status>>> = {
 // default) has the table rebuilt with this version's columns, its rows
 // copied as far as they allow. Otherwise columns a later version added stay.
 const TABLES: Record<string, string[]> = {
-  submons          : ["id text primary key", "name text not null", "mon text not null", "repo text not null", "base text not null", "branch text not null", "worktree text not null", "account text not null", "model text not null", "provider text not null default ''", "effort text not null default ''", "memory integer not null default 0", "write integer not null default 1", "dir text not null", "status text not null", "provider_session text not null default ''", "ack integer not null default 0", "launches integer not null default 0", "unit text not null default ''", "sock text not null default ''", "last text not null default ''", "made integer not null", "at integer not null", "archived integer not null default 0", "script text not null default ''", "report text not null default 'mon'", "ephemeral integer not null default 0", "lead text not null default ''", "messages integer not null default 0"],
-  submon_runs      : ["submon text not null", "n integer not null", "message text not null", "status text not null", "attempts integer not null default 1", "why text not null default ''", "result text not null default ''", "started integer not null", "ended integer", "primary key (submon, n)"],
+  submons          : ["id text primary key", "name text not null", "mon text not null", "repo text not null", "base text not null", "branch text not null", "worktree text not null", "account text not null", "model text not null", "provider text not null default ''", "effort text not null default ''", "memory integer not null default 0", "write integer not null default 1", "dir text not null", "status text not null", "provider_session text not null default ''", "ack integer not null default 0", "launches integer not null default 0", "unit text not null default ''", "sock text not null default ''", "last text not null default ''", "made integer not null", "at integer not null", "archived integer not null default 0", "script text not null default ''", "report text not null default 'mon'", "ephemeral integer not null default 0", "lead text not null default ''", "messages integer not null default 0", "link text not null default ''"],
+  submon_runs      : ["submon text not null", "n integer not null", "message text not null", "status text not null", "attempts integer not null default 1", "why text not null default ''", "result text not null default ''", "started integer not null", "ended integer", "resumed integer", "primary key (submon, n)"],
   submon_messages  : ["id text primary key", "submon text not null", "text text not null", "mode text not null default 'steer'", "heard integer not null default 0", "at integer not null"],
   submon_calls     : ["id text primary key", "submon text not null", "tool text not null", "input text not null", "out text", "at integer not null"],
   submon_deliveries: ["id text primary key", "mon text not null", "text text not null", "sent integer not null default 0", "at integer not null", "submon text not null default ''"],
@@ -202,10 +209,55 @@ export namespace Submon {
     const db = opened();
     const now = Date.now();
     db.transaction(() => {
-      db.query("insert into submons (id, name, mon, repo, base, branch, worktree, account, model, provider, effort, memory, write, dir, status, made, at, script, lead, report, ephemeral) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'running', ?, ?, ?, ?, ?, ?)").run(s.id, s.name, s.mon, s.repo ?? "", s.base ?? "", s.branch ?? "", s.worktree, s.account, s.model, s.provider, s.effort, s.memory, s.write, s.dir, now, now, s.script ?? "", s.lead ?? "", s.report, s.ephemeral);
+      db.query("insert into submons (id, name, mon, repo, base, branch, worktree, account, model, provider, effort, memory, write, dir, status, made, at, script, lead, report, ephemeral, link) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'running', ?, ?, ?, ?, ?, ?, ?)").run(s.id, s.name, s.mon, s.repo ?? "", s.base ?? "", s.branch ?? "", s.worktree, s.account, s.model, s.provider, s.effort, s.memory, s.write, s.dir, now, now, s.script ?? "", s.lead ?? "", s.report, s.ephemeral, link_text(s.link ?? []));
       db.query("insert into submon_runs (submon, n, message, status, started) values (?, 1, ?, 'running', ?)").run(s.id, message, now);
     })();
     return read(db.query("select * from submons where id = ?").get(s.id));
+  }
+
+  function link_text(link: Submon["link"]): string {
+    return link.length === 0 ? "" : JSON.stringify(link);
+  }
+
+  export function links(s: Submon): Link[] {
+    return s.link.flatMap((l) => (l.$ === "link" ? [{ addon: l.addon, key: l.key, label: l.label }] : []));
+  }
+
+  function linked(since: number): Submon[] {
+    return Disk.readable(opened().query("select * from submons s where link != '' and exists (select 1 from submon_runs where submon = s.id and (ended is null or ended >= ?)) order by made").all(since), read);
+  }
+
+  export function owed_links(addon: AddonId): Array<{ mon: MonId; by: SubmonId | null; submon: SubmonId; name: string; given?: Record<string, unknown> }> {
+    return linked(0).flatMap(({ id, mon, lead, name, link }) => link.flatMap((l) => (l.$ === "owed" && l.addon === addon ? [{ mon, by: lead, submon: id, name, given: l.given }] : [])));
+  }
+
+  export function take_link(id: SubmonId, addon: AddonId, link: Link | null): void {
+    const s = get(id);
+    if (s !== null) {
+      const now = s.link.flatMap((l): Submon["link"] => (l.$ !== "owed" || l.addon !== addon ? [l] : link === null ? [] : [{ $: "link", ...link }]));
+      opened().query("update submons set link = ?, at = max(at + 1, ?) where id = ?").run(link_text(now), Date.now(), id);
+    }
+  }
+
+  export function linked_runs(addon: AddonId, of: { since: number } | { submon: SubmonId }): LinkedRun[] {
+    const since = "since" in of ? of.since : 0;
+    return linked(since).filter((s) => !("submon" in of) || s.id === of.submon).flatMap((s) => {
+      const link = links(s).find((l) => l.addon === addon);
+      return link === undefined ? [] : Disk.readable([s.id], runs).flat().flatMap((run) => [run_started(s.id, run), ...run_ended(s.id, run)]).filter((run) => run.at >= since).map((run) => ({ ...run, key: link.key }));
+    }).sort((a, b) => a.at - b.at);
+  }
+
+  function run_started(submon: SubmonId, { n, started, resumed }: SubmonRun): Omit<LinkedRun, "key"> {
+    return { submon, run: n, at: resumed ?? started, status: "running" };
+  }
+
+  export function latest_news(id: SubmonId, of: "start" | "end"): Omit<LinkedRun, "key"> | undefined {
+    const all = Disk.readable([id], runs).flat();
+    return of === "start" ? all.slice(-1).map((run) => run_started(id, run))[0] : all.flatMap((run) => run_ended(id, run)).at(-1);
+  }
+
+  function run_ended(submon: SubmonId, run: SubmonRun): Array<Omit<LinkedRun, "key">> {
+    return run.ended === null ? [] : [{ submon, run: run.n, at: run.ended, status: run.status, ...(run.result === "" ? {} : { result: Wire.clip(run.result) }), ...(run.why === "" ? {} : { why: Wire.clip(run.why) }) }];
   }
 
   function read(x: unknown): Submon {
@@ -486,7 +538,7 @@ export namespace Submon {
     // its holder not launched yet: its unit and socket are named at launch
     db.query("update submons set status = 'running', unit = '', sock = '', at = max(at + 1, ?) where id = ?").run(now, id);
     if (message === null) {
-      db.query("update submon_runs set status = 'running', attempts = attempts + 1, why = '', ended = null where submon = ? and n = ?").run(id, last.n);
+      db.query("update submon_runs set status = 'running', attempts = attempts + 1, why = '', ended = null, resumed = ? where submon = ? and n = ?").run(now, id, last.n);
     } else {
       db.query("insert into submon_runs (submon, n, message, status, started) values (?, ?, ?, 'running', ?)").run(id, last.n + 1, message, now);
     }
