@@ -18,7 +18,7 @@ type Run = { id: string | undefined; lost: boolean };
 
 type Focused = Focus & { frame: Frame };
 
-type Cut = { part: Rect | null; sure: number };
+type Cut = { part: Rect | null; sure: number; missed: boolean };
 
 type Picture = { session: string; region: Rect; sure: boolean; scroll: Point; at: number };
 
@@ -456,10 +456,15 @@ export class Hand {
         this.follow(session, region, scroll).catch(() => {});
       }
       const at = (metadata.timestamp ?? Date.now() / 1000) * 1000;
-      this.drawn_at = Math.max(this.drawn_at, at);
+      // a page that stands still brings no other picture after one too early to be sure of, so that one doesn't count, once a cut
+      // where the recording began before the cut was sure, catch_up starts another anyway
+      const cut = this.cut();
+      const misses = !cut.missed && this.drawn_at >= cut.sure && at < cut.sure;
+      cut.missed ||= misses;
+      this.drawn_at = misses ? at : Math.max(this.drawn_at, at);
       const ack = () => void send(session, "Page.screencastFrameAck", { sessionId }).catch(() => {});
       // Chrome's first pictures of a cut may show another place
-      if (this.sees_all(region) && this.cut().part !== null && at < this.cut().sure) {
+      if (this.sees_all(region) && cut.part !== null && at < cut.sure) {
         ack();
         return;
       }
@@ -508,7 +513,7 @@ export class Hand {
     if (this.over) {
       return;
     }
-    const cut: Cut = { part, sure: Infinity };
+    const cut: Cut = { part, sure: Infinity, missed: false };
     this.cuts = [...this.cuts, cut].slice(-CUTS_KEPT);
     await send(session, "Emulation.setDeviceMetricsOverride", { width: this.view.w, height: this.view.h, deviceScaleFactor: 0, mobile: false, ...(part === null ? {} : { viewport: { x: part.x, y: part.y, width: part.w, height: part.h, scale: this.scale() } }) });
     await this.page_draws();

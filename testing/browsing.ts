@@ -398,6 +398,7 @@ export function pages() {
         case "/told": return PAGE("Told", "<h1>You wrote " + Bun.escapeHTML(decodeURIComponent(url.search.slice(1))) + "</h1>");
         case "/demo": return PAGE("Demo", "<form><label>Password<input type=password value=demo></label><button>Go on</button></form>");
         case "/heavy": return PAGE("Heavy", HEAVY);
+        case "/tall": return PAGE("Tall", LOGIN("/login?then=/done") + "<div style='height:3000px'></div>");
         case "/pieces": return PAGE("Pieces", PIECES);
         case "/draws-on": return PAGE("Draws on", DRAWS_ON);
         case "/rows": return PAGE("Rows", ROWS("button", ""));
