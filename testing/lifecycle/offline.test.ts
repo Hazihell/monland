@@ -93,7 +93,6 @@ for (const [name, vendor, more, hosts] of CHATS) {
   }, 60e3);
 }
 
-// what a reply streaming in says so far, as the chat shows it
 async function streaming(k: Monland): Promise<string> {
   const ws = k.link("&mon=" + k.mon);
   try {

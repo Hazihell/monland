@@ -154,8 +154,7 @@ export function claude_at(file: string, version: string): string {
   return file;
 }
 
-// a server's own route to the vendors' hosts named, so its connection alone
-// can be cut
+// one server's own route to the vendors' hosts, to cut it alone
 class Line {
   private readonly file: string;
   private readonly at: string;

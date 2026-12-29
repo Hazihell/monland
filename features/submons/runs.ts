@@ -134,8 +134,7 @@ const FILE = /^[\w][\w.-]{0,200}$/;
 // what each submon's log told lately, once known, as far as seq: its
 // latest line and whether it is a tool call's; the reset of the usage
 // limit it waits on (null: none; a new holder waits on none till it says
-// so) and whether it's extra usage's; offline, whether it waits for the
-// connection to its AI service; the tokens of its latest request
+// so) and whether it's extra usage's; the tokens of its latest request
 // (null: none yet) and the window its provider told it measures them
 // against (null: none told)
 type Lately = { seq: number; last: string; tool: boolean; offline: boolean; until: number | null; extra: boolean; used: number | null; window: number | null };

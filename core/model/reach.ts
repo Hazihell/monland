@@ -23,8 +23,8 @@ const SERVICE: Record<Vendor, string> = {
 const EVERY  = 5e3;
 const ANSWER = 10e3;
 
-// how many times a turn (of an API's: a reply) goes on after a cut with its
-// service in reach, and after an outage: each asks again, which costs
+// the most a turn goes on by itself, as each time costs: after cuts with its
+// service in reach (an API's reply has its TRIES), and after outages
 const CUTS    = 3;
 const OUTAGES = 10;
 

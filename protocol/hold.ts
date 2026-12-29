@@ -69,9 +69,8 @@ export type Limits = z.infer<typeof LIMITS>;
 // what a run did. began: the provider's session id, which resumes it;
 // heard: a message the server sent went in; turn: the model finished a turn; limit: a usage limit stopped it,
 // till until (ms since 1970), when it goes on by itself (extra: it's extra
-// usage, not a refusal); offline: it waits for the connection to its AI
-// service, or no longer; used: the tokens
-// of its latest request, and the window its provider measures them
+// usage, not a refusal); offline: whether it waits for the connection
+// to its AI service; used: the tokens of its latest request, and the window its provider measures them
 // against when it tells one; lifted: a call ran within the plan of the
 // account of key (Limit.lift); setup: its new worktree's setup began (ok null,
 // text: its command) or ended (text: its output's last lines); end: the

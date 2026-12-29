@@ -209,8 +209,7 @@ export namespace AskAI {
     }
   }
 
-  // calls on once ask's model is picked again (it may be already), till the
-  // function it returns is called
+  // calls on once ask's model is picked again (it may be already)
   function repicked(ask: Ask, picks: Rank[], on: () => void): () => void {
     const reread = () => {
       if (ask.repick !== undefined && !same(falls(ask.repick()), picks)) {
