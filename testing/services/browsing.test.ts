@@ -1879,6 +1879,7 @@ test.concurrent("a tap in another site's frame that jumps while the tap is on it
   const did: string[] = [];
   let top = 200;
   for (const wait of [2, 3, 4, 5, 6, 7, 2, 3, 4, 5, 6, 7]) {
+    await until("a picture of the frame at " + top, async () => (await colours_at(480, [[b.picture, 110, 210], [b.picture, 110, 510]])).join(" ") === (top === 200 ? "0,0,0 4,4,4" : "4,4,4 0,0,0"));
     site.did.length = 0;
     b.input({ $: "tap", ...at(170, top + 80) });
     await Bun.sleep(wait);
@@ -1886,7 +1887,6 @@ test.concurrent("a tap in another site's frame that jumps while the tap is on it
     top = 480 - top;
     await until("the tap", () => site.did.some((d) => d.startsWith("up")));
     did.push(...site.did.filter((d) => d !== "down frame 70x80" && d !== "up frame 70x80"));
-    await Bun.sleep(600);
   }
   expect(did).toEqual([]);
 }, 30e3);
