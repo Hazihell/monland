@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { chromium, type Browser, type Page, type Route } from "playwright-core";
+import { chromium, type Browser, type BrowserContextOptions, type Page, type Route } from "playwright-core";
 import { get, text_of } from "../../lib/json.ts";
 import { fake, Monland, tag, until } from "../rig.ts";
 import { mon_lists } from "../todo.ts";
@@ -16,8 +16,8 @@ afterAll(async () => {
 
 const SCREEN = "<svg xmlns='http://www.w3.org/2000/svg' width='600' height='900'><rect width='600' height='900' fill='#cde'/><rect width='600' height='120' fill='#06c'/></svg>";
 
-async function open(k: Monland, width = 390): Promise<Page> {
-  const ctx = await k.context(browser, width < 1000 ? { viewport: { width, height: 844 }, isMobile: true, hasTouch: true } : { viewport: { width, height: 900 } });
+async function open(k: Monland, width = 390, more: BrowserContextOptions = {}): Promise<Page> {
+  const ctx = await k.context(browser, { ...(width < 1000 ? { viewport: { width, height: 844 }, isMobile: true, hasTouch: true } : { viewport: { width, height: 900 } }), ...more });
   await ctx.addCookies([{ name: "monland", value: k.cookie.slice("monland=".length), url: k.url }]);
   await ctx.addInitScript(() => ["monland.intro", "monland.welcomed"].forEach((key) => localStorage.setItem(key, "1")));
   const page = await ctx.newPage();
@@ -122,7 +122,8 @@ test.concurrent("one picture alone in a message stays big, one with words is a c
 
 test.concurrent("a message is as high before its pictures load as after", async () => {
   const k = await Monland.up();
-  const page = await open(k);
+  // a worker that takes a slow page over as page.route is set lets its requests past it
+  const page = await open(k, 390, { serviceWorkers: "block" });
   const urls = await Promise.all(["#111", "#222", "#333"].map((color, i) => kept(k, i + ".svg", SCREEN.replace("#cde", color))));
   const held: Route[] = [];
   await page.route("**/media/**", (route) => void held.push(route));
