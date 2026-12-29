@@ -7,7 +7,7 @@
   "tools": [
     {
       "name": "list",
-      "info": "Your todo list, kept across turns, summaries and server restarts, and shown to the user, who may tick, add and edit items too. Keep it for work of several steps or topics, and for what the user leaves for later: add items as they come up, set the one you work on doing and each done once it is, so it always shows where things stand. Set an item waiting for what needs the user (an answer, a decision, an approval): it is listed for them with every mon's waiting items on one screen. Its text says what you need from them, with the full link when there is one; its note, if you want one, holds proof, options or longer context (markdown, at most 2000 characters; \"\": none), and only show gives it back. It may carry options, up to 4 short answers (one line, at most 80 characters each) the user can pick with a tap; they go once it stops waiting. Waiting is only a label and never blocks you: go on with other work. A message of the user's that links the item (/m/<your id>/todo#<id> or /todo/<id>) is about it; the item stays waiting until you set it open, doing or done once you acted on the answer. An item may hold files (each a name and its /media/ link) and a spec: numbered lines the user approves in the app, which no tool does; their yes reaches you as a message. After it, a line changes only by asks: its line, the new text (null: take it out; no line: add one) and why, each waiting for their yes; a call's asks replace those still waiting. results say of a line done, missing or different, with the proof in words and, if it shows, a picture's /media/ link: record only what a check that didn't come from the builder found. Its open, doing and waiting items are put in your context as you work, outside any summary; done ones only the user sees. show: the list as it is now, the user's changes too; with id, that item whole, its spec too. add: items, each with its text and, to group it by, a topic. update: items by id, only the fields given change (topic \"\": none). move: the item id to position to (1: the top). remove: items by ids. Each answers with the whole list.",
+      "info": "Your todo list, kept across turns, summaries and server restarts, and shown to the user, who may tick, add and edit items too. Keep it for work of several steps or topics, and for what the user leaves for later: add items as they come up, set the one you work on doing and each done once it is, so it always shows where things stand. Set an item waiting for what needs the user (an answer, a decision, an approval): it is listed for them with every mon's waiting items on one screen. Its text says what you need from them, with the full link when there is one; its note, if you want one, holds proof, options or longer context (markdown, at most 2000 characters; \"\": none), and only show gives it back. It may carry options, up to 4 short answers (one line, at most 80 characters each) the user can pick with a tap; they go once it stops waiting. Waiting is only a label and never blocks you: go on with other work. A message of the user's that links the item (/m/<your id>/todo#<id> or /todo/<id>) is about it; the item stays waiting until you set it open, doing or done once you acted on the answer. An item may hold files (each a name and its /media/ link) and a spec the user approves in the app, which no tool does; their yes reaches you as a message. A spec follows one of your formats (todo__formats tells what each part needs) and gives every part of it by name: its lines, each one thing that can be checked, and its pictures, or none: in one line, why the part doesn't apply. not: what the spec leaves out; builder: notes for who builds it (markdown). After the yes, a line changes only by asks: its line, the new text (null: take it out; no line: add one, to part) and why, each waiting for their yes; a call's asks replace those still waiting. results say of a line done, missing or different, with the proof in words and, if it shows, a picture's /media/ link: record only what a check that didn't come from the builder found. Its open, doing and waiting items are put in your context as you work, outside any summary; done ones only the user sees. show: the list as it is now, the user's changes too; with id, that item whole, its spec too. add: items, each with its text and, to group it by, a topic. update: items by id, only the fields given change (topic \"\": none). move: the item id to position to (1: the top). remove: items by ids. Each answers with the whole list.",
       "input": {
         "type": "object",
         "properties": {
@@ -93,18 +93,60 @@
                     {
                       "type": "object",
                       "properties": {
-                        "lines": {
+                        "format": {
+                          "type": "string"
+                        },
+                        "parts": {
                           "type": "array",
                           "items": {
-                            "type": "string"
+                            "type": "object",
+                            "properties": {
+                              "name": {
+                                "type": "string"
+                              },
+                              "lines": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
+                              "pictures": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "name": {
+                                      "type": "string"
+                                    },
+                                    "url": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "name",
+                                    "url"
+                                  ]
+                                }
+                              },
+                              "none": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "name"
+                            ]
                           }
                         },
                         "not": {
                           "type": "string"
+                        },
+                        "builder": {
+                          "type": "string"
                         }
                       },
                       "required": [
-                        "lines"
+                        "format",
+                        "parts"
                       ]
                     },
                     {
@@ -121,6 +163,9 @@
                         "properties": {
                           "line": {
                             "type": "integer"
+                          },
+                          "part": {
+                            "type": "string"
                           },
                           "text": {
                             "type": [
@@ -186,6 +231,78 @@
             "items": {
               "type": "integer"
             }
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "who": [
+        "mon"
+      ],
+      "always": true
+    },
+    {
+      "name": "formats",
+      "info": "The formats specs are written in. show: all of them; with id, that one whole, with the versions before it; with version too, that one of them whole. make, change and back only when the user asks, and tell them what you changed. make: name, use (what it's used for), parts in their order, each with what goes in it (says) and whether it needs a picture, and mons, the ids of those it is for (null: all). change: the format id, only the fields given; parts replace all it had. back: the format id to its version (left out: the one before; 0: the original, of the one that comes with the todo). A spec keeps the format it was written with.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "show",
+              "make",
+              "change",
+              "back"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "use": {
+            "type": "string"
+          },
+          "parts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "says": {
+                  "type": "string"
+                },
+                "picture": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "name",
+                "says",
+                "picture"
+              ]
+            }
+          },
+          "mons": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "version": {
+            "type": "integer"
           }
         },
         "required": [
@@ -279,7 +396,10 @@
       "lead",
       "foot",
       "panel",
-      "submon"
+      "submon",
+      "settings",
+      "settings-head",
+      "settings-foot"
     ],
     "address": "todo",
     "icon": "M224,128a8,8,0,0,1-8,8H128a8,8,0,0,1,0-16h88A8,8,0,0,1,224,128ZM128,72h88a8,8,0,0,0,0-16H128a8,8,0,0,0,0,16Zm88,112H128a8,8,0,0,0,0,16h88a8,8,0,0,0,0-16ZM82.34,42.34,56,68.69,45.66,58.34A8,8,0,0,0,34.34,69.66l16,16a8,8,0,0,0,11.32,0l32-32A8,8,0,0,0,82.34,42.34Zm0,64L56,132.69,45.66,122.34a8,8,0,0,0-11.32,11.32l16,16a8,8,0,0,0,11.32,0l32-32a8,8,0,0,0-11.32-11.32Zm0,64L56,196.69,45.66,186.34a8,8,0,0,0-11.32,11.32l16,16a8,8,0,0,0,11.32,0l32-32a8,8,0,0,0-11.32-11.32Z",
@@ -391,6 +511,130 @@
           ]
         },
         "press": true
+      },
+      {
+        "name": "setup",
+        "info": "When a mon writes a spec, and the formats.",
+        "input": {
+          "type": "object"
+        },
+        "rerun": true
+      },
+      {
+        "name": "when",
+        "info": "Sets when a mon writes a spec.",
+        "input": {
+          "type": "object",
+          "properties": {
+            "when": {
+              "type": "string",
+              "enum": [
+                "every",
+                "ask",
+                "never"
+              ]
+            }
+          },
+          "required": [
+            "when"
+          ]
+        }
+      },
+      {
+        "name": "format",
+        "info": "Makes a format, or changes the one with this id.",
+        "input": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "use": {
+              "type": "string"
+            },
+            "mons": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "all"
+                  ]
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              ]
+            },
+            "parts": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "says": {
+                    "type": "string"
+                  },
+                  "picture": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "name",
+                  "says",
+                  "picture"
+                ]
+              }
+            }
+          },
+          "required": [
+            "name",
+            "use",
+            "mons",
+            "parts"
+          ]
+        }
+      },
+      {
+        "name": "back",
+        "info": "Brings a format's version back.",
+        "input": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "version": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "id",
+            "version"
+          ]
+        }
+      },
+      {
+        "name": "drop",
+        "info": "Removes a format of the user's own.",
+        "input": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "id"
+          ]
+        }
       }
     ]
   }

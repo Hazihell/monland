@@ -377,11 +377,18 @@ test.concurrent.each(SCREENS)("on %s an addon draws its settings, with addresses
   await page.waitForURL("**/settings/addon/sightings/owls");
   await page.reload();
   await page.getByText("Only owls").waitFor();
+  await page.getByRole("heading", { name: "The owls" }).waitFor();
   expect(await inside(page)).toBe(true);
-  await page.getByRole("button", { name: "Back" }).click();
+  await page.getByRole("button", { name: "All birds" }).click();
+  await page.getByRole("heading", { name: "Sightings" }).waitFor();
+  await page.getByText(/^An addon from \//).waitFor();
+  const on = page.getByRole("switch", { name: "Sightings" });
+  await on.click();
+  await page.getByText("Sightings is off, so its settings screen is too. You can turn it on here.").waitFor();
+  expect(await on.isChecked()).toBe(false);
+  await on.click();
   await page.getByText("What to log").waitFor();
-  await k.api("POST", "/api/addons/sightings", { do: "off" });
-  await page.getByText("Sightings is off, so its settings screen is too. You can turn it on in Settings.").waitFor();
+  expect(await on.isChecked()).toBe(true);
   await k.kill();
 });
 

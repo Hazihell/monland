@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { chromium, type Browser, type BrowserContextOptions, type Page } from "playwright-core";
 import { sightings } from "../addons.ts";
 import { chat, down, Monland, until } from "../rig.ts";
+import { feature } from "../spec.ts";
 import { mon_lists } from "../todo.ts";
 
 let browser: Browser;
@@ -296,7 +297,7 @@ test.concurrent.each(SCREENS)("on %s a spec, an addon's entry that asks for a ye
   const k = await Monland.up();
   expect(await k.api("POST", "/api/addons", { url: sightings() })).toMatchObject({ status: 200 });
   await k.api("POST", "/api/addons/sightings/call", { mon: k.mon, name: "mine", input: { bird: "heron" } });
-  await mon_lists(k, { action: "add", items: [{ text: "Rooms on a map", spec: { lines: ["A map shows each room."] } }, DAYS] });
+  await mon_lists(k, { action: "add", items: [{ text: "Rooms on a map", spec: feature(["A map shows each room."]) }, DAYS] });
   const page = await open(k, "/m/" + k.mon, as);
   const box = page.getByRole("textbox", { name: "Message Monland" });
   await box.fill("Wait with the prices");

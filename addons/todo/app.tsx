@@ -9,6 +9,8 @@ import { Badge, Blank, Dots, useSettled } from "./kit.tsx";
 import { paged, Rows } from "./Rows.tsx";
 import { item_of, useTodo, type Piece } from "./shared.ts";
 
+export { Settings, SettingsFoot, SettingsHead } from "./Settings.tsx";
+
 const left_of = (items: Shown[]) => items.filter((i) => i.state !== "done").length;
 
 export function Menu(piece: Piece): ReactNode {

@@ -19,7 +19,7 @@ const EVERY = 2000;
 
 const ASKS: Record<NonNullable<AddonRow["tools"][number]["asks"]>, string> = { password: "Asks before a password", money: "Asks before spending", send: "Asks before sending" };
 
-const PLACES: Record<Place, string> = { menu: "A row in each mon's menu", page: "A page", head: "That page's head", lead: "What stays over that page", foot: "What stays under that page", panel: "A place beside the chat", submon: "A place on a submon's page", card: "A card for a link to its page", settings: "A settings screen" };
+const PLACES: Record<Place, string> = { menu: "A row in each mon's menu", page: "A page", head: "That page's head", lead: "What stays over that page", foot: "What stays under that page", panel: "A place beside the chat", submon: "A place on a submon's page", card: "A card for a link to its page", settings: "A settings screen", "settings-head": "That screen's head", "settings-foot": "What stays under that screen" };
 
 const HOLDS: Record<Allow["for"], string> = { password: "Use a password", send: "Send", secret: "Read a saved secret" };
 
