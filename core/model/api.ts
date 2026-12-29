@@ -141,6 +141,7 @@ export namespace Api {
         }
         const reached = step.stop === "cut" ? await Reach.wait(run.limit, run.acted) : "up";
         if (reached === "back") {
+          run.on({ $: "Again", again: null });
           continue;
         }
         const limit = step.stop === "limit";

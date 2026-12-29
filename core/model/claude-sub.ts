@@ -704,7 +704,6 @@ export namespace ClaudeSub {
       }
       if (msg.type === "assistant" && msg.error === undefined) {
         Anthropic.entries(msg.message.content).forEach((e) => log({ $: "Entry", ...e }));
-        limit.cuts = 0;
         acted.v ||= msg.message.content.some((b) => b.type === "tool_use" && !TOOLS.includes(b.name));
         seen.length = 0;
       }

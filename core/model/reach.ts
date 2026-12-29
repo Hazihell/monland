@@ -6,6 +6,7 @@
 
 import type { Vendor } from "../../lib/pick.ts";
 import { err_code } from "../../lib/err.ts";
+import { backoff } from "../../lib/wait.ts";
 import { DeviceTools } from "../devices/devices.ts";
 import { Anthropic } from "./anthropic.ts";
 import { ChatGPT } from "./chatgpt.ts";
@@ -22,8 +23,9 @@ const SERVICE: Record<Vendor, string> = {
 const EVERY  = 5e3;
 const ANSWER = 10e3;
 
-// how many times in a row a turn cut with its service in reach goes on
+// how many times within this long a turn cut with its service in reach goes on
 const CUTS = 3;
+const WITHIN = 1800e3;
 
 // the codes of a refused certificate: a host did answer
 const CERTIFICATE = /CERT|SIGNATURE/;
@@ -52,8 +54,15 @@ export namespace Reach {
 
   export async function waited_out(l: Limit, acted: boolean): Promise<boolean> {
     const got = await wait(l, acted);
-    l.cuts = got === "up" ? l.cuts + 1 : 0;
-    return got !== "fall" && l.cuts <= CUTS;
+    if (got !== "up") {
+      return got === "back";
+    }
+    l.cuts = [...l.cuts.filter((at) => Date.now() - at < WITHIN), Date.now()];
+    if (l.cuts.length > CUTS) {
+      return false;
+    }
+    await DeviceTools.nap(backoff(l.cuts.length), l.signal);
+    return true;
   }
 
   async function until_reached(l: Limit): Promise<void> {

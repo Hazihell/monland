@@ -8,14 +8,14 @@ import { limit_note } from "../../lib/time.ts";
 import { backoff } from "../../lib/wait.ts";
 
 // n: the limits it met in a row; reconnecting: its wait for the connection
-// (Reach); cuts: the times in a row it was cut with its service in reach
+// (Reach); cuts: when it was cut with its service in reach
 export type Limit = {
   ask    : Ask;
   on     : (ev: Event) => void;
   signal : AbortSignal;
   n      : number;
   poke   : () => void;
-  cuts   : number;
+  cuts   : number[];
   reconnecting : Promise<void> | null;
 };
 
@@ -70,7 +70,7 @@ export const LIFTED = new Set<(key: string) => void>();
 export namespace Limit {
 
   export function make(ask: Ask, on: (ev: Event) => void, signal: AbortSignal): Limit {
-    return { ask, on, signal, n: ask.limits ?? 0, poke: () => {}, cuts: 0, reconnecting: null };
+    return { ask, on, signal, n: ask.limits ?? 0, poke: () => {}, cuts: [], reconnecting: null };
   }
 
   // extra: what stopped it was extra usage, not a refusal

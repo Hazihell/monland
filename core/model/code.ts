@@ -163,9 +163,6 @@ export namespace Code {
         }
         box.pause(false);
       }
-      if (msg.type === "assistant" && msg.error === undefined) {
-        limit.cuts = 0;
-      }
       if (msg.type === "assistant" && msg.error !== undefined) {
         held_errors.push(...told_of(msg));
         continue;

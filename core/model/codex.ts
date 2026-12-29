@@ -346,7 +346,6 @@ export namespace Codex {
           continue;
         }
         limit.n = 0;
-        limit.cuts = 0;
         io.emit({ k: "turn", ok: true, text: got.done });
         if (queue.length === 0) {
           io.inbox.close();
