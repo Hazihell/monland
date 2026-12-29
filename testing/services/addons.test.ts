@@ -17,7 +17,7 @@ import { commit, example, kept, pids, type Raw } from "../addons.ts";
 import { addon_id, mon_id, submon_id } from "../ids.ts";
 import { git, procs, until } from "../rig.ts";
 
-const TOOLS = Tools.serve({ note: () => {}, change: () => {}, off: () => [], task_index: () => 0, taken: () => false }, [Addons.TOOL]);
+const TOOLS = Tools.serve({ note: () => {}, change: () => {}, off: () => [], task_index: () => 0, who: () => "", taken: () => false }, [Addons.TOOL]);
 const M = mon_id("m");
 const HEARD: string[] = [];
 const USES: Use[] = [{ mon: M, name: "M", mon_name: "M", cpu: 0.25, memory: 1024 }];

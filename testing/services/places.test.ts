@@ -16,7 +16,7 @@ import { commit, example, kept, pids, sightings } from "../addons.ts";
 import { mon_id } from "../ids.ts";
 import { until } from "../rig.ts";
 
-const TOOLS = Tools.serve({ note: () => {}, change: () => {}, off: () => [], task_index: () => 0, taken: () => false }, [Addons.TOOL]);
+const TOOLS = Tools.serve({ note: () => {}, change: () => {}, off: () => [], task_index: () => 0, who: () => "", taken: () => false }, [Addons.TOOL]);
 const LED = "0a1b2c3d" as SubmonId;
 const SAID: string[] = [];
 const SHOWN: unknown[][] = [];

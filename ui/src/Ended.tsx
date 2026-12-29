@@ -72,10 +72,11 @@ function CommandLine({ row, who, shown: { open, on, now } }: { row: EndedRow; wh
   const cut = row.how.$ === "cut";
   const said = end === null ? null : cut ? <span className={end.bad ? RED : undefined}>{end.said + " " + past_said(row.at, now)}</span> : end.said;
   const place = row.device === "" ? null : "on " + row.device;
+  const never = row.waits === true ? "never started" : undefined;
   return (
     <Link {...open(row.id)} aria-current={row.id === on ? "page" : undefined} className="flex min-h-13 items-center gap-3 rounded-2xl ps-2 pe-2.5 aria-[current=page]:bg-muted">
       {cut ? <TerminalWindowIcon size={20} className="w-7 shrink-0 text-dim" /> : null}
-      <span className="min-w-0 flex-1 py-1.5"><span className={cn("block", cut ? NAME : "wrap-anywhere in-[.panel]:text-sm")}>{row.name}</span><Line parts={cut ? [said, who, place] : [who, past_said(row.at, now), "took " + lasted(row.at - row.since), said, place].filter((x) => x !== undefined)} /></span>
+      <span className="min-w-0 flex-1 py-1.5"><span className={cn("block", cut ? NAME : "wrap-anywhere in-[.panel]:text-sm")}>{row.name}</span><Line parts={(cut ? [said, who, never, place] : [who, past_said(row.at, now), never ?? "took " + lasted(row.at - row.since), said, place]).filter((x) => x !== undefined)} /></span>
       <Go />
     </Link>
   );

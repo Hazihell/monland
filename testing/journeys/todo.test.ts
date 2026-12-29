@@ -766,19 +766,24 @@ test.concurrent("a tick answered after the mon's newer list came leaves that lis
   await mon_lists(k, { action: "add", items: [{ text: "Write the report" }, { text: "Check the tests" }] });
   const page = await phone(k);
   await page.goto(k.url + "/m/" + k.mon + "/todo");
-  let release = () => {};
+  let [release, reached] = [() => {}, "it was never asked for"];
   const held = new Promise<void>((r) => (release = r));
   await called(page, "change", async (route) => {
+    reached = "the server was asked";
     const response = await route.fetch();
+    reached = "the server answered " + response.status();
     await held;
     await route.fulfill({ response });
+    reached = "the page was given it";
   });
 
   await page.getByRole("checkbox", { name: "Open: Check the tests" }).tap();
   await until("the tick is in", async () => (await items(k))[1].state === "done");
   await mon_lists(k, { action: "add", items: [{ text: "Tag the release" }] });
   await page.getByText("Tag the release", { exact: true }).waitFor();
-  const answered = page.waitForResponse("**/api/addons/todo/call");
+  const answered = page.waitForResponse("**/api/addons/todo/call").catch((err: unknown) => {
+    throw new Error("The tick's answer didn't come to the page: " + reached, { cause: err });
+  });
   release();
   await (await answered).finished();
   await drawn(page);

@@ -11,7 +11,7 @@ import type { Out } from "../../protocol/model.ts";
 import { mon_id } from "../ids.ts";
 import { git, procs, ROOT, until } from "../rig.ts";
 
-const TOOLS = Tools.serve({ note: () => {}, change: () => {}, off: () => [], task_index: () => 0, taken: () => false }, [Addons.TOOL]);
+const TOOLS = Tools.serve({ note: () => {}, change: () => {}, off: () => [], task_index: () => 0, who: () => "", taken: () => false }, [Addons.TOOL]);
 const M = mon_id("m");
 const ENDED: string[] = [];
 

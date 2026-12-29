@@ -31,7 +31,12 @@ export namespace Ended {
   }
 
   export function add(ran: Ran, device: string): void {
-    Disk.open().query("insert or ignore into ended_commands (id, mon, at, device, ran) values (?, ?, ?, ?, ?)").run(ran.id, ran.mon, ran.at, device, JSON.stringify(ran));
+    Disk.open().query("insert or replace into ended_commands (id, mon, at, device, ran) values (?, ?, ?, ?, ?)").run(ran.id, ran.mon, ran.at, device, JSON.stringify(ran));
+  }
+
+  // a server that stays on starts again under the id that ended
+  export function runs(ids: string[]): void {
+    Disk.open().query("delete from ended_commands where id in (select value from json_each(?))").run(JSON.stringify(ids));
   }
 
   export function drop(mon: MonId): void {

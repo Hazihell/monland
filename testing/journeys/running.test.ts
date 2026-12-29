@@ -6,8 +6,9 @@ import { parse } from "../../lib/json.ts";
 import { ENDED_ASK, type EndedAsk } from "../../protocol/command.ts";
 import type { EndedPage, EndedRow, OutsideRow, Reading, RunningPage, RunningRow } from "../../protocol/command.ts";
 import { mon_id, submon_id } from "../ids.ts";
+import { Load } from "../load.ts";
 import { dead_once_there, look } from "../press.ts";
-import { chat, fake, gate, Monland, repo, tag, until, waiting } from "../rig.ts";
+import { chat, fake, gate, Monland, repo, ROOT, tag, until, waiting } from "../rig.ts";
 
 let browser: Browser;
 
@@ -79,6 +80,57 @@ for (const [size, as] of [["phone", PHONE], ["wide screen", DESK]] as const) {
     await until("the mon told", async () => (await chat(k)).some((m) => m.text.includes("stopped by the user")));
     await page.goto(k.url + "/m/" + k.mon + "/addon/this-pc");
     await page.waitForURL("**/pc");
+    await k.kill();
+  }, 60000);
+}
+
+for (const [size, as] of [["phone", PHONE], ["wide screen", DESK]] as const) {
+  test.concurrent("on a " + size + " a command that waits says so in its row and on its page, where Start now starts it at once; its row doesn't move, and its page tells both times; one stopped as it waits has no word of output", async () => {
+    const load = new Load();
+    await load.ready;
+    load.free = 1;
+    const k = await Monland.up({}, ROOT, {}, [], load.under);
+    const box = await k.device("box");
+    const [t, u, v] = [tag(), tag(), tag()];
+    await fake.next(t + ": go", { what: "tool", calls: [["shell", { device: "box", command: gate(t), name: "Tests " + t, when: "room", timeout: 1 }], ["shell", { device: "box", command: gate(u), name: "Server " + u, stays: true, timeout: 1 }], ["shell", { device: "box", command: gate(v), name: "Never " + v, when: "room", timeout: 1 }]] });
+    await k.tell(t + ": go");
+    const page = await open(k, as, "/pc");
+    const link = (name: string) => page.getByRole("link", { name });
+    await page.getByRole("button", { name: /^Monland \d command/ }).click({ timeout: 20000 });
+    await until("both rows", async () => await link("Tests " + t).count() === 1 && await link("Server " + u).count() === 1, 15000);
+    const names = () => page.getByRole("link", { name: /^(Tests|Server) / }).allInnerTexts().then((all) => all.map((x) => x.split("\n")[0]));
+    const order = await names();
+    expect(words(await link("Tests " + t).innerText())).toBe("Tests " + t + " waits for room");
+    expect(words(await link("Server " + u).innerText())).toMatch(/ \d+ s ·stays on( ·[^·]+% CPU ·[^·]+ GB)? No output yet$/);
+
+    await link("Tests " + t).click();
+    const story = page.getByRole("list", { name: "What happened to it" });
+    await story.getByText("Waits for room").waitFor();
+    expect(await story.getByText("Started").count()).toBe(0);
+    expect(await sideways(page)).toBe(0);
+    await page.getByRole("button", { name: "Start now" }).click();
+    await until("it at work", () => waiting(t));
+    await story.getByText("Started").waitFor();
+    await story.getByText("Waited for room").waitFor();
+    expect(await page.getByRole("button", { name: "Start now" }).count()).toBe(0);
+
+    await page.goto(k.url + "/pc");
+    await until("its row at work", async () => / \d+ s ·/.test(words(await link("Tests " + t).innerText())));
+    expect(await names()).toEqual(order);
+    await page.getByRole("button", { name: "Stop Never " + v }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Stop", exact: true }).click();
+    await until("its stop in the row", async () => words(await link("Never " + v).innerText()).includes("You stopped it"));
+    expect(words(await link("Never " + v).innerText())).toMatch(/ You stopped it ·\d\d:\d\d ·on box ·never started$/);
+
+    await page.reload();
+    await page.getByRole("button", { name: /^Ended today/ }).click();
+    await page.getByRole("button", { name: /^Monland itself/ }).click();
+    await until("it in Ended today", async () => new RegExp("^Never " + v + " \\d\\d:\\d\\d ·never started ·You stopped it ·on box$").test(words(await link("Never " + v).innerText())));
+    await page.getByRole("textbox", { name: "Find a command" }).fill("never " + v);
+    await page.getByText("1 found in the last 14 days.").waitFor();
+    expect(words(await link("Never " + v).innerText())).toMatch(new RegExp("^Never " + v + " Monland ·\\d\\d:\\d\\d ·never started ·You stopped it ·on box$"));
+    expect(await sideways(page)).toBe(0);
+    [t, u].forEach((x) => fs.writeFileSync(path.join(box.scratch, k.mon, x), ""));
     await k.kill();
   }, 60000);
 }

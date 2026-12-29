@@ -114,6 +114,21 @@ export function words_of(pid: number): string[] {
   return (read("/proc/" + pid + "/cmdline") ?? "").replace(/\0$/, "").split("\0").filter((word, i) => i > 0 || word !== "");
 }
 
+export function port_of(pids: number[]): number | undefined {
+  const listening = new Map(["tcp", "tcp6"].flatMap((name) => (read("/proc/net/" + name) ?? "").split("\n").slice(1).flatMap((line) => {
+    const f = line.trim().split(/\s+/);
+    return f[3] === "0A" ? [["socket:[" + f[9] + "]", parseInt(f[1].split(":")[1], 16)] as const] : [];
+  })));
+  const ports = pids.flatMap((pid) => {
+    try {
+      return fs.readdirSync("/proc/" + pid + "/fd").flatMap((fd) => listening.get(fs.readlinkSync("/proc/" + pid + "/fd/" + fd)) ?? []);
+    } catch {
+      return [];
+    }
+  });
+  return ports.length === 0 ? undefined : Math.min(...ports);
+}
+
 function tree(root: number): number[] {
   const under = new Map<number, number[]>();
   for (const pid of running_pids()) {

@@ -3,7 +3,7 @@ import { expect, spyOn, test } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { computer } from "../../core/usage/usage.ts";
+import { computer } from "../../lib/computer.ts";
 
 const STAT = "cpu  1000 100 400 8000 400 0 100 0 50 0\ncpu0 1000 100 400 8000 400 0 100 0 50 0\n";
 const INFO = "MemTotal:       15219516 kB\nMemFree:          915020 kB\nMemAvailable:    8178892 kB\n";

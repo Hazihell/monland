@@ -12,8 +12,7 @@ import type { Shares, Uses } from "../../protocol/command.ts";
 import type { Spent } from "../../protocol/app.ts";
 import { in_cgroup, PIDS, readings, unit_pids, type Unit } from "../service/service.ts";
 import { HZ, running_pids, spent, stat_read, status_memory, UNIT_MARK, type Reading, type Stat } from "../../lib/proc.ts";
-import { memory } from "./computer.ts";
-export { computer } from "./computer.ts";
+import { memory } from "../../lib/computer.ts";
 
 export type Worker = Omit<Use, "cpu" | "memory"> & { units: Unit[] };
 

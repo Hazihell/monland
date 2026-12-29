@@ -37,6 +37,7 @@ const FROM_SERVER = z.discriminatedUnion("$", [
   z.object({ $: z.literal("request"), id: z.string(), request: z.unknown() }),
   z.object({ $: z.literal("requests"), ids: z.array(z.string()) }),
   z.object({ $: z.literal("stop"), id: z.string(), by: z.enum(["owner", "mon"]) }),
+  z.object({ $: z.literal("start"), id: z.string() }),
   z.object({ $: z.literal("sent"), id: z.string(), mon: z.string().brand<"MonId">() }),
   z.object({ $: z.literal("keep"), days: z.number(), gb: z.number(), gone: z.array(z.string()) }),
   z.object({ $: z.literal("look"), id: z.string(), open: z.object({ id: z.string(), from: z.number().optional(), before: z.number().optional() }).nullable(), outside: OUTSIDE_ASK.optional() }),
@@ -95,16 +96,26 @@ export async function run(given: string | undefined): Promise<void> {
     }
     const jobs = Commands.list().filter(is_job);
     for (const c of jobs) {
-      if (c.state.$ === "running" || outs.has(end_id(c.id))) {
+      if (c.state.$ === "running" && Commands.owes_start(c.id) && !outs.has(BEGAN + c.id)) {
+        put({ $: "done", id: BEGAN + c.id, mon: c.mon, submon: c.submon, text: DeviceTools.started(c, c.state.since), ok: true });
+      }
+      const holds = Commands.holds(c.id);
+      const holds_id = HOLDS + c.id + " " + c.since;
+      if (holds === null) {
+        outs.delete(holds_id);
+      } else if (!outs.has(holds_id)) {
+        put({ $: "done", id: holds_id, mon: c.mon, submon: c.submon, text: DeviceTools.holds(c, holds), ok: true });
+      }
+      if (c.state.$ !== "ended" || outs.has(told_as(c, c.state))) {
         continue;
       }
       if (stopped_in_call.delete(c.id)) {
         Commands.told(c.id);
       } else {
-        put({ $: "done", id: end_id(c.id), ...end_of(c, c.state) });
+        put({ $: "done", id: told_as(c, c.state), ...end_of(c, c.state) });
       }
     }
-    const running = jobs.filter((c) => c.state.$ === "running").map((c) => ({ id: DeviceTools.job_id(c.id), request: c.id, mon: c.mon, command: c.command, since: c.since, tag: c.tag, submon: c.submon, task_index: c.task_index }));
+    const running = jobs.filter((c) => c.state.$ !== "ended").map((c) => ({ id: DeviceTools.job_id(c.id), request: c.id, mon: c.mon, command: c.command, since: c.since, tag: c.tag, submon: c.submon, task_index: c.task_index, waits: c.state.$ === "waiting" }));
     if (JSON.stringify(running) !== jobs_told) {
       jobs_told = JSON.stringify(running);
       send({ $: "running", id: crypto.randomUUID(), jobs: running });
@@ -120,9 +131,7 @@ export async function run(given: string | undefined): Promise<void> {
   };
   const seen = async (look: string, open: ({ id: string } & At) | null, asked: OutsideAsk | undefined) => {
     const [used, outside] = await Promise.all([Commands.uses(), asked === undefined ? undefined : Lookout.answer(asked)]);
-    const uses = new Map(used.map((use) => [use.id, use]));
-    const running = Commands.list().flatMap((c) => (c.state.$ === "running" ? [{ ...c, ...(uses.get(c.id) ?? { cpu: 0, memory: 0, last: "" }) }] : []));
-    send({ $: "seen", id: crypto.randomUUID(), look, pids: Service.PIDS, running, opened: open === null ? null : { part: Commands.part(open.id, open), programs: Commands.programs(open.id) }, outside });
+    send({ $: "seen", id: crypto.randomUUID(), look, pids: Service.PIDS, running: Commands.going(used), opened: open === null ? null : { part: Commands.part(open.id, open), programs: Commands.programs(open.id) }, outside });
   };
   const put = (msg: Kept) => {
     outs.set(msg.id, msg);
@@ -160,6 +169,8 @@ export async function run(given: string | undefined): Promise<void> {
           stopped_in_call.add(msg.id);
         }
         Commands.stop(msg.id, msg.by);
+      } else if (msg?.$ === "start") {
+        Commands.start(msg.id);
       } else if (msg?.$ === "sent") {
         if (!Commands.started(msg.id) && !outs.has(end_id(msg.id))) {
           put({ $: "done", id: end_id(msg.id), mon: msg.mon, text: DeviceTools.unstarted(msg.id, name as DeviceName), ok: false, cut: true });
@@ -178,6 +189,12 @@ export async function run(given: string | undefined): Promise<void> {
           }, REFUSED);
         } else if (msg.id.startsWith(ENDED)) {
           Commands.told(msg.id.slice(ENDED.length));
+        } else if (msg.id.startsWith(CUT)) {
+          Commands.told(msg.id.split(" ")[1]);
+        } else if (msg.id.startsWith(BEGAN)) {
+          Commands.start_told(msg.id.slice(BEGAN.length));
+        } else if (msg.id.startsWith(HOLDS)) {
+          Commands.holds_told(msg.id.split(" ")[1]);
         }
       } else if (msg?.$ === "error" && !joined) {
         const old = (msg.wire ?? 0) > WIRE;
@@ -216,7 +233,7 @@ export async function run(given: string | undefined): Promise<void> {
     asked.delete(id);
     const c = Commands.list().find((x) => x.id === id);
     if (c?.state.$ === "ended" && c.tag === undefined && !stopped_in_call.has(id)) {
-      put({ $: "out", id: end_id(id), request: id, out: sendable_or_its_size(out), job: end_of(c, c.state) });
+      put({ $: "out", id: told_as(c, c.state), request: id, out: sendable_or_its_size(out), job: end_of(c, c.state) });
     } else if (!abort.signal.aborted) {
       put({ $: "out", id: crypto.randomUUID(), request: id, out: sendable_or_its_size(out) });
     }
@@ -235,6 +252,7 @@ export async function run(given: string | undefined): Promise<void> {
         spent({ pid, cpu, mon: c.mon, submon: c.submon, ms: at - since });
       }
     },
+    again   : (c) => DeviceTools.started_with(c),
   });
   on_stop(() => {
     if (quitting) {
@@ -251,9 +269,21 @@ export async function run(given: string | undefined): Promise<void> {
 }
 
 const ENDED = "end ";
+const BEGAN = "began ";
+const HOLDS = "holds ";
+const CUT = "cut ";
 
 export function end_id(request: string): string {
   return ENDED + request;
+}
+
+// one that starts again after a cut has more than one end, each told once
+function told_as({ id, stays }: Command, { how, since }: End): string {
+  return stays === true && how.$ === "cut" ? CUT + id + " " + since : end_id(id);
+}
+
+export function ends(told: string, request: string): boolean {
+  return told === end_id(request) || told.startsWith(CUT + request + " ");
 }
 
 function end_of(c: Command, end: End): JobEnd {
