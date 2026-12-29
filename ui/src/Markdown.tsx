@@ -85,12 +85,15 @@ function Linked({ s }: { s: Extract<Md.Span, { $: "Link" }> }): ReactNode {
 
 export const ShowChips = createContext(false);
 
+const CLOSES = /^[.,:;!?)\]}'"’”»…]{1,3}/;
+
 export function Spans({ x }: { x: Md.Span[] }): ReactNode {
   const chips = useContext(ShowChips);
+  const chip_at = (k: number) => (chips && k in x ? chip_of(x[k]) : null);
   return x.map((s, k) => {
     switch (s.$) {
       case "Text": {
-        return breaks(s.x);
+        return breaks(chip_at(k - 1) === null ? s.x : s.x.replace(CLOSES, ""));
       }
       case "Code": {
         return <code key={k} className="rounded-sm bg-muted px-[0.35em] py-[0.1em] font-mono text-[0.84em]">{breaks(s.x)}</code>;
@@ -106,9 +109,14 @@ export function Spans({ x }: { x: Md.Span[] }): ReactNode {
       }
       case "Link":
       case "Pict": {
-        const chip = chips ? chip_of(s) : null;
+        const chip = chip_at(k);
         const plain = s.$ === "Link" ? <Linked s={s} /> : <Pict s={s} />;
-        return <Fragment key={k}>{chip === null ? plain : <Chip chip={chip} plain={plain} />}</Fragment>;
+        if (chip === null) {
+          return <Fragment key={k}>{plain}</Fragment>;
+        }
+        const next = x.at(k + 1);
+        const closed = next?.$ === "Text" ? CLOSES.exec(next.x)?.[0] : null;
+        return <span key={k} className="whitespace-nowrap"><Chip chip={chip} plain={<span className="whitespace-normal">{plain}</span>} />{closed}</span>;
       }
       case "Brk": {
         return <br key={k} />;

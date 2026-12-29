@@ -129,6 +129,22 @@ test.concurrent("a message is as high before its pictures load as after", async 
   await k.kill();
 }, 60000);
 
+test.concurrent("a comma or a full stop after a chip stays in its line", async () => {
+  const k = await Monland.up();
+  const page = await open(k);
+  const url = await kept(k, "shot.svg", SCREEN);
+  const said = await sent(k, page, Array.from({ length: 24 }, (_, i) => "o".repeat(1 + i % 8) + ` ![${i}.svg](${url})` + (i % 2 === 0 ? "," : ").")).join(" "));
+  const apart = await said.getByRole("button").evaluateAll((all) => all.map((chip) => {
+    const text = document.createTreeWalker(chip.parentElement?.closest("p, div") ?? chip, NodeFilter.SHOW_TEXT);
+    text.currentNode = chip.querySelector("img") ?? chip;
+    const after = document.createRange();
+    after.selectNodeContents(text.nextNode() ?? chip);
+    return Math.round(after.getClientRects()[0].left - chip.getBoundingClientRect().right);
+  }));
+  expect(apart).toEqual(Array.from({ length: 24 }, () => 2));
+  await k.kill();
+}, 60000);
+
 test.concurrent("an item's chip is a plain link while its addon is off", async () => {
   const k = await Monland.up();
   const page = await open(k);

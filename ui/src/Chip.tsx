@@ -12,7 +12,7 @@ import { submon_seed } from "./Submons.tsx";
 import { viewer_open } from "./Viewer.tsx";
 
 const BOX = "inline-flex h-6 overflow-hidden align-middle focus-visible:outline-current";
-const LOOK = cn(BOX, "mx-px max-w-[min(14rem,100%)] items-center gap-1.5 rounded-3xl bg-act/14 px-2 text-[0.853em]/6 font-medium whitespace-nowrap no-underline [&_svg]:size-3.75 [&_svg]:shrink-0 [&_svg]:text-act-ink group-data-[variant=default]/bubble:bg-primary-foreground/20 group-data-[variant=default]/bubble:[&_svg]:text-inherit");
+const LOOK = cn(BOX, "mx-px max-w-[min(14rem,100%-1rem)] items-center gap-1.5 rounded-3xl bg-act/14 px-2 text-[0.853em]/6 font-medium whitespace-nowrap no-underline [&_svg]:size-3.75 [&_svg]:shrink-0 [&_svg]:text-act-ink group-data-[variant=default]/bubble:bg-primary-foreground/20 group-data-[variant=default]/bubble:[&_svg]:text-inherit");
 const SHOT = cn(BOX, "static mx-0.5 w-10 cursor-zoom-in rounded-md ring-1 ring-foreground/20 group-data-[variant=default]/bubble:ring-2 group-data-[variant=default]/bubble:ring-primary-foreground/70");
 
 type Of = { chip: Chipped };
