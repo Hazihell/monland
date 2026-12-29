@@ -62,7 +62,7 @@ function hottest_processor(root: string): number | null {
   return told.length === 0 ? null : Math.max(...told);
 }
 
-function memory(root: string): Reading["memory"] {
+export function memory(root: string): Reading["memory"] {
   const told = text(root, "proc/meminfo");
   if (told === null) {
     // what macOS calls free leaves out what it can free

@@ -6,31 +6,29 @@ import * as path from "node:path";
 import { figures, lasted, size, uses } from "../../lib/figures.ts";
 import { get, str, text_of } from "../../lib/json.ts";
 import { group_reading, process_name, process_runs, spent, type Reading as Spending } from "../../lib/proc.ts";
-import type { Needs, Reading, Used, When } from "../../protocol/command.ts";
-import { computer } from "../../lib/computer.ts";
+import type { Used, When } from "../../protocol/command.ts";
+import { computer, memory } from "../../lib/computer.ts";
 import { json_of, Last, number, unit_spending, WHENS, type Whose } from "./last.ts";
 
 const LOOK = 1000;
-const SHOWS = { cores: 1000, memory: 10e3 };
+const SHOWS = 10e3;
 const APART = 250;
 
-// measured: the more of the cores a command waits for, the later all the work
-// together ends
-const MOST = { cores: 0.0625, memory: 0.5 };
+// of all memory
+const MOST = 0.5;
 const UNKNOWN = 0.25;
-const ALONE = 0.5;
 
 const TOLD = 10 * 60e3;
 
-type Place = { name: string; id: string; when: When; needs: Needs; keeper: string; started: number | null };
+type Place = { name: string; id: string; when: When; needs: number; keeper: string; started: number | null };
 
 export type Turn = { come: Promise<boolean>; start: () => void; over: () => void };
 
 export namespace Room {
 
-  export function join(data: string, key: string, { id, when, needs, stays }: { id: string; when: When; needs?: Needs; stays?: boolean }, waits: () => void): Turn {
+  export function join(data: string, key: string, { id, when, needs, stays }: { id: string; when: When; needs?: number; stays?: boolean }, waits: () => void): Turn {
     const dir = path.join(data, "room", "line");
-    const its: Place = { name: String(Date.now()).padStart(15, "0") + "-" + id, id, when, needs: needs ?? Last.of(data, key) ?? { cores: os.availableParallelism(), memory: os.totalmem() * UNKNOWN }, keeper: process_name(process.pid), started: null };
+    const its: Place = { name: String(Date.now()).padStart(15, "0") + "-" + id, id, when, needs: needs ?? Last.of(data, key)?.memory ?? os.totalmem() * UNKNOWN, keeper: process_name(process.pid), started: null };
     const put = () => {
       try {
         fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -48,24 +46,33 @@ export namespace Room {
       resolve(null);
       fs.rmSync(path.join(dir, its.name), { force: true });
     };
-    const start = () => {
-      if (its.started === null && !left) {
-        its.started = Date.now();
-        put();
-        if (stays === true) {
-          // it has no end for the line to wait for
-          setTimeout(over, SHOWS.memory);
-        }
+    const mark = (started: number | null) => {
+      its.started = started;
+      put();
+    };
+    const begun = () => {
+      if (stays === true) {
+        // it has no end for the line to wait for
+        setTimeout(over, SHOWS);
       }
       resolve(null);
     };
-    const reading = computer("/", data);
+    const start = () => {
+      if (its.started === null && !left) {
+        mark(Date.now());
+        begun();
+      }
+    };
+    const may = () => {
+      const others = places(data).filter((p) => p.name !== its.name);
+      return is_next(its, others) && fits(its.needs, others);
+    };
     const come = async (): Promise<boolean> => {
       for (let first = true; its.started === null && !left; first = false) {
-        const now = await reading();
-        const line = places(data);
-        if (is_next(its, line) && fits(its, now, line)) {
-          start();
+        if (may()) {
+          mark(Date.now());
+          // of two that come in the same moment, one sees the other's mark
+          may() ? begun() : mark(null);
         }
         if (first && its.started === null) {
           waits();
@@ -87,12 +94,12 @@ export namespace Room {
       return null;
     }
     const line = places(data);
-    if (!line.some((p) => p.started === null || p.when === "alone") && fits({ when: "room", needs: last }, await computer("/", data)(), line)) {
+    if (!line.some((p) => p.started === null || p.when === "alone") && fits(last.memory, line)) {
       return null;
     }
     fs.mkdirSync(path.dirname(told), { recursive: true, mode: 0o700 });
     fs.writeFileSync(told, id, { mode: 0o600 });
-    return "Not started: it was heavy last time, and there is no room for that now.\n" + await seen(data, key, whose) + "\n" + again;
+    return "Not started: it took much memory last time, and there is no room for that now.\n" + await seen(data, key, whose) + "\n" + again;
   }
 
   export async function seen(data: string, key: string, whose: Whose): Promise<string> {
@@ -144,8 +151,7 @@ function places(data: string): Place[] {
     const x = json_of(path.join(dir, name));
     const keeper = text_of(get(x, "keeper"));
     if (x !== null && process_runs(keeper)) {
-      const [cores, memory] = ["cores", "memory"].map((what) => number(get(get(x, "needs"), what)) ?? 0);
-      return [{ name, id: text_of(get(x, "id")), needs: { cores, memory }, when: WHENS.find((w) => w === get(x, "when")) ?? "room", keeper, started: number(get(x, "started")) }];
+      return [{ name, id: text_of(get(x, "id")), needs: number(get(x, "needs")) ?? 0, when: WHENS.find((w) => w === get(x, "when")) ?? "room", keeper, started: number(get(x, "started")) }];
     }
     fs.rmSync(path.join(dir, name), { force: true });
     return [];
@@ -157,12 +163,11 @@ function is_next(its: Place, line: Place[]): boolean {
   return !line.some((p) => p.started === null && p.name < its.name) && !(its.when === "alone" && started.length > 0) && !started.some((p) => p.when === "alone");
 }
 
-function fits({ when, needs }: Pick<Place, "when" | "needs">, { cpu, memory }: Reading, line: Place[]): boolean {
-  const all = os.availableParallelism();
-  const soon = (what: keyof Needs) => line.reduce((n, p) => n + (p.started !== null && Date.now() - p.started < SHOWS[what] ? p.needs[what] : 0), 0);
-  const cores = when === "alone" ? all * ALONE : Math.min(needs.cores, all * MOST.cores);
-  return (cpu === null || (1 - cpu) * all - soon("cores") >= cores)
-    && (memory === null || memory.free - soon("memory") >= Math.min(needs.memory, memory.total * MOST.memory));
+// (what one takes shows in the free memory only a while after its start)
+function fits(needs: number, line: Place[]): boolean {
+  const now = memory("/");
+  const soon = line.reduce((n, p) => n + (p.started !== null && Date.now() - p.started < SHOWS ? p.needs : 0), 0);
+  return now === null || now.free - soon >= Math.min(needs, now.total * MOST);
 }
 
 type Going = { id: string; name: string; who: string; mon: string; submon?: string; since: number; read: () => Spending | null };

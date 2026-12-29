@@ -5,14 +5,14 @@ import type * as net from "node:net";
 import * as path from "node:path";
 import { by_line, get, parse, str, text_of } from "../../lib/json.ts";
 import { cgroup_make, cgroup_remove, COMMAND_MARK, end_all, group_pids, group_reading, marked, process_name, process_runs, type Group } from "../../lib/proc.ts";
-import type { By, End, FromKeeper, Needs, When } from "../../protocol/command.ts";
-import { after_monland, copied, exit_of, logged, mark_began, MEASURED, SHOWN, STOP } from "./keeper.ts";
+import type { By, End, FromKeeper, When } from "../../protocol/command.ts";
+import { copied, exit_of, logged, mark_began, MEASURED, SHOWN, STOP } from "./keeper.ts";
 import { Last, metered } from "./last.ts";
 import type { Room, Turn } from "./room.ts";
 
 type Whose = { top: string; mon: string; submon: string; who?: string };
 
-export type Choice = { when?: When | "look"; needs?: Needs; command: string };
+export type Choice = { when?: When | "look"; needs?: number; command: string };
 
 type Call = { id: string; command: string; name?: string };
 
@@ -25,9 +25,9 @@ const CALLS = "calls";
 // of a call's file: it has its result, its command runs
 const ANSWERED = ".answered";
 const RAN = ".ran";
-const SAID = /^\s*MONLAND_ROOM=(now|room|alone|look)(?:,(\d+(?:\.\d+)?),(\d+(?:\.\d+)?))?\s*(?:(?:;|&&)\s*|\s|$)/;
+const SAID = /^\s*MONLAND_ROOM=(now|room|alone|look)(?:,(\d+(?:\.\d+)?))?\s*(?:(?:;|&&)\s*|\s|$)/;
 const NOT_STARTED = 75;
-const AGAIN = "Do something else first, or run it again with your choice at its very start: MONLAND_ROOM=now, MONLAND_ROOM=room (it waits till there is room for it) or MONLAND_ROOM=alone (it waits till it has the computer to itself). One that waits may take long: run it in the background, and its end wakes you.";
+const AGAIN = "Do something else first, or run it again with your choice at its very start: MONLAND_ROOM=now, MONLAND_ROOM=room (it waits till the memory it needs is free) or MONLAND_ROOM=alone (it waits for that, and till nothing else from the line runs). One that waits may take long: run it in the background, and its end wakes you.";
 const UNCLAIMED = 10e3;
 const TOGETHER = 500;
 
@@ -216,7 +216,6 @@ export async function run_within(job: string, cwd: string, shell: string, line: 
     Last.chose(data, key, whose);
   }
   const waits = when === "room" || when === "alone";
-  after_monland();
   const cgroup = cgroup_make("command-" + folder_of(call.id)) ?? undefined;
   const env: Record<string, string | undefined> = { ...process.env, PWD: cwd, OLDPWD: undefined, [COMMAND_MARK]: call.id };
   const argv = [shell, "-c", when === undefined ? line : line.replace(call.command.slice(0, call.command.length - choice.command.length).trim(), "")];
@@ -272,8 +271,8 @@ function chosen(command: string): Choice {
   if (said === null) {
     return { command };
   }
-  const [all, when, cores, gb] = said;
-  return { when: when as When | "look", command: command.slice(all.length), ...(cores === undefined ? {} : { needs: { cores: Number(cores), memory: Number(gb) * 2 ** 30 } }) };
+  const [all, when, gb] = said;
+  return { when: when as When | "look", command: command.slice(all.length), ...(gb === undefined ? {} : { needs: Number(gb) * 2 ** 30 }) };
 }
 
 // waited: its submon waits for its result still
@@ -350,7 +349,6 @@ function grouped(id: string, mark: string): Group | null {
       more.forEach((pid) => {
         moved.add(pid);
         try {
-          after_monland(pid);
           fs.writeFileSync(path.join(cgroup, "cgroup.procs"), String(pid));
         } catch (err) {
           if (process_runs(process_name(pid))) {

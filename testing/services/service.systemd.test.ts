@@ -1,9 +1,13 @@
-import "../home.ts";
+import { DIR } from "../home.ts";
 import { expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { Commands } from "../../core/commands/commands.ts";
+import { Holders } from "../../core/holders/holders.ts";
+import { AskAI, Limit } from "../../core/model/model.ts";
 import { active, halt, transient, readings } from "../../core/service/service.ts";
+import { device_name, mon_id } from "../ids.ts";
 import { until } from "../rig.ts";
 
 // a user's systemd, faked: systemctl and systemd-run that log how they're
@@ -35,6 +39,21 @@ test("where the user's systemd answers, a unit runs as a transient systemd user 
   expect(active(unit)).toBe(true);
   halt(unit);
   expect(calls()).toEqual(["systemctl --user is-active monland-hold-ab12cd34-1", "systemctl --user stop --no-block monland-hold-ab12cd34-1"]);
+});
+
+test("a command and a submon's holder run as units of less weight for the processor than Monland's own, a mon's turn as one of the same", () => {
+  const weights = () => calls().flatMap((call) => (call.startsWith("systemd-run ") ? [/ CPUWeight=(\d+) /.exec(call)?.[1] ?? null] : []));
+  calls();
+  expect(Commands.begin({ id: "weighed", mon: mon_id("m1"), command: "true", cwd: DIR, device: device_name("box") }, { argv: ["true"], env: {} })).toBeNull();
+  expect(weights()).toEqual(["20"]);
+  const holder = (id: string) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "holder-"));
+    return Holders.named({ id, dir, n: 1 });
+  };
+  const its = { model: "claude-haiku-7-1", speed: "", system: "" };
+  expect(Holders.launch(holder("5ab30001"), "a submon", { tools: [], message: "", launch: { ...its, account: { provider: "claude-sub", id: "main", kind: "key", dir: null }, effort: "", own: "", context: { resume: "", first: [], run: [], task: "" }, cwd: null, write: true, web: 0, dropped: [] } })).toBeNull();
+  expect(Holders.launch(holder("5ab30002"), "a turn", { tools: [], turn: { ask: { ...its, vendor: "claude-api", name: "", effort: null, falls: [], blocks: [], searches: 0 }, notes: {}, shared: { ai: AskAI.shared(), limits: Limit.shared() } } })).toBeNull();
+  expect(weights()).toEqual(["20", null]);
 });
 
 // a unit's cgroup folder with these files

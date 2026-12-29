@@ -16,10 +16,8 @@ const HOW = z.discriminatedUnion("$", [
   z.object({ $: z.literal("cut"), restart: z.boolean().optional() }),
 ]);
 
-const NEEDS = z.object({ cores: z.number(), memory: z.number() });
-export type Needs = z.infer<typeof NEEDS>;
-
-export type Used = Needs;
+const USED = z.object({ cores: z.number(), memory: z.number() });
+export type Used = z.infer<typeof USED>;
 
 const WHEN = z.enum(["now", "room", "alone"]);
 export type When = z.infer<typeof WHEN>;
@@ -27,7 +25,7 @@ export type When = z.infer<typeof WHEN>;
 // end.json; unsaved: the end of its output isn't in out.log; pid, cpu: its
 // shell's, and the CPU time in µs it and the children it waited for took;
 // said: its own result says that the user stopped it
-export const END = z.object({ since: z.number(), at: z.number(), how: HOW.catch({ $: "cut" }), unsaved: z.boolean().optional(), said: z.boolean().optional(), pid: z.number().optional(), cpu: z.number().optional(), used: NEEDS.optional(), unstarted: z.boolean().optional() });
+export const END = z.object({ since: z.number(), at: z.number(), how: HOW.catch({ $: "cut" }), unsaved: z.boolean().optional(), said: z.boolean().optional(), pid: z.number().optional(), cpu: z.number().optional(), used: USED.optional(), unstarted: z.boolean().optional() });
 export type End = z.infer<typeof END>;
 
 // command.json; id: that of the request that asked for it; tag: what a run
@@ -35,7 +33,7 @@ export type End = z.infer<typeof END>;
 export const RECORD = z.object({
   id: z.string(), mon: z.string().brand<"MonId">(), submon: z.string().brand<"SubmonId">().optional(), task_index: z.number().optional(), tag: z.string().optional(),
   name: z.string().optional(), command: z.string(), cwd: z.string(), device: z.string().brand<"DeviceName">(), since: z.number(), unit: z.string(),
-  who: z.string().optional(), when: WHEN.optional(), needs: NEEDS.optional(), stays: z.boolean().optional(),
+  who: z.string().optional(), when: WHEN.optional(), needs: z.number().optional(), stays: z.boolean().optional(),
   group: z.object({ keeper: z.string(), root: z.string(), cgroup: z.string().optional(), mark: z.string().optional() }).optional(),
 });
 type Asked = z.infer<typeof RECORD>;
@@ -44,7 +42,7 @@ export type Command = Asked & { state: { $: "waiting"; since: number } | { $: "r
 
 // start.json, which the keeper removes before it starts the command, as env
 // may hold secrets
-export type Start = { key: string; line?: { id: string; when: When; needs?: Needs; stays?: boolean }; argv: string[]; cwd: string; env: Record<string, string | undefined>; unit: string; sock: string };
+export type Start = { key: string; line?: { id: string; when: When; needs?: number; stays?: boolean }; argv: string[]; cwd: string; env: Record<string, string | undefined>; unit: string; sock: string };
 
 const FROM_KEEPER = z.discriminatedUnion("$", [
   z.object({ $: z.literal("welcome"), pid: z.number().nullable(), waits: z.boolean().optional(), since: z.number().optional() }),

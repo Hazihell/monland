@@ -7,8 +7,8 @@ import * as path from "node:path";
 import { err_why } from "../../lib/err.ts";
 import { by_line, get, list, parse, rec, text_of } from "../../lib/json.ts";
 import { end_all, UNIT_MARK, unit_others } from "../../lib/proc.ts";
-import type { By, End, FromKeeper, Needs, Start } from "../../protocol/command.ts";
-import { Last, metered, unit_spending, WHENS } from "./last.ts";
+import type { By, End, FromKeeper, Start } from "../../protocol/command.ts";
+import { Last, metered, number, unit_spending, WHENS } from "./last.ts";
 
 type Keeping = { since: number | null; conn: net.Socket | null; proc: Bun.Subprocess | null; end: End | null; stopped: By | null };
 
@@ -22,8 +22,6 @@ export const STOP = 10e3;
 
 export const SHOWN = 2000;
 export const MEASURED = 5000;
-
-const AFTER_MONLAND = 10;
 
 export const BEGAN = "began";
 
@@ -72,7 +70,6 @@ export async function keep(dir: string): Promise<never> {
   });
   await new Promise<void>((ok) => server.listen(start.sock, ok));
 
-  after_monland();
   if (turn !== null) {
     await Promise.race([turn.come, halted.promise]);
   }
@@ -132,11 +129,6 @@ export function mark_began(dir: string): void {
   } catch {}
 }
 
-// (a nice above it is kept: only root may lower one)
-export function after_monland(pid = 0): void {
-  os.setPriority(pid, Math.max(os.getPriority(pid), AFTER_MONLAND));
-}
-
 export function exit_of(proc: Bun.Subprocess): Extract<End["how"], { $: "exit" }> {
   const signal = proc.signalCode;
   return signal === null ? { $: "exit", code: proc.exitCode ?? 1 } : { $: "exit", code: 128 + (typeof signal === "string" ? os.constants.signals[signal] : signal), signal: String(signal) };
@@ -147,10 +139,10 @@ function started(dir: string): Start {
   const x = parse(fs.readFileSync(file, "utf8"));
   fs.rmSync(file);
   const [env, line] = [get(x, "env"), get(x, "line")];
-  const needs = get(line, "needs");
+  const needs = number(get(line, "needs"));
   return {
     key  : text_of(get(x, "key")),
-    ...(line === undefined ? {} : { line: { id: text_of(get(line, "id")), when: WHENS.find((w) => w === get(line, "when")) ?? "room", stays: get(line, "stays") === true, ...(needs === undefined ? {} : { needs: needs as Needs }) } }),
+    ...(line === undefined ? {} : { line: { id: text_of(get(line, "id")), when: WHENS.find((w) => w === get(line, "when")) ?? "room", stays: get(line, "stays") === true, ...(needs === null ? {} : { needs }) } }),
     argv : list(get(x, "argv")).map((word) => text_of(word)),
     cwd  : text_of(get(x, "cwd")),
     env  : rec(env) ? Object.fromEntries(Object.entries(env).map(([name, value]) => [name, text_of(value)])) : {},

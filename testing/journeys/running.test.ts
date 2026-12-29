@@ -83,7 +83,7 @@ for (const [size, as] of [["phone", PHONE], ["wide screen", DESK]] as const) {
   test.concurrent("on a " + size + " a command that waits says so in its row and on its page, where Start now starts it at once; its row doesn't move, and its page tells both times; one stopped as it waits has no word of output", async () => {
     const load = new Load();
     await load.ready;
-    load.busy = 1;
+    load.free = 1;
     const k = await Monland.up({}, ROOT, {}, [], load.under);
     const box = await k.device("box");
     const [t, u, v] = [tag(), tag(), tag()];
@@ -158,9 +158,14 @@ test.concurrent("no row moves while the page is open: one that ends stays in its
   expect(await page.getByText("Ended today").count()).toBe(0);
 
   const dead = () => page.getByRole("link", { name: "Preview server" }).evaluate((el) => getComputedStyle(el).pointerEvents === "none");
+  // (seen from inside the page: on a busy computer the moment is over before a look from here)
+  const as_it_comes = page.waitForFunction(() => {
+    const link = (name: string) => [...document.querySelectorAll("a")].find((a) => a.innerText.includes(name));
+    const server = link("Preview server");
+    return link("Late one") !== undefined && server !== undefined && getComputedStyle(server).pointerEvents;
+  });
   its.page = { ...its.page, running: [server, tests, late] };
-  await page.getByRole("link", { name: "Late one" }).waitFor();
-  expect(await dead()).toBe(true);
+  expect(await (await as_it_comes).jsonValue()).toBe("none");
   await until("presses taken again", async () => !(await dead()));
 
   await page.reload();

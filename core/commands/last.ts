@@ -7,7 +7,7 @@ import { get, parse } from "../../lib/json.ts";
 import { cgroup_dir, cgroup_reading, marked, procs_reading, spent, type Reading as Spending } from "../../lib/proc.ts";
 import type { Used, When } from "../../protocol/command.ts";
 
-const HEAVY = { cores: 1, ms: 30e3, memory: 2 * 2 ** 30 };
+const HEAVY = 2 * 2 ** 30;
 
 export const WHENS: When[] = ["now", "room", "alone"];
 
@@ -52,7 +52,7 @@ export namespace Last {
   }
 
   export function heavy(last: Took | null): last is Took {
-    return last !== null && (last.memory >= HEAVY.memory || (last.cores >= HEAVY.cores && last.ms >= HEAVY.ms));
+    return last !== null && last.memory >= HEAVY;
   }
 
 }
