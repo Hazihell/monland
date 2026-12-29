@@ -112,6 +112,7 @@ test.concurrent("the owner opens a submon from what runs, reads its result, and 
 
   await page.getByRole("button", { name: "Monland", exact: true }).click();
   await page.getByRole("menuitem", { name: "Running" }).click();
+  await page.getByRole("button", { name: /^Ended today/ }).click();
   await page.getByRole("link", { name: /^typo/ }).click();
   await page.getByRole("heading", { name: "typo" }).waitFor();
   await page.getByText("Fixed the typo in README.md.", { exact: true }).last().waitFor();
