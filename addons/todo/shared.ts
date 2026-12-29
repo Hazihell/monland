@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, type ComponentType } from "react";
-import type { Item, Shown, Spec, State } from "./item.ts";
+import { asking, type Item, type Shown, type State } from "./item.ts";
 import { shared_state } from "./state.ts";
 
 export type Piece = {
@@ -77,10 +77,6 @@ export function useTodo({ monland, state, submon }: Piece): [Shown[], Send] {
     return ok;
   }, [list, monland]);
   return [items, send];
-}
-
-function asking(spec: Spec | undefined): string[] {
-  return spec === undefined ? [] : spec.$ === "asked" ? [spec.id] : spec.asks.map((a) => a.id);
 }
 
 const OF_ITEM = /^\/(\d+)\/?(?=$|[?#])/;
