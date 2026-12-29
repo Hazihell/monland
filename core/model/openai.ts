@@ -109,7 +109,7 @@ export namespace OpenAI {
     switch (item.$) {
       case "User": {
         const texts = item.parts.map((p) => ({ type: "input_text", text: p.text, prompt_cache_breakpoint: p.mark ? MARK : undefined }));
-        return [{ role: "user", content: [...texts, ...item.imgs.map(image)] }];
+        return [{ role: "user", content: [...texts, ...item.imgs.flatMap(named)] }];
       }
       case "Turn": {
         return item.out;
@@ -121,6 +121,10 @@ export namespace OpenAI {
         });
       }
     }
+  }
+
+  function named(img: Img): unknown[] {
+    return [...(img.name === undefined ? [] : [{ type: "input_text", text: img.name }]), image(img)];
   }
 
   function image(img: Img): unknown {
