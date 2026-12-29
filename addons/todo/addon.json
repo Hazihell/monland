@@ -244,7 +244,7 @@
     },
     {
       "name": "formats",
-      "info": "The formats specs are written in. show: all of them; with id, that one whole, with the versions before it. make, change and back only when the user asks, and tell them what you changed. make: name, use (what it's used for), parts in their order, each with what goes in it (says) and whether it needs a picture, and mons, the ids of those it is for (null: all). change: the format id, only the fields given; parts replace all it had. back: the format id to its version (left out: the one before; 0: the original, of the one that comes with the todo). A spec keeps the format it was written with.",
+      "info": "The formats specs are written in. show: all of them; with id, that one whole, with the versions before it; with version too, that one of them whole. make, change and back only when the user asks, and tell them what you changed. make: name, use (what it's used for), parts in their order, each with what goes in it (says) and whether it needs a picture, and mons, the ids of those it is for (null: all). change: the format id, only the fields given; parts replace all it had. back: the format id to its version (left out: the one before; 0: the original, of the one that comes with the todo). A spec keeps the format it was written with.",
       "input": {
         "type": "object",
         "properties": {

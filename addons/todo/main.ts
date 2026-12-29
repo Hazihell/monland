@@ -41,6 +41,10 @@ function set(now: Setup): void {
 const basics = ({ id, text, state, topic }: GivenItem): GivenItem => ({ id, text, state, topic });
 
 function called(call: Call, stored: By["stored"]): CalledOut {
+  return about_formats(call) ?? about_list(call, stored);
+}
+
+function about_list(call: Call, stored: By["stored"]): CalledOut {
   const whose: Whose = call.submon === undefined ? { mon: call.mon } : { mon: call.mon, submon: call.submon };
   const was = read(whose);
   const kept_as = (args: Args, who: By["who"]): Kept => {
@@ -82,6 +86,13 @@ function called(call: Call, stored: By["stored"]): CalledOut {
       show(now);
       return { ...said(""), say };
     }
+    default:
+      throw new Error("There is no " + call.tool + ".");
+  }
+}
+
+function about_formats(call: Call): CalledOut | null {
+  switch (call.tool) {
     case "formats":
       return said(formatted(call.input as FormatArgs));
     case "setup":
@@ -102,7 +113,7 @@ function called(call: Call, stored: By["stored"]): CalledOut {
       set(dropped(setup(), String(call.input.id)));
       return said(setup_said());
     default:
-      throw new Error("There is no " + call.tool + ".");
+      return null;
   }
 }
 
@@ -112,7 +123,7 @@ function formatted({ action, id, version, mons, ...rest }: FormatArgs): string {
   const given = { ...rest, ...(mons === undefined ? {} : { mons: mons === null ? "all" as const : mons.map(mon_named) }) };
   switch (action) {
     case "show":
-      return id === undefined ? formats_said(setup()) : format_said(recorded(setup(), id));
+      return id === undefined ? formats_said(setup()) : format_said(recorded(setup(), id), version);
     case "make": {
       const now = made(setup(), given, Date.now());
       set(now.setup);

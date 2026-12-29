@@ -7,7 +7,7 @@ import { Icon, ICONS } from "./icons.tsx";
 import { Blank, Button, Input, Sheet, SheetTitle, Sure, Textarea, useRoomy } from "./kit.tsx";
 import { Needs, Parts } from "./Parts.tsx";
 import { PartSheet } from "./PartSheet.tsx";
-import { draft_set, save_of, SETUP, useCall, useDraft, type Drafted, type Listed, type Mon } from "./setup.ts";
+import { draft_set, draft_settled, save_of, SETUP, useCall, useDraft, type Drafted, type Listed, type Mon } from "./setup.ts";
 import type { Piece } from "./shared.ts";
 
 type Monland = Piece["monland"];
@@ -86,9 +86,10 @@ function Before({ monland, id, at, all }: { monland: Monland; id: string; at: Li
   const [open, setOpen] = useState(false);
   const chosen = at.past.find((v) => v.n === n);
   const back = async () => {
+    const sent = SETUP.now().drafts.get(id);
     const { why } = await call("back", { id, version: n });
     setOpen(false);
-    why === undefined && draft_set(id, undefined);
+    why === undefined && draft_settled(id, sent);
     monland.note(why ?? "Version " + n + " is back.");
   };
   return at.past.length === 0 ? null : (
@@ -160,13 +161,14 @@ export function FormatFoot({ monland, id, opens }: { monland: Monland; id: strin
     if (saved === undefined) {
       return setNo({ why: why ?? "", to: draft });
     }
-    draft_set(id, undefined);
+    draft_settled(id, draft, saved);
     monland.note(draft.name.trim() + " is saved.");
     id === NEW && opens(saved);
   };
   const original = async () => {
+    const sent = SETUP.now().drafts.get(id);
     const { why } = at?.original === true ? {} : await call("back", { id, version: 0 });
-    why === undefined && draft_set(id, undefined);
+    why === undefined && draft_settled(id, sent);
     monland.note(why ?? "This format is as it came.");
   };
   const drop = async () => {

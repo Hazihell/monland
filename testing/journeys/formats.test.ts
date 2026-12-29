@@ -162,6 +162,68 @@ test.concurrent("a mon changes a format while the user is at it: the user keeps 
   await k.kill();
 });
 
+test.concurrent("a part takes another's place once it is half over it, not before, and one held still at the page's end stays where it is", async () => {
+  const k = await Monland.up();
+  const names = ["A", "B", "C", "D", "E", "F", "G", "H"];
+  await app_call(k, "format", { name: "Long", use: "Much", mons: "all", parts: names.map((name) => ({ name, says: "Of it", picture: false })) });
+  const page = await opened(k, 390);
+  await page.goto(k.url + SCREEN + "/long");
+  const [a, b] = [await moves(page).nth(0).boundingBox(), await moves(page).nth(1).boundingBox()];
+  const apart = (b?.y ?? NaN) - (a?.y ?? NaN);
+  const drag = async (at: number, by: number) => {
+    await carry(page, moves(page).nth(at), by);
+    await page.mouse.up();
+    return (await order(page)).slice(0, 3).join("");
+  };
+  expect([await drag(0, apart * 0.4), await drag(1, apart * -0.4), await drag(0, apart * 0.7), await drag(1, apart * -0.7)]).toEqual(["ABC", "ABC", "BAC", "ABC"]);
+
+  const held = moves(page).nth(4);
+  await held.evaluate((el) => {
+    const page_of = el.closest(".scroll");
+    page_of?.scrollBy(0, el.getBoundingClientRect().top + 44 - page_of.getBoundingClientRect().bottom);
+  });
+  await rests(page);
+  const box = await held.boundingBox();
+  const top = () => page.locator(".scroll").evaluate((el) => el.scrollTop);
+  const was = await top();
+  await page.mouse.move((box?.x ?? 0) + 18, (box?.y ?? 0) + 20);
+  await page.mouse.down();
+  await page.waitForTimeout(500);
+  expect(await top()).toBe(was);
+  await page.mouse.up();
+  expect(await order(page)).toEqual(names);
+  await k.kill();
+});
+
+test.concurrent("what the user types while a format is saved stays, unsaved, and typed back to what is saved it is no change", async () => {
+  const k = await Monland.up();
+  const page = await opened(k, 390);
+  const gate = Promise.withResolvers<undefined>();
+  await page.route("**/api/addons/todo/call", async (route) => {
+    if (get(route.request().postDataJSON(), "name") === "format") {
+      await gate.promise;
+    }
+    await route.fallback();
+  });
+  const constructed = { name: "Constructor", use: "Of it", mons: "all", parts: [{ name: "A", says: "It", picture: false }] };
+  expect((await app_call(k, "format", constructed)).status).toBe(200);
+  await page.goto(k.url + SCREEN + "/constructor");
+  const use = page.getByRole("textbox", { name: "Used for" });
+  const save = page.getByRole("button", { name: "Save", exact: true });
+  await use.fill("One");
+  await save.click();
+  await use.fill("One and more");
+  gate.resolve(undefined);
+  await said(page, "Constructor is saved.");
+  expect(await use.inputValue()).toBe("One and more");
+  await page.getByText("Not saved yet.").waitFor();
+  await use.fill("One");
+  await until("nothing to save", () => save.isDisabled());
+  await app_call(k, "format", { ...constructed, id: "constructor", use: "Two" });
+  await until("the format as it is now", async () => await use.inputValue() === "Two");
+  await k.kill();
+});
+
 test.concurrent("a spec's page shows the parts of the format it was written with, each with its pictures over its lines, why a part doesn't apply, and the notes for the builder folded, whatever becomes of the format", async () => {
   const k = await Monland.up();
   const media = path.join(k.dir, "mons", k.mon, "media");

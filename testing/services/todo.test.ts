@@ -313,6 +313,16 @@ test("the user's settings hold over a restart: when a spec is written, a format 
   expect((await p.put("ann"))?.text).toBe("");
 });
 
+test("the settings are read and changed with a mon whose list this version can't read", async () => {
+  const dir = folder();
+  fs.writeFileSync(path.join(dir, "mon-ann.json"), JSON.stringify({ mon: "ann", items: [{ id: 1, later: true }], next: 2, took: null }));
+  const p = await new Program(dir).start([mon("ann"), mon("bo")]);
+  expect((await p.call("list", { action: "show" })).fail).toBe(true);
+  expect((await p.call("setup", {})).fail).toBe(false);
+  expect((await p.call("when", { when: "never" })).fail).toBe(false);
+  expect((await p.put("bo"))?.text).toBe("");
+});
+
 test("formats a later version wrote are left as they are, and specs go on in the one that comes with the todo", async () => {
   const dir = folder();
   fs.writeFileSync(path.join(dir, "formats.json"), "{\"when\":\"sometimes\",\"formats\":[]}");

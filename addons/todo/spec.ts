@@ -33,9 +33,11 @@ function line_wrong(text: string): string | null {
 
 const named = (parts: Array<{ name: string }>): string => parts.map((p) => p.name).join(", ");
 
+const same_parts = (a: Array<{ name: string }>, b: Array<{ name: string }>): boolean => a.length === b.length && a.every((p) => b.some((q) => q.name === one_line(p.name)));
+
 function followed({ format: id, parts }: GivenSpec, was: Spec | undefined, formats: Format[]): Pick<Format, "id" | "name" | "parts"> {
   const kept = was?.format;
-  if (kept?.id === id && named(kept.parts) === named(parts)) {
+  if (kept?.id === id && same_parts(parts, kept.parts)) {
     return { ...kept, parts: kept.parts.map(({ name, says, picture }) => ({ name, says, picture })) };
   }
   const format = formats.find((f) => f.id === id);
@@ -115,7 +117,7 @@ function asked(spec: Approved, given: NonNullable<Given["asks"]>, now: number): 
     refuse(line === undefined && asks.some(same) && "The same new line is asked for twice.");
     asks.push(spec.asks.find((a) => same(a) && a.why === why) ?? { id: crypto.randomUUID(), since: now, why, ...change });
   }
-  const emptied = by_part(spec, spec.lines).find(({ all }) => all.length > 0 && all.every((l) => asks.some((a) => a.n === l.n && a.now === null)));
+  const emptied = by_part(spec, spec.lines).find(({ part, all }) => part?.none === undefined && all.length > 0 && all.every((l) => asks.some((a) => a.n === l.n && a.now === null)));
   refuse(emptied !== undefined && (emptied.part === null ? "A spec" : "The part " + emptied.part.name) + " keeps at least one line.");
   refuse(spec.lines.length + asks.filter((a) => a.n === null).length > LINES && "A spec has 1 to " + LINES + " lines.");
   return { ...spec, asks };

@@ -103,6 +103,32 @@ test("with specs set to never a new one is refused, and one from before goes on:
   expect(spec_of(yes(now)).lines).toEqual([{ n: 1, part: 0, text: "It opens." }]);
 });
 
+test("a waiting spec whose parts came in another order is written anew in its own format, whatever became of that", () => {
+  const given = { format: "bug", parts: ["Fix", "What goes wrong", "Cause"].map((name) => ({ name, lines: [name + "."] })) };
+  const later = reformed(bug, "bug", { parts: [...BUG.parts, { name: "Price", says: "What it costs", picture: false }] }, 7);
+  for (const setup of [later, dropped(bug, "bug")]) {
+    expect(spec_of(update(add(bug, given), setup, { spec: given })).format?.parts.map((p) => p.name)).toEqual(["What goes wrong", "Cause", "Fix"]);
+  }
+});
+
+test("a line added to a part that didn't apply can be taken out again", () => {
+  const list = yes(add(bug, { format: "bug", parts: [{ name: "What goes wrong", lines: ["It is empty."] }, { name: "Cause", none: "Not known." }, { name: "Fix", none: "Not yet." }] }));
+  const more = yes(update(list, bug, { asks: [{ part: "Cause", text: "A page number.", why: "Found." }] }));
+  const back = yes(update(more, bug, { asks: [{ line: 2, text: null, why: "Wrong." }] }));
+  expect(spec_of(back).lines.map((l) => l.text)).toEqual(["It is empty."]);
+  expect(item_said(back.items[0])).toContain("Cause:\ndoesn't apply: Not known.");
+});
+
+test("with many long formats a mon is told their ids alone, so a full list still fits in what it may be told", () => {
+  let setup = FRESH;
+  for (let k = 0; k < 29; k++) {
+    setup = made(setup, { name: "Format " + k, use: "u".repeat(300), parts: Array.from({ length: 12 }, (_, n) => ({ name: "p".repeat(37) + n, says: "s", picture: false })) }, 1).setup;
+  }
+  const rule = rule_of(setup, "ann");
+  expect(rule).toContain("fits the task (todo__formats tells what each is for): feature, format-0, format-1,");
+  expect(rule.length).toBeLessThan(6000);
+});
+
 test("a spec keeps the format it was written with, as it is changed, removed or approved, and one written anew may follow either", () => {
   const written = add(bug, { format: "bug", parts: ["What goes wrong", "Cause", "Fix"].map((name) => ({ name, lines: [name + "."] })) });
   const later = reformed(bug, "bug", { name: "Defect", parts: [BUG.parts[2], { name: "Price", says: "What it costs", picture: false }] }, 7);
@@ -139,6 +165,7 @@ test("a format's versions are kept, any of them comes back, the shipped one's or
   setup = brought_back(setup, "feature", 0, 5);
   expect(texts(setup, "feature").slice(0, 2)).toEqual(["5 A new feature, or a big change to one", "4 Two."]);
   expect(format_said(recorded(setup, "feature"))).toStartWith("feature: Feature, version 5, the original\nused for: A new feature, or a big change to one\nfor: all mons\nparts:\n- How it works: What the user sees and does, step by step\n- Architecture (needs a picture): What runs where, and why\n");
+  expect(format_said(recorded(setup, "feature"), 3)).toBe("feature: Feature, version 3\nused for: Three.\nfor: all mons\nparts:\n- How it works: What the user sees and does, step by step\n- Architecture (needs a picture): What runs where, and why\n- Design (needs a picture): The real screens, on a phone and on a desktop");
   expect(reformed(setup, "feature", { name: "Feature" }, 6)).toBe(setup);
   expect(whys(() => brought_back(bug, "bug", undefined, 6))).toBe("Bug has no version before this one.");
   expect(whys(() => brought_back(bug, "bug", 0, 6))).toBe("Bug has no original: it is the user's own.");

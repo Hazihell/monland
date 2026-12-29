@@ -15,9 +15,9 @@ export type Drafted = Part & { key: string };
 // n: the version it was begun from
 type Draft = { n: number; name: string; use: string; mons: "all" | string[]; parts: Drafted[] };
 
-type Setup = { known: Known | null; failed: string; drafts: Partial<Record<string, Draft>>; busy: boolean };
+type Setup = { known: Known | null; failed: string; drafts: ReadonlyMap<string, Draft>; busy: boolean };
 
-export const SETUP = shared_state<Setup>({ known: null, failed: "", drafts: {}, busy: false });
+export const SETUP = shared_state<Setup>({ known: null, failed: "", drafts: new Map(), busy: false });
 
 const EVERY = 2000;
 
@@ -37,18 +37,42 @@ const plain = (parts: Part[]): Part[] => parts.map(({ name, says, picture }) => 
 
 const told = ({ name, use, mons, parts }: Draft) => ({ name, use, mons, parts: plain(parts) });
 
+const alike = (a: Draft, b: Draft): boolean => JSON.stringify(told(a)) === JSON.stringify(told(b));
+
+function kept_of(known: Known | null, id: string): { at: Listed | undefined; kept: Draft } {
+  const at = known?.formats.find((f) => f.now.format.id === id);
+  return { at, kept: at === undefined ? BLANK : draft_from(at.now) };
+}
+
 type Opened = { at: Listed | undefined; draft: Draft; changed: boolean; known: Known | null };
 
 export function useDraft(id: string): Opened {
   const { known, drafts } = SETUP.use();
-  const at = known?.formats.find((f) => f.now.format.id === id);
-  const kept = at === undefined ? BLANK : draft_from(at.now);
-  const draft = drafts[id] ?? kept;
-  return { at, draft, changed: JSON.stringify(told(draft)) !== JSON.stringify(told(kept)), known };
+  const { at, kept } = kept_of(known, id);
+  const draft = drafts.get(id) ?? kept;
+  return { at, draft, changed: !alike(draft, kept), known };
 }
 
 export function draft_set(id: string, draft: Draft | undefined): void {
-  SETUP.share({ drafts: { ...SETUP.now().drafts, [id]: draft } });
+  const drafts = new Map(SETUP.now().drafts);
+  draft === undefined || alike(draft, kept_of(SETUP.now().known, id).kept) ? drafts.delete(id) : drafts.set(id, draft);
+  SETUP.share({ drafts });
+}
+
+// sent: the draft as the call left with it; what was written since goes on
+// from what the call made
+export function draft_settled(id: string, sent: Draft | undefined, made = id): void {
+  const { drafts, known } = SETUP.now();
+  const later = drafts.get(id);
+  draft_set(id, undefined);
+  if (later !== undefined && later !== sent) {
+    draft_set(made, { ...later, n: kept_of(known, made).kept.n });
+  }
+}
+
+function learn(known: Known): void {
+  const drafts = new Map([...SETUP.now().drafts].filter(([id]) => id === NEW || known.formats.some((f) => f.now.format.id === id)));
+  SETUP.share({ known, drafts, failed: "" });
 }
 
 type Call = (name: "when" | "format" | "back" | "drop", input: Record<string, unknown>) => Promise<{ id?: string; why?: string }>;
@@ -59,7 +83,8 @@ export function useCall(monland: Piece["monland"]): Call {
     try {
       const got: unknown = JSON.parse(await monland.call(name, input));
       const { id, ...known } = got as Known & { id?: string };
-      SETUP.share({ known, busy: false });
+      learn(known);
+      SETUP.share({ busy: false });
       return { id };
     } catch (err) {
       SETUP.share({ busy: false });
@@ -78,7 +103,7 @@ export function useSetup(monland: Piece["monland"]): void {
     const load = () => monland.call("setup").then((text) => {
       if (!left && !SETUP.now().busy && text !== JSON.stringify(SETUP.now().known)) {
         const known: unknown = JSON.parse(text);
-        SETUP.share({ known: known as Known, failed: "" });
+        learn(known as Known);
       }
     }, (err: unknown) => left || SETUP.share({ failed: why(err) }));
     void load();

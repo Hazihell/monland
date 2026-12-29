@@ -25,6 +25,8 @@ const SAYS = 300;
 const PARTS = 12;
 const FORMATS = 30;
 const VERSIONS = 30;
+// a full list leaves this much of what a mon may be told
+const TOLD = 5000;
 
 const FEATURE: Format = {
   id: "feature", name: "Feature", use: "A new feature, or a big change to one", mons: "all",
@@ -115,9 +117,9 @@ export function brought_back(setup: Setup, id: string | undefined, version: numb
   const was = recorded(setup, id);
   const { name } = was.now.format;
   refuse(version === 0 && !is_shipped(was.now.format.id) && name + " has no original: it is the user's own.");
-  const to = version === 0 ? FEATURE : (version === undefined ? was.past.at(-1) : [...was.past, was.now].find((v) => v.n === version))?.format;
+  const to = version === 0 ? FEATURE : version === undefined ? was.past.at(-1)?.format : version_of(was, version).format;
   if (to === undefined) {
-    throw new Error(version === undefined ? name + " has no version before this one." : name + " has no version " + version + ".");
+    throw new Error(name + " has no version before this one.");
   }
   return put(setup, was, checked(setup, to.id, to), now);
 }
@@ -133,11 +135,15 @@ const RULE: { [when in Exclude<When, "never">]: string } = {
   ask: "Write the user a spec, on an item of your todo list, only when they ask for one, and wait for their yes: until then don't build it, nor have a submon build it.",
 };
 
-const WELL = " Be ambitious in it, and if another app they use does it already, look first at how. It follows the one of these formats that fits the task, as id|used for|parts:\n";
+const WELL = " Be ambitious in it, and if another app they use does it already, look first at how. It follows the one of these formats that fits the task";
 
 export function rule_of(setup: Setup, mon: string): string {
   const formats = formats_of(setup, mon);
-  return setup.when === "never" || formats.length === 0 ? "" : RULE[setup.when] + WELL + formats.map((f) => f.id + "|" + f.use + "|" + f.parts.map((p) => p.name).join(", ")).join("\n");
+  if (setup.when === "never" || formats.length === 0) {
+    return "";
+  }
+  const all = formats.map((f) => f.id + "|" + f.use + "|" + f.parts.map((p) => p.name).join(", ")).join("\n");
+  return RULE[setup.when] + WELL + (all.length > TOLD ? " (todo__formats tells what each is for): " + formats.map((f) => f.id).join(", ") : ", as id|used for|parts:\n" + all);
 }
 
 const whom = ({ mons }: Format): string => (mons === "all" ? "all mons" : "only " + mons.join(", "));
@@ -146,7 +152,18 @@ export function formats_said(setup: Setup): string {
   return "The formats of specs, as id|name|used for|for whom|parts:\n" + records(setup).map(({ now: { format: f } }) => [f.id, f.name, f.use, whom(f), f.parts.map((p) => p.name).join(", ")].join("|")).join("\n");
 }
 
-export function format_said({ now, past }: Versions): string {
+function version_of({ now, past }: Versions, version: number): Version {
+  const found = [...past, now].find((v) => v.n === version);
+  if (found === undefined) {
+    throw new Error(now.format.name + " has no version " + version + ".");
+  }
+  return found;
+}
+
+// version: none for all of them, the one now whole
+export function format_said(all: Versions, version?: number): string {
+  const now = version === undefined ? all.now : version_of(all, version);
+  const past = version === undefined ? all.past : [];
   const { format } = now;
   const short = ({ n, format: f }: Version) => "version " + n + ": " + [f.name, f.use, whom(f), f.parts.map((p) => p.name).join(", ")].join("|");
   return [

@@ -5,6 +5,8 @@ import type { Drafted } from "./setup.ts";
 
 const EDGE = 72;
 const FASTEST = 14;
+// how far a finger goes before it is more than a press
+const MEANT = 8;
 
 type Spot = { top: number; tall: number };
 
@@ -17,10 +19,11 @@ function moved<T>(all: T[], from: number, to: number): T[] {
   return [...rest.slice(0, to), all[from], ...rest.slice(to)];
 }
 
+// an edge of the one held past the middle of another takes its place
 function drop_place(spots: Spot[], from: number, dy: number): number {
+  const { top, tall } = spots[from];
   const middle = (k: number) => spots[k].top + spots[k].tall / 2;
-  const at = middle(from) + dy;
-  return spots.filter((_, k) => k !== from && (k < from ? middle(k) < at : middle(k) <= at)).length;
+  return spots.filter((_, k) => k !== from && (k < from ? middle(k) <= top + dy : middle(k) < top + dy + tall)).length;
 }
 
 function scroller(el: Element | null): Element | null {
@@ -39,13 +42,14 @@ export function Needs({ picture }: { picture: boolean }): ReactNode {
 export function Parts({ parts, set, open }: { parts: Drafted[]; set: (parts: Drafted[]) => void; open: (part: Drafted) => void }): ReactNode {
   const list = useRef<HTMLOListElement>(null);
   const [held, setHeld] = useState<Held | null>(null);
-  const finger = useRef({ y: 0, start: 0, frame: 0 });
+  const finger = useRef({ y: 0, first: 0, start: 0, frame: 0 });
   useEffect(() => () => cancelAnimationFrame(finger.current.frame), []);
 
   const follow = (now: Held, box: Element | null) => {
     const at = finger.current;
     const { top, bottom } = box?.getBoundingClientRect() ?? { top: 0, bottom: innerHeight };
-    const into = at.y < top + EDGE ? at.y - top - EDGE : at.y > bottom - EDGE ? at.y - bottom + EDGE : 0;
+    const went = at.y - at.first;
+    const into = went < -MEANT && at.y < top + EDGE ? at.y - top - EDGE : went > MEANT && at.y > bottom - EDGE ? at.y - bottom + EDGE : 0;
     box?.scrollBy(0, Math.max(-1, Math.min(1, into / EDGE)) * FASTEST);
     const dy = at.y + (box?.scrollTop ?? 0) - at.start;
     setHeld({ ...now, dy, to: drop_place(now.spots, now.from, dy) });
@@ -57,7 +61,7 @@ export function Parts({ parts, set, open }: { parts: Drafted[]; set: (parts: Dra
     }
     ev.currentTarget.setPointerCapture(ev.pointerId);
     const box = scroller(list.current);
-    finger.current.y = ev.clientY;
+    finger.current.y = finger.current.first = ev.clientY;
     finger.current.start = ev.clientY + (box?.scrollTop ?? 0);
     follow({ from, to: from, dy: 0, spots: [...list.current?.children ?? []].map((el) => ({ top: (el as HTMLElement).offsetTop, tall: (el as HTMLElement).offsetHeight })) }, box);
   };
