@@ -14,7 +14,6 @@ const LOOK = 1000;
 const SHOWS = 10e3;
 const APART = 250;
 
-const MOST_OF_MEMORY = 0.5;
 const UNKNOWN_OF_MEMORY = 0.25;
 
 const TOLD = 10 * 60e3;
@@ -93,12 +92,13 @@ export namespace Room {
       return null;
     }
     const line = places(data);
-    if (!line.some((p) => p.started === null || p.when === "alone") && fits(last.memory, line)) {
+    const others = line.some((p) => p.started === null || p.when === "alone");
+    if (!others && fits(last.memory, line)) {
       return null;
     }
     fs.mkdirSync(path.dirname(told), { recursive: true, mode: 0o700 });
     fs.writeFileSync(told, id, { mode: 0o600 });
-    return "Not started: it took much memory last time, and there is no room for that now.\n" + await seen(data, key, whose) + "\n" + again;
+    return "Not started: it took much memory last time, and " + (others ? "another waits in line or runs alone" : "that isn't free") + " now.\n" + await seen(data, key, whose) + "\n" + again;
   }
 
   export async function seen(data: string, key: string, whose: Whose): Promise<string> {
@@ -166,7 +166,7 @@ function is_next(its: Place, line: Place[]): boolean {
 function fits(needs: number, line: Place[]): boolean {
   const now = memory("/");
   const soon = line.reduce((n, p) => n + (p.started !== null && Date.now() - p.started < SHOWS ? p.needs : 0), 0);
-  return now === null || now.free - soon >= Math.min(needs, now.total * MOST_OF_MEMORY);
+  return now === null || now.free - soon >= needs;
 }
 
 type Going = { id: string; name: string; who: string; mon: string; submon?: string; since: number; read: () => Spending | null };

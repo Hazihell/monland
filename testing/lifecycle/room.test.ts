@@ -163,10 +163,10 @@ test.concurrent("small ones run together with no limit to how many, and a big on
   small.forEach((x) => open(its, x));
   await until("all over", () => !small.some(waiting));
 
-  load.free = 2;
+  load.free = 9;
   const big = tag();
-  expect(await call(k, { command: gate(big), when: "room", needs: 5, timeout: 4 })).toContain("(waits for room");
-  load.free = 6;
+  expect(await call(k, { command: gate(big), when: "room", needs: 10, timeout: 4 })).toContain("(waits for room");
+  load.free = 12;
   await until("it at work", () => waiting(big), SOON);
   open(its, big);
 }, 60e3);
@@ -186,7 +186,7 @@ test.concurrent("a command that took much memory last time and comes with no cho
   load.free = 1;
   await Bun.sleep(300);
   const no = await call(k, { command });
-  expect(no).toMatch(/Not started: it took much memory last time, and there is no room for that now\.\nCPU \d+% of \d+ cores, memory 1\.0 GB free of 16\.0 GB[^\n]*\nNo command runs\.\nThis command last time: 1 min, 4\.0 cores, 3\.0 GB at most\.\n/);
+  expect(no).toMatch(/Not started: it took much memory last time, and that isn't free now\.\nCPU \d+% of \d+ cores, memory 1\.0 GB free of 16\.0 GB[^\n]*\nNo command runs\.\nThis command last time: 1 min, 4\.0 cores, 3\.0 GB at most\.\n/);
   expect(times()).toBe(2);
   expect(await call(k, { command, when: "look" })).toContain("This command last time: 1 min, 4.0 cores");
   expect(times()).toBe(2);
@@ -348,11 +348,7 @@ for (const [how, seen] of [["cut as the computer went down", true], ["cut by a p
     await Bun.sleep(4000);
     expect([device.exitCode, server()]).toEqual([null, 0]);
     fs.rmSync(fill);
-    if (seen) {
-      await box.kill();
-      box.start();
-    }
-    await until("it back", () => server() === 1);
+    await until("it back", () => server() === 1, 20000);
     if (!seen) {
       expect(await told(k, "cut off")).toBe(0);
     }

@@ -511,7 +511,7 @@ export namespace Commands {
 
   // one that stays on, cut while the computer went down: this Monland, still
   // up then, took it for a command that something killed
-  function revived(dir: string): boolean {
+  function revived(dir: string, tried = false): boolean {
     const cut = marked_at(dir, REVIVES);
     if (cut === null) {
       return false;
@@ -524,8 +524,11 @@ export namespace Commands {
     try {
       return record !== null && again(record, dir);
     } catch (err) {
-      console.error("monland: the command kept in " + dir + " didn't start again: " + err_why(err));
-      return false;
+      if (!tried) {
+        console.error("monland: the command kept in " + dir + " didn't start again yet: " + err_why(err));
+      }
+      setTimeout(() => revived(dir, true) || adopt(path.basename(dir)), RETRY).unref();
+      return true;
     }
   }
 
