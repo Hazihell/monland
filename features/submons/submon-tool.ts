@@ -129,9 +129,9 @@ export namespace SubmonTool {
   type TaskGiven = NonNullable<Given["tasks"]>[number];
 
   // the inputs are built at each listing: the models offered change while Monland runs
-  export const TOOL = tool_def({ name: "submon", info: submon_info(false), get input() { return mon_input(); }, who: ["mon", "script"], run: (args, call) => tool(call.who, args, call.by) });
+  export const TOOL = tool_def({ name: "submon", info: submon_info(false), get input() { return mon_input(); }, who: ["mon", "script"], run: (args, call) => tool(call.who, args, call.by, call.signal) });
 
-  export const LEAD_TOOL = tool_def({ name: "submon", info: submon_info(true), get input() { return lead_input(); }, who: ["submon"], needs: ["lead"], run: (args, call) => tool(call.who, args, call.by) });
+  export const LEAD_TOOL = tool_def({ name: "submon", info: submon_info(true), get input() { return lead_input(); }, who: ["submon"], needs: ["lead"], run: (args, call) => tool(call.who, args, call.by, call.signal) });
 
   export const MESSAGE = tool_def({ name: "message", info: "Message whoever started you, now, while you work: it reaches them as \"[Submon <your name>] says: …\", and you don't wait for an answer. Only for what they need before your result, which reaches them by itself once you're done.", input: z.object({ text: z.string() }), who: ["submon"], needs: ["message"], run: (args, call) => Submons.message(call.by.id, { call: call.id, text: args.text }) });
 
@@ -148,7 +148,7 @@ export namespace SubmonTool {
 
   // the submon tool, for its mon, a script whose token calls it as
   // that mon's, or a lead of that mon's
-  async function tool(mon: MonId, args: Given, by: By): Promise<Out> {
+  async function tool(mon: MonId, args: Given, by: By, signal: AbortSignal): Promise<Out> {
     const { action } = args;
     if (action !== "start") {
       return Submons.act(mon, { ...args, action }, by);
@@ -163,6 +163,9 @@ export namespace SubmonTool {
     const view = tasks.some((t) => t.parts.has("view")) ? await HOOKS.view(mon) : [];
     if (typeof view === "string") {
       return { text: view + " Nothing started.", fail: true };
+    }
+    if (signal.aborted) {
+      return { text: "Stopped. Nothing started.", fail: true };
     }
     const no = Capacity.refused(Capacity.now(mon, lead));
     if (no !== null) {
@@ -285,12 +288,13 @@ export namespace SubmonTool {
       return;
     }
     const account = Team.get(mon)?.account;
-    await Promise.race([Models.first([base.vendor], account), Bun.sleep(OWN_LIST_WAIT)]);
-    const named = tasks.flatMap(({ model }) => {
+    const own = Models.first([base.vendor], account);
+    await (tasks.some(({ model }) => model !== undefined) ? own : Promise.race([own, Bun.sleep(OWN_LIST_WAIT)]));
+    const others = tasks.flatMap(({ model }) => {
       const to = model === undefined ? base : Pick.to_model(base, model, Models.offer(account));
-      return to === null ? VENDORS : to.vendor === base.vendor ? [] : [to.vendor];
+      return to === null ? VENDORS : [to.vendor];
     });
-    await Models.first(named, account);
+    await Models.first(others.filter((v) => v !== base.vendor), account);
   }
 
   // the mon's pick with the task's model and effort (an effort its model

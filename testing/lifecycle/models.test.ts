@@ -135,13 +135,34 @@ test.concurrent.each(["opus-7.1", "claude-api:latest-opus"])("a submon on its mo
   expect((await s.status("done")).model).toBe("opus-7.1");
 });
 
-test.concurrent("a submon named a model of a vendor whose first list takes 14 s starts once it is read", async () => {
+test.concurrent.each([["another vendor", "openai-api:gpt-9-vega", "opus-7.1"], ["its mon's own vendor", "claude-api:latest-sonnet", "opus"]])("a submon named a model of %s, whose first list takes 14 s, starts once it is read", async (_, on, model) => {
   const key = "sk-ant-api03-test-" + tag();
-  await fake.list("claude-api", key, ["claude-opus-7-1"], 14000);
+  await fake.list("claude-api", key, ["claude-opus-7-1", "claude-sonnet-7-1"], 14000);
+  const pick = on + "::slow";
+  const k = await Monland.up({ vendors: "openai-api,claude-api", default_model: pick, summary_model: pick }, ROOT, { anthropic: key });
+  const [s] = await k.submons({ task: tag(), name: "late", model, memory: false });
+  expect((await s.status("done")).model).toBe("opus-7.1");
+});
+
+test.concurrent("a submon whose start waits for a list as the user stops the turn never starts", async () => {
+  const key = "sk-ant-api03-test-" + tag();
+  await fake.list("claude-api", key, ["claude-opus-7-1"], 60000);
   const pick = "openai-api:gpt-9-vega::slow";
   const k = await Monland.up({ vendors: "openai-api,claude-api", default_model: pick, summary_model: pick }, ROOT, { anthropic: key });
-  const [s] = await k.submons({ task: tag(), name: "late", model: "opus-7.1", memory: false });
-  expect((await s.status("done")).model).toBe("opus-7.1");
+  const t = tag();
+  await fake.next(t + ": start", { what: "tool", calls: [["submon", { action: "start", tasks: [{ task: t + ": stopped", name: "stopped", model: "opus-7.1", memory: false }] }]] });
+  const ws = k.link("&mon=" + k.mon);
+  const asked = new Promise<void>((ok) => {
+    ws.onmessage = (m) => String(m.data).includes(t + ": stopped") && ok();
+  });
+  await k.tell(t + ": start");
+  await asked;
+  ws.close();
+  expect((await k.api("POST", "/api/act?$=stop&id=" + crypto.randomUUID() + "&mon=" + k.mon)).status).toBe(200);
+  await until("the turn over", async () => !(await k.state()).busy);
+  await fake.list("claude-api", key, ["claude-opus-7-1"]);
+  await k.submons({ task: tag(), name: "after", model: "opus-7.1", memory: false });
+  expect((await k.listed()).map((s) => s.name)).toEqual(["after"]);
 });
 
 test.concurrent.each([
