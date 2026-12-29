@@ -13,7 +13,7 @@ import { cgroup_remove, end_all, group_pids, group_reading, port_of, process_run
 import { until } from "../../lib/wait.ts";
 import { Last } from "./last.ts";
 import { Room } from "./room.ts";
-import { BEGAN, SHOWN } from "./keeper.ts";
+import { BEGAN, HOLDS, SHOWN } from "./keeper.ts";
 import { folder_of } from "./within.ts";
 import { type At, type By, type Command, END, type End, from_keeper, type FromKeeper, type Going, type Part, type Ran, RECORD, type Start, type ToKeeper } from "../../protocol/command.ts";
 export { Lookout, refusing } from "./lookout.ts";
@@ -164,8 +164,8 @@ export namespace Commands {
   }
 
   function written(to: string, dir: string, record: Kept["record"], how: How): void {
-    const { id, when = "now", needs, stays, cwd, unit } = record;
-    const start: Start = { ...how, cwd, unit, sock: sock_of(dir), key: Last.key_of(cwd, record.command), ...(when === "now" ? {} : { line: { id, when, needs, stays } }) };
+    const { id, mon, submon, when = "now", needs, stays, cwd, unit } = record;
+    const start: Start = { ...how, cwd, unit, sock: sock_of(dir), key: Last.key_of(cwd, record.command), ...(when === "now" ? {} : { line: { id, mon, submon, when, needs, stays } }) };
     write_whole(path.join(to, "start.json"), JSON.stringify(start), 0o600);
     write_whole(path.join(to, "command.json"), JSON.stringify(record) + "\n", 0o600);
   }
@@ -185,7 +185,7 @@ export namespace Commands {
     return new Promise((ok) => {
       let late = false;
       const look = () => {
-        if (c.end === null && !left.aborted && !(late && (c.pid !== null || c.waits))) {
+        if (c.end === null && !left.aborted && holds(id) === null && !(late && (c.pid !== null || c.waits))) {
           return;
         }
         clearTimeout(timer);
@@ -328,6 +328,17 @@ export namespace Commands {
 
   export function start_told(id: string): void {
     fs.rmSync(path.join(dir_of(id), OWED), { force: true });
+  }
+
+  // what its mon is owed to hear of one that waits and holds the line
+  export function holds(id: string): string | null {
+    const c = ALL.get(id);
+    const file = path.join(dir_of(id), HOLDS);
+    return c?.end === null && c.waits && fs.existsSync(file) ? fs.readFileSync(file, "utf8") : null;
+  }
+
+  export function holds_told(id: string): void {
+    fs.rmSync(path.join(dir_of(id), HOLDS), { force: true });
   }
 
   export function started(id: string): boolean {
@@ -541,7 +552,7 @@ export namespace Commands {
     }
     const record = { ...before, since: Date.now() };
     written(dir, dir, record, how);
-    [sock_of(dir), ...["end.json", "told", BEGAN, REVIVES].map((name) => path.join(dir, name))].forEach((file) => fs.rmSync(file, { force: true }));
+    [sock_of(dir), ...["end.json", "told", BEGAN, HOLDS, REVIVES].map((name) => path.join(dir, name))].forEach((file) => fs.rmSync(file, { force: true }));
     const why = started_keeper(dir, record);
     if (why !== null) {
       console.error("monland: command " + record.id + " didn't start again: " + why);

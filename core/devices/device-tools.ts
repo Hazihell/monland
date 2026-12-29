@@ -288,6 +288,10 @@ export namespace DeviceTools {
     return delivery_text("job", job_id(c.id), c.device + ": started, after waiting " + lasted(since - c.since) + ". Another message tells you its end.");
   }
 
+  export function holds(c: Command, text: string): string {
+    return delivery_text("job", job_id(c.id), c.device + ": " + text);
+  }
+
   export function unstarted(request: string, device: DeviceName): string {
     return delivery_text("job", job_id(request), device + ": it never started: start it again if it's still needed.");
   }

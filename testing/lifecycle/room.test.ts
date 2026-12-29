@@ -132,6 +132,83 @@ test.concurrent("the line keeps its order over a restart of the server and the d
   await until("their starts and ends told", async () => await told(k, "started, after waiting") === 3 && await told(k, "exit 0") === 3);
 }, 90e3);
 
+function waited(data: string, minutes: number): void {
+  const at = new Date(Date.now() - minutes * 60e3);
+  fs.globSync(path.join(data, "room", "line", "*")).forEach((file) => fs.utimesSync(file, at, at));
+}
+
+test.concurrent("with memory short, the mon of the first in line is told once, after 10 minutes, that it holds the line, with the figures, also over a restart; the next one's mon isn't; once it stops the first, the next one starts", async () => {
+  const its = await rig();
+  const { k, load, box } = its;
+  const [first, next] = [tag(), tag()];
+  const data = path.join(box.home, ".monland");
+  load.free = 1;
+  await call(k, { command: gate(first), name: "Big " + first, when: "room", needs: 9, timeout: 1 });
+  await call(k, { command: gate(next), name: "Small " + next, when: "room", needs: 0, timeout: 1 });
+  waited(data, 9.5);
+  await Bun.sleep(3000);
+  expect(await told(k, "it holds the line")).toBe(0);
+  waited(data, 10);
+  await until("it told", async () => await told(k, "it holds the line") === 1);
+  const text = (await texts(k)).find((x) => x.includes("it holds the line")) ?? "";
+  expect(text).toMatch(new RegExp("^\\[Job j\\d+\\] box: first in line for 10 min, and the 9\\.0 GB of memory it needs isn't free, so it holds the line\\. Stop it \\(kill -INT \\d+\\), or stop it and run it again with now as your choice if you judge that it fits\\.\\nCPU \\d+% of \\d+ cores, memory 1\\.0 GB free of 16\\.0 GB[^]*\\nWaits, first in line first:\\n- Big " + first + " \\(yours, room, waits [^\\n]*\\n- Small " + next));
+
+  box.proc?.kill("SIGKILL");
+  await box.proc?.exited;
+  await k.kill("SIGKILL");
+  await k.start();
+  await k.login();
+  box.start();
+  await until("both in the list", async () => (await rows(k)).filter((r) => r.waits === true && r.use !== null).length === 2, 15000);
+  waited(data, 60);
+  await Bun.sleep(3000);
+  expect([await told(k, "it holds the line"), waiting(next)]).toEqual([1, false]);
+
+  await call(k, { command: "kill -INT " + (/-INT (\d+)/.exec(text)?.[1] ?? "") });
+  await until("the next one at work", () => waiting(next), SOON);
+  await until("the stop told", async () => await told(k, "stopped by its mon before it started") === 1);
+  expect([waiting(first), await told(k, "it holds the line")]).toEqual([false, 1]);
+  open(its, next);
+}, 90e3);
+
+test.concurrent("a call that waits in line for long ends once its command holds the line, so its mon hears of it", async () => {
+  const { k, load, box } = await rig();
+  const t = tag();
+  load.free = 1;
+  const said = call(k, { command: gate(t), name: t, when: "room", timeout: 600 });
+  await row(k, t);
+  expect((await k.state()).busy).toBe(true);
+  waited(path.join(box.home, ".monland"), 10);
+  expect(await said).toContain("(waits for room as job");
+  await until("it told", async () => await told(k, "it holds the line") === 1);
+  await k.api("POST", "/api/running/" + (await row(k, t)).id + "/stop");
+}, 60e3);
+
+test.concurrent("a submon is told once that its own command holds the line, also over a restart of the server", async () => {
+  const { k, load } = await rig();
+  const t = tag();
+  load.free = 1;
+  const command = "MONLAND_ROOM=room " + gate(t);
+  await fake.next(t + ": work", { what: "tool", calls: [["Bash", { command, run_in_background: true }]] });
+  await k.work("submon", "worker", t + ": work", repo());
+  await until("it in the list", async () => (await rows(k)).some((r) => r.waits === true), 15000);
+  waited(k.dir, 10);
+  const read = async () => (await fake.last("The command: " + command)).map((m) => m.text).join("\n");
+  const heard = async () => (await read()).split("it holds the line").length - 1;
+  await until("the submon told", async () => await heard() === 1);
+  await k.kill("SIGKILL");
+  await k.start();
+  await k.login();
+  await until("it in the list again", async () => (await rows(k)).some((r) => r.waits === true), 15000);
+  waited(k.dir, 60);
+  await Bun.sleep(3000);
+  expect(await heard()).toBe(1);
+
+  const [{ id }] = (await rows(k)).filter((r) => r.waits === true);
+  process.kill(Number(/-INT (\d+)/.exec(await read())?.[1]), "SIGINT");
+  expect(await until("its end", async () => (await ends(k, { ids: [id] })).at(0))).toMatchObject({ waits: true, how: { $: "stopped", by: "mon" } });
+}, 60e3);
+
 test.concurrent("the user starts one that waits at once, and stops one, which never runs and whose mon is told", async () => {
   const its = await rig();
   const { k, load } = its;

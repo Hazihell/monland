@@ -6,7 +6,7 @@ import * as path from "node:path";
 import { by_line, get, parse, str, text_of } from "../../lib/json.ts";
 import { cgroup_make, cgroup_remove, COMMAND_MARK, end_all, group_pids, group_reading, marked, process_name, process_runs, type Group } from "../../lib/proc.ts";
 import type { By, End, FromKeeper, When } from "../../protocol/command.ts";
-import { copied, exit_of, logged, mark_began, MEASURED, SHOWN, STOP } from "./keeper.ts";
+import { copied, exit_of, logged, mark_began, mark_holds, MEASURED, SHOWN, STOP } from "./keeper.ts";
 import { Last, metered } from "./last.ts";
 import type { Room, Turn } from "./room.ts";
 
@@ -18,7 +18,7 @@ type Call = { id: string; command: string; name?: string };
 
 type Run = { cwd: string; since: number; group: () => Group | null; file?: string; waited?: () => boolean; choice?: Choice };
 
-type Watched = { add: (chunk: string) => void; begin: () => void; line: (turn: Turn) => Promise<boolean>; stop: (by: By) => void; stopping: (by: By) => void; ended: (how: End["how"], all?: string) => Promise<End> };
+type Watched = { add: (chunk: string) => void; begin: () => void; holds: (text: string) => void; line: (turn: Turn) => Promise<boolean>; stop: (by: By) => void; stopping: (by: By) => void; ended: (how: End["how"], all?: string) => Promise<End> };
 
 const WHOSE = "commands.json";
 const CALLS = "calls";
@@ -151,6 +151,10 @@ function watched({ top, ...whose }: Whose, call: Call, its: Run): Watched {
 
   return {
     begin,
+    holds    : (text) => {
+      mark_holds(dir, text);
+      welcome();
+    },
     line     : (its_turn) => {
       turn = its_turn;
       return turn.come.then((come) => come && by === null);
@@ -234,7 +238,7 @@ export async function run_within(job: string, cwd: string, shell: string, line: 
   }
   if (waits) {
     const say = () => fs.writeSync(1, "(waits for " + (when === "room" ? "room" : "its turn alone") + ")\n");
-    void its.line((await room()).join(data, key, { id: call.id, when, needs: choice.needs }, say)).then((come) => {
+    void its.line((await room()).join(data, key, { id: call.id, mon: whose.mon, submon: whose.submon, when, needs: choice.needs }, { waits: say, holds: its.holds })).then((come) => {
       const held = proc.stdio[3];
       if (come && typeof held === "number") {
         try {

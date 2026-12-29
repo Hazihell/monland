@@ -99,6 +99,10 @@ export async function run(given: string | undefined): Promise<void> {
       if (c.state.$ === "running" && Commands.owes_start(c.id) && !outs.has(BEGAN + c.id)) {
         put({ $: "done", id: BEGAN + c.id, mon: c.mon, submon: c.submon, text: DeviceTools.started(c, c.state.since), ok: true });
       }
+      const holds = Commands.holds(c.id);
+      if (holds !== null && !outs.has(HOLDS + c.id)) {
+        put({ $: "done", id: HOLDS + c.id, mon: c.mon, submon: c.submon, text: DeviceTools.holds(c, holds), ok: true });
+      }
       if (c.state.$ !== "ended" || outs.has(told_as(c, c.state))) {
         continue;
       }
@@ -186,6 +190,8 @@ export async function run(given: string | undefined): Promise<void> {
           Commands.told(msg.id.split(" ")[1]);
         } else if (msg.id.startsWith(BEGAN)) {
           Commands.start_told(msg.id.slice(BEGAN.length));
+        } else if (msg.id.startsWith(HOLDS)) {
+          Commands.holds_told(msg.id.slice(HOLDS.length));
         }
       } else if (msg?.$ === "error" && !joined) {
         const old = (msg.wire ?? 0) > WIRE;
@@ -261,6 +267,7 @@ export async function run(given: string | undefined): Promise<void> {
 
 const ENDED = "end ";
 const BEGAN = "began ";
+const HOLDS = "holds ";
 const CUT = "cut ";
 
 function end_id(request: string): string {

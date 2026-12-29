@@ -42,7 +42,7 @@ export type Command = Asked & { state: { $: "waiting"; since: number } | { $: "r
 
 // start.json, which the keeper removes before it starts the command, as env
 // may hold secrets
-export type Start = { key: string; line?: { id: string; when: When; needs?: number; stays?: boolean }; argv: string[]; cwd: string; env: Record<string, string | undefined>; unit: string; sock: string };
+export type Start = { key: string; line?: { id: string; mon: string; submon?: string; when: When; needs?: number; stays?: boolean }; argv: string[]; cwd: string; env: Record<string, string | undefined>; unit: string; sock: string };
 
 const FROM_KEEPER = z.discriminatedUnion("$", [
   z.object({ $: z.literal("welcome"), pid: z.number().nullable(), waits: z.boolean().optional(), since: z.number().optional() }),

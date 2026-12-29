@@ -159,6 +159,11 @@ export namespace Running {
   function ends_kept(): void {
     for (const { state, ...c } of Commands.list()) {
       const ran = Commands.ran({ ...c, state });
+      const holds = Commands.holds(c.id);
+      if (c.submon !== undefined && holds !== null) {
+        on?.tell(c.submon, { key: "holds " + c.id, text: delivery_text("job", Bun.hash(c.id).toString(36), "your command is " + holds + "\nThe command: " + c.command) });
+        Commands.holds_told(c.id);
+      }
       if (state.$ === "ended" && ran !== null) {
         ended(ran, "");
         if (c.submon !== undefined && state.how.$ === "stopped" && state.how.by === "owner" && state.said !== true) {

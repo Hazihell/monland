@@ -5,7 +5,7 @@ import type * as net from "node:net";
 import * as os from "node:os";
 import * as path from "node:path";
 import { err_why } from "../../lib/err.ts";
-import { by_line, get, list, parse, rec, text_of } from "../../lib/json.ts";
+import { by_line, get, list, parse, rec, str, text_of } from "../../lib/json.ts";
 import { end_all, UNIT_MARK, unit_others } from "../../lib/proc.ts";
 import type { By, End, FromKeeper, Start } from "../../protocol/command.ts";
 import { Last, metered, number, unit_spending, WHENS } from "./last.ts";
@@ -24,6 +24,7 @@ export const SHOWN = 2000;
 export const MEASURED = 5000;
 
 export const BEGAN = "began";
+export const HOLDS = "holds";
 
 const LEFT = 5000;
 
@@ -37,9 +38,19 @@ export async function keep(dir: string): Promise<never> {
   const acked = Promise.withResolvers<null>();
   const halted = Promise.withResolvers<null>();
   const data = path.dirname(path.dirname(dir));
-  const turn = start.line === undefined ? null : (await import("./room.ts")).Room.join(data, start.key, start.line, () => {});
+  const turn = start.line === undefined ? null : (await import("./room.ts")).Room.join(data, start.key, start.line, { waits: () => {}, holds: (text) => {
+    mark_holds(dir, text);
+    welcome();
+  } });
   const tell = (msg: FromKeeper) => k.conn?.write(JSON.stringify(msg) + "\n");
   const welcome = () => tell({ $: "welcome", pid: k.proc?.pid ?? null, waits: turn !== null && k.since === null, since: k.since ?? undefined });
+  const stop = (by: By) => {
+    k.stopped ??= by;
+    kill_tree(k.proc);
+    void end_all(others, STOP).then(() => halted.resolve(null));
+  };
+  // (SIGTERM is the computer going down)
+  process.on("SIGINT", () => stop("mon"));
   const heard = (sock: net.Socket, msg: unknown) => {
     const kind = get(msg, "$");
     if (kind === "hello") {
@@ -54,9 +65,7 @@ export async function keep(dir: string): Promise<never> {
     } else if (sock === k.conn && kind === "ack") {
       acked.resolve(null);
     } else if (sock === k.conn && kind === "stop") {
-      k.stopped ??= get(msg, "by") === "mon" ? "mon" : "owner";
-      kill_tree(k.proc);
-      void end_all(others, STOP).then(() => halted.resolve(null));
+      stop(get(msg, "by") === "mon" ? "mon" : "owner");
     }
   };
   // (within.ts loads this file at every start, and has no need of node:net's 4 ms)
@@ -128,6 +137,11 @@ export function mark_began(dir: string): void {
   } catch {}
 }
 
+export function mark_holds(dir: string, text: string): void {
+  fs.writeFileSync(path.join(dir, HOLDS + ".new"), text, { mode: 0o600 });
+  fs.renameSync(path.join(dir, HOLDS + ".new"), path.join(dir, HOLDS));
+}
+
 export function exit_of(proc: Bun.Subprocess): Extract<End["how"], { $: "exit" }> {
   const signal = proc.signalCode;
   return signal === null ? { $: "exit", code: proc.exitCode ?? 1 } : { $: "exit", code: 128 + (typeof signal === "string" ? os.constants.signals[signal] : signal), signal: String(signal) };
@@ -141,7 +155,7 @@ function started(dir: string): Start {
   const needs = number(get(line, "needs"));
   return {
     key  : text_of(get(x, "key")),
-    ...(line === undefined ? {} : { line: { id: text_of(get(line, "id")), when: WHENS.find((w) => w === get(line, "when")) ?? "room", stays: get(line, "stays") === true, ...(needs === null ? {} : { needs }) } }),
+    ...(line === undefined ? {} : { line: { id: text_of(get(line, "id")), when: WHENS.find((w) => w === get(line, "when")) ?? "room", stays: get(line, "stays") === true, mon: text_of(get(line, "mon")), submon: str(get(line, "submon")), ...(needs === null ? {} : { needs }) } }),
     argv : list(get(x, "argv")).map((word) => text_of(word)),
     cwd  : text_of(get(x, "cwd")),
     env  : rec(env) ? Object.fromEntries(Object.entries(env).map(([name, value]) => [name, text_of(value)])) : {},
