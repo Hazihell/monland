@@ -166,9 +166,8 @@ function Picture({ monland, file }: { monland: Monland; file: File }): ReactNode
   );
 }
 
-// tabIndex: a row wider than the page is reached by the keyboard too
 function Pictures({ monland, part }: { monland: Monland; part: Filled }): ReactNode {
-  return part.pictures === undefined ? null : <div role="group" aria-label={"Pictures of " + part.name} tabIndex={0} className="-mx-5.5 mt-2 flex gap-2.5 overflow-x-auto overscroll-x-contain px-5.5 pb-1 outline-none focus-visible:ring-3 focus-visible:ring-ring/30">{part.pictures.map((p) => <Picture key={p.url + p.name} monland={monland} file={p} />)}</div>;
+  return part.pictures === undefined ? null : <div role="group" aria-label={"Pictures of " + part.name} className="-mx-5.5 mt-1 flex gap-2.5 overflow-x-auto overscroll-x-contain px-5.5 py-1">{part.pictures.map((p) => <Picture key={p.url + p.name} monland={monland} file={p} />)}</div>;
 }
 
 function Older({ spec, v, open, shut }: { spec: Approved; v: Version; open: boolean; shut: () => void }): ReactNode {

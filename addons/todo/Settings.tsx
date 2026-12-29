@@ -2,11 +2,11 @@ import { Radio } from "@base-ui/react/radio";
 import { RadioGroup } from "@base-ui/react/radio-group";
 import { cn } from "cn";
 import { useEffect, type ReactNode } from "react";
-import type { When } from "./format.ts";
+import { NEW, type When } from "./format.ts";
 import { FormatEdit, FormatFoot, HEADING, whom_said } from "./FormatEdit.tsx";
 import { Icon, ICONS } from "./icons.tsx";
 import { Badge, Blank, Button, useWide } from "./kit.tsx";
-import { NEW, open_of, SETUP, useCall, useDraft, useSetup, type Listed, type Mon } from "./setup.ts";
+import { open_of, SETUP, useCall, useDraft, useSetup, type Listed, type Mon } from "./setup.ts";
 import type { Piece } from "./shared.ts";
 
 type Monland = Piece["monland"];
@@ -59,8 +59,6 @@ function Formats({ formats, mons, lit, opens }: { formats: Listed[]; mons: Mon[]
   );
 }
 
-// beside the list a format is a step of the same screen, on a phone a screen
-// of its own
 export function Settings({ monland, path }: Piece): ReactNode {
   const wide = useWide();
   const { known, failed } = SETUP.use();

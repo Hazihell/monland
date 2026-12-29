@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, type ComponentType } from "react";
 import type { Item, Shown, Spec, State } from "./item.ts";
-import { state_of } from "./state.ts";
+import { shared_state } from "./state.ts";
 
 export type Piece = {
   monland: {
@@ -37,7 +37,7 @@ type Open = { at: string; read: ReadonlySet<string> | null; editing: boolean; wh
 
 type Shared = { ticks: Tick[]; open: Open | null };
 
-const SHARED = state_of<Shared>({ ticks: [], open: null });
+const SHARED = shared_state<Shared>({ ticks: [], open: null });
 
 export function why(err: unknown): string {
   return err instanceof Error ? err.message : String(err);

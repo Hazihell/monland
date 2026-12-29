@@ -33,7 +33,6 @@ function line_wrong(text: string): string | null {
 
 const named = (parts: Array<{ name: string }>): string => parts.map((p) => p.name).join(", ");
 
-// one written anew before the yes may still have the parts its format had
 function followed({ format: id, parts }: GivenSpec, was: Spec | undefined, formats: Format[]): Pick<Format, "id" | "name" | "parts"> {
   const kept = was?.format;
   if (kept?.id === id && named(kept.parts) === named(parts)) {

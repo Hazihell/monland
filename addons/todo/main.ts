@@ -85,22 +85,22 @@ function called(call: Call, stored: By["stored"]): CalledOut {
     case "formats":
       return said(formatted(call.input as FormatArgs));
     case "setup":
-      return said(set_as());
+      return said(setup_said());
     case "when":
       set({ ...setup(), when: call.input.when as When });
-      return said(set_as());
+      return said(setup_said());
     case "format": {
       const { id, ...given } = call.input as Given & { id?: string };
       const now = id === undefined ? made(setup(), given, Date.now()) : { setup: reformed(setup(), id, given, Date.now()), id };
       set(now.setup);
-      return said(set_as(now.id));
+      return said(setup_said(now.id));
     }
     case "back":
       set(brought_back(setup(), String(call.input.id), Number(call.input.version), Date.now()));
-      return said(set_as());
+      return said(setup_said());
     case "drop":
       set(dropped(setup(), String(call.input.id)));
-      return said(set_as());
+      return said(setup_said());
     default:
       throw new Error("There is no " + call.tool + ".");
   }
@@ -135,8 +135,7 @@ function mon_named(name: string): string {
   return mon.id;
 }
 
-// what the settings screen draws; id: the format just made or changed
-function set_as(id?: string): string {
+function setup_said(id?: string): string {
   return JSON.stringify({
     id, when: setup().when,
     formats: records(setup()).map((f) => ({ ...f, shipped: is_shipped(f.now.format.id), original: is_original(f) })),

@@ -75,7 +75,6 @@ export function lines_after<L extends Words>(lines: L[], { n, part }: Pick<Line,
   return [...lines.filter((l) => l.n !== n), ...(text === null ? [] : [{ n, text, ...in_part(part) }])].sort((a, b) => a.n - b.n);
 }
 
-// part: null for a spec with no format, whose lines are all of it
 export function by_part<L extends { part?: number }>({ format }: Pick<Lines, "format">, all: L[]): Array<{ part: Filled | null; all: L[] }> {
   return format === undefined ? [{ part: null, all }] : format.parts.map((part, k) => ({ part, all: all.filter((x) => (x.part ?? 0) === k) }));
 }

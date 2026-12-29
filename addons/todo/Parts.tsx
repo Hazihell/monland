@@ -17,8 +17,7 @@ function moved<T>(all: T[], from: number, to: number): T[] {
   return [...rest.slice(0, to), all[from], ...rest.slice(to)];
 }
 
-// it takes the place of each one its middle has passed
-function place_of(spots: Spot[], from: number, dy: number): number {
+function drop_place(spots: Spot[], from: number, dy: number): number {
   const middle = (k: number) => spots[k].top + spots[k].tall / 2;
   const at = middle(from) + dy;
   return spots.filter((_, k) => k !== from && (k < from ? middle(k) < at : middle(k) <= at)).length;
@@ -49,7 +48,7 @@ export function Parts({ parts, set, open }: { parts: Drafted[]; set: (parts: Dra
     const into = at.y < top + EDGE ? at.y - top - EDGE : at.y > bottom - EDGE ? at.y - bottom + EDGE : 0;
     box?.scrollBy(0, Math.max(-1, Math.min(1, into / EDGE)) * FASTEST);
     const dy = at.y + (box?.scrollTop ?? 0) - at.start;
-    setHeld({ ...now, dy, to: place_of(now.spots, now.from, dy) });
+    setHeld({ ...now, dy, to: drop_place(now.spots, now.from, dy) });
     at.frame = requestAnimationFrame(() => follow(now, box));
   };
   const take = (ev: PointerEvent<HTMLButtonElement>, from: number) => {

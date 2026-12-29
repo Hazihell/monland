@@ -62,7 +62,7 @@ async function carry(page: Page, what: Locator, by: number): Promise<void> {
 }
 
 for (const width of [390, 1440]) {
-  test.concurrent("the user picks when a spec is written, makes a format, drags its parts into order, changes it, goes back to the version before and removes it, at " + width + " px", async () => {
+  test.concurrent("the user picks when a spec is written, makes a format and drags its parts into order, at " + width + " px", async () => {
     const k = await Monland.up();
     const page = await opened(k, width);
     await page.goto(k.url + SCREEN);
@@ -88,8 +88,16 @@ for (const width of [390, 1440]) {
     expect(await page.getByRole("dialog").count()).toBe(0);
     await page.getByRole("button", { name: "Save" }).click();
     await said(page, "Bug is saved.");
-
     await page.reload();
+    await until("the parts as saved", async () => (await order(page)).join() === "What goes wrong,Cause,Fix");
+    await k.kill();
+  });
+
+  test.concurrent("the user changes a format of their own, goes back to the version before and removes it, at " + width + " px", async () => {
+    const k = await Monland.up();
+    await app_call(k, "format", { name: "Bug", use: "Something that broke", mons: "all", parts: ["What goes wrong", "Cause", "Fix"].map((name) => ({ name, says: "Of it", picture: false })) });
+    const page = await opened(k, width);
+    await page.goto(k.url + SCREEN + "/bug");
     await page.getByRole("textbox", { name: "Used for" }).fill("Something that broke, too big to just fix");
     await page.getByText("Not saved yet.").waitFor();
     await page.getByRole("button", { name: /^Cause/ }).click();

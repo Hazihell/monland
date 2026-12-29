@@ -17,6 +17,9 @@ export type Setup = { when: When; formats: Versions[] };
 
 export type Given = { name?: string; use?: string; mons?: "all" | string[]; parts?: Part[] };
 
+// the address of one being made
+export const NEW = "new";
+
 const NAME = 40;
 const SAYS = 300;
 const PARTS = 12;
@@ -36,8 +39,6 @@ export const FRESH: Setup = { when: "every", formats: [] };
 
 export const is_shipped = (id: string): boolean => id === FEATURE.id;
 
-// the shipped one is kept only once it was changed, so till then a later
-// Monland may bring a better one
 export function records({ formats }: Setup): Versions[] {
   const feature = formats.find((f) => is_shipped(f.now.format.id)) ?? { now: { n: 1, at: 0, format: FEATURE }, past: [] };
   return [feature, ...formats.filter((f) => f !== feature)];
@@ -78,10 +79,9 @@ function checked(setup: Setup, id: string, { name: given_name = "", use: given_u
   return { id, name, use, mons: mons === "all" ? mons : [...new Set(mons)].sort(), parts };
 }
 
-// "new" is the address of one being made
 function id_for(setup: Setup, name: string): string {
   const base = name.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "format";
-  const taken = new Set(["new", ...records(setup).map((f) => f.now.format.id)]);
+  const taken = new Set([NEW, ...records(setup).map((f) => f.now.format.id)]);
   let id = base;
   for (let k = 2; taken.has(id); k++) {
     id = base + "-" + k;
@@ -111,7 +111,6 @@ export function changed(setup: Setup, id: string | undefined, given: Given, now:
   return put(setup, was, checked(setup, format.id, { name, use, mons, parts }), now);
 }
 
-// version: none for the one before, 0 for the original of the shipped one
 export function brought_back(setup: Setup, id: string | undefined, version: number | undefined, now: number): Setup {
   const was = recorded(setup, id);
   const { name } = was.now.format;

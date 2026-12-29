@@ -1,7 +1,7 @@
 import { useCallback, useEffect } from "react";
-import type { Part, Version, Versions, When } from "./format.ts";
+import { NEW, type Part, type Version, type Versions, type When } from "./format.ts";
 import { why, type Piece } from "./shared.ts";
-import { state_of } from "./state.ts";
+import { shared_state } from "./state.ts";
 
 export type Mon = { id: string; name: string; archived: boolean };
 
@@ -15,12 +15,9 @@ export type Drafted = Part & { key: string };
 // n: the version it was begun from
 type Draft = { n: number; name: string; use: string; mons: "all" | string[]; parts: Drafted[] };
 
-// drafts: what isn't saved yet, by format, kept as the user goes elsewhere
 type Setup = { known: Known | null; failed: string; drafts: Partial<Record<string, Draft>>; busy: boolean };
 
-export const SETUP = state_of<Setup>({ known: null, failed: "", drafts: {}, busy: false });
-
-export const NEW = "new";
+export const SETUP = shared_state<Setup>({ known: null, failed: "", drafts: {}, busy: false });
 
 const EVERY = 2000;
 
@@ -75,7 +72,6 @@ export function save_of(id: string, draft: Draft): Record<string, unknown> {
   return { ...(id === NEW ? {} : { id }), ...told(draft) };
 }
 
-// a mon may change a format while the user looks at it
 export function useSetup(monland: Piece["monland"]): void {
   useEffect(() => {
     let left = false;

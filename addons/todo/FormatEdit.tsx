@@ -2,12 +2,12 @@ import { Checkbox } from "@base-ui/react/checkbox";
 import { cn } from "cn";
 import { useId, useState, type ReactNode } from "react";
 import { minute } from "./dates.ts";
-import type { Version } from "./format.ts";
+import { NEW, type Version } from "./format.ts";
 import { Icon, ICONS } from "./icons.tsx";
 import { Blank, Button, Input, Sheet, SheetTitle, Sure, Textarea, useRoomy } from "./kit.tsx";
 import { Needs, Parts } from "./Parts.tsx";
 import { PartSheet } from "./PartSheet.tsx";
-import { draft_set, NEW, save_of, SETUP, useCall, useDraft, type Drafted, type Listed, type Mon } from "./setup.ts";
+import { draft_set, save_of, SETUP, useCall, useDraft, type Drafted, type Listed, type Mon } from "./setup.ts";
 import type { Piece } from "./shared.ts";
 
 type Monland = Piece["monland"];
