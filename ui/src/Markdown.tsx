@@ -1,6 +1,6 @@
 import { PaperclipIcon } from "@phosphor-icons/react";
 import { cn } from "cn";
-import { createContext, Fragment, useContext, useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import { Fragment, useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import * as Md from "../../lib/md.ts";
 import { media_kind, size_show, store_file } from "../../lib/media.ts";
 import { AddonLink, LinkCard } from "./AddonLink.tsx";
@@ -183,20 +183,17 @@ const NUMBER = "before:absolute before:left-(--mark) before:text-dim before:tabu
 
 export const PROSE = "[&>*+*:not(h2,h3,h4)]:mt-2.5";
 
-export const LinkCards = createContext(false);
-
 function alone(x: Md.Span[]): string | null {
   const [one, ...more] = x.filter((s) => s.$ !== "Text" || s.x.trim() !== "");
   return more.length === 0 && one?.$ === "Link" ? one.k : null;
 }
 
 export function Blocks({ x, tight = false }: { x: Md.Block[]; tight?: boolean }): ReactNode {
-  const cards = useContext(LinkCards);
   return x.map((b, k) => {
     switch (b.$) {
       case "Para": {
         const Tag = b.x.some((s) => s.$ === "Pict") ? "div" : "p";
-        const to = cards ? alone(b.x) : null;
+        const to = alone(b.x);
         const drawn = <Tag key={k}><Spans x={b.x} /></Tag>;
         return tight ? <Spans key={k} x={b.x} /> : to === null ? drawn : <LinkCard key={k} to={to}>{drawn}</LinkCard>;
       }

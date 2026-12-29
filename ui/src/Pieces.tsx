@@ -119,6 +119,10 @@ export function load({ addon, src }: Piece): void {
   });
 }
 
+export function useThere(piece: Piece | null): boolean {
+  return useLoaded((s) => piece !== null && s[piece.addon] !== undefined);
+}
+
 const NONE: Piece[] = [];
 
 export function usePieces(place: Place): Piece[] {

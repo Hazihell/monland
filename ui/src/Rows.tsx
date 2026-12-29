@@ -15,7 +15,8 @@ import {
   Badge, Bubble, BubbleContent, CodeBlockCopyButton, Marker, MarkerContent, Message, MessageContent, MessageFooter, MessageHeader, Spinner,
   TraceCollapsible, TraceCollapsibleContent, TraceCollapsibleTrigger, TraceDescription, TraceIcon, TraceLine, TraceTitle,
 } from "./kit/kit.ts";
-import { Blocks, LinkCards, PROSE } from "./Markdown.tsx";
+import { LinkCards } from "./AddonLink.tsx";
+import { Blocks, PROSE } from "./Markdown.tsx";
 import { SignIn, useSigning } from "./SignIn.tsx";
 import { Picture } from "./Viewer.tsx";
 import { STATES, useSubmons, SubmonFace } from "./Submons.tsx";

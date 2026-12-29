@@ -1,12 +1,12 @@
 import { PuzzlePieceIcon } from "@phosphor-icons/react";
 import { Link, useRouter, type LinkComponentProps } from "@tanstack/react-router";
 import { cn } from "cn";
-import { useEffect, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { MON_ID } from "../../lib/ids.ts";
 import type { Piece } from "../../protocol/addon.ts";
 import { Badge } from "./kit/kit.ts";
 import { useMonland } from "./monland.ts";
-import { Drawn, load, page_at } from "./Pieces.tsx";
+import { Drawn, load, page_at, useThere } from "./Pieces.tsx";
 
 const MON_PAGE = new RegExp("^/m/(" + MON_ID + ")(/[^?#]+)([?#].*)?$");
 
@@ -38,17 +38,32 @@ export function AddonLink({ to, away, children }: { to: string; away: ReactNode;
   return at === null ? away : <Badge variant="secondary" className="h-auto max-w-full shrink py-1 align-middle no-underline" render={<To to={to} />}><AddonIcon icon={at.piece.icon} className="shrink-0" /><span className="truncate">{children}</span></Badge>;
 }
 
+// whether a link on a line of its own is the card of the page it leads to
+export const LinkCards = createContext(false);
+
+// whether the user reads further up in the chat: a link they may have on the
+// screen then stays one, as a card in its place would move what they read
+export const ReadsUp = createContext(false);
+
+// whether what this is in came to the chat, or was written to its end, since
+export const CameSince = createContext(false);
+
 export function LinkCard({ to, children }: { to: string; children: ReactNode }): ReactNode {
   const at = useAt(to);
-  return at === null || !at.piece.places.includes("card") ? children : <Carded {...at} link={children} />;
-}
-
-function Carded({ piece, mon, path, link }: At & { link: ReactNode }): ReactNode {
-  useEffect(() => load(piece), [piece]);
-  return (
+  const cards = useContext(LinkCards);
+  const up = useContext(ReadsUp);
+  const piece = cards && at?.piece.places.includes("card") === true ? at.piece : null;
+  const there = useThere(piece);
+  const came = useContext(CameSince);
+  const [drawn, setDrawn] = useState(there && !came);
+  if (there && !up && !drawn) {
+    setDrawn(true);
+  }
+  useEffect(() => piece === null ? undefined : load(piece), [piece]);
+  return at === null || piece === null || !drawn ? children : (
     <div>
-      <Drawn piece={piece} place="card" mon={mon} path={path} />
-      <div className="[[data-addon]:not(:empty)+&]:hidden">{link}</div>
+      <Drawn piece={piece} place="card" mon={at.mon} path={at.path} />
+      <div className="[[data-addon]:not(:empty)+&]:hidden">{children}</div>
     </div>
   );
 }
