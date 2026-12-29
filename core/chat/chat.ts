@@ -1064,10 +1064,10 @@ function has(chat: Chat, id: string): boolean {
 }
 
 export async function answered(chat: Chat, id: string, text: string, at_boot: boolean): Promise<string | null> {
-  const post: Pending = { kind: "user", text, images: [], act: id };
   if (has(chat, id)) {
     return null;
   }
+  const post: Pending = { kind: "user", text, images: await pictured(chat, text, []), act: id };
   if (archived(chat)) {
     at_boot && held(chat, post);
     return at_boot ? null : name(chat) + " is archived: restore it in Settings to message it.";

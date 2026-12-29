@@ -137,7 +137,7 @@ function submon_said(w: SubmonRow, now: number): ReactNode {
 function WhoRow({ who, name, count, w, since, shown }: { who: Who; name: string; count: EndedCount | undefined; w: SubmonRow | undefined; since: number; shown: Shown }): ReactNode {
   const [fold, turn] = useFold("ended " + id_of(who));
   const picture = useMonland((s) => (who.submon === undefined ? s.team.find((m) => m.id === who.mon)?.picture : undefined) ?? "");
-  const face = <Face picture={picture} id={who.submon === undefined ? who.mon : submon_seed({ id: who.submon })} mood="idle" size={who.submon === undefined ? 32 : 28} />;
+  const face = <Face picture={picture} id={who.submon === undefined ? who.mon : submon_seed(who.submon)} mood="idle" size={who.submon === undefined ? 32 : 28} />;
   const parts = [w === undefined ? "last " + past_said(count?.last ?? who.last, shown.now) : submon_said(w, shown.now), cut_off(count?.cut ?? 0)];
   if (who.n === 0) {
     return <SubmonLink mon={who.mon} w={w} name={name} parts={parts} face={face} />;
@@ -185,7 +185,7 @@ function Groups({ page, submons, shown }: { page: Page; submons: SubmonRow[]; sh
         </section>
       ))}
       {earlier.length === 0 ? null : <Head>Submons that ended before today</Head>}
-      {earlier.slice(0, most).map((w) => <SubmonLink key={w.id} mon={w.mon} w={w} name={w.name} parts={[submon_said(w, shown.now)]} face={<Face picture="" id={submon_seed(w)} mood="idle" size={28} />} />)}
+      {earlier.slice(0, most).map((w) => <SubmonLink key={w.id} mon={w.mon} w={w} name={w.name} parts={[submon_said(w, shown.now)]} face={<Face picture="" id={submon_seed(w.id)} mood="idle" size={28} />} />)}
       {earlier.length <= most ? null : <div className="px-5.5 py-1"><Button variant="outline" className="h-11" onClick={() => setMost(most + EARLIER)}>Show {Math.min(EARLIER, earlier.length - most)} more</Button></div>}
     </>
   );

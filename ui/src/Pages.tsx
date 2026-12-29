@@ -40,7 +40,7 @@ export function usePop(n: number, of = ""): string {
 function minis_of(submons: SubmonRow[]): Mini[] {
   return submons.flatMap((w) => {
     const mood = submon_mood(w);
-    return mood === null ? [] : [{ key: w.id, seed: submon_seed(w), mood }];
+    return mood === null ? [] : [{ key: w.id, seed: submon_seed(w.id), mood }];
   });
 }
 
