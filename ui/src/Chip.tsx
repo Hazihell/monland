@@ -8,12 +8,12 @@ import { Hint } from "./Hint.tsx";
 import { AttachmentTrigger } from "./kit/kit.ts";
 import { useMonland } from "./monland.ts";
 import { useSize } from "./size.ts";
-import { submon_seed } from "./Submons.tsx";
+import { submon_seed, useSubmons } from "./Submons.tsx";
 import { viewer_open } from "./Viewer.tsx";
 
 const BOX = "inline-flex h-6 overflow-hidden align-middle focus-visible:outline-current";
-const LOOK = cn(BOX, "mx-px max-w-[min(14rem,100%-1rem)] items-center gap-1.5 rounded-3xl bg-act/14 px-2 text-[0.853em]/6 font-medium whitespace-nowrap no-underline [&_svg]:size-3.75 [&_svg]:shrink-0 [&_svg]:text-act-ink group-data-[variant=default]/bubble:bg-primary-foreground/20 group-data-[variant=default]/bubble:[&_svg]:text-inherit");
-const SHOT = cn(BOX, "static mx-0.5 w-10 cursor-zoom-in rounded-md ring-1 ring-foreground/20 group-data-[variant=default]/bubble:ring-2 group-data-[variant=default]/bubble:ring-primary-foreground/70");
+const LOOK = cn(BOX, "mx-px max-w-[min(14rem,80cqi-5rem)] items-center gap-1.5 rounded-3xl bg-act/14 px-2 text-[0.853em]/6 font-medium whitespace-nowrap no-underline [&_svg]:size-3.75 [&_svg]:shrink-0 [&_svg]:text-act-ink group-data-[variant=default]/bubble:bg-primary-foreground/20 group-data-[variant=default]/bubble:[&_svg]:text-inherit");
+const SHOT = cn(BOX, "static mx-0.5 w-10 cursor-zoom-in rounded-md focus-visible:outline-2 focus-visible:outline-solid ring-1 ring-foreground/20 group-data-[variant=default]/bubble:ring-2 group-data-[variant=default]/bubble:ring-primary-foreground/70");
 
 type Of = { chip: Chipped };
 
@@ -50,6 +50,12 @@ function Mon({ chip, plain }: Of & { plain: ReactNode }): ReactNode {
   return mon === undefined ? plain : <Faced chip={chip} picture={mon.picture} id={mon.id} />;
 }
 
+function Submon({ chip, plain }: Of & { plain: ReactNode }): ReactNode {
+  const [, , mon, , id] = chip.to.split("/");
+  const w = useSubmons(mon).find((x) => x.id === id);
+  return w !== undefined && w.name !== chip.label ? plain : <Faced chip={chip} picture="" id={submon_seed(id)} />;
+}
+
 function Page({ chip, plain }: Of & { plain: ReactNode }): ReactNode {
   const at = useAt(chip.to);
   return at === null ? plain : <Leads chip={chip} icon={<AddonIcon icon={at.piece.icon} bold />} />;
@@ -70,7 +76,7 @@ export function Chip({ chip, plain }: Of & { plain: ReactNode }): ReactNode {
       return <Mon chip={chip} plain={plain} />;
     }
     case "submon": {
-      return <Faced chip={chip} picture="" id={submon_seed(chip.to.split("/").pop() ?? "")} />;
+      return <Submon chip={chip} plain={plain} />;
     }
     case "skill": {
       return <span className={LOOK}><Named icon={<LightningIcon weight="fill" />} label={chip.label} /></span>;

@@ -10,7 +10,7 @@ const PAGE   = new RegExp("^/m/" + MON_ID + "/(?!s/)");
 const SKILL  = /^\/skill\/[a-z0-9-]{1,64}$/;
 
 export function chip_of(s: Span): Chip | null {
-  if ((s.$ !== "Link" && s.$ !== "Pict") || s.t !== "") {
+  if ((s.$ !== "Link" && s.$ !== "Pict") || s.t !== "" || (s.$ === "Link" && s.x.some((x) => x.$ === "Pict"))) {
     return null;
   }
   const to = s.k;

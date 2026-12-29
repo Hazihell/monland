@@ -62,6 +62,8 @@ test.concurrent.each([390, 1440])("at %i px a picture, a file, an item, a mon, a
   }
   expect(await said.getByRole("link", { name: "review-page" }).count()).toBe(0);
 
+  const typed = await sent(k, page, `look at [it](${at}/s/${submon.id})`);
+  expect(await typed.getByRole("link", { name: "it" }).evaluate((a) => getComputedStyle(a).textDecorationLine)).toBe("underline");
   await said.getByRole("button", { name: "shot.svg" }).click();
   await page.getByRole("dialog", { name: "shot.svg" }).waitFor();
   await page.keyboard.press("Escape");
@@ -126,6 +128,34 @@ test.concurrent("a message is as high before its pictures load as after", async 
   await Promise.all(held.map((route) => route.continue()));
   await until("the pictures drawn", () => said.getByRole("img").evaluateAll((all) => all.length === 3 && all.every((img) => (img as HTMLImageElement).naturalWidth > 0)));
   expect((await said.boundingBox())?.height).toBe(before);
+  await k.kill();
+}, 60000);
+
+test.concurrent.each([320, 390, 1440])("at %i px a name that fits is whole in a chip that is the widest thing of its message, and a long one leaves no empty room beside it", async (width) => {
+  const k = await Monland.up();
+  const page = await open(k, width);
+  const [url, long] = [await kept(k, "prices.csv", "a,b\n"), "the-prices-of-every-room-in-the-high-season-of-next-year.csv"];
+  const said = await sent(k, page, `x\n\n[prices-2027.csv](${url})\n\n| a |\n|---|\n| [rooms-2027.csv](${url}) |`);
+  expect(await said.getByRole("link").evaluateAll((all) => all.map((a) => [a.textContent, a.lastElementChild?.scrollWidth === a.lastElementChild?.clientWidth]))).toEqual([["prices-2027.csv", true], ["rooms-2027.csv", true]]);
+  const chip = page.getByRole("region", { name: "Messages" }).getByRole("link", { name: long });
+  await k.tell(`[${long}](${url})`);
+  await chip.waitFor();
+  const room = await chip.evaluate((a) => (a.closest("[data-slot=bubble-content]")?.getBoundingClientRect().right ?? 0) - a.getBoundingClientRect().right);
+  expect(room).toBeLessThan(20);
+  expect(room).toBeGreaterThan(10);
+  await k.kill();
+}, 60000);
+
+test.concurrent("the picture's chip the keyboard is on has a ring", async () => {
+  const k = await Monland.up();
+  const page = await open(k, 1440);
+  const said = await sent(k, page, `see ![shot.svg](${await kept(k, "shot.svg", SCREEN)}) here`);
+  const outline = () => said.getByRole("button", { name: "shot.svg" }).evaluate((el) => getComputedStyle(el).outlineStyle);
+  expect(await outline()).toBe("none");
+  for (let i = 0; i < 60 && await said.locator(":focus").count() === 0; i++) {
+    await page.keyboard.press("Tab");
+  }
+  expect(await outline()).toBe("solid");
   await k.kill();
 }, 60000);
 

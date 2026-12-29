@@ -31,6 +31,7 @@ test.each([
   "[the run that failed](/m/juniper/s/0a1b2c3d)",
   "[how it goes](/skill/review-page)",
   "[/other](/skill/review-page)",
+  "[see ![shot.png](/media/juniper/0123456789abcdef.png) there](/m/juniper/todo#1)",
   "[Settings](/settings)",
   "[@Fern](/m/fern \"my mon\")",
   "@fern /review-page /m/fern /skill/review-page fern@example.com",
