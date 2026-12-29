@@ -1371,7 +1371,8 @@ test.concurrent("what was typed after a tap goes nowhere when the tap is refused
   await page.keyboard.type("4");
   await typed(1);
   refuses = true;
-  await field("Street").click();
+  const street = await awake(field("Street"));
+  await page.mouse.click(street.x, street.y);
   await until("the tap on its way", () => told.at(-1)?.includes('"tap"'));
   await page.keyboard.type("5");
   await until("what was typed on its way", () => told.at(-1)?.includes('"5"'));
