@@ -14,7 +14,8 @@
 // does come is refused, as no one here answers it. The ChatGPT sign-in stays Monland's own (ChatGPT): Codex is handed its access
 // token and asks for a fresh one when the backend refuses it, so it never
 // holds or refreshes the refresh token. A usage limit is waited out (Limit),
-// and a lost connection (Reach), then the run goes on with a new turn.
+// then the run goes on with a new turn; a lost connection Codex waits out
+// itself, which Reach only tells of.
 
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -153,9 +154,8 @@ type Signin = { given: string };
 type Answering = { job: Launch; io: Io; signin: Signin; note: (item: string | null, text: string) => void };
 
 // how a turn ended: done (its last reply), cut by a usage limit (when it
-// resets, if told), or failed (why; cut: its request got no answer, or
-// lost it midway)
-type Turn = { done: string } | { limit: number | null } | { failed: string; cut?: boolean };
+// resets, if told), or failed (why)
+type Turn = { done: string } | { limit: number | null } | { failed: string };
 
 export namespace Codex {
 
@@ -329,10 +329,6 @@ export namespace Codex {
         at.early.splice(0).forEach(steer);
         const got = await Promise.race([done, server.gone.then((why): Turn => ({ failed: why }))]);
         await Promise.all([...steering]);
-        if ("failed" in got && got.cut === true && await Reach.waited_out(limit, true)) {
-          texts = [labeled(Prompts.prompt("reconnected")), ...queue.splice(0)];
-          continue;
-        }
         if ("failed" in got) {
           io.emit({ k: "turn", ok: false, text: got.failed });
           return { ok: false, text: got.failed };
@@ -637,7 +633,7 @@ export namespace Codex {
     if (turn.error?.codexErrorInfo === "usageLimitExceeded") {
       return { limit: reset(limits) };
     }
-    return { failed: turn.status === "interrupted" ? "Codex's turn was interrupted." : turn.error?.message ?? "Codex's turn failed.", cut: unanswered(turn.error?.codexErrorInfo) };
+    return { failed: turn.status === "interrupted" ? "Codex's turn was interrupted." : turn.error?.message ?? "Codex's turn failed." };
   }
 
   function unanswered(why: z.infer<typeof WHY>): boolean {

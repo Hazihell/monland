@@ -359,7 +359,9 @@ export namespace ClaudeSub {
     const stop = () => abort.abort();
     const done = run(ask, on, abort.signal, limit)
       .catch((err: unknown) => broke(err_why(err)))
-      .then((end) => (abort.signal.aborted || end === null ? broke("stopped") : end));
+      .then((end) => (abort.signal.aborted || end === null ? broke("stopped") : end))
+      // its watch for the connection (Reach) ends with it
+      .finally(stop);
     return { wake, stop, done };
   }
 

@@ -121,6 +121,7 @@ export namespace Api {
     let refused: string | undefined;
     try {
       run.limit.n = run.ask.limits ?? 0;
+      run.limit.outages = 0;
       for (let k = 0; !signal.aborted; ) {
         await give_way(seat, signal);
         const seen: Entry[] = [];

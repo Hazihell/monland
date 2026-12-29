@@ -178,7 +178,7 @@ export namespace Code {
           void Limit.hit(limit, cut.until, true, end.text, cut.extra).then(() => box.put(Anthropic.content([go_on()], [])));
           continue;
         }
-        limit.n = 0;
+        [limit.n, limit.cuts, limit.outages] = [0, 0, 0];
       }
       // (not in the SDK's types; a result names 64 messages at most, and none
       // that a hook of the owner's blocked)

@@ -23,10 +23,10 @@ const SERVICE: Record<Vendor, string> = {
 const EVERY  = 5e3;
 const ANSWER = 10e3;
 
-// how many times within a day a turn cut with its service in reach goes on:
-// a provider's program may try a service that hangs for hours before it gives up
-const CUTS = 3;
-const WITHIN = 86400e3;
+// how many times a turn (of an API's: a reply) goes on after a cut with its
+// service in reach, and after an outage: each asks again, which costs
+const CUTS    = 3;
+const OUTAGES = 10;
 
 // the codes of a refused certificate: a host did answer
 const CERTIFICATE = /CERT|SIGNATURE/;
@@ -34,7 +34,7 @@ const CERTIFICATE = /CERT|SIGNATURE/;
 export namespace Reach {
 
   // up: the service can be reached; back: it couldn't, and the call waited
-  // till it could; fall: only a fallback's can
+  // till it could (after OUTAGES of them: up); fall: only a fallback's can
   export async function wait(l: Limit, acted: boolean): Promise<"up" | "back" | "fall"> {
     const { vendor, fallback, falls } = l.ask;
     if (l.reconnecting === null && await reached(vendor, l.signal)) {
@@ -44,11 +44,10 @@ export namespace Reach {
     if ((await Promise.all(others.map((v) => reached(v, l.signal)))).includes(true)) {
       return "fall";
     }
-    await watch(l);
-    return "back";
+    return await watch(l) && ++l.outages <= OUTAGES ? "back" : "up";
   }
 
-  export function watch(l: Limit): Promise<void> {
+  export function watch(l: Limit): Promise<boolean> {
     l.reconnecting ??= until_reached(l).finally(() => (l.reconnecting = null));
     return l.reconnecting;
   }
@@ -58,23 +57,23 @@ export namespace Reach {
     if (got !== "up") {
       return got === "back";
     }
-    l.cuts = [...l.cuts.filter((at) => Date.now() - at < WITHIN), Date.now()];
-    if (l.cuts.length > CUTS) {
+    if (++l.cuts > CUTS) {
       return false;
     }
-    await DeviceTools.nap(backoff(l.cuts.length), l.signal);
+    await DeviceTools.nap(backoff(l.cuts), l.signal);
     return true;
   }
 
-  async function until_reached(l: Limit): Promise<void> {
+  async function until_reached(l: Limit): Promise<boolean> {
     if (await reached(l.ask.vendor, l.signal) || l.signal.aborted) {
-      return;
+      return false;
     }
     l.on({ $: "Offline", vendor: l.ask.vendor });
     do {
       await DeviceTools.nap(EVERY, l.signal);
     } while (!l.signal.aborted && !await reached(l.ask.vendor, l.signal));
     l.on({ $: "Offline", vendor: null });
+    return true;
   }
 
   async function reached(vendor: Vendor, signal: AbortSignal): Promise<boolean> {
