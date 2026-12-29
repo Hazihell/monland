@@ -1,7 +1,7 @@
 import { CaretRightIcon, StopIcon, TerminalWindowIcon } from "@phosphor-icons/react";
 import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
-import type { ReactNode } from "react";
+import { type ReactNode, type RefObject, useLayoutEffect, useRef, useState } from "react";
 import { lasted, n_of, uses } from "../../lib/figures.ts";
 import { clock } from "../../lib/time.ts";
 import { going, going_said, type Group, inside, type MonGroup, type Row, type SubmonGroup, submon_live, submon_troubled, type Trouble, trouble_said } from "../../lib/tree.ts";
@@ -49,7 +49,7 @@ function CommandRow({ row, now, who, inset = false, open, on, hot = [], again }:
         <span className={cn("grid shrink-0 place-items-center pt-0.5 text-dim", inset ? "w-7" : "w-8")}><TerminalWindowIcon size={20} /></span>
         <span className={cn("min-w-0 flex-1", over && GREY)}>
           <span className="block font-medium wrap-anywhere in-[.panel]:text-sm">{row.name}</span>
-          <span className="block text-sm text-muted-foreground tabular-nums"><Dots parts={parts.filter((part) => part !== undefined)} /></span>
+          <span className="block text-sm text-muted-foreground tabular-nums"><Dots parts={parts.filter((part) => part !== undefined)} oneLine={over} /></span>
           {row.last === undefined ? null : <span className={cn("block truncate font-mono text-xs/5", row.last === "" && GREY)}>{row.last === "" ? "No output yet" : row.last}</span>}
         </span>
         {over ? <Go /> : null}
@@ -59,7 +59,7 @@ function CommandRow({ row, now, who, inset = false, open, on, hot = [], again }:
   );
 }
 
-function Itself({ name, use, inset, hot }: { name: string; use: Uses; inset: boolean; hot: Hot }): ReactNode {
+function Itself({ name, use, inset, hot }: { name: string; use: Uses | null; inset: boolean; hot: Hot }): ReactNode {
   return <p className={cn("flex min-h-11 items-center text-sm text-muted-foreground tabular-nums", inset ? "ps-12 pe-2" : "ps-15 pe-4")}><Dots parts={[name + " itself", ...figures_said(use, hot)]} /></p>;
 }
 
@@ -68,11 +68,13 @@ function CommandOf({ row, drawn: { seen, ...its }, inset = false, who }: { row: 
 }
 
 export function Inside({ group, name, drawn, inset = false }: { group: Group; name: string; drawn: Drawn; inset?: boolean }): ReactNode {
+  const [itself, setItself] = useState(false);
+  group.rest !== null && !itself && setItself(true);
   return (
     <ul>
       {group.submons.map((s) => <li key={s.id}><SubmonNode group={s} drawn={drawn} inset={inset} /></li>)}
       {group.commands.map((row) => <li key={row.id}><CommandOf row={row} drawn={drawn} inset={inset} /></li>)}
-      {group.rest === null ? null : <li><Itself name={name} use={group.rest} inset={inset} hot={hot_in(drawn.seen.most, (id) => id === group.id)} /></li>}
+      {itself ? <li><Itself name={name} use={group.rest} inset={inset} hot={"row" in group ? [] : hot_in(drawn.seen.most, (id) => id === group.id)} /></li> : null}
     </ul>
   );
 }
@@ -110,6 +112,10 @@ function Top({ group, id, name, drawn }: { group: Group; id: string; name: strin
   return "submons" in top ? <SubmonHead group={top} drawn={drawn} inset /> : <CommandOf row={top} drawn={drawn} inset />;
 }
 
+function ToSubmon({ w, className, children }: { w: SubmonGroup["row"]; className: string; children: ReactNode }): ReactNode {
+  return w.archived === true ? <div className={className}>{children}</div> : <Link to="/m/$mon/s/$submon" params={{ mon: w.mon, submon: w.id }} className={className}>{children}</Link>;
+}
+
 function FailedRow({ id, drawn: { seen } }: { id: string; drawn: Drawn }): ReactNode {
   const w = seen.look.submons.find((x) => x.id === id);
   if (w === undefined) {
@@ -117,7 +123,7 @@ function FailedRow({ id, drawn: { seen } }: { id: string; drawn: Drawn }): React
   }
   const said = <><SubmonFace w={w} size={28} /><span className="min-w-0 flex-1"><span className="block font-medium wrap-anywhere">{w.name}</span><span className="block text-sm text-muted-foreground tabular-nums"><Dots parts={[submon_live(w) ? "at work again" : submon_said(w, seen.now), submon_live(w) ? ran_for(w, seen.now) : "ran " + ran_for(w, seen.now)]} /></span></span></>;
   const row = "flex min-h-13 items-center gap-3 px-2 py-1";
-  return w.archived === true ? <div className={row}>{said}</div> : <Link to="/m/$mon/s/$submon" params={{ mon: w.mon, submon: w.id }} className={row}>{said}<Go /></Link>;
+  return <ToSubmon w={w} className={row}>{said}{w.archived === true ? null : <Go />}</ToSubmon>;
 }
 
 function SubmonHead({ group: { id, row: w, uses: use }, drawn: { seen }, inset }: { group: SubmonGroup; drawn: Drawn; inset: boolean }): ReactNode {
@@ -127,13 +133,13 @@ function SubmonHead({ group: { id, row: w, uses: use }, drawn: { seen }, inset }
   const its = all.mons.flatMap((m) => m.submons.flatMap((s) => [s, ...s.submons])).find((s) => s.id === id);
   const hot = hot_in(most, (x) => x === id || (its !== undefined && inside(its, x)));
   const state = !live ? submon_said(w, now) : w.limited === null ? null : <SubmonState w={w} now={now} />;
-  const parts = [state, live ? ran_for(w, now) : stoppable ? null : "ran " + ran_for(w, now), ...(live || stoppable ? figures_said(use, hot) : []), w.next === null ? null : "timer " + clock(w.next, now)];
+  const parts = [state, w.next === null ? null : "timer " + clock(w.next, now), live ? ran_for(w, now) : stoppable ? null : "ran " + ran_for(w, now), ...(live || stoppable ? figures_said(use, hot) : [])];
   const said = (
     <>
       <SubmonFace w={w} size={inset ? 28 : 32} />
       <span className={cn("min-w-0 flex-1", !live && !submon_troubled(w, now) && !stoppable && GREY)}>
         <span className="block font-semibold wrap-anywhere in-[.panel]:text-sm">{w.name}</span>
-        <span className="block text-sm text-muted-foreground tabular-nums"><Dots parts={parts} /></span>
+        <span className="block text-sm text-muted-foreground tabular-nums"><Dots parts={parts} oneLine /></span>
         {w.task === "" ? null : <span className="block text-sm/5 text-pretty wrap-anywhere">{w.task}</span>}
       </span>
     </>
@@ -142,16 +148,29 @@ function SubmonHead({ group: { id, row: w, uses: use }, drawn: { seen }, inset }
   const box = useSteady(!live);
   return (
     <div ref={box} className={cn("flex items-start gap-2 pt-2", inset ? "px-2" : "px-4")}>
-      {w.archived === true ? <div className={row}>{said}</div> : <Link to="/m/$mon/s/$submon" params={{ mon: w.mon, submon: w.id }} className={row}>{said}{stoppable ? null : <Go />}</Link>}
+      <ToSubmon w={w} className={row}>{said}{stoppable || w.archived === true ? null : <Go />}</ToSubmon>
       {stoppable ? <SubmonStop submons={look.submons} w={w} rows={running} /> : null}
     </div>
   );
 }
 
+const marked = (group: Group, open: boolean, rows: Trouble[], on: string | undefined) => !open && on !== undefined && inside(group, on) && !rows.some((t) => t.id === on);
+
+// what stands in the box is a link or a button by turns: the focus goes from one to the other
+function useFocusKept(): Pick<React.ComponentProps<"div">, "onFocus" | "onBlur"> & { ref: RefObject<HTMLDivElement | null> } {
+  const ref = useRef<HTMLDivElement>(null);
+  const had = useRef(false);
+  useLayoutEffect(() => {
+    if (had.current && document.activeElement === document.body) {
+      ref.current?.querySelector<HTMLElement>("a, button")?.focus({ preventScroll: true });
+    }
+  });
+  return { ref, onFocus: () => { had.current = true; }, onBlur: () => { had.current = false; } };
+}
+
 function line_said(group: Group): string {
-  const all = going(group);
   const over = group.commands.filter(ran).length;
-  return works(group) ? going_said(all) : over === 0 ? "Nothing at work" : n_of(over, "command") + " ended";
+  return works(group) ? going_said(going(group)) : over === 0 ? "Nothing at work" : n_of(over, "command") + " ended";
 }
 
 function useTurn(group: Group, { seen }: Drawn): [boolean, (open: boolean) => void] {
@@ -168,15 +187,21 @@ function SubmonNode({ group, drawn, inset }: { group: SubmonGroup; drawn: Drawn;
   const [open, turn] = useTurn(group, drawn);
   const { rows, told } = troubles_in(group, seen);
   const some = submons.length + commands.length > 0;
-  const one = !open && submons.length === 0 ? commands.at(0) : undefined;
-  const line = cn("flex min-h-11 w-full items-center gap-3 rounded-2xl text-start text-sm", inset ? "ps-2 pe-3.5" : "ps-4 pe-5.5", !open && on !== undefined && inside(group, on) && "bg-muted");
+  const all = going(group);
+  const one = submons.length === 0 && all.commands.length === 1 ? all.commands[0] : undefined;
+  const line = cn("flex min-h-11 w-full items-center gap-3 rounded-2xl text-start text-sm", inset ? "ps-2 pe-3.5" : "ps-4 pe-5.5", marked(group, open, rows, on) && "bg-muted");
+  const line_box = useFocusKept();
+  const said = open ? line_said(group) : told.length > 0 ? trouble_said(told) : works(group) ? one?.name ?? going_said(all) : null;
+  const words = <span className={cn("min-w-0 flex-1 truncate", GREY, w.tool && "font-mono text-xs")}>{w.tool ? w.last : plain(w.last)}</span>;
   return (
     <Collapsible open={open && some} onOpenChange={turn}>
       <SubmonHead group={group} drawn={drawn} inset={inset} />
-      {some ? null : seen.arrived.some((t) => t.id === w.id) && !submon_live(w) ? <div className="h-2" />
-        : <p className={cn(line, GREY)}><span className={cn("shrink-0", inset ? "w-7" : "w-8")} /><span className={cn("min-w-0 flex-1 truncate", w.tool && "font-mono text-xs")}>{w.tool ? w.last : plain(w.last)}</span></p>}
-      {!some ? null : one !== undefined && commands.length === 1 ? <Link {...drawn.open(one.id)} className={cn(line, ran(one) && GREY)}><Icon small={inset} /><span className="min-w-0 flex-1 wrap-anywhere">{one.name}</span><Go /></Link>
-        : <CollapsibleTrigger className={cn(line, "group")}><Icon small={inset} /><span className={cn("min-w-0 flex-1 wrap-anywhere", !open && told.length > 0 && RED)}>{!open && told.length > 0 ? trouble_said(told) : line_said(group)}</span><Down /></CollapsibleTrigger>}
+      <div {...line_box}>
+        {some ? null : seen.arrived.some((t) => t.$ === "failed" && t.id === w.id) ? <div className="h-2" />
+          : <ToSubmon w={w} className={line}><span className={cn("shrink-0", inset ? "w-7" : "w-8")} />{words}</ToSubmon>}
+        {!some ? null : !open && one !== undefined && commands.length === 1 ? <Link {...drawn.open(one.id)} className={line}><Icon small={inset} /><span className="min-w-0 flex-1 wrap-anywhere">{one.name}</span><Go /></Link>
+          : <CollapsibleTrigger className={cn(line, "group")}><Icon small={inset} />{said === null ? words : <span className={cn("min-w-0 flex-1 wrap-anywhere", !open && told.length > 0 && RED)}>{said}</span>}<Down /></CollapsibleTrigger>}
+      </div>
       <CollapsibleContent><Nested inset={inset}><Inside group={group} name={w.name} drawn={drawn} inset /></Nested></CollapsibleContent>
       {open || rows.length === 0 ? null : <Troubles group={group} name={w.name} rows={rows} drawn={drawn} inset={inset} />}
     </Collapsible>
@@ -207,7 +232,7 @@ export function MonNode({ group, drawn }: { group: MonGroup; drawn: Drawn }): Re
   const red = !open && told.length > 0;
   return (
     <Collapsible open={open} onOpenChange={turn} render={<section aria-label={name} />} className={cn("mx-1.5", open && "my-1.5 rounded-3xl border border-border bg-card/60 pb-1.5")}>
-      <CollapsibleTrigger className={cn("group flex min-h-16 w-full items-center gap-3 rounded-3xl pe-2.5 text-start", open ? "ps-3.5" : "ps-4", !open && on !== undefined && inside(group, on) && "bg-muted")}>
+      <CollapsibleTrigger className={cn("group flex min-h-16 w-full items-center gap-3 rounded-3xl pe-2.5 text-start", open ? "ps-3.5" : "ps-4", marked(group, open, rows, on) && "bg-muted")}>
         <Face picture={m?.picture ?? ""} id={group.id} mood={works(group) ? "working" : "idle"} size={40} />
         <span className="min-w-0 flex-1">
           <span className={cn("block font-heading text-lg/6 font-bold tracking-[-0.015em] wrap-anywhere", !works(group) && GREY)}>{name}</span>

@@ -198,11 +198,55 @@ test.concurrent("nothing moves while someone looks: what ends stays grey in its 
   await k.kill();
 }, 60000);
 
-test.concurrent("with a mouse what is over goes as it leaves the list", async () => {
+test.concurrent("on a phone a row stays as high as it was with more to say than fits in its line: a command that was stopped, a submon at its usage limit, one that failed and runs again, and a group with nothing left of its own", async () => {
+  const k = await Monland.up();
+  const w = world(k);
+  end(w, "Form tests", { $: "exit", code: 0 });
+  submon_now(w, "form", { lead: "", status: "failed", ended: Date.now() - 5 * MIN });
+  const page = await open(k, await context(k, PHONE), w, "/pc");
+  await button(page, "Atlas").tap();
+  await button(page, "2 commands").tap();
+  const itself = page.getByText(/^booking itself/);
+  const rows = [...["checkout", "booking", "Browser tests", "Types", "form", "mails", "Full check"].map((name) => link(page, name)), itself, button(page, "Nova")];
+  await itself.waitFor();
+  const places = async () => await Promise.all(rows.map(top));
+  const before = await places();
+
+  end(w, "Browser tests", { $: "stopped", by: "owner" });
+  submon_now(w, "mails", { limited: "limit", until: Date.now() + 90 * MIN });
+  submon_now(w, "form", { status: "running", ended: null });
+  const { shares } = w.page;
+  w.page = { ...w.page, shares: shares === null ? null : { ...shares, mons: shares.mons.map((m) => ({ ...m, submons: m.submons.map((x) => (x.submon === "booking" ? { ...x, cpu: 0.05, memory: GB } : x)) })) } };
+  w.tell();
+  await link(page, "Browser tests You stopped it").waitFor();
+  await link(page, "mails Usage limit").waitFor();
+  await page.getByText(/^booking itself · <1% CPU · <0.1 GB$/).waitFor();
+  await link(page, "form 20 min").waitFor();
+  expect(await places()).toEqual(before);
+  await k.kill();
+}, 60000);
+
+test.concurrent("a submon's closed line has the name of the one command it runs, also beside one that ended meanwhile, and its latest words once it runs none; words that open nothing lead to its page", async () => {
+  const k = await Monland.up();
+  const w = world(k);
+  const page = await open(k, await context(k, PHONE), w, "/m/" + k.mon + "/running");
+  await button(page, "2 commands").waitFor();
+  end(w, "Browser tests", { $: "exit", code: 0 });
+  await button(page, "Types").waitFor();
+  end(w, "Types", { $: "exit", code: 0 });
+  await button(page, "Says booking").waitFor();
+  await link(page, "Says mails").tap();
+  await page.waitForURL("**/s/mails");
+  await k.kill();
+}, 60000);
+
+test.concurrent("with a mouse what is over goes as it leaves the list, also after a press in the field that finds a command", async () => {
   const k = await Monland.up();
   const w = world(k);
   const page = await open(k, await context(k, DESK), w, "/pc");
   await button(page, "Atlas").click();
+  await button(page, "Ended today").click();
+  await page.getByRole("textbox", { name: "Find a command" }).click();
   end(w, "Full check", { $: "exit", code: 0 });
   await link(page, "Full check \\d\\d:\\d\\d ·took 9 min").waitFor();
   await link(page, "Full check").hover();
@@ -269,6 +313,24 @@ test.concurrent("too hot, the one thing that uses the most CPU stands under its 
   await k.kill();
 }, 60000);
 
+test.concurrent("too hot on a wide screen, the command that stands under its closed mon is marked and not the mon; of a submon that uses the most as a whole its own program is not red", async () => {
+  const k = await Monland.up();
+  const w = world(k);
+  w.page = { ...w.page, pc: { ...w.page.pc, temp: 85 } };
+  const page = await open(k, await context(k, DESK), w, "/pc");
+  await page.getByText("output of Full check").waitFor();
+  const marked = (at: Locator) => at.evaluate((el) => getComputedStyle(el).backgroundColor !== "rgba(0, 0, 0, 0)");
+  await page.getByText("Uses the most CPU now").waitFor();
+  expect([await marked(link(page, "Full check").locator("..")), await marked(button(page, "Atlas"))]).toEqual([true, false]);
+
+  const cpu = new Map([["Full check", 0.1], ["Browser tests", 0.08], ["Types", 0.07]]);
+  w.page = { ...w.page, running: w.page.running.map((row) => ({ ...row, use: { cpu: cpu.get(row.id) ?? 0.01, memory: GB / 2 } })) };
+  await button(page, "Atlas").click();
+  await button(page, "2 commands").click();
+  await until("the submon's figure in red", async () => (await page.locator(".scroll .text-destructive").allInnerTexts()).join() === "85 °C,50% CPU,17% CPU");
+  await k.kill();
+}, 60000);
+
 test.concurrent("where nothing tells who uses what the rows are there without figures, a command on a computer that is offline says so, and with nothing at work the page does; what was started outside Monland keeps its place once answered", async () => {
   const k = await Monland.up();
   const w = world(k);
@@ -313,5 +375,29 @@ test.concurrent("on a wide screen the closed row of the command being read is ma
   await page.keyboard.press("Space");
   await link(page, "Full check").waitFor({ state: "detached" });
   await page.getByText("output of Full check").waitFor();
+
+  await atlas.click();
+  await link(page, "Says mails").focus();
+  const run = (name: string) => {
+    w.page = { ...w.page, running: [...w.page.running, { ...w.page.running[0], id: name, name, since: Date.now(), submon: submon_id("mails"), submon_name: "mails" }] };
+  };
+  const focused = () => page.evaluate(() => document.activeElement?.textContent);
+  run("Mail tests");
+  await until("the focus on its command", async () => await focused() === "Mail tests");
+  run("Mail types");
+  await until("the focus on its commands", async () => await focused() === "2 commands");
+  await k.kill();
+}, 60000);
+
+test.concurrent("a command that ended while its page was left isn't the one shown on the way back", async () => {
+  const k = await Monland.up();
+  const w = world(k);
+  const page = await open(k, await context(k, DESK), w, "/pc");
+  await page.getByText("output of Full check").waitFor();
+  await link(page, "Nova").first().click();
+  await page.waitForURL("**/m/nova");
+  end(w, "Full check", { $: "exit", code: 0 });
+  await link(page, "This PC").first().click();
+  await page.getByText("output of Import").waitFor();
   await k.kill();
 }, 60000);
