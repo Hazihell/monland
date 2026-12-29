@@ -51,6 +51,9 @@ export namespace AskAI {
       }
       return to;
     };
+    // its model was picked again while it waited for the connection
+    let moved = false;
+    let unwatch = () => {};
     let k = skip(0);
     let limits = ask.limits ?? 0;
     let reset: { until: number; vendor: Vendor } | undefined;
@@ -60,6 +63,13 @@ export namespace AskAI {
       const why = from === null ? "" : whys[k - 1] ?? DOWN.get(down_key(from, account))?.why ?? "";
       let heard = picks.length === 1;
       const hear = (ev: Event) => {
+        if (ev.$ === "Offline") {
+          unwatch();
+          unwatch = ev.vendor === null ? () => {} : repicked(ask, picks, () => {
+            moved = true;
+            call.stop();
+          });
+        }
         if (!heard && (ev.$ === "Delta" || (ev.$ === "Entry" && ev.kind !== "mind"))) {
           heard = true;
           on({ $: "Run", run: told(run), from: from && told(from), why });
@@ -77,11 +87,32 @@ export namespace AskAI {
       const failure = end.failure.$ !== "limit" ? end.failure : { ...end.failure, ...(several ? { until: reset?.until ?? null } : {}), vendor: reset?.vendor ?? end.failure.vendor };
       return { ...end, failure, text: several ? "no model answered; " + all.join("; ") : end.text };
     };
+    const pick_again = () => {
+      const re = ask.repick?.();
+      const now = re === undefined ? picks : falls(re);
+      account = re === undefined ? account : re.account;
+      if (!same(now, picks)) {
+        picks = now;
+        whys = picks.map(() => null);
+      }
+    };
+    const go_on = (from: number, n: number) => {
+      k = from;
+      limits = n;
+      nap = new AbortController();
+      call = go();
+    };
     const run = async (): Promise<End> => {
       for (;;) {
         const end = await call.done;
         if (halt.signal.aborted) {
           return end;
+        }
+        if (moved && !end.ok) {
+          moved = false;
+          pick_again();
+          go_on(skip(0), 0);
+          continue;
         }
         const means = after(end);
         const left = picks[k];
@@ -108,19 +139,11 @@ export namespace AskAI {
           if (halt.signal.aborted) {
             return whole(end);
           }
-          const re = ask.repick?.();
-          const now = re === undefined ? picks : falls(re);
-          account = re === undefined ? account : re.account;
-          if (!same(now, picks)) {
-            picks = now;
-            whys = picks.map(() => null);
-          }
+          pick_again();
           on({ $: "Again", again: null });
         }
-        k = skip(next ? k + 1 : 0);
-        limits = !next && picks[k] === left ? limit?.limits ?? 0 : 0;
-        nap = new AbortController();
-        call = go();
+        const from = skip(next ? k + 1 : 0);
+        go_on(from, !next && picks[from] === left ? limit?.limits ?? 0 : 0);
       }
     };
     run().then(resolve, (err: unknown) => resolve(broke(err_why(err))));
@@ -176,24 +199,26 @@ export namespace AskAI {
   // limited: the account whose usage limit it waits on (null: none), and
   // whether it's extra usage it waits out
   async function nap_till_woken(ask: Ask, picks: Rank[], limited: { vendor: Vendor; account?: string; extra: boolean } | null, ms: number, stopped: AbortSignal): Promise<void> {
-    const moved = repicked(ask, picks);
+    const moved = new AbortController();
+    const unwatch = repicked(ask, picks, () => moved.abort());
     try {
       const woken = AbortSignal.any([stopped, moved.signal]);
       await (limited === null ? DeviceTools.nap(ms, woken) : Limit.wait(limited, ms, woken, { extra: limited.extra }));
     } finally {
-      moved.done();
+      unwatch();
     }
   }
 
-  function repicked(ask: Ask, picks: Rank[]): { signal: AbortSignal; done: () => void } {
-    const moved = new AbortController();
+  // calls on once ask's model is picked again (it may be already)
+  function repicked(ask: Ask, picks: Rank[], on: () => void): () => void {
     const reread = () => {
       if (ask.repick !== undefined && !same(falls(ask.repick()), picks)) {
-        moved.abort();
+        on();
       }
     };
     config.RELOADED.add(reread);
-    return { signal: moved.signal, done: () => config.RELOADED.delete(reread) };
+    reread();
+    return () => config.RELOADED.delete(reread);
   }
 
   function start(ask: Ask, on: (ev: Event) => void): ModelCall {

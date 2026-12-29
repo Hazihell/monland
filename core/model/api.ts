@@ -6,6 +6,7 @@ import { OpenAI } from "./openai.ts";
 import { ChatGPT } from "./chatgpt.ts";
 import { stream_lines } from "../../lib/clip.ts";
 import { Limit } from "./limit.ts";
+import { Reach } from "./reach.ts";
 import { live_push } from "../../lib/live.ts";
 import { DeviceTools } from "../devices/devices.ts";
 import { Prefix, type Flight } from "./prefix.ts";
@@ -120,6 +121,7 @@ export namespace Api {
     let refused: string | undefined;
     try {
       run.limit.n = run.ask.limits ?? 0;
+      run.limit.outages = 0;
       for (let k = 0; !signal.aborted; ) {
         await give_way(seat, signal);
         const seen: Entry[] = [];
@@ -138,14 +140,20 @@ export namespace Api {
           refused = token;
           continue;
         }
+        const reached = step.stop === "cut" ? await Reach.wait(run.limit, run.acted) : "up";
+        if (reached === "back") {
+          run.on({ $: "Again", again: null });
+          continue;
+        }
         const limit = step.stop === "limit";
-        k += step.stop === "busy" ? 1 : 0;
+        const busy = step.stop === "busy" || step.stop === "cut";
+        k += busy ? 1 : 0;
         run.limit.n += limit ? 1 : 0;
         if (step.stop === "down" && run.ask.patient !== true) {
           console.error(model + ": " + step.why.slice(0, 300));
         }
-        if (!limit && (step.stop !== "busy" || k >= tries)) {
-          return step.stop === "busy" ? { ...step, stop: "down", off: true, refusal: { why: step.why, say: BUSY } } : step;
+        if (!limit && (!busy || k >= tries || reached === "fall")) {
+          return busy ? { ...step, stop: "down", off: true, refusal: { why: step.why, say: BUSY } } : step;
         }
         if (import_seated_elsewhere(seat)) {
           continue;
@@ -248,7 +256,7 @@ export namespace Api {
       if (!(err instanceof Error && "busy" in err && err.busy === true)) {
         throw err;
       }
-      return fail(err.message, [], "busy");
+      return fail(err.message, [], "cut");
     }
   }
 
@@ -347,7 +355,7 @@ export namespace Api {
       };
       step = text !== null || res.body === null ? { ...fail(why, [], stop), off, refusal: refusal ?? undefined, until } : await stream(api, run, res.body, timer, seen, st, begun);
     } catch (err) {
-      step = fail(err_why(err), [], "busy");
+      step = fail(err_why(err), [], "cut");
     }
     clearTimeout(timer);
     flight.end();
@@ -398,9 +406,9 @@ export namespace Api {
           return step.stop === "fail" || step.stop === "busy" || step.stop === "limit" ? fail(step.why, seen, step.stop) : step;
         }
       }
-      return fail("the stream ended early", seen, "busy");
+      return fail("the stream ended early", seen, "cut");
     } catch (err) {
-      return fail(err_why(err), seen, "busy");
+      return fail(err_why(err), seen, "cut");
     }
   }
 
@@ -411,7 +419,7 @@ export namespace Api {
   }
 
   export function fail(why: string, seen: Entry[], stop: Step["stop"] = "lost"): Step {
-    const mark = "\n[cut off: " + (stop === "busy" || stop === "limit" ? BUSY : why).slice(0, 300) + "]";
+    const mark = "\n[cut off: " + (stop === "busy" || stop === "cut" || stop === "limit" ? BUSY : why).slice(0, 300) + "]";
     const entries = seen.filter((e) => e.text.trim()).map((e) => ({ kind: e.kind, text: e.text.trim() + mark }));
     return { out: [], uses: [], entries, stop, why, note: "" };
   }

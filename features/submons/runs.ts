@@ -112,7 +112,7 @@ const LEAD = 60e3;
 // what a run tells once its model has begun to answer
 const ANSWERED = new Set<Ev["k"]>(["text", "tool", "turn", "limit", "end"]);
 
-// what a run tells once a usage limit's wait is over
+// what a run tells once its wait is over
 const GOES_ON = new Set<Ev["k"]>(["began", "text", "tool", "result", "turn", "compacted", "end"]);
 
 // a stop doesn't wait for the unit to end, which takes up to its
@@ -137,7 +137,7 @@ const FILE = /^[\w][\w.-]{0,200}$/;
 // so) and whether it's extra usage's; the tokens of its latest request
 // (null: none yet) and the window its provider told it measures them
 // against (null: none told)
-type Lately = { seq: number; last: string; tool: boolean; until: number | null; extra: boolean; used: number | null; window: number | null };
+type Lately = { seq: number; last: string; tool: boolean; offline: boolean; until: number | null; extra: boolean; used: number | null; window: number | null };
 const LATELY = new Map<SubmonId, Lately>();
 
 // the server's stand-ins for its runs' waits on usage limits (stand_in),
@@ -240,7 +240,7 @@ export namespace Submons {
     const launches = s.launches + 1;
     const h = Holders.named({ id: s.id, dir: s.dir, n: launches });
     Submon.set(s.id, { launches, unit: h.unit, sock: h.sock });
-    LATELY.set(s.id, { ...lately(s), until: null });
+    LATELY.set(s.id, { ...lately(s), until: null, offline: false });
     const first = s.launches > 0 && s.provider_session === null ? Submon.task(s.id) : message;
     const text = first === message ? message : first + "\n\n" + message;
     const why = start_holder(s, h, text);
@@ -856,7 +856,7 @@ export namespace Submons {
   export function row(s: Submon): SubmonRow {
     const told = lately(s);
     const [run = null] = Disk.readable([s.id], Submon.run);
-    const waits: Limited = s.status === "running" && told.until !== null ? "limit" : null;
+    const waits: Limited = s.status !== "running" ? null : told.offline ? "offline" : told.until !== null ? "limit" : null;
     const ended = run?.ended ?? null;
     const window = told.window ?? Models.window_of(vendor(s), s.model);
     const next = Submon.timers(s.id)[0];
@@ -878,7 +878,7 @@ export namespace Submons {
 
   // what its log told lately, read from it the first time
   function lately(s: Submon): Lately {
-    const known = LATELY.get(s.id) ?? Hold.told(s.dir).reduce(lately_after, { seq: 0, last: line(s.last, LINE), tool: false, until: null, extra: false, used: null, window: null });
+    const known = LATELY.get(s.id) ?? Hold.told(s.dir).reduce(lately_after, { seq: 0, last: line(s.last, LINE), tool: false, offline: false, until: null, extra: false, used: null, window: null });
     LATELY.set(s.id, known);
     return known;
   }
@@ -888,7 +888,7 @@ export namespace Submons {
       return l;
     }
     const last = latest_of(t.ev);
-    return { seq: t.seq, last: last === "" ? l.last : last, tool: last === "" ? l.tool : t.ev.k === "tool", until: t.ev.k === "limit" ? t.ev.until : GOES_ON.has(t.ev.k) ? null : l.until, extra: t.ev.k === "limit" ? t.ev.extra === true : l.extra, used: t.ev.k === "used" ? t.ev.tokens : l.used, window: t.ev.k === "used" && t.ev.window !== undefined ? t.ev.window : l.window };
+    return { seq: t.seq, last: last === "" ? l.last : last, tool: last === "" ? l.tool : t.ev.k === "tool", offline: t.ev.k === "offline" ? t.ev.on : GOES_ON.has(t.ev.k) ? false : l.offline, until: t.ev.k === "limit" ? t.ev.until : GOES_ON.has(t.ev.k) ? null : l.until, extra: t.ev.k === "limit" ? t.ev.extra === true : l.extra, used: t.ev.k === "used" ? t.ev.tokens : l.used, window: t.ev.k === "used" && t.ev.window !== undefined ? t.ev.window : l.window };
   }
 
   // the submon's page, with a page of its log (log)
@@ -1008,6 +1008,7 @@ export namespace Submons {
       ev.k === "result" ? (ev.error ? "error: " : "") + ev.text :
       ev.k === "turn" || ev.k === "end" ? ev.text :
       ev.k === "limit" ? "waits for a usage limit, till " + clock(ev.until) :
+      ev.k === "offline" ? (ev.on ? "waits for the connection to its AI service" : "the connection is back") :
       ev.k === "setup" ? (ev.ok === null ? "sets up its worktree" + (ev.text === "" ? "" : ": " + ev.text) : ev.ok ? "its worktree is set up" : "its worktree's setup failed: " + ev.text) :
       "";
   }

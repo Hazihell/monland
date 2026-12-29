@@ -137,7 +137,16 @@ test.concurrent("a message of the user's that links a todo item of its mon's wai
   expect(await sent(t + ": is it safe?")).toContain(inside_json(HEAD + "\n1|waiting|Approve " + t + " PR 18\n\n"));
 });
 
-const its = (k: Monland) => procs().filter((p) => p.cmd.includes("main") && fs.existsSync("/proc/" + p.pid) && fs.readlinkSync("/proc/" + p.pid + "/cwd") === path.join(k.dir, "addons/todo/data"));
+const its = (k: Monland) => procs().filter((p) => p.cmd.includes("main") && cwd(p.pid) === path.join(k.dir, "addons/todo/data"));
+
+// null: the process has ended
+function cwd(pid: number): string | null {
+  try {
+    return fs.readlinkSync("/proc/" + pid + "/cwd");
+  } catch {
+    return null;
+  }
+}
 
 const spec_of = async (k: Monland) => SPEC.parse((await items(k))[0].spec);
 

@@ -7,6 +7,7 @@ import { type Ask, broke, BUSY, type Emit, type End, type Event, type Img, TOO_L
 import { Api } from "./api.ts";
 import { Anthropic, LIGHT_LINE } from "./anthropic.ts";
 import { LIMIT, Limit, type Off } from "./limit.ts";
+import { Reach } from "./reach.ts";
 import type { Live } from "../../protocol/app.ts";
 import { live_push } from "../../lib/live.ts";
 import * as config from "../config/config.ts";
@@ -118,7 +119,7 @@ type Code = {
   cut  : "over" | "steer" | null;
 };
 
-type Turned = { $: "end"; end: End } | { $: "limit"; until: number | null; text: string; extra: boolean } | { $: "steered" };
+type Turned = { $: "end"; end: End } | { $: "cut"; end: End } | { $: "limit"; until: number | null; text: string; extra: boolean } | { $: "steered" };
 
 type Wait = { imp: boolean; n: number; go: () => void };
 
@@ -358,7 +359,9 @@ export namespace ClaudeSub {
     const stop = () => abort.abort();
     const done = run(ask, on, abort.signal, limit)
       .catch((err: unknown) => broke(err_why(err)))
-      .then((end) => (abort.signal.aborted || end === null ? broke("stopped") : end));
+      .then((end) => (abort.signal.aborted || end === null ? broke("stopped") : end))
+      // its watch for the connection (Reach) ends with it
+      .finally(stop);
     return { wake, stop, done };
   }
 
@@ -568,7 +571,7 @@ export namespace ClaudeSub {
         }
         let got: Turned | null;
         try {
-          got = await turn(code, ask, emit, log, signal, acted, seen);
+          got = await turn(code, ask, limit, emit, log, signal, acted, seen);
         } catch (err) {
           if (!died_before_saying(err, said, signal) || tries > 0) {
             throw err;
@@ -588,13 +591,20 @@ export namespace ClaudeSub {
         if (got.$ === "end") {
           return got.end;
         }
-        lead = [Prompts.prompt("go-on")];
-        limit.n += 1;
-        const keep_code_across_limit = acted.v;
-        if (!keep_code_across_limit) {
+        const keep_code_across_wait = acted.v;
+        if (!keep_code_across_wait) {
           void close(code);
           code = null;
         }
+        if (got.$ === "cut") {
+          if (!await Reach.waited_out(limit, acted.v)) {
+            return got.end;
+          }
+          lead = [Prompts.prompt("reconnected")];
+          continue;
+        }
+        lead = [Prompts.prompt("go-on")];
+        limit.n += 1;
         const hit = await Limit.hit(limit, got.until, acted.v, got.text, got.extra);
         if (hit !== null) {
           return off(ask, hit, acted.v);
@@ -620,7 +630,7 @@ export namespace ClaudeSub {
     code.box.put([...blocks.map((b) => b.text), ...taken.map((say) => say.text)], [...(ask.imgs ?? []), ...taken.flatMap((say) => say.imgs)], blocks.slice(0, -1).findLastIndex((b) => b.mark));
   }
 
-  // a kept Claude Code's turn goes on (after a limit's reset: lead), with
+  // a kept Claude Code's turn goes on (after a wait: lead), with
   // the messages steered in since, in one message: two would start two turns
   async function go_on(code: Code, ask: Ask, lead: string[]): Promise<void> {
     const say = await Api.steered(ask);
@@ -649,7 +659,16 @@ export namespace ClaudeSub {
     return !whole && (hit || over || info?.status === "rejected");
   }
 
-  async function turn(code: Code, ask: Ask, emit: Emit, log: (ev: Event) => void, signal: AbortSignal, acted: { v: boolean }, seen: Live[]): Promise<Turned | null> {
+  // Claude Code gives no HTTP status for a request that got no answer, or
+  // lost it midway
+  export function unanswered(msg: SDKMessage): boolean {
+    if (msg.type === "result") {
+      return msg.subtype === "success" && msg.is_error && msg.terminal_reason === "api_error" && typeof msg.api_error_status !== "number";
+    }
+    return msg.type === "system" && msg.subtype === "api_retry" && msg.error_status === null;
+  }
+
+  async function turn(code: Code, ask: Ask, limit: Limit, emit: Emit, log: (ev: Event) => void, signal: AbortSignal, acted: { v: boolean }, seen: Live[]): Promise<Turned | null> {
     const stopped = new Promise<"stop">((ok) => (signal.aborted ? ok("stop") : signal.addEventListener("abort", () => ok("stop"), { once: true })));
     let info: SDKRateLimitInfo | null = null;
     let hit = false;
@@ -676,6 +695,9 @@ export namespace ClaudeSub {
           seen.length = 0;
           log({ $: "Again", again: null });
         }
+      }
+      if (msg.type === "system" && unanswered(msg)) {
+        void Reach.watch(limit);
       }
       if (msg.type === "rate_limit_event") {
         info = msg.rate_limit_info;
@@ -715,7 +737,7 @@ export namespace ClaudeSub {
           console.error("claude-sub: " + said.slice(0, 300));
         }
         const text = BUSY_ERRORS.includes(err ?? "") ? BUSY : Api.said(said);
-        return { $: "end", end: { ok: false, text, why: said, acted: acted.v, long: TOO_LONG.test(why), failure: { $: "down", off: err !== undefined && OFF.includes(err) } } };
+        return { $: unanswered(msg) ? "cut" : "end", end: { ok: false, text, why: said, acted: acted.v, long: TOO_LONG.test(why), failure: { $: "down", off: err !== undefined && OFF.includes(err) } } };
       }
       return { $: "end", end: { ok: true, text: msg.result.trim() } };
     }

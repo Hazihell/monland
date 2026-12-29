@@ -105,6 +105,10 @@ export const fake = {
   async list(vendor: Vendor, own: string, models: string[] | "garbled" | null, wait = 0): Promise<void> {
     await fetch(CONTROL + "/models", { method: "POST", body: JSON.stringify({ vendor, own, models, wait }) });
   },
+  // every answer to the credentials of own (Monland.own) cut from now on
+  async cutting(own: string): Promise<void> {
+    await fetch(CONTROL + "/cutting?own=" + own);
+  },
   // the usage limits a test's order set to reset at until reset now
   async lift(until: number): Promise<void> {
     await fetch(CONTROL + "/lift?until=" + until);
@@ -150,6 +154,41 @@ export function claude_at(file: string, version: string): string {
   return file;
 }
 
+// one server's own route to the vendors' hosts, to cut it alone
+class Line {
+  private readonly file: string;
+  private readonly at: string;
+  readonly within: string[];
+
+  constructor(port: number, private readonly hosts: string[]) {
+    this.file = path.join(os.tmpdir(), "hosts-" + port);
+    this.at = "127.1." + (port >> 8) + "." + (port & 255);
+    this.within = ["unshare", "--mount", "sh", "-c", "mount --bind " + this.file + " /etc/hosts && exec \"$@\"", "sh"];
+    this.back();
+  }
+
+  cut(): void {
+    this.named(false);
+    ip("route", "add", "unreachable", this.at, "table", "local");
+    Bun.spawnSync(["ss", "-K", "dst", this.at]);
+  }
+
+  back(): void {
+    ip("route", "del", "unreachable", this.at, "table", "local");
+    this.named(true);
+  }
+
+  // written in place, as the mounts are of the file itself
+  private named(on: boolean): void {
+    const others = fs.readFileSync("/etc/hosts", "utf8").split("\n").map((l) => l.split(" ").filter((name) => !this.hosts.includes(name)).join(" "));
+    fs.writeFileSync(this.file, [...others, ...(on ? [this.at + " " + this.hosts.join(" ")] : []), ""].join("\n"));
+  }
+}
+
+function ip(...args: string[]): void {
+  Bun.spawnSync(["ip", ...args], { stderr: "ignore" });
+}
+
 // a Monland server on a data folder of its own, with fake sign-ins to
 // Claude; root: the checkout it runs (another version's, see older())
 export class Monland {
@@ -159,6 +198,7 @@ export class Monland {
   readonly url: string;
   readonly home: string;
   built: string | null = null;
+  line: Line | null = null;
   private readonly opened: BrowserContext[] = [];
   // in each of its credentials
   readonly own = tag();
@@ -178,11 +218,13 @@ export class Monland {
   }
 
   // more: config.json's settings beyond the suite's own; root: the checkout
-  // the server runs from; keys: its API keys (keys.json)
-  static async up(more: Json = {}, root = ROOT, keys: Json = {}): Promise<Monland> {
+  // the server runs from; keys: its API keys (keys.json); over: the hosts it
+  // has a line of its own to (line)
+  static async up(more: Json = {}, root = ROOT, keys: Json = {}, over: string[] = []): Promise<Monland> {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), "monland-"));
     const k = new Monland(path.join(home, ".monland"), port(), root);
     UP.push(k);
+    k.line = over.length > 0 ? new Line(k.port, over) : null;
     // sign-ins and a key of its own, as the fake keeps a usage limit per credential
     const own = k.own;
     claude_signed(path.join(k.home, ".claude"), path.join(k.home, ".claude.json"), own);
@@ -199,8 +241,8 @@ export class Monland {
   // a server for work via: for codex, one whose submons on gpt-9-vega run
   // Codex on its ChatGPT plan, its chat on an API key of another vendor's,
   // so a usage limit Codex meets leaves the chat be
-  static async on(via: Via, more: Json = {}): Promise<Monland> {
-    return via !== "codex" ? await Monland.up(more) : await Monland.up({ vendors: "claude-sub,claude-api,openai-sub", default_model: CODEX_CHAT, summary_model: CODEX_CHAT, ...more }, ROOT, { anthropic: "sk-ant-api03-test-" + tag() });
+  static async on(via: Via, more: Json = {}, over: string[] = []): Promise<Monland> {
+    return via !== "codex" ? await Monland.up(more, ROOT, {}, over) : await Monland.up({ vendors: "claude-sub,claude-api,openai-sub", default_model: CODEX_CHAT, summary_model: CODEX_CHAT, ...more }, ROOT, { anthropic: "sk-ant-api03-test-" + tag() }, over);
   }
 
   env(): Record<string, string> {
@@ -210,7 +252,7 @@ export class Monland {
   // a server started on this data folder; up: once it serves
   spawn(): Bun.Subprocess {
     const log = fs.openSync(path.join(this.home, "serve.log"), "a");
-    const proc = Bun.spawn([...this.program, "serve", String(this.port)], { cwd: this.home, env: this.env(), stdio: ["ignore", log, log] });
+    const proc = Bun.spawn([...(this.line?.within ?? []), ...this.program, "serve", String(this.port)], { cwd: this.home, env: this.env(), stdio: ["ignore", log, log] });
     fs.closeSync(log);
     return proc;
   }

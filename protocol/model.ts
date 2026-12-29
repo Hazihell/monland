@@ -42,16 +42,19 @@ export type Steer = { pending: () => boolean; take: () => Promise<Said[]>; taken
 
 export type Parked = { until: number; known: boolean; vendor: Vendor; extra?: boolean };
 
-export type Again = { why: string; until: number; limit: boolean };
+// until: when it's asked again (null: once the connection is back)
+export type Again = { why: string; until: number | null; limit: boolean };
 
 // key: a held call's (MonTurn), what the memory message it makes is known
 // by, so a replay after a restart doesn't log it twice; notice: said by
-// Monland for the user to see, not thought by the model
+// Monland for the user to see, not thought by the model; Offline:
+// vendor's service can't be reached (null: it can again)
 export type Event =
   | { $: "Delta"; kind: Kind; text: string; fresh?: boolean }
   | { $: "Entry"; kind: Kind; text: string; of?: string; queued?: boolean; key?: string; notice?: boolean }
   | { $: "Start"; of: string }
   | { $: "Limit"; limit: Parked | null }
+  | { $: "Offline"; vendor: Vendor | null }
   | { $: "Again"; again: Again | null }
   | { $: "Run"; run: SentPick; from: SentPick | null; why: string; key?: string };
 
@@ -97,12 +100,13 @@ export type Entry = { kind: Kind; text: string; of?: string };
 // open: a server tool call it made runs only with the next request (a client
 // call beside it came first), so only tool results may follow it; container:
 // where its code ran, for the next request of the turn to run on; used: its
-// input tokens read from the cache, written to it and neither
+// input tokens read from the cache, written to it and neither; stop's cut:
+// no answer came, or only part of it
 export type Step = {
   out        : unknown[];
   uses       : Use[];
   entries    : Entry[];
-  stop       : "done" | "tools" | "again" | "busy" | "limit" | "down" | "lost" | "fail";
+  stop       : "done" | "tools" | "again" | "busy" | "cut" | "limit" | "down" | "lost" | "fail";
   why        : string;
   note       : string;
   off?       : boolean;

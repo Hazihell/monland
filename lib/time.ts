@@ -39,7 +39,7 @@ export function clock(at: number, now = Date.now()): string {
 }
 
 export function again_said(again: Again, now = Date.now()): string {
-  return again.limit ? "at " + clock(again.until, now) : "in " + Math.max(1, Math.ceil((again.until - now) / 60e3)) + " min";
+  return again.until === null ? "once it's back" : again.limit ? "at " + clock(again.until, now) : "in " + Math.max(1, Math.ceil((again.until - now) / 60e3)) + " min";
 }
 
 // the one usage-limit note: the parked wait's row, a call ended by one
