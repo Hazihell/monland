@@ -5,7 +5,7 @@ import { z } from "zod";
 import type { AddonRow } from "../../protocol/addon.ts";
 import { asks_at_starts, commit, kept, pids } from "../addons.ts";
 import { addon_id } from "../ids.ts";
-import { down, fake, gate, kill, last_before_links, Monland, ROOT, script_call, tag, token, until, waiting } from "../rig.ts";
+import { down, fake, gate, kill, last_before_links, Monland, repo, ROOT, script_call, tag, token, until, waiting } from "../rig.ts";
 
 afterAll(down);
 
@@ -64,9 +64,9 @@ async function page(k: Monland, id: string): Promise<z.infer<typeof PAGE>> {
 
 async function missed(k: Monland, from: number): Promise<Array<z.infer<typeof RUN>>> {
   const t = tag();
-  await fake.next(t, { what: "tool", calls: [["boats__say", { line: JSON.stringify({ $: "runs", id: t, since: from }) }]] });
+  await fake.next(t, { what: "tool", calls: [["boats__say", { line: JSON.stringify({ $: "runs", id: "r" + t, since: from }) }]] });
   await k.tell(t);
-  const all = await until("the answer", async () => (await fake.last("\"runs\"")).map((x) => x.text.match(/\{.*\}/s)?.[0] ?? "").find((x) => x.includes(t)));
+  const all = await until("the answer", async () => (await fake.last("r" + t)).at(-1)?.text.match(/\{.*\}/s)?.[0]);
   return z.object({ runs: z.array(RUN) }).parse(JSON.parse(all)).runs;
 }
 
@@ -80,7 +80,10 @@ test.concurrent("an addon's field is in the submon tool under its id, required w
     const body = await until("the request", async () => await fake.body(t)) as { tools: Array<{ name: string }> };
     return JSON.stringify(body.tools.find((x) => x.name === "submon"));
   };
-  const before = await tools();
+  const before = await until("each vendor's models listed", async () => {
+    const all = await tools();
+    return all.includes("latest-opus") && all.includes("gpt-9-vega") && all;
+  });
   await k.api("POST", "/api/addons", { url: asks_at_starts("boats") });
   const on = await tools();
   await k.api("POST", "/api/addons/boats", { do: "off" });
@@ -163,6 +166,18 @@ test.concurrent("a name is taken from the moment its start is asked about", asyn
   const first = begin([{ task: tag(), name: "sail", boats: { lake: "alps" } }]);
   await until("it asked", () => asked(k).length === 1);
   expect((await begin([{ task: tag(), name: "sail", boats: { lake: "alps" } }])).text).toContain("you have a submon sail already");
+  expect((await first).text).toStartWith("Started sail (");
+  expect((await k.listed()).map((s) => s.name)).toEqual(["sail"]);
+});
+
+test.concurrent("a branch is taken from the moment a start on it is asked about: a second call for it starts none of its submons", async () => {
+  const k = await asking();
+  const begin = await scripted(k);
+  const on = { repo: repo(), branch: "lake", boats: { lake: "alps" } };
+  how(k, "silent");
+  const first = begin([{ task: tag(), name: "sail", ...on }]);
+  await until("it asked", () => asked(k).length === 1);
+  expect((await begin([{ task: tag(), name: "row", ...on }, { task: tag(), name: "swim", boats: { lake: "alps" } }])).text).toContain("a submon that is just starting works on branch lake in this repo: pick another name. Nothing started.");
   expect((await first).text).toStartWith("Started sail (");
   expect((await k.listed()).map((s) => s.name)).toEqual(["sail"]);
 });

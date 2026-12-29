@@ -49,12 +49,15 @@ const ACTIONS = ["start", "send", "read", "stop", "list", "archive"] as const;
 // a task's own model and effort, null for its mon's
 type Role = { model: string | null; effort: string | null };
 
+// a branch of its own, and its repo's git folder
+type On = { git: string; branch: string };
+
 // a task checked: its name, model and effort as its mon's pick makes
 // them, its account, the parts of its context, and where it works, by the
 // repo's top folder
-type Task = { task: string; name: string; role: Role; pick: Pick; account: Launch["account"]; parts: Set<Part>; write: boolean; report: Report; ephemeral: boolean; lead: boolean; place: Place; id: SubmonId; given: Record<string, unknown> };
+type Task = { task: string; name: string; role: Role; pick: Pick; account: Launch["account"]; parts: Set<Part>; write: boolean; report: Report; ephemeral: boolean; lead: boolean; place: Place; on: On | null; id: SubmonId; given: Record<string, unknown> };
 
-const STARTING = new Map<SubmonId, { mon: MonId; name: string }>();
+const STARTING = new Map<SubmonId, { mon: MonId; name: string; on: On | null }>();
 
 // each vendor's account for a mon whose Claude account is claude
 const ACCOUNTS: Record<Vendor, (claude: string) => Launch["account"]> = {
@@ -174,7 +177,7 @@ export namespace SubmonTool {
     if (typeof tasks === "string") {
       return { text: tasks, fail: true };
     }
-    tasks.forEach((t) => STARTING.set(t.id, { mon, name: t.name }));
+    tasks.forEach((t) => STARTING.set(t.id, { mon, name: t.name, on: t.on }));
     try {
       return await starting(mon, tasks, script, lead, signal);
     } finally {
@@ -261,8 +264,8 @@ export namespace SubmonTool {
       return "Submons run as systemd user units, and systemd-run isn't here. Nothing started.";
     }
     const taken = new Set([...Submon.names(mon, null), ...[...STARTING.values()].filter((t) => t.mon === mon).map((t) => t.name)]);
-    // each task's branch and its repo's git folder, so no two clash
-    const branches: Array<{ git: string; branch: string }> = [];
+    const branches: On[] = [];
+    const starting = [...STARTING.values()].flatMap((t) => t.on ?? []);
     const offer = Models.offer(a.account);
     const offered = new Set(Pick.offered(offer.vendors, offer));
     const out: Task[] = [];
@@ -293,20 +296,24 @@ export namespace SubmonTool {
       const write = t.write !== false;
       const named = (t.branch ?? "").trim();
       const branch = top !== null && write ? named || "monland/" + name : null;
-      const other = top === null || branch === null ? undefined : branches.find((b) => b.git === top.git && Worktree.clash(b.branch, branch))?.branch;
+      const on = top === null || branch === null ? null : { git: top.git, branch };
+      const beside = (all: On[]) => on === null ? undefined : all.find((b) => b.git === on.git && Worktree.clash(b.branch, on.branch))?.branch;
+      const other = beside(branches);
+      const soon = beside(starting);
       const no_branch = named !== "" && branch === null ? (top === null ? "branch needs a repo: without one it works in a folder of its own" : "branch needs write true: with write false it works on no branch") :
         top === null || branch === null ? null :
         other !== undefined ? "another of these tasks works on branch " + other + " in this repo" + (other === branch ? " already: give each its own" : ", so git can't keep " + branch + " beside it: pick another name") :
+        soon !== undefined ? "a submon that is just starting works on branch " + soon + " in this repo: pick another name" :
         Worktree.taken({ repo: top.dir, branch });
       if (no_branch !== null) {
         return refused(k, task, no_branch);
       }
       taken.add(name);
-      if (top !== null && branch !== null) {
-        branches.push({ git: top.git, branch });
+      if (on !== null) {
+        branches.push(on);
       }
       const place: Place = top === null ? { repo: null, base: null, branch: null } : { repo: top.dir, base: Worktree.named(top.dir, (t.base ?? "").trim() || "HEAD"), branch };
-      out.push({ task, name, role, pick, account: ACCOUNTS[pick.vendor](a.account), parts, place, write, report, ephemeral: t.ephemeral === true, lead: t.lead === true, id: short_id(8) as SubmonId, given: t });
+      out.push({ task, name, role, pick, account: ACCOUNTS[pick.vendor](a.account), parts, place, write, report, ephemeral: t.ephemeral === true, lead: t.lead === true, on, id: short_id(8) as SubmonId, given: t });
     }
     return out;
   }
