@@ -576,6 +576,9 @@ export namespace Tools {
   function jobs_gone(tools: Tools, device: DeviceName, d: Device, how: string): void {
     const said = "no word on it: the device " + how + " while it ran" + (how === "was signed out" ? "" : GOES_ON);
     for (const job of d.bg.jobs) {
+      if (tools.stops.has(job.request) && how !== "was signed out") {
+        continue;
+      }
       if (job.tag === undefined) {
         report(tools, job, ["job", device, job.id, job.since, how].join(" "), delivery_text("job", job.id, device + ": " + said));
       } else if (how === "was signed out") {
@@ -656,11 +659,11 @@ export namespace Tools {
     LOOKS.get(got.look)?.(got);
   }
 
-  export function stop(tools: Tools, device: DeviceName, id: string): string | null {
+  export function stop(tools: Tools, device: DeviceName, id: string, by: StoppedBy): string | null {
     if (!links(tools, device)) {
       return "The device " + device + " is offline, so it can't be stopped now.";
     }
-    stop_command(tools, device, id, "owner");
+    stop_command(tools, device, id, by);
     return null;
   }
 
@@ -862,7 +865,8 @@ export namespace Tools {
       return Promise.resolve({ text: run, fail: true });
     }
     const stop = () => {
-      if (is_command(request) && signal.reason !== TURN_OVER) {
+      // what a submon runs on a device that is offline goes on, as its Stop says
+      if (is_command(request) && signal.reason !== TURN_OVER && (request.submon === undefined || links(tools, device))) {
         stop_command(tools, device, id, request.submon === undefined ? "owner" : "mon");
       }
       run.end({ text: "Stopped.", fail: true });

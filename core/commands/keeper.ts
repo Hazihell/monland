@@ -6,9 +6,10 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { err_why } from "../../lib/err.ts";
 import { by_line, get, list, parse, rec, str, text_of } from "../../lib/json.ts";
-import { end_all, UNIT_MARK, unit_others } from "../../lib/proc.ts";
+import { end_all, own_reading, UNIT_MARK, unit_others } from "../../lib/proc.ts";
 import type { By, End, FromKeeper, Start } from "../../protocol/command.ts";
-import { Last, metered, number, unit_spending, WHENS } from "./last.ts";
+import { Last, number, WHENS } from "./last.ts";
+import { metered, SHOWN } from "./meter.ts";
 
 type Keeping = { since: number | null; conn: net.Socket | null; proc: Bun.Subprocess | null; end: End | null; stopped: By | null };
 
@@ -19,9 +20,6 @@ const TAIL = 20e6;
 const LINGER = 5000;
 
 export const STOP = 10e3;
-
-export const SHOWN = 2000;
-export const MEASURED = 5000;
 
 export const BEGAN = "began";
 export const HOLDS = "holds";
@@ -43,6 +41,7 @@ export async function keep(dir: string): Promise<never> {
     welcome();
   } });
   const tell = (msg: FromKeeper) => k.conn?.write(JSON.stringify(msg) + "\n");
+  const meter = metered(own_reading(start.unit), (memory) => tell({ $: "most", memory }));
   const welcome = () => tell({ $: "welcome", pid: k.proc?.pid ?? null, waits: turn !== null && k.since === null, since: k.since ?? undefined });
   const stop = (by: By) => {
     k.stopped ??= by;
@@ -57,11 +56,14 @@ export async function keep(dir: string): Promise<never> {
       k.conn?.destroy();
       k.conn = sock;
       welcome();
+      meter.tell();
       if (k.end !== null) {
         tell({ $: "end", end: k.end });
       }
     } else if (sock === k.conn && kind === "start") {
       turn?.start();
+    } else if (sock === k.conn && kind === "most") {
+      meter.seen(get(msg, "memory"));
     } else if (sock === k.conn && kind === "ack") {
       acked.resolve(null);
     } else if (sock === k.conn && kind === "stop") {
@@ -83,10 +85,9 @@ export async function keep(dir: string): Promise<never> {
     await Promise.race([turn.come, halted.promise]);
   }
   const since = k.since = Date.now();
-  const meter = metered(unit_spending(start.unit));
-  const looks = [setTimeout(meter.look, SHOWN), setInterval(meter.look, MEASURED)];
   let how: End["how"] = { $: "exit", code: 127 };
   if (k.stopped === null) {
+    meter.start();
     if (turn !== null) {
       mark_began(dir);
     }
@@ -111,10 +112,8 @@ export async function keep(dir: string): Promise<never> {
   const cpu = took === undefined ? undefined : Number(took);
   const at = Date.now();
   const quick = at - since < SHOWN;
-  looks.forEach(clearTimeout);
-  quick || meter.look();
   turn?.over();
-  k.end = { since, at, how, unsaved: !out.whole(), pid: k.proc?.pid, cpu, ...(k.proc === null && k.stopped !== null ? { unstarted: true } : {}), ...(quick ? {} : { used: meter.used(at - since, cpu ?? 0) }) };
+  k.end = { since, at, how, unsaved: !out.whole(), pid: k.proc?.pid, cpu, ...(k.proc === null && k.stopped !== null ? { unstarted: true } : {}), used: meter.end(at - since, cpu) };
   await save(path.join(dir, "end.json"), k.end);
   tell({ $: "end", end: k.end });
   if (k.proc !== null) {

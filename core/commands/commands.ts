@@ -13,11 +13,12 @@ import { cgroup_remove, end_all, group_pids, group_reading, port_of, process_run
 import { until } from "../../lib/wait.ts";
 import { Last } from "./last.ts";
 import { Room } from "./room.ts";
-import { BEGAN, HOLDS, SHOWN } from "./keeper.ts";
+import { BEGAN, HOLDS } from "./keeper.ts";
+import { SHOWN } from "./meter.ts";
 import { folder_of } from "./within.ts";
 import { type At, type By, type Command, END, type End, from_keeper, type FromKeeper, type Going, type Part, type Ran, RECORD, type Start, type ToKeeper } from "../../protocol/command.ts";
 export { Lookout, refusing } from "./lookout.ts";
-export { SHOWN } from "./keeper.ts";
+export { SHOWN } from "./meter.ts";
 export { Last } from "./last.ts";
 export { Room } from "./room.ts";
 export { type Choice, stopped_by, within, type Within } from "./within.ts";
@@ -26,9 +27,9 @@ type Asked = Omit<Command, "state" | "since" | "unit">;
 
 type How = Pick<Start, "argv" | "env">;
 
-type Kept = { record: z.infer<typeof RECORD>; dir: string; end: End | null; pid: number | null; waits: boolean; began: number | null; fresh: boolean; silent_since: number | null; stopped_by: By | null; waiters: Set<() => void> };
+type Kept = { record: z.infer<typeof RECORD>; dir: string; end: End | null; pid: number | null; waits: boolean; began: number | null; fresh: boolean; silent_since: number | null; stopped_by: By | null; most: number | undefined; waiters: Set<() => void> };
 
-export type Use = { id: string; cpu: number; memory: number; last: string };
+export type Use = { id: string; cpu: number; memory: number; most?: number; last: string };
 
 type Hooks = { changed: () => void; ended: (c: Command, end: End) => void; again?: (c: Asked) => How };
 
@@ -228,13 +229,17 @@ export namespace Commands {
   export function going(uses: Use[]): Going[] {
     const by = new Map(uses.map((use) => [use.id, use]));
     return list().flatMap(({ state, since, ...c }) => {
-      const { cpu = 0, memory = 0, last = "" } = by.get(c.id) ?? {};
-      return state.$ === "ended" ? [] : [{ ...c, since: state.since, ...asked_at(c, since, state), waits: state.$ === "waiting", port: c.stays === true ? port_of(pids(c.id)) : undefined, cpu, memory, last }];
+      const { cpu = 0, memory = 0, most, last = "" } = by.get(c.id) ?? {};
+      return state.$ === "ended" ? [] : [{ ...c, since: state.since, ...asked_at(c, since, state), waits: state.$ === "waiting", port: c.stays === true ? port_of(pids(c.id)) : undefined, cpu, memory, most, last }];
     });
   }
 
   export function ran({ state, since, ...c }: Command): Ran | null {
-    return state.$ === "ended" ? { ...c, since: state.since, ...asked_at(c, since, state), waits: state.unstarted, at: state.at, how: state.how } : null;
+    if (state.$ !== "ended") {
+      return null;
+    }
+    const { at, how, used, unstarted } = state;
+    return { ...c, since: state.since, ...asked_at(c, since, state), waits: unstarted, at, how, used: used === undefined ? undefined : { cpu: Math.min(1, used.cores / os.availableParallelism()), memory: used.memory } };
   }
 
   function asked_at({ when = "now" }: Pick<Command, "when">, asked: number, state: Command["state"]): { asked?: number } {
@@ -264,8 +269,19 @@ export namespace Commands {
     const whole = Math.max(1, now.at - then.at) * 1000 * os.availableParallelism();
     return [...now.by].map(([id, { cpu, memory }]) => {
       const before = then.by.get(id);
-      return { id, cpu: before === undefined ? 0 : Math.min(1, spent(before.cpu, cpu) / whole), memory, last: last_line(id) };
+      const most = raised(id, memory);
+      return { id, cpu: before === undefined ? 0 : Math.min(1, spent(before.cpu, cpu) / whole), memory, most, last: last_line(id) };
     });
+  }
+
+  // its keeper looks less often, and outlives this
+  function raised(id: string, memory: number): number | undefined {
+    const c = ALL.get(id);
+    if (c?.most !== undefined && memory > c.most) {
+      c.most = memory;
+      LINKS.send(id, { $: "most", memory });
+    }
+    return c?.most;
   }
 
   function measured(): { at: number; by: Map<string, Reading> } {
@@ -433,7 +449,7 @@ export namespace Commands {
 
   function keep(dir: string, record: Kept["record"], end: End | null, fresh: boolean): Kept {
     const began = marked_at(dir, BEGAN);
-    const c: Kept = { record, dir, end, pid: null, waits: (record.when ?? "now") !== "now" && began === null, began, fresh, silent_since: null, stopped_by: null, waiters: new Set() };
+    const c: Kept = { record, dir, end, pid: null, waits: (record.when ?? "now") !== "now" && began === null, began, fresh, silent_since: null, stopped_by: null, most: undefined, waiters: new Set() };
     ALL.set(record.id, c);
     return c;
   }
@@ -441,11 +457,18 @@ export namespace Commands {
   function found(dir: string): Kept | null {
     const record = read(path.join(dir, "command.json"), RECORD);
     const left = record?.group !== undefined && group_pids(record.id, record.group).length > 0;
-    return record === null ? null : keep(dir, record, left ? null : read(path.join(dir, "end.json"), END), false);
+    if (record === null) {
+      return null;
+    }
+    const end = read(path.join(dir, "end.json"), END);
+    const c = keep(dir, record, left ? null : end, false);
+    c.most = end?.used?.memory;
+    return c;
   }
 
   function shown(c: Kept): Command {
-    return { ...c.record, state: c.end === null ? { $: c.waits ? "waiting" : "running", since: c.began ?? c.record.since } : { ...c.end, $: "ended" } };
+    const since = c.began ?? c.record.since;
+    return { ...c.record, state: c.end === null ? { $: c.waits ? "waiting" : "running", since } : { ...c.end, since, $: "ended" } };
   }
 
   function got(id: string, msg: FromKeeper): void {
@@ -456,12 +479,14 @@ export namespace Commands {
     if (msg.$ === "welcome") {
       c.pid = msg.pid;
       c.waits = msg.waits === true;
-      c.began = msg.since ?? null;
+      c.began = (c.record.when ?? "now") === "now" ? null : msg.since ?? null;
       c.silent_since = null;
       if (c.stopped_by !== null) {
         LINKS.send(id, { $: "stop", by: c.stopped_by });
       }
       changed(c);
+    } else if (msg.$ === "most") {
+      c.most = msg.memory;
     } else {
       LINKS.send(id, { $: "ack" });
       ended(c, msg.end);
@@ -591,7 +616,8 @@ export namespace Commands {
   }
 
   function ended(c: Kept, end: End): void {
-    c.end = end;
+    // its holder's end can reach it before this server's word of who stopped it
+    c.end = end.how.$ === "stopped" && c.stopped_by !== null ? { ...end, how: { $: "stopped", by: c.stopped_by } } : end;
     hooks.ended(shown(c), end);
     changed(c);
   }

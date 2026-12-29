@@ -146,7 +146,7 @@ test.concurrent("stopping a lead whose run is over stops its submons and cancels
   await until("the submon stopped", async () => (await page(k, submon.id)).status === "stopped");
   await until("its command killed", () => !waiting(t));
   expect(await lead.page()).toMatchObject({ status: "done", timers: [] });
-  expect(await until("the stop's answer", async () => (await fake.last("Stopped gl.")).at(-1)?.text)).toStartWith("Stopped gl. Its submons are stopped and its timers cancelled; it was done already.");
+  expect(await until("the stop's answer", async () => (await fake.last("Stopped gl.")).at(-1)?.text)).toStartWith("Stopped gl. What it had running is stopped and its timers cancelled; it was done already.");
   await fake.next(t + ": archive", { what: "tool", calls: [["submon", { action: "archive", name: "gl" }]] });
   await k.tell(t + ": archive");
   await until("both archived", async () => (await page(k, submon.id)).archived && (await lead.page()).archived);

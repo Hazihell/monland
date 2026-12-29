@@ -8,10 +8,11 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { MON_MARK, SUBMON_MARK } from "../../lib/env.ts";
 import type { Use } from "../../protocol/addon.ts";
-import type { Shares } from "../../protocol/command.ts";
+import type { Shares, Uses } from "../../protocol/command.ts";
 import type { Spent } from "../../protocol/app.ts";
 import { in_cgroup, PIDS, readings, unit_pids, type Unit } from "../service/service.ts";
 import { HZ, running_pids, spent, stat_read, status_memory, UNIT_MARK, type Reading, type Stat } from "../../lib/proc.ts";
+import { memory } from "../../lib/computer.ts";
 
 export type Worker = Omit<Use, "cpu" | "memory"> & { units: Unit[] };
 
@@ -23,7 +24,7 @@ const MONLAND = "monland itself";
 // suite's), which waits for those in it whose parent ended before them
 type Proc = Stat & { whose: Id | null; memory: number; adopts: boolean };
 
-type Look = { at: number; ticks: number; rest: number; units: Map<string, Reading>; procs: Map<number, Proc> };
+type Look = { at: number; ticks: number; rest: number; memory: number; units: Map<string, Reading>; procs: Map<number, Proc> };
 
 const OWN = /(?:^|\/|\0)(?:monland|ops\/cli\.ts)(?:\.exe)?\0(?:serve|device|keep|within|hold)(?:\0|$)/;
 
@@ -110,7 +111,7 @@ function look(proc: string, workers: Worker[]): Look {
   }
   const marked = whose_by_mark(workers);
   const known = new Map<number, Id | null>();
-  // one whose own mark can't be read, or names no one here, is its parent's
+  // one that no mark of its own names is its parent's
   const whose = (pid: number): Id | null => {
     const [its, before] = [procs.get(pid), known.get(pid)];
     if (its === undefined || before !== undefined) {
@@ -127,7 +128,8 @@ function look(proc: string, workers: Worker[]): Look {
     // its id in each namespace it is in, its own last
     its.adopts = /^NSpid:.*\t1$/m.test(status);
   });
-  return { at: performance.now(), ...ticks(proc), units: readings(counted), procs };
+  const { total, free } = memory(proc) ?? { total: 0, free: 0 };
+  return { at: performance.now(), ...ticks(proc), memory: total - free, units: readings(counted), procs };
 }
 
 function whose_by_mark(workers: Worker[]): (environ: string) => Id | null {
@@ -136,10 +138,8 @@ function whose_by_mark(workers: Worker[]): (environ: string) => Id | null {
   const submons = by((w) => (w.submon === undefined ? [] : [w.submon]));
   const units = by((w) => w.units.map((u) => u.name));
   return (environ) => {
-    const submon = value_of(environ, SUBMON_MARK);
-    // a submon's that is archived is no one's, not its mon's
-    const command = submon === null ? mons.get(value_of(environ, MON_MARK) ?? "") : submons.get(submon);
-    return command ?? units.get(value_of(environ, UNIT_MARK) ?? "") ?? null;
+    const of = (marks: Map<string, Id>, name: string) => marks.get(value_of(environ, name) ?? "");
+    return of(submons, SUBMON_MARK) ?? of(mons, MON_MARK) ?? of(units, UNIT_MARK) ?? null;
   };
 }
 
@@ -167,16 +167,22 @@ function used(then: Look, now: Look, workers: Worker[], commands: (id: Id) => nu
 
 function shared(uses: Use[], then: Look, now: Look, monland: number): Shares {
   const ticks = now.ticks - then.ticks;
-  const mons = new Map<Use["mon"], { cpu: number; memory: number }>();
-  for (const { mon, cpu, memory } of uses) {
-    const its = mons.get(mon) ?? { cpu: 0, memory: 0 };
-    mons.set(mon, { cpu: its.cpu + cpu, memory: its.memory + memory });
-  }
+  const mons = Map.groupBy(uses, (use) => use.mon);
   const own = ticks > 0 ? monland / ((ticks * 1e6) / HZ) : 0;
-  const known = sum([...mons.values()].map((m) => m.cpu)) + own;
+  const known = sum(uses.map((use) => use.cpu)) + own;
   const cpu = Math.min(1, Math.max(known, ticks > 0 ? 1 - (now.rest - then.rest) / ticks : 0));
   const fit = known > cpu ? cpu / known : 1;
-  return { cpu, mons: [...mons].map(([mon, m]) => ({ mon, cpu: m.cpu * fit, memory: m.memory })), monland: own * fit, others: Math.max(0, cpu - known * fit) };
+  const own_memory = sum([...now.procs.values()].map((p) => (p.whose === MONLAND ? p.memory : 0)));
+  const known_memory = sum(uses.map((use) => use.memory)) + own_memory;
+  const used_memory = Math.max(known_memory, now.memory);
+  const total = (its: Use[]): Uses => ({ cpu: sum(its.map((use) => use.cpu)) * fit, memory: sum(its.map((use) => use.memory)) });
+  return {
+    cpu,
+    memory  : used_memory,
+    mons    : [...mons].map(([mon, its]) => ({ mon, ...total(its), submons: its.flatMap((use) => (use.submon === undefined ? [] : [{ submon: use.submon, ...total([use]) }])) })),
+    monland : { cpu: own * fit, memory: own_memory },
+    others  : { cpu: Math.max(0, cpu - known * fit), memory: used_memory - known_memory },
+  };
 }
 
 // what each one's processes spent between two looks. One that ended meanwhile
@@ -235,7 +241,7 @@ function ended_spent(ended: Ended[], gone: Gone, since: number, workers: Worker[
   const out = new Map<Id, number>();
   for (const { pid, mon, submon, cpu, start } of ended) {
     const told = gone.get(pid)?.told;
-    const id = submon ?? mon;
+    const id = submon !== undefined && ids.has(submon) ? submon : mon;
     if (ids.has(id) && (told !== undefined || start >= since)) {
       out.set(id, (out.get(id) ?? 0) + Math.max(0, cpu - (told ?? 0)));
     }

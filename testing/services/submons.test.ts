@@ -72,9 +72,11 @@ test("one that went on after a usage limit no longer lists as waiting on it", ()
   expect(listed("89abcd02", [{ k: "limit", until: 1795620000000 }, { k: "text", text: "Going on." }])).toMatchObject({ status: "running", limited: null, until: null, meter: null, last: "Going on." });
 });
 
-test("one lists its latest line as a tool call's while that is its latest, and as words once it says something", () => {
+test("one lists its latest line as a tool call's while that is its latest, and as words when the call has a title or once it says something", () => {
   const call: Ev = { k: "tool", id: "t1", name: "Bash", input: JSON.stringify({ command: "npm test" }) };
   expect(listed("89abcd04", [{ k: "text", text: "Testing." }, call])).toMatchObject({ last: "Bash npm test", tool: true });
+  expect(listed("89abce01", [{ ...call, name: "mcp__monland__shell", input: JSON.stringify({ command: "cd ~/reeds && npm test" }) }])).toMatchObject({ last: "shell npm test", tool: true });
+  expect(listed("89abce02", [{ ...call, name: "mcp__monland__shell", input: JSON.stringify({ name: "Run the tests", command: "cd ~/reeds && npm test" }) }])).toMatchObject({ last: "Run the tests", tool: false });
   expect(listed("89abcd05", [call, { k: "text", text: "Tested." }])).toMatchObject({ last: "Tested.", tool: false });
 });
 

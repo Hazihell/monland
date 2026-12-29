@@ -21,7 +21,7 @@ export function computer(root: string, on_disk: string): () => Promise<Reading> 
     const now = ticks(root);
     const [busy, all] = [now.busy - was.ticks.busy, now.all - was.ticks.all];
     was = { at: performance.now(), ticks: now };
-    return { temp: hottest_processor(root), cpu: all > 0 ? busy / all : null, memory: memory(root), disk: space(on_disk) };
+    return { temp: hottest_processor(root), cpu: all > 0 ? busy / all : null, memory: memory(path.join(root, "proc")), disk: space(on_disk) };
   };
   return () => {
     if (last === null || performance.now() - last.at >= SHARED_MS) {
@@ -62,8 +62,8 @@ function hottest_processor(root: string): number | null {
   return told.length === 0 ? null : Math.max(...told);
 }
 
-export function memory(root: string): Reading["memory"] {
-  const told = text(root, "proc/meminfo");
+export function memory(proc: string): Reading["memory"] {
+  const told = text(proc, "meminfo");
   if (told === null) {
     // what macOS calls free leaves out what it can free
     return process.platform === "win32" ? { total: os.totalmem(), free: os.freemem() } : null;

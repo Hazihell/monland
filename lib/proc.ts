@@ -33,7 +33,8 @@ function ps(...args: string[]): string[] {
 }
 
 export function running_pids(proc = "/proc"): number[] {
-  return fs.readdirSync(proc).filter((d) => /^\d+$/.test(d)).map(Number);
+  // a Mac and Windows have no /proc
+  return fs.existsSync(proc) ? fs.readdirSync(proc).filter((d) => /^\d+$/.test(d)).map(Number) : [];
 }
 
 export type Stat = { state: string; parent: number; flags: number; start: string; cpu: number; reaped: number };
@@ -188,9 +189,13 @@ export function cgroup_pids(dir: string): number[] {
   return [...own, ...under.flatMap(cgroup_pids)];
 }
 
-export function unit_others(name: string): () => number[] {
+function own_cgroup(name: string): string | null {
   const own = (read("/proc/self/cgroup") ?? "").split("\n").map((line) => line.split(":").slice(2).join(":")).find((cgroup) => path.basename(cgroup) === name + ".service");
-  const dir = own === undefined ? null : cgroup_dir(own);
+  return own === undefined ? null : cgroup_dir(own);
+}
+
+export function unit_others(name: string): () => number[] {
+  const dir = own_cgroup(name);
   return () => (dir === null ? marked(name) : cgroup_pids(dir)).filter((pid) => pid !== process.pid);
 }
 
@@ -214,6 +219,11 @@ export type Reading = { memory: number; cpu: Map<string, number> };
 
 export function group_reading(id: string, group: Group): Reading | null {
   return group.cgroup === undefined ? procs_reading(group_pids(id, group)) : cgroup_reading(group.cgroup);
+}
+
+export function own_reading(name: string): () => Reading | null {
+  const dir = own_cgroup(name);
+  return () => (dir === null ? procs_reading(marked(name)) : cgroup_reading(dir));
 }
 
 // the CPU time spent between two readings' counters: what each grew, one

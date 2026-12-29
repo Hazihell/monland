@@ -434,6 +434,23 @@ for (const [how, seen] of [["cut as the computer went down", true], ["cut by a p
   }, 60e3);
 }
 
+test.concurrent("Stop of a submon ends what it has waiting on a device: it never starts, and is listed as stopped by the user", async () => {
+  const its = await rig();
+  const { k, load } = its;
+  load.free = 1;
+  const [t, beside] = [tag(), tag()];
+  await fake.next(t + ": work", { what: "tool", calls: [["mcp__monland__shell", { device: "box", command: gate(t), name: "Big " + t, when: "room", timeout: 1 }]] });
+  await fake.next("(waits for room as job", { what: "tool", calls: [["Bash", { command: gate(beside) }]] });
+  const s = await k.work("submon", "worker", t + ": work", repo());
+  const { id } = await row(k, "Big " + t);
+  await until("its own beside it", () => waiting(beside));
+  await k.api("POST", "/api/submons/" + s.id + "/stop");
+  expect(await until("its end", async () => (await ends(k, { ids: [id] })).at(0))).toMatchObject({ waits: true, how: { $: "stopped", by: "owner" } });
+  load.free = 12;
+  await Bun.sleep(3000);
+  expect(waiting(t)).toBe(false);
+}, 60e3);
+
 test.concurrent("a submon's command told to stop and to start in the same instant never started", async () => {
   const { k, load } = await rig();
   load.free = 1;

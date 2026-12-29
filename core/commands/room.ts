@@ -5,10 +5,10 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { figures, lasted, size, uses } from "../../lib/figures.ts";
 import { get, str, text_of } from "../../lib/json.ts";
-import { group_reading, process_name, process_runs, spent, type Reading as Spending } from "../../lib/proc.ts";
+import { cgroup_dir, cgroup_reading, group_reading, marked, process_name, process_runs, procs_reading, spent, type Reading as Spending } from "../../lib/proc.ts";
 import type { Used, When } from "../../protocol/command.ts";
 import { computer, memory } from "../../lib/computer.ts";
-import { json_of, Last, number, unit_spending, WHENS, type Whose } from "./last.ts";
+import { json_of, Last, number, WHENS, type Whose } from "./last.ts";
 
 const LOOK = 1000;
 const SHOWS = 10e3;
@@ -186,9 +186,15 @@ function is_next(its: Place, line: Place[]): boolean {
 
 // (what one takes shows in the free memory only a while after its start)
 function fits(needs: number, line: Place[]): boolean {
-  const now = memory("/");
+  const now = memory("/proc");
   const soon = line.reduce((n, p) => n + (p.started !== null && Date.now() - p.started < SHOWS ? p.needs : 0), 0);
   return now === null || now.free - soon >= needs;
+}
+
+function unit_reading(unit: string): () => Spending | null {
+  const uid = process.getuid?.() ?? 0;
+  const dir = cgroup_dir("/user.slice/user-" + uid + ".slice/user@" + uid + ".service/app.slice/" + unit + ".service");
+  return () => (dir === null ? procs_reading(marked(unit)) : cgroup_reading(dir));
 }
 
 type Going = { id: string; name: string; who: string; mon: string; submon?: string; since: number; read: () => Spending | null };
@@ -199,7 +205,7 @@ function going(data: string): Going[] {
     return names(at).filter((name) => fs.existsSync(path.join(at, name, "sock"))).flatMap((name) => {
       const x = json_of(path.join(at, name, "command.json"));
       const [id, group] = [text_of(get(x, "id")), get(x, "group")];
-      const own = group === undefined ? unit_spending(text_of(get(x, "unit"))) : () => group_reading(id, { root: text_of(get(group, "root")), cgroup: str(get(group, "cgroup")), mark: str(get(group, "mark")) });
+      const own = group === undefined ? unit_reading(text_of(get(x, "unit"))) : () => group_reading(id, { root: text_of(get(group, "root")), cgroup: str(get(group, "cgroup")), mark: str(get(group, "mark")) });
       return x === null ? [] : [{ id, name: (str(get(x, "name")) ?? text_of(get(x, "command"))).split("\n")[0].slice(0, 80), who: text_of(get(x, "who"), "another mon's"), mon: text_of(get(x, "mon")), submon: str(get(x, "submon")), since: number(get(x, "since")) ?? Date.now(), read: own }];
     });
   }).sort((a, b) => a.since - b.since);

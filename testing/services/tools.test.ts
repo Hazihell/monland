@@ -113,3 +113,13 @@ test("a command the user stops before its device is back isn't sent to it once i
   expect(sent).not.toContainEqual(["request", "shell"]);
   expect(await out).toEqual({ text: "Stopped.", fail: true });
 });
+
+test("a job told to stop while its device drops out isn't said to go on", () => {
+  const { tools, told, link, leave } = seat("dropped");
+  const box = "box" as DeviceName;
+  link("l1", "here");
+  Tools.running(tools, box, "l1", ["c1", "c2"].map((id) => ({ id: "j-" + id, request: id, mon: mon_id("dropped"), command: "make", since: 0 })));
+  Tools.stop(tools, box, "c1", "owner");
+  leave("l1");
+  expect(told).toEqual(["[Job j-c2] box: no word on it: the device went away while it ran; a command that started there goes on, and its report follows once the device is back."]);
+});

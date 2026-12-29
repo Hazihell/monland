@@ -119,8 +119,8 @@ export async function run(given: string | undefined): Promise<void> {
     }
   };
   const tell_rans = () => {
-    for (const ran of Commands.list().flatMap((c) => Commands.ran(c) ?? [])) {
-      if (!rans.has(ran.id)) {
+    for (const ran of Commands.list().map(Commands.ran)) {
+      if (ran !== null && !rans.has(ran.id)) {
         rans.add(ran.id);
         put({ $: "ran", id: "ran " + ran.id, ran });
       }
@@ -270,7 +270,7 @@ const BEGAN = "began ";
 const HOLDS = "holds ";
 const CUT = "cut ";
 
-function end_id(request: string): string {
+export function end_id(request: string): string {
   return ENDED + request;
 }
 

@@ -46,12 +46,13 @@ export type Start = { key: string; line?: { id: string; mon: string; submon?: st
 
 const FROM_KEEPER = z.discriminatedUnion("$", [
   z.object({ $: z.literal("welcome"), pid: z.number().nullable(), waits: z.boolean().optional(), since: z.number().optional() }),
+  z.object({ $: z.literal("most"), memory: z.number() }),
   z.object({ $: z.literal("end"), end: END }),
 ]);
 export type FromKeeper = z.infer<typeof FROM_KEEPER>;
 
-// hello: the newest one owns the link; ack: it has the end
-export type ToKeeper = { $: "hello" } | { $: "start" } | { $: "stop"; by: By } | { $: "ack" };
+// hello: the newest one owns the link; most: seen from here; ack: it has the end
+export type ToKeeper = { $: "hello" } | { $: "most"; memory: number } | { $: "start" } | { $: "stop"; by: By } | { $: "ack" };
 
 export function from_keeper(line: string): FromKeeper | null {
   return FROM_KEEPER.safeParse(parse(line)).data ?? null;
@@ -60,11 +61,13 @@ export function from_keeper(line: string): FromKeeper | null {
 const OF = { asked: z.number().optional(), stays: z.boolean().optional(), waits: z.boolean().optional(), id: RECORD.shape.id, mon: RECORD.shape.mon, submon: RECORD.shape.submon, tag: RECORD.shape.tag, name: RECORD.shape.name, command: z.string(), cwd: z.string(), since: z.number() };
 
 // one that runs, as its computer tells it to a server someone looks at; cpu:
-// a fraction of all cores; memory: bytes; last: the last line it printed
-export const GOING = z.object({ ...OF, port: z.number().optional(), cpu: z.number(), memory: z.number(), last: z.string() });
+// a fraction of all cores; memory: bytes, 0 where it can't be measured; most:
+// its most memory so far; last: the last line it printed
+export const GOING = z.object({ ...OF, port: z.number().optional(), cpu: z.number(), memory: z.number(), most: z.number().optional(), last: z.string() });
 export type Going = z.infer<typeof GOING>;
 
-export const RAN = z.object({ ...OF, at: z.number(), how: HOW });
+// used: its average cpu and its most memory, as GOING's
+export const RAN = z.object({ ...OF, at: z.number(), how: HOW, used: z.object({ cpu: z.number(), memory: z.number() }).optional() });
 export type Ran = z.infer<typeof RAN>;
 
 // a part of an output by its bytes: from one on, before one, or its last
@@ -89,10 +92,12 @@ export type OutsideAsk = z.infer<typeof OUTSIDE_ASK>;
 export const OUTSIDE_SAID = z.object({ rows: z.array(OUTSIDE), why: z.string().nullable() });
 export type OutsideSaid = z.infer<typeof OUTSIDE_SAID>;
 
+export type Uses = { cpu: number; memory: number };
+
 // what the pages show. device: "" is the server's computer; away: it can't be
 // asked now, so its figures are not known
 type Shown = { name: string; device: string; submon_name?: string } & Pick<Going, "asked" | "stays" | "waits">;
-export type RunningRow = Shown & { [K in keyof Pick<Going, "id" | "mon" | "submon" | "since">]: Going[K] } & { use: { cpu: number; memory: number } | null; last: string; away?: boolean } & Pick<Going, "port">;
+export type RunningRow = Shown & { [K in keyof Pick<Going, "id" | "mon" | "submon" | "since">]: Going[K] } & { use: Uses | null; last: string; away?: boolean } & Pick<Going, "port">;
 export type EndedRow = Shown & Pick<Ran, "id" | "mon" | "submon" | "since" | "at" | "how">;
 
 export type EndedCount = Pick<Ran, "mon" | "submon"> & { submon_name?: string; n: number; cut: number; last: number };
@@ -118,9 +123,9 @@ export type Reading = {
   disk: { total: number; used: number; free: number } | null;
 };
 
-// how much of the CPU's time each mon, Monland itself and the rest use, which
-// add up to its cpu
-export type Shares = { cpu: number; mons: Array<{ mon: Going["mon"]; cpu: number; memory: number }>; monland: number; others: number };
+// what the mons, Monland itself and the rest use, which add up to its cpu and
+// memory; a mon's has its submons', which are each without those it leads
+export type Shares = Uses & { mons: Array<{ mon: Going["mon"]; submons: Array<{ submon: NonNullable<Going["submon"]> } & Uses> } & Uses>; monland: Uses; others: Uses };
 
 export type OutsideRow = Outside & { device: string };
 
@@ -129,4 +134,4 @@ export type RunningPage = { pc: Reading; shares: Shares | null; running: Running
 
 export type Passed = { at: number; updated: boolean };
 
-export type CommandPage = Opened & { row: RunningRow | EndedRow; command: string; cwd: string; passed: Passed[] };
+export type CommandPage = Opened & { row: RunningRow | EndedRow; command: string; cwd: string; passed: Passed[]; most?: number; average?: number };

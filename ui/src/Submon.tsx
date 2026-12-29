@@ -9,6 +9,7 @@ import { Blank } from "./Blank.tsx";
 import * as View from "./view.ts";
 import { post } from "../../lib/post.ts";
 import { clock } from "../../lib/time.ts";
+import { led_by, submon_live } from "../../lib/tree.ts";
 import { PICTURE, VIDEO } from "../../lib/media.ts";
 import type { SubmonDetail, SubmonRow } from "../../protocol/app.ts";
 import type { Told } from "../../protocol/hold.ts";
@@ -25,7 +26,9 @@ import { Blocks, PROSE } from "./Markdown.tsx";
 import { SubmonParts } from "./Pieces.tsx";
 import { CallBody, Place, Said, ToolLine, Working } from "./Rows.tsx";
 import { Picture, Video } from "./Viewer.tsx";
-import { useNow, useSubmons, submon_act, submon_live, submon_stoppable, led_by, STATES, SubmonFace, SubmonLine, SubmonState, SubmonStop } from "./Submons.tsx";
+import { useRunning } from "./running.ts";
+import { SubmonUse } from "./SubmonUse.tsx";
+import { useNow, useSubmons, submon_act, submon_stoppable, STATES, SubmonFace, SubmonLine, SubmonState, SubmonStop } from "./Submons.tsx";
 
 // one submon's page: what it is and does now, how it runs, its log as
 // it comes (newest at the bottom, followed while at the bottom), its
@@ -103,7 +106,7 @@ function Media({ id, name }: { id: string; name: string }): ReactNode {
 function Step({ name, input, result }: { name: string; input: string; result: { text: string; error: boolean } | undefined }): ReactNode {
   const call = Call.call_parse(name + " " + input);
   return (
-    <ToolLine icon={AS[name] ?? name} name={call.name} gist={Call.call_gist(call)} state={result === undefined ? "running" : result.error ? "error" : undefined}>
+    <ToolLine icon={AS[name] ?? call.name} name={call.name} title={call.run?.title} gist={Call.call_gist(call)} state={result === undefined ? "running" : result.error ? "error" : undefined}>
       <CallBody call={call} />
       {result === undefined ? null : <Blocks x={Md.md_output(result.text)} />}
     </ToolLine>
@@ -298,7 +301,9 @@ export function SubmonPage({ mon, id }: { mon: string; id: string }): ReactNode 
   const scroll = useRef<HTMLDivElement>(null);
   const held = useRef({ bottom: true, height: 0, first: -1 });
   const live = row !== undefined && submon_live(row);
-  const stoppable = row !== undefined && submon_stoppable(submons, row);
+  const runs = useRunning(mon, row === undefined ? [] : [row, ...led_by(submons, row)]);
+  const running = runs.page?.running ?? null;
+  const stoppable = row !== undefined && submon_stoppable(submons, row, running);
   const now = useNow(live);
   useEffect(() => {
     show(mon, false);
@@ -331,7 +336,8 @@ export function SubmonPage({ mon, id }: { mon: string; id: string }): ReactNode 
       }
       held.current.height = el.scrollHeight;
     });
-    grew.observe(body);
+    // the box itself too: what stands over the log can grow after it
+    [el, body].forEach((x) => grew.observe(x));
     return () => grew.disconnect();
   }, []);
   const scrolled = () => {
@@ -357,17 +363,18 @@ export function SubmonPage({ mon, id }: { mon: string; id: string }): ReactNode 
         <Back to={"/m/" + mon + "/running"} label="Back to what runs" />
         {row === undefined ? null : <SubmonFace w={row} size={40} />}
         <Hint text={name}><h1 className="text-2xl/tight wrap-anywhere max-[30rem]:line-clamp-2 min-[30.01rem]:truncate min-[30.01rem]:text-3xl/tight">{name}</h1></Hint>
-        {stoppable && row !== undefined ? <SubmonStop submons={submons} w={row} /> : null}
+        {stoppable && row !== undefined ? <SubmonStop submons={submons} w={row} rows={running} /> : null}
         {stopped ? <Hint text="Resume"><Button size="icon-lg" aria-label="Resume" onClick={() => void submon_act(id, "resume")}><ArrowClockwiseIcon weight="bold" /></Button></Hint> : null}
         {row !== undefined && !live && !led_by(submons, row).some(submon_live) ? <Archive id={id} name={name} done={archived} /> : null}
       </header>
       <div className="mx-(--gut) px-5.5 pb-3 text-sm leading-5.5 text-muted-foreground">
-        <div>{row === undefined ? d === null ? "" : d.archived ? "Archived" : STATES[d.status] : <SubmonLine w={row} now={now} how />}</div>
+        <div>{row === undefined ? d === null ? "" : d.archived ? "Archived" : STATES[d.status] : <SubmonLine w={row} now={now} />}</div>
         {d === null || d.branch === "" ? null : <p><bdi className="block truncate font-mono text-xs leading-5.5">{d.branch}</bdi></p>}
       </div>
       {row === undefined ? null : <Kin mon={mon} row={row} submons={submons} timers={d?.timers ?? []} now={now} />}
+      {row === undefined ? null : <SubmonUse w={row} runs={runs} />}
       {d === null || d.archived ? null : <SubmonParts mon={mon} submon={id} puts={d.puts} />}
-      <div ref={scroll} className="scroll pb-3" onScroll={scrolled}>
+      <div ref={scroll} className="scroll min-h-26 pb-3" onScroll={scrolled}>
         <div>
           {d === null ? <Place><Working label="Loading" /></Place> : <Log d={d} log={log} id={id} live={live} earlier={earlier} />}
         </div>

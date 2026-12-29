@@ -6,8 +6,9 @@ import * as path from "node:path";
 import { by_line, get, parse, str, text_of } from "../../lib/json.ts";
 import { cgroup_make, cgroup_remove, COMMAND_MARK, end_all, group_pids, group_reading, marked, process_name, process_runs, type Group } from "../../lib/proc.ts";
 import type { By, End, FromKeeper, When } from "../../protocol/command.ts";
-import { copied, exit_of, logged, mark_began, mark_holds, MEASURED, SHOWN, STOP } from "./keeper.ts";
-import { Last, metered } from "./last.ts";
+import { copied, exit_of, logged, mark_began, mark_holds, STOP } from "./keeper.ts";
+import { Last } from "./last.ts";
+import { metered, SHOWN } from "./meter.ts";
 import type { Room, Turn } from "./room.ts";
 
 type Whose = { top: string; mon: string; submon: string; who?: string };
@@ -16,7 +17,7 @@ export type Choice = { when?: When | "look"; needs?: number; command: string };
 
 type Call = { id: string; command: string; name?: string };
 
-type Run = { cwd: string; since: number; group: () => Group | null; file?: string; waited?: () => boolean; choice?: Choice };
+type Run = { cwd: string; since: number; group: () => Group | null; file?: string; waited?: () => boolean; spent?: () => bigint | undefined; choice?: Choice };
 
 type Watched = { add: (chunk: string) => void; begin: () => void; holds: (text: string) => void; line: (turn: Turn) => Promise<boolean>; stop: (by: By) => void; stopping: (by: By) => void; ended: (how: End["how"], all?: string) => Promise<End> };
 
@@ -56,20 +57,21 @@ function watched({ top, ...whose }: Whose, call: Call, its: Run): Watched {
   const key = Last.key_of(its.cwd, its.choice?.command ?? call.command);
   let turn: Turn | null = null;
   let began: number | null = null;
-  const meter = metered(() => (group === null ? null : group_reading(call.id, group)));
-  const looks: Timer[] = [];
   const begin = () => {
     began = Date.now();
     if (turn !== null && fs.existsSync(dir)) {
       mark_began(dir);
     }
-    looks.push(setTimeout(meter.look, SHOWN), setInterval(meter.look, MEASURED));
+    meter.start();
     welcome();
   };
   const pids = () => {
     group ??= its.group();
     return group === null ? [] : group_pids(call.id, group);
   };
+
+  const tell = (msg: FromKeeper) => conn?.write(JSON.stringify(msg) + "\n");
+  const meter = metered(() => (group === null ? null : group_reading(call.id, group)), (memory) => tell({ $: "most", memory }));
 
   const make = async (end: End | null, all = ""): Promise<void> => {
     pids();
@@ -108,15 +110,18 @@ function watched({ top, ...whose }: Whose, call: Call, its: Run): Watched {
         conn?.destroy();
         conn = sock;
         welcome();
+        meter.tell();
       } else if (sock === conn && get(msg, "$") === "start") {
         turn?.start();
+      } else if (sock === conn && get(msg, "$") === "most") {
+        meter.seen(get(msg, "memory"));
       } else if (sock === conn && get(msg, "$") === "stop") {
         stop(get(msg, "by") === "mon" ? "mon" : "owner");
       }
     }));
   };
 
-  const welcome = () => conn?.write(JSON.stringify({ $: "welcome", pid: group === null ? null : parseInt(group.root, 10), waits: began === null, since: began ?? undefined } satisfies FromKeeper) + "\n");
+  const welcome = () => tell({ $: "welcome", pid: group === null ? null : parseInt(group.root, 10), waits: began === null, since: began ?? undefined });
 
   const stop = (who: By): void => {
     by ??= who;
@@ -172,11 +177,10 @@ function watched({ top, ...whose }: Whose, call: Call, its: Run): Watched {
       const since = began ?? its.since;
       const quick = at - since < SHOWN;
       clearTimeout(timer);
-      looks.forEach(clearTimeout);
-      quick || meter.look();
+      const used = began === null ? undefined : meter.end(at - since, Number(its.spent?.() ?? 0));
       turn?.over();
       await halted;
-      const end: End = { since, at, ...(began === null ? { unstarted: true } : {}), ...(quick ? {} : { used: meter.used(at - since, 0) }), how: by === null ? how : { $: "stopped", by }, ...(by === "owner" && its.waited?.() === true ? { said: true } : {}) };
+      const end: End = { since, at, used, ...(began === null ? { unstarted: true } : {}), how: by === null ? how : { $: "stopped", by }, ...(by === "owner" && its.waited?.() === true ? { said: true } : {}) };
       try {
         await making;
         if (making !== null && door !== null) {
@@ -227,7 +231,7 @@ export async function run_within(job: string, cwd: string, shell: string, line: 
   const proc = Bun.spawn(cgroup === undefined && !waits ? argv : ["/bin/sh", "-c", JOIN + (waits ? HELD : "") + "exec \"$@\"", cgroup ?? "", ...argv], { cwd, env, stdio: ["inherit", "inherit", "inherit", ...(waits ? ["pipe" as const] : [])] });
   const root = process_name(proc.pid);
   const file = fs.readlinkSync("/proc/self/fd/1");
-  const its = watched(whose, call, { cwd, since, group: () => ({ root, cgroup }), file, waited, choice });
+  const its = watched(whose, call, { cwd, since, group: () => ({ root, cgroup }), file, waited, spent: () => proc.resourceUsage()?.cpuTime.total, choice });
   const stopped = Promise.withResolvers<null>();
   for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) {
     process.on(signal, () => {

@@ -4,7 +4,6 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { err_code } from "../../lib/err.ts";
 import { get, parse } from "../../lib/json.ts";
-import { cgroup_dir, cgroup_reading, marked, procs_reading, spent, type Reading as Spending } from "../../lib/proc.ts";
 import type { Used, When } from "../../protocol/command.ts";
 
 const HEAVY = 2 * 2 ** 30;
@@ -54,25 +53,6 @@ export namespace Last {
     return last !== null && last.memory >= HEAVY;
   }
 
-}
-
-export function metered(read: () => Spending | null): { look: () => void; used: (ms: number, at_least_us: number) => Used } {
-  let [memory, cpu, was] = [0, 0, new Map<string, number>()];
-  const look = () => {
-    const now = read();
-    if (now !== null) {
-      cpu += spent(was, now.cpu);
-      memory = Math.max(memory, now.memory);
-      was = now.cpu;
-    }
-  };
-  return { look, used: (ms, at_least_us) => ({ cores: Math.max(cpu, at_least_us) / 1000 / Math.max(1, ms), memory }) };
-}
-
-export function unit_spending(unit: string): () => Spending | null {
-  const uid = process.getuid?.() ?? 0;
-  const dir = cgroup_dir("/user.slice/user-" + uid + ".slice/user@" + uid + ".service/app.slice/" + unit + ".service");
-  return () => (dir === null ? procs_reading(marked(unit)) : cgroup_reading(dir));
 }
 
 export function json_of(file: string): unknown {

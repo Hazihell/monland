@@ -34,9 +34,9 @@ type Total = Use & { missing: number };
 // they use, and the mon's own
 type State = { cores: number; busy: number; available: number; total: number; running: number; mine: number; used: Total; own: Total };
 
-// one's use: its unit, when it was last read and its CPU counters then
-// (Service's), its use now (null: its processes weren't found, or it
-// doesn't run), and the most it used at a reading in that unit's run
+// one's use: its unit, when it was last read and its CPU counters then,
+// its use now (null: its processes weren't found, or it doesn't run), and the
+// most it used at a reading in that unit's run
 type Sampled = { unit: string; at: number; cpu: Map<string, number>; now: Use | null; most: Use };
 
 const GB = 2 ** 30;
