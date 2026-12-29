@@ -186,3 +186,51 @@ test.concurrent("an item's chip is a plain link while its addon is off", async (
   expect(await item.evaluate((a) => [a.getAttribute("href"), getComputedStyle(a).textDecorationLine])).toEqual(["/m/" + k.mon + "/todo#1", "underline"]);
   await k.kill();
 }, 60000);
+
+test.concurrent.each([390, 1440])("at %i px a message of several answers has each question's item as a chip in its quote, in the ink of the message, and what an answer names as a chip too", async (width) => {
+  const k = await Monland.up();
+  const page = await open(k, width);
+  const file = await kept(k, "prices.csv", "a,b\n");
+  const at = `/m/${k.mon}/todo#`;
+  const t = tag();
+  await fake.next(t, { what: "reply", text: "Clear." });
+  await k.tell(`> [Todo 1](${at}1): Refund to the card, ${t}?\n\nCard\n\n> [Todo 2](${at}2): How many days before can a guest cancel?\n\n3 days\nbut 7 in August, see [prices.csv](${file}).`);
+  await page.getByRole("region", { name: "Messages" }).getByText("Clear.").waitFor();
+  const said = page.locator("[data-slot=bubble-content]").filter({ hasText: t });
+  const ink = await said.evaluate((el) => getComputedStyle(el).color);
+  expect(await said.getByRole("link").evaluateAll((all) => all.map((a) => [a.textContent, a.closest("blockquote") !== null, a.getBoundingClientRect().height, getComputedStyle(a).color]))).toEqual([["Todo 1", true, 24, ink], ["Todo 2", true, 24, ink], ["prices.csv", false, 24, ink]]);
+  expect(await said.textContent()).toBe(`Todo 1: Refund to the card, ${t}?CardTodo 2: How many days before can a guest cancel?3 daysbut 7 in August, see prices.csv.`);
+  await said.getByRole("link", { name: "Todo 2" }).click();
+  await page.waitForURL("**" + at + "2");
+  await k.kill();
+}, 60000);
+
+test.concurrent.each([390, 1440])("at %i px back closes the picture a chip opened and leaves the chat where it was", async (width) => {
+  const k = await Monland.up();
+  const page = await open(k, width);
+  const url = await kept(k, "shot.svg", SCREEN);
+  const lines = Array.from({ length: 40 }, (_, i) => "Line " + i + ".").join("\n\n");
+  await sent(k, page, lines);
+  const said = await sent(k, page, `cut off ![shot.svg](${url}) here\n\n${lines}`);
+  const chip = said.getByRole("button", { name: "shot.svg" });
+  await page.mouse.move(width * 0.6, 400);
+  await until("the chip in view", async () => {
+    await page.mouse.wheel(0, -100);
+    return ((await chip.boundingBox())?.y ?? 0) > 300;
+  });
+  const top = async () => (await chip.boundingBox())?.y;
+  let last = await top();
+  await until("the chat at rest", async () => {
+    const was = last;
+    await page.waitForTimeout(300);
+    last = await top();
+    return was === last;
+  });
+  const address = page.url();
+  await chip.click();
+  await page.getByRole("dialog", { name: "shot.svg" }).waitFor();
+  await page.goBack();
+  await page.getByRole("dialog").waitFor({ state: "detached" });
+  expect([page.url(), await top()]).toEqual([address, last]);
+  await k.kill();
+}, 60000);
