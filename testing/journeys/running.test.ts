@@ -120,15 +120,15 @@ for (const [size, as] of [["phone", PHONE], ["wide screen", DESK]] as const) {
     await page.getByRole("button", { name: "Stop Never " + v }).click();
     await page.getByRole("alertdialog").getByRole("button", { name: "Stop", exact: true }).click();
     await until("its stop in the row", async () => words(await link("Never " + v).innerText()).includes("You stopped it"));
-    expect(words(await link("Never " + v).innerText())).toMatch(/ \d\d:\d\d ·never started$/);
+    expect(words(await link("Never " + v).innerText())).toMatch(/ You stopped it ·\d\d:\d\d ·on box ·never started$/);
 
     await page.reload();
     await page.getByRole("button", { name: /^Ended today/ }).click();
     await page.getByRole("button", { name: /^Monland itself/ }).click();
-    await until("it in Ended today", async () => new RegExp("^Never " + v + " \\d\\d:\\d\\d ·never started ·You stopped it$").test(words(await link("Never " + v).innerText())));
+    await until("it in Ended today", async () => new RegExp("^Never " + v + " \\d\\d:\\d\\d ·never started ·You stopped it ·on box$").test(words(await link("Never " + v).innerText())));
     await page.getByRole("textbox", { name: "Find a command" }).fill("never " + v);
     await page.getByText("1 found in the last 14 days.").waitFor();
-    expect(words(await link("Never " + v).innerText())).toMatch(new RegExp("^Never " + v + " Monland ·\\d\\d:\\d\\d ·never started ·You stopped it$"));
+    expect(words(await link("Never " + v).innerText())).toMatch(new RegExp("^Never " + v + " Monland ·\\d\\d:\\d\\d ·never started ·You stopped it ·on box$"));
     expect(await sideways(page)).toBe(0);
     [t, u].forEach((x) => fs.writeFileSync(path.join(box.scratch, k.mon, x), ""));
     await k.kill();

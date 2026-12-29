@@ -159,7 +159,7 @@ test.concurrent("with memory short, the mon of the first in line is told once, a
   await k.start();
   await k.login();
   box.start();
-  await until("both in the list", async () => (await rows(k)).filter((r) => r.waits === true && r.use !== null).length === 2, 15000);
+  await until("both in the list", async () => (await rows(k)).filter((r) => r.waits === true && r.away !== true).length === 2, 15000);
   waited(data, 60);
   await Bun.sleep(3000);
   expect([await told(k, "it holds the line"), waiting(next)]).toEqual([1, false]);
@@ -439,8 +439,7 @@ test.concurrent("Stop of a submon ends what it has waiting on a device: it never
   const { k, load } = its;
   load.free = 1;
   const [t, beside] = [tag(), tag()];
-  await fake.next(t + ": work", { what: "tool", calls: [["mcp__monland__shell", { device: "box", command: gate(t), name: "Big " + t, when: "room", timeout: 1 }]] });
-  await fake.next("(waits for room as job", { what: "tool", calls: [["Bash", { command: gate(beside) }]] });
+  await fake.next(t + ": work", { what: "tool", calls: [["mcp__monland__shell", { device: "box", command: gate(t), name: "Big " + t, when: "room", timeout: 1 }], ["Bash", { command: gate(beside) }]] });
   const s = await k.work("submon", "worker", t + ": work", repo());
   const { id } = await row(k, "Big " + t);
   await until("its own beside it", () => waiting(beside));

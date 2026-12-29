@@ -346,7 +346,6 @@ export namespace Commands {
     fs.rmSync(path.join(dir_of(id), OWED), { force: true });
   }
 
-  // what its mon is owed to hear of one that waits and holds the line
   export function holds(id: string): string | null {
     const c = ALL.get(id);
     const file = path.join(dir_of(id), HOLDS);

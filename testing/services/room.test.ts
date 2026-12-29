@@ -15,7 +15,7 @@ for (let round = 0; round < ${ROUNDS}; round++) {
   const at = Number(from) + round * ${EVERY};
   await Bun.sleep(Math.max(0, at - Date.now() - 3));
   while (Date.now() < at);
-  const turn = Room.join(data, "key", { id: String(process.pid), when: "alone", needs: 0 }, () => {});
+  const turn = Room.join(data, "key", { id: String(process.pid), mon: "m1", when: "alone", needs: 0 }, { waits: () => {}, holds: () => {} });
   turn.come.then((come) => come && started.push([round, Date.now()]));
   await Bun.sleep(70);
   turn.over();
