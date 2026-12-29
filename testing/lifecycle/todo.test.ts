@@ -4,7 +4,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { z } from "zod";
 import { type MonRow, WIRE } from "../../protocol/app.ts";
-import { chat, down, fake, gate, kill, procs, tag, Monland, until, waiting } from "../rig.ts";
+import { chat, down, fake, gate, kill, Monland, procs, since, tag, until, waiting } from "../rig.ts";
 import { feature } from "../spec.ts";
 import { app_call, items, items_of, mon_lists, puts } from "../todo.ts";
 
@@ -36,10 +36,7 @@ function team(k: Monland): { told: MonRow[][]; close: () => void } {
 
 async function turn(k: Monland, text: string): Promise<void> {
   await k.tell(text);
-  await until("its turn on " + text, async () => {
-    const all = await chat(k);
-    return all.slice(all.findIndex((m) => m.text === text)).some((m) => m.kind === "reply");
-  });
+  await until("its turn on " + text, async () => (await since(k, text)).some((m) => m.kind === "reply"));
 }
 
 test.concurrent("a mon's todo list lasts across turns and a server restart: each turn carries its open and doing items, with the user's changes, and none done", async () => {

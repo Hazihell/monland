@@ -704,6 +704,14 @@ export async function chat(k: Monland, mon = k.mon): Promise<Array<{ kind: strin
   return cards.flatMap((c) => (c === null ? [] : [{ kind: c.k ?? "", text: c.t }]));
 }
 
+// its messages from the one that starts with first on: none while that one
+// isn't there yet, as a message told as a turn ends is logged a moment later
+export async function since(k: Monland, first: string, mon = k.mon): Promise<Array<{ kind: string; text: string }>> {
+  const all = await chat(k, mon);
+  const at = all.findIndex((m) => m.text.startsWith(first));
+  return at < 0 ? [] : all.slice(at);
+}
+
 const SAVED = z.looseObject({ timers: z.array(z.looseObject({ id: z.string(), at: z.string(), run: z.looseObject({ failed: z.number(), owed: z.string().nullable() }) })) });
 
 function saved(k: Monland): { file: string; view: z.infer<typeof SAVED> } {

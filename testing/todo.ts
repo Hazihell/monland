@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { parse } from "../lib/json.ts";
 import type { Put } from "../protocol/addon.ts";
-import { fake, tag, chat, until, type Monland } from "./rig.ts";
+import { fake, since, tag, until, type Monland } from "./rig.ts";
 
 const ITEM = z.looseObject({ id: z.number(), text: z.string(), state: z.string(), topic: z.string().nullable(), since: z.number().optional() });
 const PUTS = z.object({ $: z.literal("puts"), puts: z.array(z.object({ addon: z.string().brand<"AddonId">(), state: z.unknown() })) });
@@ -13,10 +13,7 @@ export async function mon_lists(k: Monland, args: object, mon = k.mon): Promise<
   const t = tag();
   await fake.next(t, { what: "tool", calls: [["todo__list", args]] });
   await k.tell(t, mon);
-  await until("its answer to " + t, async () => {
-    const all = await chat(k, mon);
-    return all.slice(all.findIndex((m) => m.text === t)).some((m) => m.kind === "reply");
-  });
+  await until("its answer to " + t, async () => (await since(k, t, mon)).some((m) => m.kind === "reply"));
 }
 
 export function items_of(all: Put[]): Listed[] {

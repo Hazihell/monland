@@ -4,7 +4,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { get, parse } from "../../lib/json.ts";
 import type { Live } from "../../protocol/app.ts";
-import { chat, claude_at, down, fake, gate, model, Monland, shell, SUB, tag, until, waiting } from "../rig.ts";
+import { claude_at, down, fake, gate, model, Monland, shell, since, SUB, tag, until, waiting } from "../rig.ts";
 
 afterAll(down);
 
@@ -26,11 +26,6 @@ function counted(file: string, t: string): string {
 
 async function busy(k: Monland): Promise<boolean> {
   return (await k.team()).find((m) => m.id === k.mon)?.busy === true;
-}
-
-async function since(k: Monland, first: string): Promise<Array<{ kind: string; text: string }>> {
-  const all = await chat(k);
-  return all.slice(all.findIndex((m) => m.text.startsWith(first)));
 }
 
 async function lost(k: Monland, t: string): Promise<{ ran: string }> {
