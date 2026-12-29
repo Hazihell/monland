@@ -28,8 +28,12 @@ export function cpu_said(cpu: number): string {
   return (percent === 0 ? "<1" : percent) + "% CPU";
 }
 
+export function memory_said(memory: number): string {
+  return memory < GB / 20 ? "<0.1 GB" : size(memory);
+}
+
 export function uses({ cpu, memory }: Uses): string[] {
-  return [cpu_said(cpu), memory < GB / 20 ? "<0.1 GB" : size(memory)];
+  return [cpu_said(cpu), memory_said(memory)];
 }
 
 export function lasted(ms: number): string {

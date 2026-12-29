@@ -43,6 +43,8 @@ export async function keep(dir: string): Promise<never> {
       if (k.end !== null) {
         tell({ $: "end", end: k.end });
       }
+    } else if (sock === k.conn && kind === "most") {
+      meter.seen(get(msg, "memory"));
     } else if (sock === k.conn && kind === "ack") {
       acked.resolve(null);
     } else if (sock === k.conn && kind === "stop") {

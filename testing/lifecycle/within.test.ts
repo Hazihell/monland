@@ -305,8 +305,8 @@ for (const [whose, restarted] of [["a submon's own", "server"], ["a mon's on a d
     const k = await Monland.up();
     const box = await k.device("box");
     const [t, eats] = [tag(), tag()];
-    // two seconds of CPU, then 200 MB held in one line without an end
-    const command = "(ulimit -t 2; while :; do :; done); { head -c 200000000 /dev/zero; until [ -f " + eats + " ]; do sleep 0.05; done; } | tail -n 1 | wc -c; " + gate(t);
+    // two seconds of CPU, by two programs, then 200 MB held in one line without an end
+    const command = "for i in 1 2; do (ulimit -t 1; while :; do :; done); done; { head -c 200000000 /dev/zero; until [ -f " + eats + " ]; do sleep 0.05; done; } | tail -n 1 | wc -c; " + gate(t);
     let dir = path.join(box.scratch, k.mon);
     if (restarted === "server") {
       dir = (await working(k, t, command)).worktree;
@@ -315,11 +315,15 @@ for (const [whose, restarted] of [["a submon's own", "server"], ["a mon's on a d
       await k.tell(t + ": go");
     }
     const { id } = await row(k, t);
+    const less_than_now: CommandPage[] = [];
     const before = await until("the most it has had", async () => {
       const page = await open(k, id);
+      const now = "use" in page.row ? page.row.use?.memory ?? 0 : 0;
+      page.most !== undefined && now > page.most && less_than_now.push(page);
       return (page.most ?? 0) >= 200e6 ? page : undefined;
     }, 30e3);
     expect(before.average).toBeUndefined();
+    expect(less_than_now).toEqual([]);
     fs.writeFileSync(path.join(dir, eats), "");
     await until("the memory given back", async () => ((await row(k, t)).use?.memory ?? Infinity) < 150e6, 15e3);
     if (restarted === "server") {

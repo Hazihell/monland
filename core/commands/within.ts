@@ -13,7 +13,7 @@ type Whose = { top: string; mon: string; submon: string };
 
 type Call = { id: string; command: string; name?: string };
 
-type Run = { cwd: string; since: number; group: () => Group | null; file?: string; waited?: () => boolean };
+type Run = { cwd: string; since: number; group: () => Group | null; file?: string; waited?: () => boolean; spent?: () => bigint | undefined };
 
 type Watched = { add: (chunk: string) => void; stop: (by: By) => void; stopping: (by: By) => void; ended: (how: End["how"], all?: string) => Promise<End> };
 
@@ -89,6 +89,8 @@ function watched({ top, ...whose }: Whose, call: Call, its: Run): Watched {
         conn = sock;
         tell({ $: "welcome", pid: group === null ? null : parseInt(group.root, 10) });
         meter.tell();
+      } else if (sock === conn && get(msg, "$") === "most") {
+        meter.seen(get(msg, "memory"));
       } else if (sock === conn && get(msg, "$") === "stop") {
         stop(get(msg, "by") === "mon" ? "mon" : "owner");
       }
@@ -138,7 +140,7 @@ function watched({ top, ...whose }: Whose, call: Call, its: Run): Watched {
     ended    : async (how, all = "") => {
       const at = Date.now();
       clearTimeout(timer);
-      const used = meter.end(at - its.since);
+      const used = meter.end(at - its.since, Number(its.spent?.() ?? 0));
       await halted;
       const end: End = { since: its.since, at, used, how: by === null ? how : { $: "stopped", by }, ...(by === "owner" && its.waited?.() === true ? { said: true } : {}) };
       try {
@@ -171,7 +173,7 @@ export async function run_within(job: string, cwd: string, shell: string, line: 
   const proc = Bun.spawn(cgroup === undefined ? argv : ["/bin/sh", "-c", JOIN, cgroup, ...argv], { cwd, env, stdio: ["inherit", "inherit", "inherit"] });
   const root = process_name(proc.pid);
   const file = fs.readlinkSync("/proc/self/fd/1");
-  const its = watched(whose, call, { cwd, since, group: () => ({ root, cgroup }), file, waited });
+  const its = watched(whose, call, { cwd, since, group: () => ({ root, cgroup }), file, waited, spent: () => proc.resourceUsage()?.cpuTime.total });
   const stopped = Promise.withResolvers<null>();
   for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) {
     process.on(signal, () => {

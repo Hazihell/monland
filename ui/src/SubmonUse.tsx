@@ -1,5 +1,6 @@
 import { CaretRightIcon, TerminalWindowIcon } from "@phosphor-icons/react";
 import { Link } from "@tanstack/react-router";
+import { cn } from "cn";
 import type { ReactNode } from "react";
 import { uses } from "../../lib/figures.ts";
 import { type Group, tree } from "../../lib/tree.ts";
@@ -11,6 +12,9 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./kit/kit.t
 import { ran, useRunning, type Row } from "./running.ts";
 import { led_by, SubmonFace, submon_live, useNow } from "./Submons.tsx";
 import { CommandRow, Itself } from "./Tree.tsx";
+
+// the log and the message box under it stay in sight
+const PART = "max-h-[40dvh] overflow-y-auto overscroll-contain";
 
 const n_of = (n: number, what: string) => (n === 0 ? null : n + " " + what + (n === 1 ? "" : "s"));
 
@@ -34,7 +38,7 @@ export function SubmonUse({ mon, w, submons }: { mon: SubmonRow["mon"]; w: Submo
   }
   return (
     <section className="mx-[calc(var(--gut)+1.375rem)] mb-2 rounded-2xl border border-border" aria-label="What it runs">
-      {said.length === 0 ? <div className="px-1.5">{ended}</div> : (
+      {said.length === 0 ? <div className={cn("px-1.5", PART)}>{ended}</div> : (
         <Collapsible open={fold === "open"} onOpenChange={turn}>
           <CollapsibleTrigger className="group flex min-h-11 w-full items-center gap-2 px-3.5 text-start text-sm tabular-nums">
             <TerminalWindowIcon className="size-4 shrink-0 text-act-ink" />
@@ -42,7 +46,7 @@ export function SubmonUse({ mon, w, submons }: { mon: SubmonRow["mon"]; w: Submo
             <Down />
           </CollapsibleTrigger>
           <CollapsibleContent>
-            <div className="border-t border-border px-1.5 py-1">
+            <div className={cn("border-t border-border px-1.5 py-1", PART)}>
               {led.flatMap((x) => {
                 const its = at.submons.find((s) => s.id === x.id);
                 return its === undefined || (!submon_live(x) && its.uses === null) ? [] : [(

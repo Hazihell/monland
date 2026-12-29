@@ -553,7 +553,7 @@ for (const [size, as] of [["phone", PHONE], ["wide screen", DESK]] as const) {
       counts: [{ mon, submon: own.submon, submon_name: "worker", n: 152, cut: 0, last: Date.now() }, { mon, n: 9, cut: 0, last: Date.now() }],
     }, (ask) => {
       asks.push(ask);
-      return { rows: [ended({ ...its_tests, id: "old", name: "Types and lint" }, { $: "exit", code: 0 })] };
+      return { rows: Array.from({ length: 30 }, (_, i) => ended({ ...its_tests, id: "old" + i, name: "Lint " + (i + 1) }, { $: "exit", code: 0 })), more: true };
     })));
     const line = page.getByRole("region", { name: "What it runs" });
     const top = line.getByRole("button", { name: "2 commands · 17% CPU · 2.1 GB" });
@@ -568,7 +568,11 @@ for (const [size, as] of [["phone", PHONE], ["wide screen", DESK]] as const) {
     expect(await line.getByRole("button", { name: /^Stop / }).count()).toBe(2);
     expect(await line.getByRole("link", { name: "Full check" }).count()).toBe(0);
     await line.getByRole("button", { name: "152 ended today" }).click();
-    await line.getByRole("link", { name: "Types and lint" }).waitFor();
+    await line.getByRole("link", { name: "Lint 30" }).waitFor();
+    const { height = 0 } = page.viewportSize() ?? {};
+    const box = await page.getByPlaceholder(/^Message/).boundingBox();
+    expect((box?.y ?? Infinity) + (box?.height ?? 0)).toBeLessThanOrEqual(height);
+    expect((await page.locator("section.page > .scroll").boundingBox())?.height).toBeGreaterThan(100);
     expect(asks).toMatchObject([{ by: { mon, submon: s.id } }]);
     expect(await sideways(page)).toBe(0);
     for (const button of await line.getByRole("button").all()) {
@@ -597,7 +601,7 @@ test.concurrent("a command's page says the most memory it has had so far, once i
     await listed(p, { running: [check] });
     await p.route("**/api/running/*", (route) => {
       const told = { command: "make", cwd: "", passed: [], programs: [], part: null };
-      return route.fulfill({ json: route.request().url().includes("/c1") ? { row: check, ...told, most: 4.8 * GB } : route.request().url().includes("/over") ? { row: { ...ended(check, { $: "exit", code: 0 }), id: "over" }, ...told, most: 4.8 * GB, average: 0.12 } : { row: server, ...told } });
+      return route.fulfill({ json: route.request().url().includes("/c1") ? { row: check, ...told, most: 4.8 * GB } : route.request().url().includes("/over") ? { row: { ...ended(check, { $: "exit", code: 0 }), id: "over" }, ...told, most: 4.8 * GB, average: 0.12 } : { row: server, ...told, ...(route.request().url().includes("/c3") ? {} : { most: 20e6 }) } });
     });
   });
   const line = async (id: string) => {
@@ -605,6 +609,6 @@ test.concurrent("a command's page says the most memory it has had so far, once i
     await page.getByRole("heading", { level: 1 }).waitFor();
     return words(await page.getByText(/^(running|took)/).first().locator("xpath=..").innerText());
   };
-  expect([await line("c1"), await line("over"), await line("c3")]).toEqual(["running 9 min ·20% CPU ·1.0 GB ·4.8 GB at most so far", "took 9 min ·12% CPU on average ·4.8 GB at most", "running 3 h ·20% CPU ·1.0 GB"]);
+  expect([await line("c1"), await line("over"), await line("c3"), await line("small")]).toEqual(["running 9 min ·20% CPU ·1.0 GB ·4.8 GB at most so far", "took 9 min ·12% CPU on average ·4.8 GB at most", "running 3 h ·20% CPU ·1.0 GB", "running 3 h ·20% CPU ·1.0 GB ·<0.1 GB at most so far"]);
   await k.kill();
 });

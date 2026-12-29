@@ -47,8 +47,8 @@ const FROM_KEEPER = z.discriminatedUnion("$", [
 ]);
 export type FromKeeper = z.infer<typeof FROM_KEEPER>;
 
-// hello: the newest one owns the link; ack: it has the end
-export type ToKeeper = { $: "hello" } | { $: "stop"; by: By } | { $: "ack" };
+// hello: the newest one owns the link; most: seen from here; ack: it has the end
+export type ToKeeper = { $: "hello" } | { $: "most"; memory: number } | { $: "stop"; by: By } | { $: "ack" };
 
 export function from_keeper(line: string): FromKeeper | null {
   return FROM_KEEPER.safeParse(parse(line)).data ?? null;

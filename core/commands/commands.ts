@@ -226,8 +226,19 @@ export namespace Commands {
     const whole = Math.max(1, now.at - then.at) * 1000 * os.availableParallelism();
     return [...now.by].map(([id, { cpu, memory }]) => {
       const before = then.by.get(id);
-      return { id, cpu: before === undefined ? 0 : Math.min(1, spent(before.cpu, cpu) / whole), memory, most: ALL.get(id)?.most, last: last_line(id) };
+      const most = raised(id, memory);
+      return { id, cpu: before === undefined ? 0 : Math.min(1, spent(before.cpu, cpu) / whole), memory, most, last: last_line(id) };
     });
+  }
+
+  // its keeper looks less often, and outlives this
+  function raised(id: string, memory: number): number | undefined {
+    const c = ALL.get(id);
+    if (c?.most !== undefined && memory > c.most) {
+      c.most = memory;
+      LINKS.send(id, { $: "most", memory });
+    }
+    return c?.most;
   }
 
   function measured(): { at: number; by: Map<string, Reading> } {
