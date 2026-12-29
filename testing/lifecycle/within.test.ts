@@ -92,13 +92,13 @@ test.concurrent("a command whose keeper is killed ends with all it started and i
   expect(waiting(t)).toBe(false);
 }, 60e3);
 
-test.concurrent("a submon that is stopped ends its command, which is listed as stopped, not as failed", async () => {
+test.concurrent("a submon the user stops ends its command, which is listed as stopped by the user, not as failed", async () => {
   const k = await Monland.up();
   const t = tag();
   const s = await working(k, t, gate(t));
   await row(k, t);
   await k.api("POST", "/api/submons/" + s.id + "/stop");
-  expect((await gone(k, t)).how).toEqual({ $: "stopped", by: "mon" });
+  expect((await gone(k, t)).how).toEqual({ $: "stopped", by: "owner" });
   expect(waiting(t)).toBe(false);
 }, 60e3);
 
