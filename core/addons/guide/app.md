@@ -54,14 +54,15 @@ What each is given:
 
 - `state`: what your program last put for this mon with `put` (topic put), null for nothing. It comes with the chat and changes by itself, so a list or a count needs no call and is there at once, also while your program is down. On a submon's page it is that submon's. A card for a mon whose chat isn't the one open has null.
 - `path`, and `submon` on a submon's page.
-- `waits`: how many things wait on the user in this mon, yours and all others.
+- `waits`: how many things wait on the user in this mon, yours and all others, but for those they answered.
 - `visit`, for the page only: `{ no, back, fresh }`. no: which time in a row the page is arrived at: a link to where it is already adds one. back: this time by the browser's back or forward, so a page that jumps to what its address names can stay where it was. fresh: false while `state` may be older than what the server has.
 - `monland.mon`: `{ id, name }`.
 - `monland.call(name, input)` runs the function of that name in `start`'s `tools` and gives its text, or throws its error. Only the `calls` in `addon.json` can be called, each within 60 seconds. `rerun`: true for one that only reads. `press`: true for one that only the user may run (below).
 - `monland.go(path, { replace, back })` opens a path of your page, or of your settings screen from there: `go("/3")`, `go("?all=1", { replace: true })`, `go("")`. replace: back skips the one left. back: goes back to where the user came from, and to the path only if they came from nowhere, such as after removing what the page shows.
-- `monland.add({ path, label, name, answer })` puts a link to a path of your page in the chat box and opens the chat, for the user to send with their words. name: what stands before the label in the link, such as "Bird 3"; answer: words to start with.
+- `monland.add({ path, label, name, answer })` puts a link to a path of your page in the chat box and opens the chat, for the user to send with their words. name: what stands before the label in the link, such as "Bird 3"; answer: words that go after what is typed there.
 - `monland.view(picture)` opens an `<img>` of yours over the whole screen, as a picture in the chat; give the image `data-picture`. `monland.note(text)` shows the user a line that goes by itself, such as why a call failed.
 - `<monland.Waits />` draws what waits on the user in this mon, but for your own waits, as "Waiting on you" does. Nothing if there is nothing.
+- `<monland.Answers wait={key} />` draws the answers of a wait of yours (topic put), as "Waiting on you" does: the ready ones, the user's own words, and how it stands, such as "Sent 19:42". Monland keeps what is marked, and shows the bar with Send at the foot of your page or of the panel. Once the wait is gone it stays as it was until the page is left. Nothing for a wait that takes no answer, or a key you never put.
 - `monland.open(to)` opens a mon's chat, or with `submon` that submon. to: `{ mon, submon }`, ids, such as one of what `usage()` gives (topic background). It throws at what is no id. One archived meanwhile opens too, and says that it is.
 - `<monland.Markdown text={…} />` draws markdown as the chat does; `line`: one line of it, with no paragraphs.
 

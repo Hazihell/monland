@@ -4,6 +4,7 @@ import { cn } from "cn";
 import { useEffect, useState, type ReactNode } from "react";
 import type { Pin, SubmonRow } from "../../protocol/app.ts";
 import type * as App from "../../protocol/app.ts";
+import { wanting } from "../../lib/answers.ts";
 import { figures } from "../../lib/figures.ts";
 import type { MonId } from "../../lib/ids.ts";
 import { Blank } from "./Blank.tsx";
@@ -51,6 +52,7 @@ function MonItem({ m, side }: { m: App.MonRow; side: boolean }): ReactNode {
   const said = m.last === "" ? m.about : m.last;
   const pop = usePop(m.unread);
   const submons = m.submons ?? [];
+  const waits = wanting(m.waiting);
   const going = useGoing(m.id);
   return (
     <Item size="xs" className={cn("col-span-full mx-1.5 grid min-h-20 w-auto grid-cols-subgrid gap-x-3 py-1.25 pe-3.75 aria-[current=page]:bg-muted active:bg-muted", side ? "ps-2.25" : "ps-2")} render={<Link to="/m/$mon" params={{ mon: m.id }} />}>
@@ -60,7 +62,7 @@ function MonItem({ m, side }: { m: App.MonRow; side: boolean }): ReactNode {
         <ItemDescription className="line-clamp-1 wrap-anywhere">{MOODS[mood] === "" ? null : <span className="sr-only">{MOODS[mood] + ". "}</span>}{said}</ItemDescription>
         <span className="flex items-center gap-2.5">
           {side && going > 0 ? <Badge variant="ghost" className="px-0 text-sm text-muted-foreground tabular-nums [&>svg]:size-4!" aria-label={going + " at work"}><PlayIcon />{going}</Badge> : null}
-          {m.waiting.length > 0 ? <Badge variant="ghost" className="px-0 text-sm text-act-ink tabular-nums [&>svg]:size-4!" aria-label={m.waiting.length + " waiting on you"}><HandPalmIcon />{m.waiting.length}</Badge> : null}
+          {waits > 0 ? <Badge variant="ghost" className="px-0 text-sm text-act-ink tabular-nums [&>svg]:size-4!" aria-label={waits + " waiting on you"}><HandPalmIcon />{waits}</Badge> : null}
           {m.unread > 0 ? <Badge key={m.unread} className={cn(COUNT, pop)} aria-label={m.unread + " unread"}>{m.unread > 99 ? "99+" : m.unread}</Badge> : null}
         </span>
       </ItemContent>
@@ -71,7 +73,7 @@ function MonItem({ m, side }: { m: App.MonRow; side: boolean }): ReactNode {
 const COUNT = "ms-auto h-6 min-w-6 px-1.5 font-bold tabular-nums";
 
 function Waits({ side }: { side: boolean }): ReactNode {
-  const n = useMonland((s) => s.team.reduce((sum, m) => sum + (m.archived === 0 ? m.waiting.length : 0), 0));
+  const n = useMonland((s) => s.team.reduce((sum, m) => sum + (m.archived === 0 ? wanting(m.waiting) : 0), 0));
   const pop = usePop(n);
   const path = useLocation().pathname;
   const any = useMonland((s) => s.team.some((m) => m.archived === 0));

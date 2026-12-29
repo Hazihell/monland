@@ -2,6 +2,7 @@ import { DesktopIcon, GearSixIcon, PaintBrushIcon, PlayIcon, TreeStructureIcon, 
 import { Link, type LinkProps } from "@tanstack/react-router";
 import { cn } from "cn";
 import { useEffect, type ReactNode } from "react";
+import { MonBar } from "./Answers.tsx";
 import { Hint } from "./Hint.tsx";
 import {
   DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut, Item, Progress, Separator,
@@ -158,13 +159,14 @@ export function Menu({ mon }: { mon: string }): ReactNode {
 export function Panel({ mon }: { mon: string }): ReactNode {
   const held = useHeld(mon);
   return (
-    <aside className="panel fixed inset-y-0 right-0 z-2 w-88 overflow-y-auto overscroll-contain border-l border-border px-1 pt-[calc(var(--head-top)-0.25rem)] pb-4 text-sm leading-(--text-base--line-height)" aria-label="The mon">
+    <aside className="panel fixed inset-y-0 right-0 z-2 flex w-88 flex-col overflow-y-auto overscroll-contain border-l border-border px-1 pt-[calc(var(--head-top)-0.25rem)] text-sm not-has-[>.bar]:pb-21.25 *:shrink-0 leading-(--text-base--line-height)" aria-label="The mon">
       <Who mon={mon} />
       <Places mon={mon} />
       <Context mon={mon} />
       <Heading>Running</Heading>
       {held ? <RunList mon={mon} /> : <div className="h-12" />}
       <PanelParts mon={mon} held={held} />
+      <MonBar mon={mon} className="sticky bottom-0 z-1 -mx-1 mt-auto bg-background" />
     </aside>
   );
 }

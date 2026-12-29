@@ -26,9 +26,17 @@ export type MonRow = { id: MonId; name: string; about: string; picture: string; 
 export type Waiting = { since: number } & (
   | { $: "ask"; ask: Ask }
   | { $: "card"; addon: AddonId; key: string; title: string }
-  | { $: "own"; key: string; text: string; noted: boolean; to: string; options?: string[]; say?: string }
-  | ({ $: "put"; addon: AddonId; by: string | null; noted: boolean; stamp: string; to?: string } & Pick<Waits, "key" | "text" | "needs" | "about" | "open" | "name" | "options" | "done">)
+  | { $: "own"; key: string; text: string; noted: boolean; stamp: string; to: string; options?: string[]; say?: string; sent?: Sent }
+  | ({ $: "put"; addon: AddonId; by: string | null; noted: boolean; stamp: string; to?: string; sent?: Sent } & Pick<Waits, "key" | "text" | "needs" | "about" | "open" | "name" | "options" | "done">)
 );
+
+export type Reply = { pick?: string; words?: string };
+
+export type Sent = Reply & { at: number };
+
+export type Asked = { addon: AddonId | null; key: string };
+
+export type Replied = { sent: Array<Asked & { at: number }>; left: Asked[] };
 
 // what a submon waits on: a usage limit's reset
 export type Limited = "limit" | null;
@@ -285,6 +293,7 @@ export type Api = {
   "/api/mons/:id/left"   : { left: string[] };
   "/api/mons/:id/prompts": PromptHistory;
   "/api/mons/:id/waits"  : { note?: string };
+  "/api/mons/:id/answers": Replied;
   "/api/instructions"    : PromptHistory;
   "/api/submons/:id"     : SubmonDetail;
   "/api/computer"        : Reading;

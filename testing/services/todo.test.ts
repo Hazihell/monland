@@ -201,7 +201,7 @@ test("what waits on the user is put with what it asks: a question with its answe
   await p.call("list", { action: "add", items: [{ text: "Which name?", state: "waiting", note: "For the boat.", options: ["Ann"] }, { text: "Sign in", spec: { lines: ["Open works.", "Close works."] } }, { text: "Dig" }] });
   const waits = (await p.put("ann"))?.waits;
   expect(waits).toEqual([
-    { key: "1", name: "Todo 1", text: "Which name?", since: expect.any(Number), note: "For the boat.", options: ["Ann"], path: "#1", open: null, done: "done" },
+    { key: "1", name: "Todo 1", text: "Which name?", since: expect.any(Number), note: "For the boat.", options: ["Ann"], path: "#1", done: "done" },
     { key: "2", name: "Todo 2", text: "Sign in", since: expect.any(Number), needs: "Spec, 2 lines", path: "/2", open: "Read and approve" },
   ]);
   const no = { text: "This changed as you pressed Done, so nothing was done: read it again.", fail: true };

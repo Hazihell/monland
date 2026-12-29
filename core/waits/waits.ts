@@ -30,12 +30,16 @@ function all(): Row[] {
 
 export namespace Waits {
 
+  export function stamp({ since: _, ...words }: { since: number; note?: string }): string {
+    return Bun.hash(JSON.stringify(words, Object.keys(words).sort())).toString(36);
+  }
+
   export function watch(changed: () => void): void {
     CHANGED = changed;
   }
 
   export function of(mon: string): Own[] {
-    return all().filter((w) => w.mon === mon).map(({ key, since, kept: { note, ...kept } }) => ({ $: "own", key, since, ...kept, noted: note !== "" }));
+    return all().filter((w) => w.mon === mon).map(({ key, since, kept: { note, ...kept } }) => ({ $: "own", key, since, ...kept, noted: note !== "", stamp: stamp({ since, ...kept, note }) }));
   }
 
   export function put(mon: MonId, { key, ...kept }: Asked, since: number): void {
