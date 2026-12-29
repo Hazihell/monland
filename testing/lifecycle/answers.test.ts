@@ -281,3 +281,32 @@ test.concurrent("a refusal says 500 characters at most, and the same answer to a
   expect(heard(k).map((x) => x.text)).toEqual(["No one there", "No one there"]);
   expect(new Set(heard(k).map((x) => x.request)).size).toBe(2);
 });
+
+const phase = async (k: Monland) => ((await k.api("GET", "/api/addons")).json as { addons: AddonRow[] }).addons.find((a) => a.id === "sightings")?.process?.state;
+
+test.concurrent("an answer an addon finishes as it is turned off reaches the mon", async () => {
+  const k = await Monland.up();
+  await to_look_at(k, "snail");
+  const sent = send(k, crypto.randomUUID(), [await not_right(k, "1", "Too slow")]);
+  await until("the addon given it", () => heard(k).length === 1);
+  const off = k.api("POST", "/api/addons/sightings", { do: "off" });
+  await until("it stopping", async () => await phase(k) !== "up");
+  fs.writeFileSync(path.join(k.dir, "addons", "sightings", "data", "go"), "");
+  expect(await sent).toMatchObject({ status: 200, json: { sent: [{ key: "1" }], refused: [] } });
+  await off;
+  expect(await users(k)).toEqual([quoted(k, 1, "snail", "Too slow")]);
+});
+
+test.concurrent("an answer an addon was never given isn't told, though its question goes with the addon", async () => {
+  const k = await Monland.up();
+  await to_look_at(k, "heron");
+  const heron = await not_right(k, "1", "A stork");
+  fs.writeFileSync(path.join(k.dir, "addons", "sightings", "data", "slow"), "");
+  await k.api("POST", "/api/addons/sightings/call", { mon: k.mon, name: "crash", input: {} });
+  await until("it starting", async () => await phase(k) === "starting");
+  const sent = send(k, crypto.randomUUID(), [heron]);
+  await Bun.sleep(500);
+  await k.api("POST", "/api/addons/sightings", { do: "remove" });
+  expect(await sent).toMatchObject({ status: 200, json: { sent: [], refused: [{ key: "1" }] } });
+  expect(await users(k)).toEqual([]);
+});

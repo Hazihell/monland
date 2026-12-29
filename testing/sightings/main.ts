@@ -100,6 +100,9 @@ for await (const line of console) {
     case "hello":
       fs.appendFileSync("starts", process.pid + "\n");
       adopt(msg.old ?? []);
+      while (fs.existsSync("slow")) {
+        await Bun.sleep(20);
+      }
       send({ $: "ready" });
       break;
     case "call": {

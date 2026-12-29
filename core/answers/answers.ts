@@ -60,7 +60,7 @@ export namespace Answers {
       void HOME.tell(mon, id, text, true).then((why) => why !== null && console.error("monland: answers to " + mon + " weren't told: " + why));
     }
     for (const r of all().filter((r) => r.reply.first?.state === "asking")) {
-      void in_turn(r.mon, () => settled(r, r.reply.first?.all ?? [], BOOT_MS)).then((got) => typeof got === "string" && console.error("monland: answers to " + r.mon + " weren't told: " + got));
+      void in_turn(r.mon, () => settled(r, r.reply.first?.all ?? [], true)).then((got) => typeof got === "string" && console.error("monland: answers to " + r.mon + " weren't told: " + got));
     }
   }
 
@@ -162,7 +162,7 @@ async function sending(mon: MonId, { id, unanswered, answers }: Send): Promise<R
     return await telling(taken(row, asks), false);
   }
   keep([...blocked, { ...row, reply: { ...reply, first: { state: "asking", all: asks } } }]);
-  return await settled(row, asks, ASK_MS);
+  return await settled(row, asks, false);
 }
 
 type Answered = Given & { since: number };
@@ -177,8 +177,8 @@ function taken(row: Row, asks: Ask[]): Row {
   return { ...row, text: asks.map((a) => a.to_mon).join("\n\n"), sent: asks.map(({ addon, key, stamp, pick, words, since }) => ({ addon, key, stamp, pick, words, since })) };
 }
 
-async function settled(row: Row, asks: Ask[], ms: number): Promise<Replied | string> {
-  const nos = await Promise.all(asks.map(async ({ addon, key, call, to_addon, request, since }) => (call === undefined || addon === null ? null : await Addons.give_answer(HOME.tools, row.mon, { addon, name: call, input: { key, text: to_addon, request }, since }, ms))));
+async function settled(row: Row, asks: Ask[], again: boolean): Promise<Replied | string> {
+  const nos = await Promise.all(asks.map(async ({ addon, key, call, to_addon, request, since }) => (call === undefined || addon === null ? null : await Addons.give_answer(HOME.tools, row.mon, { addon, name: call, input: { key, text: to_addon, request }, since, again }, again ? BOOT_MS : ASK_MS))));
   const refused = asks.flatMap(({ addon, key }, k) => (nos[k] === null ? [] : [{ addon, key, why: nos[k] }]));
   const sent = row.reply.sent.filter((s) => !refused.some((r) => asked_name(r) === asked_name(s)));
   const now = taken({ ...row, reply: { sent, left: row.reply.left, refused, first: { state: "over", all: asks } } }, asks.filter((_, k) => nos[k] === null));

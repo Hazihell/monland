@@ -11,7 +11,10 @@ import { Store, type Addon } from "./store.ts";
 
 type Child = Bun.Subprocess<"pipe", "pipe", "pipe">;
 
-type Under = { end: (out: CalledOut | null) => void; over: AbortController; clock: (runs: boolean) => void };
+// unanswered: it was handed the call, and never said how it went
+export type Ran = CalledOut & { unanswered?: true };
+
+type Under = { end: (out: Ran | null) => void; over: AbortController; clock: (runs: boolean) => void };
 
 type Run = { addon: Addon; child: Child; calls: Map<string, Under>; links: Map<string, (out: Linked) => void>; over: AbortController; ended: Promise<void>; stopped: string | null; unanswered: number; since: number; secrets: Set<string>; notice: string | null };
 
@@ -136,9 +139,10 @@ export namespace Programs {
     }
   }
 
-  export async function call(p: Program, tool: Called, input: Record<string, unknown>, by: By, stop: AbortSignal): Promise<CalledOut | null> {
+  export async function call(p: Program, tool: Called, input: Record<string, unknown>, by: By, stop: AbortSignal): Promise<Ran | null> {
     const program = p.addon.program;
-    const fail = (text: string): CalledOut => ({ text, fail: true });
+    let handed = false;
+    const fail = (text: string): Ran => ({ text, fail: true, ...(handed ? { unanswered: true } : {}) });
     for (let again = tool.rerun; ; again = false) {
       const run = await up(p, stop);
       if (p.addon.program !== program && (typeof run !== "string" || p.phase.$ === "off")) {
@@ -151,6 +155,7 @@ export namespace Programs {
       if (out !== null) {
         return out;
       }
+      handed = true;
       if (run.stopped !== null) {
         return fail("The addon " + p.addon.id + " " + run.stopped + " during this call, so whether it ran is unknown.");
       }
@@ -371,13 +376,13 @@ async function turned(p: Program, till: number, stop?: AbortSignal): Promise<voi
   clearTimeout(timer);
 }
 
-async function asked(p: Program, run: Run, tool: Called, input: Record<string, unknown>, by: By, stop: AbortSignal): Promise<CalledOut | null> {
+async function asked(p: Program, run: Run, tool: Called, input: Record<string, unknown>, by: By, stop: AbortSignal): Promise<Ran | null> {
   const id = crypto.randomUUID();
-  const { promise, resolve } = Promise.withResolvers<CalledOut | null>();
+  const { promise, resolve } = Promise.withResolvers<Ran | null>();
   const over = new AbortController();
   const cancel = (text: string) => {
     write(run, { $: "cancel", id });
-    resolve({ text, fail: true });
+    resolve({ text, fail: true, unanswered: true });
   };
   const stopped = () => cancel("Stopped.");
   let [timer, open]: [Timer | undefined, number] = [undefined, 1];
