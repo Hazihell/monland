@@ -6,6 +6,7 @@ import { parse } from "../../lib/json.ts";
 import { ENDED_ASK, type EndedAsk } from "../../protocol/command.ts";
 import type { EndedPage, EndedRow, OutsideRow, Reading, RunningPage, RunningRow } from "../../protocol/command.ts";
 import { mon_id } from "../ids.ts";
+import { dead_once_there } from "../press.ts";
 import { chat, fake, gate, Monland, tag, until, waiting } from "../rig.ts";
 
 let browser: Browser;
@@ -126,9 +127,9 @@ test.concurrent("no row moves while the page is open: one that ends stays in its
   expect(await at()).toEqual(before);
 
   const dead = () => page.getByRole("link", { name: "Preview server" }).evaluate((el) => getComputedStyle(el).pointerEvents === "none");
+  const dead_then = await dead_once_there(page, "Late one", "Preview server");
   its.page = { ...its.page, running: [server, tests, late] };
-  await page.getByRole("link", { name: "Late one" }).waitFor();
-  expect(await dead()).toBe(true);
+  expect(await dead_then()).toBe(true);
   await until("presses taken again", async () => !(await dead()));
 
   await page.reload();
