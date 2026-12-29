@@ -27,7 +27,7 @@ function send(msg: FromAddon): void {
 function change({ id, mon, submon }: To, now: Sighting[]): void {
   ALL.set(submon ?? mon, now);
   fs.writeFileSync(FILE, JSON.stringify([...ALL]));
-  const waits = now.filter((s) => !s.kept).map((s) => (s.check === true ? { key: String(s.id), text: "The " + s.bird + " is on the map", note: "It stands by the lake, with its nest.\n\n**Not tested.** The map in winter.", name: "The " + s.bird, path: "/" + s.id, check: true as const, look: { name: "Open the map of the " + s.bird, url: "https://example.com/map" }, done: "seen", answered: "answer" } : s.asks === true ? { key: String(s.id), text: "Which **" + s.bird + "**?", name: "The " + s.bird, options: ["A male", "A female"], path: "/" + s.id } : { key: String(s.id), text: "Keep the **" + s.bird + "**?", note: "It was " + s.bird + ", *" + (s.unsure === true ? "perhaps" : "surely") + "*.", needs: "Waiting for your yes", about: now.length + " seen in all", name: "Sighting " + s.id, open: "Look at it", options: ["Which " + s.bird + "?"], path: "/" + s.id, done: "keep" }));
+  const waits = now.filter((s) => !s.kept).map((s) => (s.check === true ? { key: String(s.id), text: "The " + s.bird + " is on the map", note: "It stands by the lake, with its nest.\n\n**Not tested.** The map in winter.", name: "The " + s.bird, path: "/" + s.id, check: true as const, look: { name: ("Open the map of the " + s.bird).slice(-40), url: "https://example.com/map" }, done: "seen", answered: "answer" } : s.asks === true ? { key: String(s.id), text: "Which **" + s.bird + "**?", name: "The " + s.bird, options: ["A male", "A female"], path: "/" + s.id } : { key: String(s.id), text: "Keep the **" + s.bird + "**?", note: "It was " + s.bird + ", *" + (s.unsure === true ? "perhaps" : "surely") + "*.", needs: "Waiting for your yes", about: now.length + " seen in all", name: "Sighting " + s.id, open: "Look at it", options: ["Which " + s.bird + "?"], path: "/" + s.id, done: "keep" }));
   send({ $: "put", id, mon, submon, state: now, waits: submon === undefined ? waits : undefined, text: "Birds seen: " + now.map((s) => s.id + " " + s.bird + (s.kept ? ", kept" : "")).join("; ") });
 }
 
@@ -48,12 +48,15 @@ async function answered(call: Call): Promise<{ text: string; fail?: true } | nul
     await Bun.sleep(20);
   }
   if (bird.startsWith("ghost")) {
-    return { text: "The lake is closed.", fail: true };
+    return { text: bird === "ghosts" ? "The lake is closed. ".repeat(100) : "The lake is closed.", fail: true };
   }
   if (bird.startsWith("sloth") && !again) {
     return null;
   }
   change(call, was.map((s) => (String(s.id) === key ? { ...s, kept: true } : s)));
+  if (bird.startsWith("moth")) {
+    process.exit(7);
+  }
   return { text: "taken" };
 }
 

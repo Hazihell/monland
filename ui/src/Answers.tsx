@@ -58,7 +58,7 @@ function Verdict({ mon, w, off, look, done }: { mon: string; w: Asking; off: boo
       <div className="flex flex-wrap items-center gap-2">
         {look}
         <span className="ms-auto flex gap-2">
-          {off && !on ? null : <Button variant="outline" className={cn("h-11 px-3", on && ON + " text-act-ink hover:text-act-ink disabled:opacity-100")} aria-pressed={on} disabled={off || !settled} focusableWhenDisabled={!off} onClick={flip}>{NOT_RIGHT}</Button>}
+          <Button variant="outline" className={cn("h-11 px-3", on ? ON + " text-act-ink hover:text-act-ink disabled:opacity-100" : off && "invisible transition-none")} aria-pressed={on} disabled={off || !settled} focusableWhenDisabled={!off} onClick={flip}>{NOT_RIGHT}</Button>
           {done}
         </span>
       </div>

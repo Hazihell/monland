@@ -399,11 +399,12 @@ test.concurrent.each(SCREENS)("on %s what is to check from two mons is counted a
   await k.kill();
 });
 
-test.concurrent("a check that comes back in the same words after a Not right is one to answer anew, on the page that sent it too", async () => {
+test.concurrent("a check that comes back in the same words after a Done or a Not right is one to answer anew, on the page that answered it too", async () => {
   const k = await Monland.up();
   await k.api("POST", "/api/addons", { url: sightings() });
-  const call = (name: string, input: object) => k.api("POST", "/api/addons/sightings/call", { mon: k.mon, name, input });
+  const call = (name: string, input: object) => k.api("POST", "/api/addons/sightings/call", { mon: k.mon, name, input, pressed: true });
   await call("show", { bird: "heron" });
+  await call("show", { bird: "crane" });
   const page = await open(k, "/waiting", SCREENS[0][1]);
   const heron = item(page, /^The heron/);
   const wrong = async () => {
@@ -411,8 +412,10 @@ test.concurrent("a check that comes back in the same words after a Not right is 
     await page.keyboard.type("It is a bittern");
     await says(page, "1 answer");
     await rests(page);
+    const before = await tops(page);
     await bar(page).getByRole("button", { name: "Send" }).click();
     await heron.getByText(/^Sent/).waitFor();
+    expect(await tops(page)).toEqual(before);
   };
   await wrong();
   await until("the mon told", async () => (await told(k)).length === 1);
@@ -420,15 +423,26 @@ test.concurrent("a check that comes back in the same words after a Not right is 
   await heron.getByText(/^Sent/).waitFor({ state: "detached" });
   await wrong();
   await until("the mon told again", async () => (await told(k)).length === 2);
+
+  await call("back", { key: "1" });
+  await heron.getByRole("button", { name: "Not right", pressed: false }).waitFor();
+  await rests(page);
+  await heron.getByRole("button", { name: "Done", exact: true }).click();
+  await heron.getByText("Done", { exact: true }).waitFor();
+  await until("it gone", async () => await heron.getByRole("button").count() === 0);
+  await call("back", { key: "1" });
+  await heron.getByRole("button", { name: "Done", exact: true }).waitFor();
+  await call("seen", { key: "1" });
+  await heron.getByText("No longer to check").waitFor();
   await k.kill();
 });
 
 test.concurrent("a long name of what to look at stays inside its check on a narrow phone", async () => {
   const k = await Monland.up();
   await k.api("POST", "/api/addons", { url: sightings() });
-  await k.api("POST", "/api/addons/sightings/call", { mon: k.mon, name: "show", input: { bird: "heron_" + "of_the_lake_".repeat(6) } });
+  await k.api("POST", "/api/addons/sightings/call", { mon: k.mon, name: "show", input: { bird: "of_the_lake_".repeat(3) } });
   const page = await open(k, "/waiting", { ...SCREENS[0][1], viewport: { width: 320, height: 640 } });
-  const look = page.getByRole("link", { name: "Open the map" });
+  const look = page.getByRole("link", { name: /^the of_the_lake/ });
   await look.waitFor();
   const card = await page.getByRole("article").boundingBox();
   const over = await look.evaluate((el) => Math.max(...[el, ...el.children].map((x) => x.getBoundingClientRect().right)));

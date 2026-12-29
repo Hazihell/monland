@@ -39,8 +39,13 @@ function useDone(mon: string, w: Asking, handled: boolean) {
   const { awake, still } = useStill(buttons);
   const [busy, setBusy] = useState(false);
   const [went, setWent] = useState(false);
+  const [was, setWas] = useState(handled);
   if (handled && busy) {
     setBusy(false);
+  }
+  if (was !== handled) {
+    setWas(handled);
+    setWent(went && handled);
   }
   const done = async (): Promise<boolean> => {
     const got = w.$ === "own" ? await api("/api/mons/:id/waits", { id: mon, init: posting({ done: w.key }) })
@@ -74,9 +79,14 @@ export function Check({ mon, w: now, handled }: { mon: string; w: Put; handled: 
   const w = now.sent === undefined && told !== undefined ? { ...now, sent: told } : now;
   const { buttons, asleep, tick, went } = useDone(mon, w, handled);
   const over = handled && w.sent === undefined;
-  const done = !handled ? <Button variant="outline" className="h-11 px-3 data-disabled:opacity-50" disabled={asleep} focusableWhenDisabled onClick={tick}>Done</Button>
-    : went ? <span className="flex h-11 items-center gap-1 pe-1 font-medium text-success"><CheckIcon weight="bold" />Done</span>
-    : over ? <span className="flex h-11 items-center pe-1 text-muted-foreground">No longer to check</span> : null;
+  const end = "absolute inset-y-0 end-0 flex items-center gap-1 pe-1 whitespace-nowrap ";
+  // the buttons stay where they were, unseen, so that the card keeps its height
+  const done = (
+    <span className="relative">
+      <Button variant="outline" className={cn("h-11 px-3 data-disabled:opacity-50", handled && "invisible transition-none")} disabled={asleep} focusableWhenDisabled onClick={tick}>Done</Button>
+      {handled && went ? <span className={end + "font-medium text-success"}><CheckIcon weight="bold" />Done</span> : over ? <span className={end + "text-muted-foreground"}>No longer to check</span> : null}
+    </span>
+  );
   return (
     <Card size="sm" role="article" aria-labelledby={id} className="gap-3">
       <CardContent>
@@ -85,8 +95,10 @@ export function Check({ mon, w: now, handled }: { mon: string; w: Put; handled: 
           {w.to === undefined ? null : <To to={w.to} aria-labelledby={id} className="absolute inset-0 rounded-md outline-none focus-visible:ring-3 focus-visible:ring-ring/30" />}
         </div>
         {w.note === undefined ? null : <div className={cn(PROSE, "mt-1.5 text-pretty wrap-break-word")}><Blocks x={Md.md_parse(w.note)} /></div>}
-        {w.by === null ? null : <div className="mt-1.5"><From parts={[w.by, <Age since={w.since} />]} /></div>}
-        <div className="mt-1.5 flex items-center gap-2 text-sm empty:hidden"><Status mon={mon} w={w} off={handled && w.sent === undefined} idle={null} /></div>
+        <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 has-[>:only-child:empty]:hidden">
+          {w.by === null ? null : <From parts={[w.by, <Age since={w.since} />]} />}
+          <div className="flex min-w-0 items-center gap-2 text-sm empty:hidden"><Status mon={mon} w={w} off={handled && w.sent === undefined} idle={null} /></div>
+        </div>
       </CardContent>
       <CardContent ref={buttons}><Answers mon={mon} w={w} off={handled} look={w.look === undefined ? null : <Look {...w.look} />} done={done} /></CardContent>
     </Card>

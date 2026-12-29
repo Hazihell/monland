@@ -153,7 +153,7 @@ for await (const line of console) {
       setTimeout(() => process.exit(0), 1000);
       break;
     case "answer":
-      if (msg.id === "r") {
+      if (msg.id.startsWith("r")) {
         result(say, JSON.stringify(msg));
       } else if (msg.id === "last") {
         fs.writeFileSync("last", String(msg.ok));
