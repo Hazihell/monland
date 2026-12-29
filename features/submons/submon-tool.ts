@@ -34,11 +34,13 @@ import { Capacity } from "./capacity.ts";
 import { transients } from "../../core/service/service.ts";
 import { type Place, Submon, type Report } from "./submon.ts";
 import { DIR, NAME, REQUEST, Submons } from "./runs.ts";
-import { SEARCHES, tool_def, type By, type Tools } from "../../core/tools/tools.ts";
+import { SEARCHES, tool_def, TURN_OVER, type By, type Tools } from "../../core/tools/tools.ts";
 import { from_home } from "../../lib/env.ts";
 
 const SETUP = "setup: what each new worktree of a repo runs before its first turn, so it doesn't start bare (no dependencies, no gitignored env files): repo and command set it, an empty command clears it, no command shows it, no repo lists them all. The command runs in the worktree with your shell, with MONLAND_REPO (the repo's main checkout) and MONLAND_WORKTREE set, for at most " + MINUTES + " minutes, after the gitignored files the repo's .worktreeinclude names are copied in; one that fails is told to the submon in its first message, with its last lines.";
 const COMMAND = "Setup: a shell command, such as cp \"$MONLAND_REPO\"/.env* . 2>/dev/null; bun install --frozen-lockfile";
+
+const OWN_LIST_WAIT = 10e3;
 
 const ACTIONS = ["start", "send", "read", "stop", "list", "archive"] as const;
 
@@ -127,9 +129,9 @@ export namespace SubmonTool {
   type TaskGiven = NonNullable<Given["tasks"]>[number];
 
   // the inputs are built at each listing: the models offered change while Monland runs
-  export const TOOL = tool_def({ name: "submon", info: submon_info(false), get input() { return mon_input(); }, who: ["mon", "script"], run: (args, call) => tool(call.who, args, call.by) });
+  export const TOOL = tool_def({ name: "submon", info: submon_info(false), get input() { return mon_input(); }, who: ["mon", "script"], run: (args, call) => tool(call.who, args, call.by, call.signal) });
 
-  export const LEAD_TOOL = tool_def({ name: "submon", info: submon_info(true), get input() { return lead_input(); }, who: ["submon"], needs: ["lead"], run: (args, call) => tool(call.who, args, call.by) });
+  export const LEAD_TOOL = tool_def({ name: "submon", info: submon_info(true), get input() { return lead_input(); }, who: ["submon"], needs: ["lead"], run: (args, call) => tool(call.who, args, call.by, call.signal) });
 
   export const MESSAGE = tool_def({ name: "message", info: "Message whoever started you, now, while you work: it reaches them as \"[Submon <your name>] says: …\", and you don't wait for an answer. Only for what they need before your result, which reaches them by itself once you're done.", input: z.object({ text: z.string() }), who: ["submon"], needs: ["message"], run: (args, call) => Submons.message(call.by.id, { call: call.id, text: args.text }) });
 
@@ -146,7 +148,7 @@ export namespace SubmonTool {
 
   // the submon tool, for its mon, a script whose token calls it as
   // that mon's, or a lead of that mon's
-  async function tool(mon: MonId, args: Given, by: By): Promise<Out> {
+  async function tool(mon: MonId, args: Given, by: By, signal: AbortSignal): Promise<Out> {
     const { action } = args;
     if (action !== "start") {
       return Submons.act(mon, { ...args, action }, by);
@@ -161,6 +163,9 @@ export namespace SubmonTool {
     const view = tasks.some((t) => t.parts.has("view")) ? await HOOKS.view(mon) : [];
     if (typeof view === "string") {
       return { text: view + " Nothing started.", fail: true };
+    }
+    if (signal.aborted && signal.reason !== TURN_OVER) {
+      return { text: "Stopped. Nothing started.", fail: true };
     }
     const no = Capacity.refused(Capacity.now(mon, lead));
     if (no !== null) {
@@ -283,12 +288,11 @@ export namespace SubmonTool {
       return;
     }
     const account = Team.get(mon)?.account;
-    await Models.first([base.vendor], account);
-    const others = tasks.flatMap(({ model }) => {
-      const to = model === undefined ? base : Pick.to_model(base, model, Models.offer(account));
-      return to === null ? VENDORS : [to.vendor];
-    });
-    await Models.first(others.filter((v) => v !== base.vendor), account);
+    const vendors = () => tasks.flatMap(({ model }) => (model === undefined ? [] : Pick.to_model(base, model, Models.offer(account))?.vendor ?? VENDORS));
+    await Promise.race([Models.first([base.vendor], account), Bun.sleep(OWN_LIST_WAIT)]);
+    await Models.first(vendors(), account);
+    // till its own vendor's list is read, any name passes for one of that vendor's
+    await Models.first(vendors(), account);
   }
 
   // the mon's pick with the task's model and effort (an effort its model

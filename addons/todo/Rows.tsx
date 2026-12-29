@@ -10,10 +10,6 @@ import type { Piece, Send } from "./shared.ts";
 
 type Monland = Piece["monland"];
 
-// a screen with no hover has no pointer to leave the list, though its
-// browser may send a mouse's pointerleave all the same
-const HOVER = matchMedia("(hover: hover)").matches;
-
 const STILL = matchMedia("(prefers-reduced-motion: reduce)");
 
 const SAYS: Record<State, string> = { open: "Open: ", doing: "Doing: ", waiting: "Waiting: ", done: "Done: " };
@@ -73,14 +69,6 @@ export function ToChat({ monland, item, variant, className }: { monland: Monland
   return <Hint text="Add to chat"><Button variant={variant} size="icon-lg" className={cn("text-muted-foreground", className)} aria-label="Add to chat" onClick={() => monland.add(said(item))}><Icon d={ICONS.CHAT} className="size-5" /></Button></Hint>;
 }
 
-function Answers({ monland, item, options }: { monland: Monland; item: Item; options: string[] }): ReactNode {
-  return (
-    <div className="flex flex-wrap gap-2" role="group" aria-label="Answers">
-      {options.map((o, k) => <Button key={k} variant="outline" className="h-auto min-h-9 max-w-full py-1 text-left whitespace-normal text-act-ink wrap-anywhere" onClick={() => monland.add({ ...said(item), answer: o })}>{o}</Button>)}
-    </div>
-  );
-}
-
 function Stands({ monland, id, says, asks }: { monland: Monland; id: number } & Stand): ReactNode {
   const to = "/" + id;
   return (
@@ -95,7 +83,7 @@ const LIT = "color-mix(in oklab, var(--act) 18%, transparent)";
 
 type Whose = { monland: Monland; send: Send; submon: boolean };
 
-function Row({ monland, send, submon, item, edit, topic, met }: Whose & { item: Shown; edit: () => void; topic: boolean; met?: () => void }): ReactNode {
+function Row({ monland, send, submon, item, over, edit, topic, met }: Whose & { item: Shown; over: boolean; edit: () => void; topic: boolean; met?: () => void }): ReactNode {
   const done = item.state === "done";
   const stand = item.less === undefined ? item.spec === undefined ? null : spec_stand(item.spec, done) : item.less.stand;
   const row = useRef<HTMLDivElement>(null);
@@ -110,13 +98,13 @@ function Row({ monland, send, submon, item, edit, topic, met }: Whose & { item: 
     <div ref={row} data-slot="item" className="mx-1.5 flex flex-wrap items-start rounded-2xl border border-transparent ps-2.5 pe-4 text-base transition-colors duration-100 in-[.panel]:text-sm hover:bg-muted">
       <Tick item={item} send={send} />
       <div className={cn("relative block min-w-0 flex-1 cursor-pointer py-2.5 ps-1.5 text-pretty wrap-anywhere", TEXT[item.state])} onClick={(ev) => ev.target instanceof Element && ev.target.closest("a, [role=button]") === null && edit()}>
-        <span className={done ? "line-through decoration-muted-foreground/70" : undefined}><monland.Markdown line text={item.text} /></span>
-        {topic && item.topic !== null ? <p className="line-clamp-2 text-left text-xs font-normal text-muted-foreground">{item.topic}</p> : null}
+        <span className={done || over ? "line-through decoration-muted-foreground/70" : undefined}><monland.Markdown line text={item.text} /></span>
+        {topic && item.topic !== null ? <p className="text-left text-xs font-normal text-muted-foreground">{item.topic}</p> : null}
         <Button variant="ghost" className="pointer-events-none absolute inset-y-1 start-0 -end-1.5 h-auto rounded-xl" aria-label={(paged(item) ? "Open: " : "Edit: ") + item.text} />
       </div>
       {submon ? null : <ToChat monland={monland} item={item} variant="ghost" className="my-0.5 ms-1.5" />}
       {submon || stand === null ? null : <div className="basis-full ps-12.5 pb-2.5"><Stands monland={monland} id={item.id} {...stand} /></div>}
-      {submon || item.state !== "waiting" || item.options === undefined ? null : <div className="basis-full ps-12.5 pb-2.5"><Answers monland={monland} item={item} options={item.options} /></div>}
+      {submon ? null : <div className="basis-full ps-12.5 pb-2.5 empty:hidden"><monland.Answers wait={String(item.id)} /></div>}
     </div>
   );
 }
@@ -140,63 +128,66 @@ function Add({ send }: { send: Send }): ReactNode {
 }
 
 export const Rows = memo(function Rows({ monland, items, send, submon = false, needs = false, named, met }: Omit<Whose, "submon"> & { items: Shown[]; submon?: boolean; needs?: boolean; named?: number; met?: () => void }): ReactNode {
-  const [shown, setShown] = useState(() => laid(items));
+  const mine = needs ? items.filter((i) => i.state === "waiting") : items;
+  const [shown, setShown] = useState(() => laid(mine));
+  const [seen, setSeen] = useState({ items, by: new Map(items.map((i) => [i.id, i])) });
+  const [dropped, setDropped] = useState<number[]>([]);
   const [draft, setDraft] = useState<Draft>({ id: 0, text: "", topic: "" });
   const [editing, setEditing] = useState(false);
   const [unfolded, setUnfolded] = useState(false);
   const known = new Set([...shown.list, ...shown.fold]);
-  const fresh = items.filter((i) => !known.has(i.id));
+  const fresh = mine.filter((i) => !known.has(i.id));
   if (fresh.length > 0) {
     setShown({ ...shown, list: [...shown.list, ...fresh.map((i) => i.id)] });
   }
-  const by = new Map(items.map((i) => [i.id, i]));
-  const at = needs ? laid(items.filter((i) => i.state === "waiting")) : shown;
-  const list = at.list.flatMap((id) => by.get(id) ?? []);
-  const fold = at.fold.flatMap((id) => by.get(id) ?? []);
+  if (seen.items !== items) {
+    setSeen({ items, by: new Map([...seen.by, ...items.map((i) => [i.id, i] as const)]) });
+  }
+  const here = new Map(items.map((i) => [i.id, i]));
+  const over = (i: Shown) => !here.has(i.id) || (needs && i.state !== "waiting");
+  const at = (ids: number[]) => ids.flatMap((id) => here.get(id) ?? (dropped.includes(id) ? [] : seen.by.get(id) ?? []));
+  const [list, fold] = [at(shown.list), at(shown.fold)];
   if (!unfolded && fold.some((i) => i.id === named)) {
     setUnfolded(true);
   }
+  const removes: Send = async (args) => {
+    const ok = await send(args);
+    if (ok && args.action === "remove") {
+      setDropped((was) => [...was, ...args.ids]);
+    }
+    return ok;
+  };
   const open = (i: Shown) => {
+    if (!here.has(i.id)) {
+      return;
+    }
     if (!submon && paged(i)) {
       return monland.go("/" + i.id);
     }
     setDraft(draft_of(i));
     setEditing(true);
   };
-  // typing after a tap stays touch: a phone's on-screen keys send keydown too
-  const how = useRef<"keys" | "mouse" | "touch">("mouse");
-  const box = useRef<HTMLDivElement>(null);
-  const refold = () => editing || setShown(laid(items));
-  const row = (i: Shown, topic: boolean) => <Row key={i.id} monland={monland} send={send} submon={submon} item={i} edit={() => open(i)} topic={topic} met={i.id === named ? met : undefined} />;
+  const row = (i: Shown, topic: boolean) => <Row key={i.id} monland={monland} send={send} submon={submon} item={i} over={over(i)} edit={() => open(i)} topic={topic} met={i.id === named ? met : undefined} />;
   return (
     <>
-      <div
-        ref={box}
-        onKeyDown={() => how.current === "touch" || (how.current = "keys")}
-        onPointerDown={(ev) => (how.current = ev.pointerType === "touch" ? "touch" : "mouse")}
-        // a touch pointer fires pointerleave at every lifted finger
-        onPointerLeave={(ev) => HOVER && ev.pointerType !== "touch" && !(how.current === "keys" && ev.currentTarget.contains(document.activeElement)) && refold()}
-        onBlur={(ev) => how.current === "keys" && !ev.currentTarget.contains(ev.relatedTarget) && !ev.currentTarget.matches(":hover") && refold()}
-      >
-        {needs ? null : <Add send={send} />}
-        {list.length === 0 && !needs ? <Blank>{fold.length === 0 ? "Nothing on it yet." : "All done."}</Blank> : null}
-        {runs(list).map((run) => (
-          <div key={run[0].id} role="group" aria-label={run[0].topic ?? "No topic"}>
-            {run[0].topic === null ? null : <h3 className="px-5.5 pt-3 font-sans text-sm font-semibold text-muted-foreground">{run[0].topic}</h3>}
-            {run.map((i) => row(i, false))}
-          </div>
-        ))}
-        {fold.length === 0 ? null : (
-          <Collapsible.Root open={unfolded} onOpenChange={setUnfolded}>
-            <Collapsible.Trigger className="group flex min-h-11 w-full items-center gap-1.5 ps-4 pe-5.5 text-sm text-muted-foreground">
-              <span className="grid w-11 place-items-center"><Icon d={ICONS.CARET_BOLD} className="size-[13px] transition-transform group-aria-expanded:rotate-90" /></span>
-              Done<Badge>{fold.length}</Badge>
-            </Collapsible.Trigger>
-            <Collapsible.Panel>{fold.map((i) => row(i, true))}</Collapsible.Panel>
-          </Collapsible.Root>
-        )}
-      </div>
-      <Edit open={editing} draft={draft} set={setDraft} items={items} send={send} close={() => setEditing(false)} closed={() => HOVER && how.current === "mouse" && box.current?.matches(":hover") === false && refold()} />
+      {needs ? null : <Add send={send} />}
+      {list.length > 0 || needs ? null : <Blank>{fold.length === 0 ? "Nothing on it yet." : "All done."}</Blank>}
+      {runs(list).map((run) => (
+        <div key={run[0].id} role="group" aria-label={run[0].topic ?? "No topic"}>
+          {run[0].topic === null ? null : <h3 className="px-5.5 pt-3 font-sans text-sm font-semibold text-muted-foreground">{run[0].topic}</h3>}
+          {run.map((i) => row(i, false))}
+        </div>
+      ))}
+      {fold.length === 0 ? null : (
+        <Collapsible.Root open={unfolded} onOpenChange={setUnfolded}>
+          <Collapsible.Trigger className="group flex min-h-11 w-full items-center gap-1.5 ps-4 pe-5.5 text-sm text-muted-foreground">
+            <span className="grid w-11 place-items-center"><Icon d={ICONS.CARET_BOLD} className="size-[13px] transition-transform group-aria-expanded:rotate-90" /></span>
+            Done<Badge>{fold.length}</Badge>
+          </Collapsible.Trigger>
+          <Collapsible.Panel>{fold.map((i) => row(i, true))}</Collapsible.Panel>
+        </Collapsible.Root>
+      )}
+      <Edit open={editing} draft={draft} set={setDraft} items={items} send={removes} close={() => setEditing(false)} />
     </>
   );
 });

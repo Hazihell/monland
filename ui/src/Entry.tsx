@@ -2,44 +2,47 @@ import { CaretDownIcon, CaretRightIcon, HandPalmIcon } from "@phosphor-icons/rea
 import { cn } from "cn";
 import { useId, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import * as Md from "../../lib/md.ts";
+import { takes_answer, type Asking } from "../../lib/answers.ts";
 import type { Waiting } from "../../protocol/app.ts";
 import { AddonIcon, To } from "./AddonLink.tsx";
+import { Answers, Status } from "./Answers.tsx";
 import { api, failure, posting } from "./api.ts";
 import { Age, From } from "./Asked.tsx";
 import { Alert, AlertDescription, Button, buttonVariants, Card, CardContent, Collapsible, CollapsibleContent, CollapsibleTrigger, Spinner } from "./kit/kit.ts";
 import { Blocks, PROSE } from "./Markdown.tsx";
+import { mark_drop } from "./marks.ts";
 import { note, useMonland } from "./monland.ts";
 import { useStill } from "./settled.ts";
-import { Answers, STRUCK, Tick, ToChat, Words } from "./Waiting.tsx";
-
-export type Entered = Extract<Waiting, { $: "put" | "own" }>;
+import { STRUCK, Tick, ToChat, Words } from "./Waiting.tsx";
 
 type Put = Extract<Waiting, { $: "put" }>;
 
 function Stand({ w: { needs, about, open, to, addon }, handled }: { w: Put; handled: boolean }): ReactNode {
   const icon = useMonland((s) => s.pieces.find((x) => x.addon === addon)?.icon);
-  if (needs === undefined && about === undefined) {
+  const opens = open !== undefined && to !== undefined && !handled;
+  if (needs === undefined && about === undefined && !opens) {
     return null;
   }
   const asks = needs !== undefined && !handled;
   return (
     <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm">
-      <span className={cn("flex items-center gap-1.5 tabular-nums", asks ? "font-semibold text-act-ink" : "text-muted-foreground")}>
+      {needs === undefined && about === undefined ? null : <span className={cn("flex items-center gap-1.5 tabular-nums", asks ? "font-semibold text-act-ink" : "text-muted-foreground")}>
         {asks && icon === undefined ? <HandPalmIcon weight="fill" className="size-4 shrink-0" /> : <AddonIcon icon={icon} bold={asks} className="size-4.5 shrink-0" />}{needs ?? about}
-      </span>
-      {typeof open !== "string" || to === undefined || handled ? null : <To to={to} className={buttonVariants({ size: "lg" })}>{open}<CaretRightIcon weight="bold" /></To>}
+      </span>}
+      {opens ? <To to={to} className={buttonVariants({ size: "lg" })}>{open}<CaretRightIcon weight="bold" /></To> : null}
     </div>
   );
 }
 
-export function Entry({ mon, w, handled }: { mon: string; w: Entered; handled: boolean }): ReactNode {
+export function Entry({ mon, w, handled }: { mon: string; w: Asking; handled: boolean }): ReactNode {
   const id = useId();
   const buttons = useRef<HTMLDivElement>(null);
   const { awake, still } = useStill(buttons);
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState(false);
   const [text, setText] = useState<string | null | undefined>(undefined);
-  const { to, options } = w;
+  const { to } = w;
+  const asks: boolean = takes_answer(w);
   const by = w.$ === "put" ? w.by : null;
   const ticks = w.$ === "own" || w.done !== undefined;
   const said = to === undefined ? null : { to, text: w.text, ...(w.$ === "put" ? { name: w.name } : {}) };
@@ -51,8 +54,11 @@ export function Entry({ mon, w, handled }: { mon: string; w: Entered; handled: b
       : await api("/api/addons/:id/call", { id: w.addon, init: posting({ mon, name: w.done, input: { key: w.key }, pressed: true, stamp: w.stamp }) });
     if (!got.ok) {
       note(failure(got));
+      return false;
     }
-    return got.ok && !("waits" in got.data && got.data.waits === true);
+    const went = !("waits" in got.data && got.data.waits === true);
+    went && mark_drop(mon, w);
+    return went;
   };
   const tick = (ev: MouseEvent) => {
     if (ev.nativeEvent.isTrusted && still()) {
@@ -72,23 +78,24 @@ export function Entry({ mon, w, handled }: { mon: string; w: Entered; handled: b
     <Card size="sm" role="article" aria-labelledby={id} className="gap-3">
       <Collapsible open={open} onOpenChange={flip}>
         <CardContent onClick={(ev) => noted && !(ev.target instanceof Element && ev.target.closest("a, button") !== null) && flip()}>
-          <p id={id} className={cn("text-pretty wrap-break-word", handled && STRUCK)}><Words text={w.text} /></p>
+          <div className="relative">
+            <p id={id} className={cn("text-pretty wrap-break-word [&_a]:relative [&_a]:z-1", handled && STRUCK)}><Words text={w.text} /></p>
+            {to === undefined ? null : <To to={to} aria-labelledby={id} className="absolute inset-0 rounded-md outline-none focus-visible:ring-3 focus-visible:ring-ring/30" />}
+          </div>
           {w.$ === "put" ? <Stand w={w} handled={handled} /> : null}
           {by === null ? null : <div className="mt-1.5"><From parts={[by, <Age since={w.since} />]} /></div>}
           <div ref={buttons} className="mt-1 flex items-center gap-2 text-sm text-muted-foreground">
-            {by === null ? <Age since={w.since} /> : null}
+            {asks ? <Status mon={mon} w={w} off={handled} /> : <span className="flex-1">{by === null ? <Age since={w.since} /> : null}</span>}
             {noted ? <CollapsibleTrigger render={<Button variant="ghost" size="sm" className={cn("text-act-ink", by !== null && "-ms-2.5")} />}>Note<CaretDownIcon weight="bold" className="size-3.5 transition-transform group-aria-expanded/button:rotate-180" /></CollapsibleTrigger> : null}
-            <span className="ms-auto" />
             {said === null ? null : <ToChat mon={mon} w={said} say={w.$ === "own" ? w.say : undefined} variant="outline" off={handled} />}
             {ticks ? <Tick handled={handled} asleep={busy || !awake} press={tick} /> : null}
-            {to === undefined || (w.$ === "put" && w.open !== undefined) ? null : <To to={to} className={cn(buttonVariants({ variant: "outline", size: "lg" }), "text-foreground")}>Open<CaretRightIcon /></To>}
           </div>
         </CardContent>
         <CollapsibleContent className={cn(PROSE, "px-(--card-spacing) pt-2 text-sm wrap-break-word text-muted-foreground")}>
           {text === undefined ? <Spinner /> : text === null ? <Alert variant="destructive"><AlertDescription>Could not read the note.</AlertDescription></Alert> : <Blocks x={Md.md_parse(text)} />}
         </CollapsibleContent>
       </Collapsible>
-      {options === undefined || said === null ? null : <CardContent><Answers mon={mon} w={said} options={options} off={handled} /></CardContent>}
+      {asks ? <CardContent><Answers mon={mon} w={w} off={handled} /></CardContent> : null}
     </Card>
   );
 }

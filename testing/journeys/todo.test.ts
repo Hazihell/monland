@@ -101,7 +101,7 @@ test.concurrent("on a phone the owner taps how many items wait on them at the to
   await page.goForward();
   await page.getByRole("checkbox", { name: both[0] }).tap();
   await page.getByRole("button", { name: "Needs you 1", pressed: true }).waitFor();
-  expect(await names()).toEqual([both[1]]);
+  expect(await names()).toEqual(["Done: Approve the release", both[1]]);
   await page.getByRole("checkbox", { name: both[1] }).tap();
   await page.getByText("Nothing waits on you.").waitFor();
   await page.getByRole("button", { name: "All", exact: true }).tap();
@@ -134,20 +134,21 @@ test.concurrent("beside the chat on a wide screen the todo list shows what waits
   await k.kill();
 });
 
-test.concurrent("with only what waits on the owner shown, a double click ticks one item, not the one that takes its place, and an item being edited stays open with its typing as it stops waiting", async () => {
+test.concurrent("with only what waits on the owner shown, an item ticked leaves the others where they are, and an item being edited stays open with its typing as it stops waiting", async () => {
   const k = await Monland.up();
   await mon_lists(k, { action: "add", items: ["Pay the invoice", "Delete the old backups", "Pick a name"].map((text) => ({ text, state: "waiting" })) });
   const page = await phone(k);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(k.url + "/m/" + k.mon + "/todo?needs=1");
   const first = page.getByRole("checkbox", { name: "Waiting: Pay the invoice" });
-  await first.click({ trial: true });
-  const { x, y, width, height } = await first.boundingBox() ?? { x: 0, y: 0, width: 0, height: 0 };
-  await page.mouse.click(x + width / 2, y + height / 2);
-  await first.waitFor({ state: "detached" });
-  await page.mouse.click(x + width / 2, y + height / 2);
+  const second = page.getByRole("checkbox", { name: "Waiting: Delete the old backups" });
+  await first.waitFor();
+  const at = await second.boundingBox();
+  await first.click();
+  await page.getByRole("checkbox", { name: "Done: Pay the invoice" }).waitFor();
   await page.getByRole("button", { name: "Needs you 2" }).waitFor();
-  await page.getByRole("checkbox", { name: "Waiting: Delete the old backups" }).click();
+  expect(await second.boundingBox()).toEqual(at);
+  await second.click();
   await page.getByRole("button", { name: "Needs you 1" }).waitFor();
 
   await page.getByText("Pick a name").click();
@@ -222,8 +223,8 @@ for (const width of [390, 1440]) {
     await k.kill();
   });
 
-  test.concurrent("a link to any other item opens the list with that item in sight and lit for a moment, each time it is pressed, also one folded as done or of another mon, at " + width + " px", async () => {
-    const { k, heron, page, link, at, row, meant, chat_again } = await linked(width);
+  test.concurrent("a link to any other item opens the list with that item in sight and lit for a moment, each time it is pressed, at " + width + " px", async () => {
+    const { k, page, link, at, row, meant, chat_again } = await linked(width);
     await link("chapter").click();
     await meant("Chapter 25", "Chapter 24");
     expect(await at()).toBe("/m/" + k.mon + "/todo#25");
@@ -235,6 +236,11 @@ for (const width of [390, 1440]) {
     await meant("Chapter 25", "Chapter 24");
     expect(await page.getByRole("checkbox", { name: /^Done: / }).count()).toBe(0);
     await chat_again();
+    await k.kill();
+  });
+
+  test.concurrent("a link to an item folded as done or of another mon opens the list with that item in sight and lit for a moment, and the item's page once it has a spec, at " + width + " px", async () => {
+    const { k, heron, page, link, at, meant, chat_again } = await linked(width);
     await link("cover").click();
     await meant("The old cover", "Chapter 30");
     await chat_again();
@@ -783,44 +789,31 @@ test.concurrent("a tick answered after the mon's newer list came leaves that lis
   await k.kill();
 });
 
-test.concurrent("on a wide screen what the owner ticks folds away once the pointer or the keyboard leaves the list, and not while either is on it", async () => {
+test.concurrent("on a wide screen what the owner ticks and what the mon removes keep their place, and are folded and gone once the owner comes back to the chat", async () => {
   const k = await Monland.up();
-  await mon_lists(k, { action: "add", items: [{ text: "Write the report" }, { text: "Check the tests" }, { text: "Ship the build" }] });
-  const ctx = await k.context(browser, { viewport: { width: 1280, height: 800 } });
-  await ctx.addCookies([{ name: "monland", value: k.cookie.slice("monland=".length), url: k.url }]);
-  await ctx.addInitScript(() => ["monland.intro", "monland.welcomed"].forEach((k) => localStorage.setItem(k, "1")));
-  const page = await ctx.newPage();
-  page.setDefaultTimeout(15000);
+  await mon_lists(k, { action: "add", items: [{ text: "Write the report" }, { text: "Check the tests" }, { text: "Ship the build" }, { text: "Tag the release" }] });
+  const page = await phone(k);
+  await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(k.url + "/m/" + k.mon);
   const panel = page.getByRole("complementary", { name: "The mon" });
-  const shown = () => panel.getByRole("checkbox", { name: /^(Open|Doing|Waiting|Done): / }).evaluateAll((els) => els.map((e) => e.getAttribute("aria-label")));
-  const folded = (n: number) => until(n + " folded", async () => (await panel.getByRole("button", { name: /^Done/ }).textContent()) === "Done" + n);
+  const shown = () => panel.getByRole("checkbox").evaluateAll((els) => els.map((e) => e.getAttribute("aria-label")));
 
   await panel.getByRole("checkbox", { name: "Open: Check the tests" }).click();
   await panel.getByRole("checkbox", { name: "Done: Check the tests" }).waitFor();
-  await panel.getByText("Ship the build", { exact: true }).hover();
-  expect(await shown()).toEqual(["Open: Write the report", "Done: Check the tests", "Open: Ship the build"]);
+  await mon_lists(k, { action: "remove", ids: [3] });
+  await until("the removed one struck", () => panel.getByText("Ship the build", { exact: true }).evaluate((el) => el.closest(".line-through") !== null));
   await page.mouse.move(300, 400);
-  await folded(1);
-  expect(await shown()).toEqual(["Open: Write the report", "Open: Ship the build"]);
-
-  await panel.getByRole("checkbox", { name: "Open: Ship the build" }).focus();
-  await page.keyboard.press("Space");
-  await panel.getByRole("checkbox", { name: "Done: Ship the build" }).waitFor();
-  await panel.getByText("Write the report", { exact: true }).hover();
-  await page.mouse.move(300, 400);
-  expect(await shown()).toEqual(["Open: Write the report", "Done: Ship the build"]);
   await page.getByRole("textbox", { name: /^Message / }).focus();
-  await folded(2);
-  expect(await shown()).toEqual(["Open: Write the report"]);
+  expect(await shown()).toEqual(["Open: Write the report", "Done: Check the tests", "Open: Ship the build", "Open: Tag the release"]);
 
-  await panel.getByRole("checkbox", { name: "Open: Write the report" }).click();
-  await panel.getByRole("checkbox", { name: "Done: Write the report" }).waitFor();
-  await panel.getByText("Write the report", { exact: true }).click();
-  await page.getByRole("dialog", { name: "Edit the item" }).getByRole("button", { name: "Cancel" }).click();
-  await folded(3);
-  expect(await shown()).toEqual([]);
-  await ctx.close();
+  await page.getByRole("link", { name: /^Waiting on you/ }).click();
+  await page.goBack();
+  await panel.getByRole("button", { name: "Done 1" }).waitFor();
+  expect(await shown()).toEqual(["Open: Write the report", "Open: Tag the release"]);
+
+  await panel.getByRole("button", { name: "Edit: Tag the release" }).press("Enter");
+  await page.getByRole("button", { name: "Remove" }).click();
+  await panel.getByText("Tag the release").waitFor({ state: "detached" });
   await k.kill();
 });
 
@@ -959,7 +952,7 @@ test.concurrent("the owner sees every mon's items waiting on them, grouped by mo
   await texts.first().waitFor();
   expect(await texts.allTextContents()).toEqual(["Approve PR 18 example.com/pr/18", "Pick a name", "Answer: which colour?"]);
   await page.getByRole("group", { name: "Other" }).getByText("Answer: which colour?").waitFor();
-  const link = page.getByRole("link", { name: "example.com/pr/18" });
+  const link = page.getByRole("link", { name: "example.com/pr/18", exact: true });
   expect(await link.getAttribute("href")).toBe("https://example.com/pr/18");
   await link.hover();
   await page.getByText("https://example.com/pr/18", { exact: true }).waitFor();
@@ -999,53 +992,5 @@ test.concurrent("on a narrow phone a waiting item's long unbroken path and link 
   await page.goto(k.url + "/m/" + k.mon + "/todo");
   await page.getByRole("group", { name: "Answers" }).waitFor();
   expect(await over("section, section *")).toEqual([]);
-  await k.kill();
-});
-
-test.concurrent("the owner adds a waiting item to its mon's chat from its todo list, picks one of the answers it offers, from the waiting screen or its todo list, without sending a thing, then edits it in the chat and sends it", async () => {
-  const k = await Monland.up();
-  const t = tag();
-  await fake.next(t + ": ask", { what: "tool", calls: [["todo__list", { action: "add", items: [{ text: "Which database for the cache?", state: "waiting", options: ["Postgres, it scales", "SQLite for now"] }] }]] });
-  await k.tell(t + ": ask");
-  await until("its turn on it", async () => (await chat(k)).some((m) => m.kind === "reply"));
-  const page = await phone(k);
-  const box = page.getByRole("textbox", { name: "Message Monland" });
-  const typed = () => box.evaluate((el: HTMLTextAreaElement) => [el.value, document.activeElement === el, el.selectionStart, el.selectionEnd]);
-  const answers = page.getByRole("group", { name: "Answers" }).getByRole("button");
-  const users = async () => (await chat(k)).filter((m) => m.kind === "user").length;
-  const show = async () => (await items(k));
-  const chip = page.getByRole("button", { name: "Remove todo 1" });
-
-  await page.goto(k.url + "/m/" + k.mon + "/todo");
-  await page.getByRole("button", { name: "Add to chat" }).tap();
-  await chip.waitFor();
-  expect(new URL(page.url()).pathname).toBe("/m/" + k.mon);
-  expect(await box.inputValue()).toBe("");
-  await chip.tap();
-  await chip.waitFor({ state: "detached" });
-
-  await page.goto(k.url + "/waiting");
-  await answers.first().waitFor();
-  expect(await answers.allTextContents()).toEqual(["Postgres, it scales", "SQLite for now"]);
-  await answers.getByText("SQLite for now").tap();
-  await chip.waitFor();
-  expect(new URL(page.url()).pathname).toBe("/m/" + k.mon);
-  expect(await typed()).toEqual(["SQLite for now", true, 14, 14]);
-  await chip.tap();
-  await chip.waitFor({ state: "detached" });
-
-  await page.goto(k.url + "/m/" + k.mon + "/todo");
-  await answers.first().waitFor();
-  expect(await answers.allTextContents()).toEqual(["Postgres, it scales", "SQLite for now"]);
-  await answers.getByText("Postgres, it scales").tap();
-  await chip.waitFor();
-  expect(new URL(page.url()).pathname).toBe("/m/" + k.mon);
-  expect(await typed()).toEqual(["Postgres, it scales", true, 19, 19]);
-  expect(await users()).toBe(1);
-  expect((await show()).map((i) => [i.state, i.options])).toEqual([["waiting", ["Postgres, it scales", "SQLite for now"]]]);
-
-  await page.keyboard.type(", with a pool");
-  await page.getByRole("button", { name: "Send" }).tap();
-  expect(await until("the message kept", async () => (await chat(k)).find((m) => m.kind === "user" && m.text.startsWith("Postgres"))?.text)).toBe("Postgres, it scales, with a pool\n\n[Todo 1: Which database for the cache?](/m/" + k.mon + "/todo#1)");
   await k.kill();
 });

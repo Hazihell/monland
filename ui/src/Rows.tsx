@@ -137,7 +137,7 @@ export function Said({ why = "", children }: { why?: string; children: ReactNode
     <Message align="end">
       <MessageContent>
         <Bubble align="end" variant={taken ? "default" : "outline"} className={taken ? undefined : "*:data-[slot=bubble-content]:border-dashed *:data-[slot=bubble-content]:border-act *:data-[slot=bubble-content]:bg-act/12"}>
-          <BubbleContent className={cn(PROSE, "leading-7 **:data-[slot=code-block]:bg-card **:data-[slot=code-block]:text-foreground", taken && "selection:bg-primary-foreground/30 [&_:not(pre)>code]:bg-primary-foreground/15 [&_a:not([data-slot=badge])]:text-inherit")}>{children}</BubbleContent>
+          <BubbleContent className={cn(PROSE, "leading-7 **:data-[slot=code-block]:bg-card **:data-[slot=code-block]:text-foreground", taken && "selection:bg-primary-foreground/30 [&_:not(pre)>code]:bg-primary-foreground/15 [&_a:not([data-slot=badge])]:text-inherit [&_blockquote]:border-primary-foreground/40 [&_blockquote]:text-inherit")}>{children}</BubbleContent>
         </Bubble>
         {taken ? null : <MessageFooter>{why}</MessageFooter>}
       </MessageContent>

@@ -41,21 +41,25 @@ export function refs_moved(mon: string, needs: Piece): void {
   }
 }
 
-export const useAnswer = create<Record<string, string | undefined>>(() => ({}));
+const DRAFT = "monland.draft.";
 
-export function answer_taken(mon: string): void {
-  useAnswer.setState({ [mon]: undefined });
+export const useDrafts = create<Record<string, string | undefined>>(() => Object.fromEntries(Object.entries(sessionStorage).filter(([k]) => k.startsWith(DRAFT)).map(([k, text]) => [k.slice(DRAFT.length), String(text)])));
+
+export function draft_set(mon: string, text: string): void {
+  sessionStorage.setItem(DRAFT + mon, text);
+  useDrafts.setState({ [mon]: text });
 }
 
 export type Said = { to: string; text: string; name?: string };
 
-export function ref_add(mon: string, w: Said, answer?: string): void {
+export function ref_add(mon: string, w: Said, words?: string): void {
   const now = useRefs.getState()[mon] ?? [];
   if (!now.some((r) => r.to === w.to)) {
     put(mon, [...now, { to: w.to, label: ref_label(w.text), ...(w.name === undefined ? {} : { name: ref_label(w.name) }) }]);
   }
-  if (answer !== undefined) {
-    useAnswer.setState({ [mon]: answer });
+  const typed = useDrafts.getState()[mon] ?? "";
+  if (words !== undefined && !("\n" + typed + "\n").includes("\n" + words + "\n")) {
+    draft_set(mon, typed.trim() === "" ? words : typed + (typed.endsWith("\n") ? "" : "\n") + words);
   }
 }
 

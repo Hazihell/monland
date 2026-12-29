@@ -2,6 +2,7 @@ import { DesktopIcon, GearSixIcon, PaintBrushIcon, PlayIcon, TreeStructureIcon, 
 import { Link, type LinkProps } from "@tanstack/react-router";
 import { cn } from "cn";
 import { useEffect, type ReactNode } from "react";
+import { MonBar } from "./Answers.tsx";
 import { Hint } from "./Hint.tsx";
 import {
   DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut, Item, Progress, Separator,
@@ -9,6 +10,7 @@ import {
 import { figures } from "../../lib/figures.ts";
 import * as View from "./view.ts";
 import { useMonland } from "./monland.ts";
+import { FIGURES, PcFigure } from "./PcFigure.tsx";
 import { MenuPieces, PanelParts, PanelPieces, TopPieces } from "./Pieces.tsx";
 import { RunList } from "./Running.tsx";
 import { useComputer } from "./running.ts";
@@ -98,13 +100,12 @@ function Places({ mon }: { mon: string }): ReactNode {
   );
 }
 
-const COLUMNS = [["temp", "Temp", " °C"], ["cpu", "CPU", "%"], ["memory", "RAM", "%"], ["disk", "Disk", "%"]] as const;
 const LAST = "monland.this-pc.columns";
 
 function ThisPcNow(): ReactNode {
   const now = useComputer();
   const all = now === null ? null : figures(now);
-  const told = all === null ? null : COLUMNS.filter(([key]) => (key === "disk" ? all.disk?.hot === true : all[key] !== null)).map(([key]) => key).join();
+  const told = all === null ? null : FIGURES.filter(([key]) => (key === "disk" ? all.disk?.hot === true : all[key] !== null)).map(([key]) => key).join();
   useEffect(() => {
     told !== null && localStorage.setItem(LAST, told);
   }, [told]);
@@ -113,15 +114,7 @@ function ThisPcNow(): ReactNode {
     <span className="block min-w-0 flex-1">
       This PC
       <span className={cn("mt-2 grid leading-[1.3]", keys.length > 3 ? "grid-cols-[1.3fr_1fr_1fr_1fr] max-[18rem]:grid-cols-2" : "grid-cols-3 max-[14rem]:grid-cols-2")}>
-        {COLUMNS.filter(([key]) => keys.includes(key)).map(([key, label, unit]) => {
-          const figure = all?.[key];
-          return (
-            <span key={key}>
-              <span className={cn("block font-semibold whitespace-nowrap tabular-nums", figure?.hot === true && "text-destructive")}>{figure == null ? "–" : figure.n + unit}</span>
-              <span className="block text-xs/tight font-normal text-muted-foreground">{label}</span>
-            </span>
-          );
-        })}
+        {FIGURES.filter(([key]) => keys.includes(key)).map((of) => <PcFigure key={of[0]} of={of} all={all} />)}
       </span>
     </span>
   );
@@ -166,13 +159,14 @@ export function Menu({ mon }: { mon: string }): ReactNode {
 export function Panel({ mon }: { mon: string }): ReactNode {
   const held = useHeld(mon);
   return (
-    <aside className="panel fixed inset-y-0 right-0 z-2 w-88 overflow-y-auto overscroll-contain border-l border-border px-1 pt-[calc(var(--head-top)-0.25rem)] pb-4 text-sm leading-(--text-base--line-height)" aria-label="The mon">
+    <aside className="panel fixed inset-y-0 right-0 z-2 flex w-88 flex-col overflow-y-auto overscroll-contain border-l border-border px-1 pt-[calc(var(--head-top)-0.25rem)] text-sm not-has-[>.bar]:pb-21.25 *:shrink-0 leading-(--text-base--line-height)" aria-label="The mon">
       <Who mon={mon} />
       <Places mon={mon} />
       <Context mon={mon} />
       <Heading>Running</Heading>
       {held ? <RunList mon={mon} /> : <div className="h-12" />}
       <PanelParts mon={mon} held={held} />
+      <MonBar mon={mon} className="sticky bottom-0 z-1 -mx-1 mt-auto bg-background" />
     </aside>
   );
 }

@@ -51,7 +51,7 @@ export type Call = To & { id: string; folders: string[]; stop: AbortSignal };
 // what every part drawn in the app is given. state: what put() last gave for
 // this mon or submon, null for nothing; path: what follows the page's address.
 // waits: how many things wait on the user in this mon; visit: only for the page.
-// Markdown and Waits are components
+// Markdown, Waits and Answers are components
 export type Piece = {
   monland: {
     mon: { id: string; name: string };
@@ -63,6 +63,7 @@ export type Piece = {
     note: (text: string) => void;
     Markdown: (props: { text: string; line?: boolean }) => never;
     Waits: () => never;
+    Answers: (props: { wait: string }) => never;
   };
   state: unknown;
   path: string;
@@ -72,7 +73,7 @@ export type Piece = {
 };
 
 // a line in the user's "Waiting on you"
-export type Wait = { key: string; text: string; since?: number; name?: string; note?: string; about?: string; needs?: string; options?: string[]; path?: string; open?: string | null; done?: string };
+export type Wait = { key: string; text: string; since?: number; name?: string; note?: string; about?: string; needs?: string; options?: string[]; path?: string; open?: string; done?: string };
 
 // runs: whether it works now
 export type Mon = { id: string; name: string; archived: boolean; submons: Array<{ id: string; name: string; runs: boolean }> };

@@ -108,12 +108,11 @@ test.concurrent("a tool that asks shows its question in the chat, saying which a
   await page.getByRole("link", { name: /^Monland .*1 waiting on you/ }).waitFor();
   await press(page.getByRole("link", { name: /^Waiting on you\s*1$/ }));
   await press(asked.getByRole("button", { name: "Yes" }));
-  await page.getByText("Nothing waits on you").waitFor();
   await until("it posted", () => kept(k.dir, "mail", "posted") === yes + "\n");
   await k.kill();
 });
 
-test.concurrent("a double click answers one question, not the one of another mon that comes under it, and a question in an empty chat takes the place of what its mon is for", async () => {
+test.concurrent("a double click answers one question, which keeps its place over the one of another mon, and a question in an empty chat takes the place of what its mon is for", async () => {
   const k = await Monland.up();
   await installed(k, "twin");
   await k.api("POST", "/api/mons", { name: "Heron", about: "Watches herons.", prompt: "You are Heron." });
@@ -131,12 +130,14 @@ test.concurrent("a double click answers one question, not the one of another mon
   await both.nth(1).getByRole("button", { name: "Yes", disabled: false }).waitFor();
   const { x, y } = await both.first().getByRole("button", { name: "Yes" }).boundingBox() ?? { x: 0, y: 0 };
   await page.mouse.click(x + 5, y + 5);
-  await both.nth(1).waitFor({ state: "detached" });
   await page.mouse.click(x + 5, y + 5);
+  const left = (n: number) => page.getByRole("link", { name: new RegExp("^Waiting on you\\s*" + n + "$") }).waitFor();
+  await left(1);
   await Bun.sleep(300);
-  expect(await both.count()).toBe(1);
-  await both.getByRole("button", { name: "Yes" }).click();
-  await both.waitFor({ state: "detached" });
+  await left(1);
+  await both.nth(1).getByRole("button", { name: "Yes" }).click();
+  await left(0);
+  expect(await both.count()).toBe(2);
   await k.kill();
 });
 
@@ -757,20 +758,23 @@ test.concurrent("a question moved by a card that grows above it takes no click w
   await installed(k, "twin");
   await k.api("POST", "/api/mons", { name: "Heron", about: "Watches herons.", prompt: "You are Heron." });
   const other = ((await k.api("GET", "/api/mons")).json as { mons: Array<{ id: string; name: string }> }).mons.find((m) => m.name === "Heron")?.id ?? "";
-  await says(k, "twin", { $: "ask", id: "b", mon: other as MonId, for: "send", text: "Second?", scope: "b" }, false);
   await shows(k, "twin", { title: "One step left", waits: true, blocks: [] });
+  await says(k, "twin", { $: "ask", id: "b", mon: other as MonId, for: "send", text: "Second?", scope: "b" }, false);
   const page = await open(k, "/waiting", DESK);
   const yes = page.getByRole("group", { name: "Second?" }).getByRole("button", { name: "Yes" });
   await page.getByRole("group", { name: "One step left" }).waitFor();
   await page.getByRole("group", { name: "Second?" }).getByRole("button", { name: "Yes", disabled: false }).waitFor();
-  const moved = yes.evaluate((el) => new Promise<boolean>((ok) => {
+  const answers: string[] = [];
+  page.on("request", (r) => r.url().includes("/api/asks/") && answers.push(r.url()));
+  const pressed = yes.evaluate((el: HTMLElement) => new Promise<void>((ok) => {
     const from = el.getBoundingClientRect().top;
-    const tick = () => (el.getBoundingClientRect().top === from ? requestAnimationFrame(tick) : ok(el.ariaDisabled === "true"));
+    const tick = () => (el.getBoundingClientRect().top === from ? requestAnimationFrame(tick) : ok(el.click()));
     tick();
   }));
   await shows(k, "twin", { title: "One step left, ".repeat(10), waits: true, blocks: [] });
-  expect(await moved).toBe(true);
+  await pressed;
   await page.getByRole("group", { name: "Second?" }).getByRole("button", { name: "Yes", disabled: false }).waitFor();
+  expect(answers).toEqual([]);
   await k.kill();
 });
 
@@ -2126,6 +2130,19 @@ test.concurrent("Open takes a press as soon as the sheet on its way out is off i
   await page.goBack();
   await screen.waitFor({ state: "detached" });
   await card.waitFor();
+  await k.kill();
+});
+
+test.concurrent("a picture open over a card's sheet goes with the sheet as the card ends, and the chat has no step of either left", async () => {
+  const { k, page, screen, sheet } = await handed(undefined, [{ $: "text", text: "![hill](/media/0123456789abcdef.png)" }, ...HANDED.slice(1)]);
+  await sheet();
+  await stands(screen);
+  await screen.getByRole("button", { name: "hill" }).tap();
+  await page.getByRole("dialog", { name: "hill" }).waitFor();
+  await says(k, "viewer", { $: "uncard", id: "r", card: "c", why: "The shop closed." });
+  await until("the chat alone", async () => await page.getByRole("dialog", { name: "hill" }).count() === 0 && new URL(page.url()).search === "");
+  await page.goBack();
+  await page.waitForURL(k.url + "/");
   await k.kill();
 });
 

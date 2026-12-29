@@ -10,6 +10,7 @@ import { Locale } from "../locale/locale.ts";
 import { Memory } from "../memory/memory.ts";
 import { tool_def, Tools, type ToolDef } from "../tools/tools.ts";
 import { Vault } from "../vault/vault.ts";
+import { Waits } from "../waits/waits.ts";
 import { clip } from "../../lib/clip.ts";
 import { delivery_text } from "../../lib/delivery.ts";
 import { err_why } from "../../lib/err.ts";
@@ -197,7 +198,7 @@ async function piece_ran(tools: Tools, p: Program, asked: PieceCall, stop: Abort
 }
 
 function wait_of(p: Program, { mon, name, input }: PieceCall, stamp: string): Wait | undefined {
-  return Puts.of(mon).find(([addon]) => addon === p.addon.id)?.[1].waits.find((w) => w.key === input.key && w.done === name && Puts.stamp(w) === stamp);
+  return Puts.of(mon).find(([addon]) => addon === p.addon.id)?.[1].waits.find((w) => w.key === input.key && w.done === name && Waits.stamp(w) === stamp);
 }
 
 async function passed_on(mon: MonId, out: CalledOut): Promise<Out> {
@@ -253,7 +254,7 @@ export namespace Addons {
   export function waiting(mon: MonId): Waiting[] {
     return [...Asks.waiting(mon), ...Cards.waiting(mon), ...shown_for(mon).flatMap(([p, kept]) => kept.waits.map((wait): Waiting => {
       const { note, path, ...w } = wait;
-      return { $: "put", addon: p.addon.id, by: shipped(p) || typeof p.addon.program === "string" ? null : p.addon.program.manifest.name, ...w, noted: note !== undefined, stamp: Puts.stamp(wait), ...(path === undefined ? {} : { to: base_of({ addon: p.addon.id, address: address_of(p) }, mon) + path }) };
+      return { $: "put", addon: p.addon.id, by: shipped(p) || typeof p.addon.program === "string" ? null : p.addon.program.manifest.name, ...w, noted: note !== undefined, stamp: Waits.stamp(wait), ...(path === undefined ? {} : { to: base_of({ addon: p.addon.id, address: address_of(p) }, mon) + path }) };
     }))];
   }
 

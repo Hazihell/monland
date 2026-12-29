@@ -2,6 +2,7 @@ import { HandPalmIcon, PlayIcon, SidebarSimpleIcon } from "@phosphor-icons/react
 import { createRootRoute, createRoute, createRouter, lazyRouteComponent, Link, Outlet, parseSearchWith, stringifySearchWith, useLocation, useMatches, useNavigate, useRouter } from "@tanstack/react-router";
 import { cn } from "cn";
 import { Fragment, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
+import { wanting } from "../../lib/answers.ts";
 import { base_of } from "../../lib/places.ts";
 import { To } from "./AddonLink.tsx";
 import { Blank } from "./Blank.tsx";
@@ -301,7 +302,7 @@ function Chat({ mon }: { mon: string }): ReactNode {
   const asks = usePieces("page").find((piece) => piece.needs);
   const shown = usePrefs((s) => s.panel);
   const going = useGoing(mon);
-  const waits = mon_row?.waiting.length ?? 0;
+  const waits = wanting(mon_row?.waiting ?? []);
   const pop = usePop(going, mon);
   const popWaits = usePop(waits, mon);
   const [menu, openMenu, closeMenu] = useStep(mon, "about");

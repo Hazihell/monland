@@ -53,6 +53,7 @@ const LAST  = "monland.mon";
 const SIGNED = "monland.signed";
 const TEAM   = "monland.team";
 const COPY   = "monland.copy.";
+export const MARKS = "monland.marks.";
 const COPY_MOST  = 2 ** 19;
 const COPY_PARTS = 120;
 const COPY_AFTER = 2000;
@@ -346,23 +347,29 @@ function copy_keep(): void {
   localStorage.removeItem(key);
 }
 
-// a copy that changed, or isn't there; full storage makes room: the other
-// chats' copies go, the oldest first
+// a copy that changed, or isn't there
 function copy_put(key: string, said: string, text: () => string): void {
   if (COPIES.kept.get(key) === said && localStorage.getItem(key) !== null) {
     return;
   }
+  if (storage_put(key, text())) {
+    COPIES.kept.set(key, said);
+  }
+}
+
+// whether it is kept; full storage makes room: the other chats' copies go,
+// the oldest first
+export function storage_put(key: string, text: string): boolean {
   let olds: string[] | null = null;
   for (;;) {
     try {
-      localStorage.setItem(key, text());
-      COPIES.kept.set(key, said);
-      return;
+      localStorage.setItem(key, text);
+      return true;
     } catch {
       olds ??= copy_keys().filter((k) => k !== key).map((k) => ({ k, at: Number(get(parsed(localStorage.getItem(k)), "at") ?? 0) })).sort((a, b) => a.at - b.at).map(({ k }) => k);
       const old = olds.shift();
       if (old === undefined) {
-        return;
+        return false;
       }
       localStorage.removeItem(old);
     }
@@ -371,7 +378,7 @@ function copy_put(key: string, said: string, text: () => string): void {
 
 // signed out: nothing of the session stays in this browser
 function copies_drop(): void {
-  [SIGNED, TEAM, ...copy_keys()].forEach((k) => localStorage.removeItem(k));
+  [SIGNED, TEAM, ...Object.keys(localStorage).filter((k) => k.startsWith(COPY) || k.startsWith(MARKS))].forEach((k) => localStorage.removeItem(k));
 }
 
 // a page older than the server's build loads again, by itself, when that
@@ -522,6 +529,11 @@ export function show(mon: string | null, read = true): void {
   // the server's pick of another
   rows_due = true;
   paint();
+}
+
+export function waits_changed(mon: string, to: (w: Waiting) => Waiting): void {
+  v.team = v.team.map((m) => (m.id === mon ? { ...m, waiting: m.waiting.map(to) } : m));
+  draw(false);
 }
 
 // failed: a message the server refused, for the box to take back
