@@ -260,3 +260,24 @@ test.concurrent("an answer its addon took as its mon was archived reaches the mo
   await until("the mon told", async () => (await users(k)).length === 1);
   expect(await users(k)).toEqual([quoted(k, 1, "snail", "Too slow")]);
 });
+
+test.concurrent("an answer whose addon takes its question away and ends before it says so reaches the mon", async () => {
+  const k = await Monland.up();
+  await to_look_at(k, "moth");
+  expect(await send(k, crypto.randomUUID(), [await not_right(k, "1", "Too small")])).toMatchObject({ status: 200, json: { sent: [{ key: "1" }], refused: [] } });
+  expect(await users(k)).toEqual([quoted(k, 1, "moth", "Too small")]);
+});
+
+test.concurrent("a refusal says 500 characters at most, and the same answer to a question that went and came back is a request of its own", async () => {
+  const k = await Monland.up();
+  await to_look_at(k, "ghosts");
+  const first = crypto.randomUUID();
+  const got = await send(k, first, [await not_right(k, "1", "No one there")]);
+  expect(z.object({ refused: z.array(z.object({ why: z.string().length(500) })).length(1) }).safeParse(got.json).success).toBe(true);
+  for (const name of ["seen", "back"]) {
+    await k.api("POST", "/api/addons/sightings/call", { mon: k.mon, name, input: { key: "1" }, pressed: true });
+  }
+  await send(k, crypto.randomUUID(), [await not_right(k, "1", "No one there")], k.mon, [first]);
+  expect(heard(k).map((x) => x.text)).toEqual(["No one there", "No one there"]);
+  expect(new Set(heard(k).map((x) => x.request)).size).toBe(2);
+});

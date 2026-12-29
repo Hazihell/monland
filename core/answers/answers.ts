@@ -154,7 +154,7 @@ async function sending(mon: MonId, { id, unanswered, answers }: Send): Promise<R
   const blocked = unanswered.filter((x) => !all().some((r) => r.id === x)).map((x): Row => ({ id: x, mon, at, text: "", sent: [], reply: { sent: [], left: [] } }));
   const asks = fresh.map(({ w, given }): Ask => {
     const call = w.$ === "put" ? Addons.answer_call(mon, w.addon, w.key) : undefined;
-    return { ...given, since: w.since, to_mon: told({ w, given }), call, to_addon: is_check(w) ? given.words ?? "" : answer_said(given, "\n"), request: request_to_repeat(before, given) ?? crypto.randomUUID() };
+    return { ...given, since: w.since, to_mon: told({ w, given }), call, to_addon: is_check(w) ? given.words ?? "" : answer_said(given, "\n"), request: request_to_repeat(before, { ...given, since: w.since }) ?? crypto.randomUUID() };
   });
   const row: Row = { id, mon, at, text: "", sent: [], reply };
   if (asks.every((a) => a.call === undefined)) {
@@ -165,8 +165,10 @@ async function sending(mon: MonId, { id, unanswered, answers }: Send): Promise<R
   return await settled(row, asks, ASK_MS);
 }
 
-function request_to_repeat(before: Row[], given: Given): string | undefined {
-  const is = (x: Given) => asked_name(x) === asked_name(given) && x.stamp === given.stamp;
+type Answered = Given & { since: number };
+
+function request_to_repeat(before: Row[], given: Answered): string | undefined {
+  const is = (x: Answered) => asked_name(x) === asked_name(given) && x.stamp === given.stamp && x.since === given.since;
   const last = before.filter((r) => !r.sent.some(is)).flatMap((r) => r.reply.first?.all.filter(is) ?? []).at(-1);
   return last !== undefined && same_answer(last, given) ? last.request : undefined;
 }
@@ -176,7 +178,7 @@ function taken(row: Row, asks: Ask[]): Row {
 }
 
 async function settled(row: Row, asks: Ask[], ms: number): Promise<Replied | string> {
-  const nos = await Promise.all(asks.map(async ({ addon, key, call, to_addon, request }) => (call === undefined || addon === null ? null : await Addons.give_answer(HOME.tools, row.mon, { addon, name: call, input: { key, text: to_addon, request } }, ms))));
+  const nos = await Promise.all(asks.map(async ({ addon, key, call, to_addon, request, since }) => (call === undefined || addon === null ? null : await Addons.give_answer(HOME.tools, row.mon, { addon, name: call, input: { key, text: to_addon, request }, since }, ms))));
   const refused = asks.flatMap(({ addon, key }, k) => (nos[k] === null ? [] : [{ addon, key, why: nos[k] }]));
   const sent = row.reply.sent.filter((s) => !refused.some((r) => asked_name(r) === asked_name(s)));
   const now = taken({ ...row, reply: { sent, left: row.reply.left, refused, first: { state: "over", all: asks } } }, asks.filter((_, k) => nos[k] === null));

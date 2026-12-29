@@ -45,6 +45,7 @@ const ANSWERS_MS = 500;
 const PREVIEW_MS = 3600e3;
 const PIECE_CALL_S = 60;
 const PUT_MS = 100;
+const NO_MOST = 500;
 
 const ALL = new Map<AddonId, Program>();
 // of those in dev: the files last tried, and why they don't run
@@ -278,14 +279,17 @@ export namespace Addons {
     return shown_for(mon).find(([p]) => p.addon.id === addon)?.[1].waits.find((w) => w.key === key)?.answered;
   }
 
-  export async function give_answer(tools: Tools, mon: MonId, { addon, name, input }: { addon: AddonId; name: string; input: { key: string; text: string; request: string } }, ms: number): Promise<string | null> {
+  export async function give_answer(tools: Tools, mon: MonId, { addon, name, input, since }: { addon: AddonId; name: string; input: { key: string; text: string; request: string }; since: number }, ms: number): Promise<string | null> {
+    // one that ended or was late after it took its wait away had taken the answer
+    const none = (why: string) => (Puts.of(mon).some(([id, { waits }]) => id === addon && waits.some((w) => w.key === input.key && w.since === since)) ? "The addon " + addon + " " + why : null);
     const p = ALL.get(addon);
     if (p === undefined || p.phase.$ === "off" || p.phase.$ === "down") {
-      return "The addon " + addon + " isn't running.";
+      return none("isn't running.");
     }
+    const { phase } = p;
     const late = AbortSignal.timeout(ms);
     const out = await piece_ran(tools, p, { mon, name, input, pressed: true }, late, true);
-    return !out.fail ? null : late.aborted ? "The addon " + addon + " didn't answer in time." : out.text;
+    return !out.fail ? null : late.aborted ? none("didn't answer in time.") : p.phase.$ !== "up" || (phase.$ === "up" && p.phase !== phase) ? none("stopped as it was given this.") : out.text.slice(0, NO_MOST);
   }
 
   export function puts(whose: Whose): Put[] {
