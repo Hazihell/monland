@@ -16,7 +16,7 @@ import {
 } from "./kit/kit.ts";
 import { act, holds, note, useMonland, voice } from "./monland.ts";
 import { useGone, useLeaving } from "./leaving.ts";
-import { answer_taken, ref_drop, refs_clear, refs_moved, useAnswer, useRefs } from "./refs.ts";
+import { draft_set, ref_drop, refs_clear, refs_moved, useDrafts, useRefs } from "./refs.ts";
 import { ref_md } from "../../lib/ref.ts";
 import { viewer_open } from "./Viewer.tsx";
 
@@ -230,16 +230,13 @@ export function Composer({ mon, name }: { mon: string; name: string }): ReactNod
   const knobs = useMonland((s) => s.knobs);
   const hearing = useMonland((s) => s.hearing);
   const skills = useMonland((s) => s.skills);
-  const draft = "monland.draft." + mon;
-  const [text, setText] = useState(() => sessionStorage.getItem(draft) ?? "");
+  const text = useDrafts((s) => s[mon]) ?? "";
   const [items, setItems] = useState<Item[]>([]);
   const refs = useRefs((s) => s[mon]) ?? [];
   const needs = useMonland((s) => s.pieces.find((piece) => piece.needs));
   useEffect(() => {
     needs !== undefined && refs_moved(mon, needs);
   }, [mon, needs]);
-  const answer = useAnswer((s) => s[mon]);
-  const [had, setHad] = useState<string>();
   const [stream, setStream] = useState<MediaStream | null>(null);
   const [shown, show_knobs, shut] = useStep(mon, "knobs");
   const [focused, setFocused] = useState(false);
@@ -280,26 +277,9 @@ export function Composer({ mon, name }: { mon: string; name: string }): ReactNod
   const [model, level] = knobs;
 
   const type = (next: string) => {
-    setText(next);
     setAt(0);
-    sessionStorage.setItem(draft, next);
+    draft_set(mon, next);
   };
-
-  if (answer !== had) {
-    setHad(answer);
-    if (answer !== undefined) {
-      type(answer);
-    }
-  }
-  useEffect(() => {
-    if (answer === undefined) {
-      return;
-    }
-    answer_taken(mon);
-    const el = area.current;
-    el?.focus();
-    el?.setSelectionRange(el.value.length, el.value.length);
-  }, [mon, answer]);
 
   const choose = (s: Slash) => {
     type("/" + s.name + " ");
@@ -319,7 +299,7 @@ export function Composer({ mon, name }: { mon: string; name: string }): ReactNod
     }
     after.current = false;
     const said = [text.trim(), [...refs.map((r) => ref_md(r)), ...now.map(md_of)].join("\n")].filter((t) => t !== "").join("\n\n");
-    act({ $: "Send", text: said }, () => setText((t) => (t.trim() === "" ? said : t)));
+    act({ $: "Send", text: said }, () => (useDrafts.getState()[mon] ?? "").trim() === "" && draft_set(mon, said));
     now.forEach((i) => i.peek !== "" && URL.revokeObjectURL(i.peek));
     type("");
     setItems([]);

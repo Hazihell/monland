@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import type { FromAddon, Old, ToAddon } from "../../protocol/addon.ts";
 
-type Sighting = { id: number; bird: string; kept: boolean; unsure?: true };
+type Sighting = { id: number; bird: string; kept: boolean; unsure?: true; asks?: true };
 type Call = Extract<ToAddon, { $: "call" }>;
 type To = Pick<Call, "id" | "mon" | "submon">;
 
@@ -27,7 +27,7 @@ function send(msg: FromAddon): void {
 function change({ id, mon, submon }: To, now: Sighting[]): void {
   ALL.set(submon ?? mon, now);
   fs.writeFileSync(FILE, JSON.stringify([...ALL]));
-  const waits = now.filter((s) => !s.kept).map((s) => ({ key: String(s.id), text: "Keep the **" + s.bird + "**?", note: "It was " + s.bird + ", *" + (s.unsure === true ? "perhaps" : "surely") + "*.", needs: "Waiting for your yes", about: now.length + " seen in all", name: "Sighting " + s.id, open: "Look at it", options: ["Which " + s.bird + "?"], path: "/" + s.id, done: "keep" }));
+  const waits = now.filter((s) => !s.kept).map((s) => (s.asks === true ? { key: String(s.id), text: "Which **" + s.bird + "**?", name: "Sighting " + s.id, options: ["A male", "A female"], path: "/" + s.id } : { key: String(s.id), text: "Keep the **" + s.bird + "**?", note: "It was " + s.bird + ", *" + (s.unsure === true ? "perhaps" : "surely") + "*.", needs: "Waiting for your yes", about: now.length + " seen in all", name: "Sighting " + s.id, open: "Look at it", options: ["Which " + s.bird + "?"], path: "/" + s.id, done: "keep" }));
   send({ $: "put", id, mon, submon, state: now, waits: submon === undefined ? waits : undefined, text: "Birds seen: " + now.map((s) => s.id + " " + s.bird + (s.kept ? ", kept" : "")).join("; ") });
 }
 
@@ -58,7 +58,7 @@ function called(call: Call): { text: string; say?: string; fail?: true } {
     case "crash":
       return process.exit(7);
     default:
-      change(call, [...was, { id: was.length + 1, bird: String(call.input.bird), kept: false }]);
+      change(call, [...was, { id: was.length + 1, bird: String(call.input.bird), kept: false, ...(call.tool === "wonder" ? { asks: true } : {}) }]);
       return { text: "Logged at /m/" + call.mon + "/sightings/" + (was.length + 1) };
   }
 }

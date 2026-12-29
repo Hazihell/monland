@@ -23,7 +23,7 @@ import * as Timer from "../../lib/timer.ts";
 import { tag_read } from "../../lib/timer-stored.ts";
 import { MonTurn, type Port } from "./mon-turn.ts";
 import { SEARCHES, tool_def, Tools, type MonTools, type Ran } from "../tools/tools.ts";
-import { Waits } from "../waits/waits.ts";
+import { Answers } from "../answers/answers.ts";
 import { ACTIVE, type Answer, type Api, type Client as Says, type FromDevice as Wired, IDLE, type JobEnd, type Live, type MonRow, type Part, type Posted as Posts, type Queued, type Server as Out, type Spent, type SubmonRow, SUMMARIES, type Sums, type Meter, type Wait } from "../../protocol/app.ts";
 import { GOING, OPENED, OUTSIDE_SAID, RAN } from "../../protocol/command.ts";
 import { IMAGES } from "../../lib/media.ts";
@@ -1053,11 +1053,31 @@ function report(chat: Chat, text: string): void {
   change(chat);
 }
 
+function has(chat: Chat, id: string): boolean {
+  return chat.turn.queue.some((x) => x.q.act === id) || chat.mem.parked.some((q) => q.act === id) || Owner.act_get(id) !== null;
+}
+
+// the user's answers to what waited on them; again: from a server's boot,
+// which can't tell anyone that they weren't taken
+export async function answered(chat: Chat, id: string, text: string, again: boolean): Promise<string | null> {
+  const post: Pending = { kind: "user", text, images: [], act: id };
+  if (has(chat, id)) {
+    return null;
+  }
+  if (archived(chat)) {
+    again && held(chat, post);
+    return again ? null : name(chat) + " is archived: restore it in Settings to message it.";
+  }
+  const why = await TurnCalls.take(chat.turn, post);
+  await Disk.synced();
+  return why;
+}
+
 // a device's job report, or a submon's wake message, acked once
 // it's queued, and taken once: a device sends it again until acked, a
 // server's boot sends a wake again till its act is logged
 export async function wake(chat: Chat, { id, mon, text }: Delivery): Promise<Answer> {
-  if (chat.turn.queue.some((x) => x.q.act === id) || chat.mem.parked.some((q) => q.act === id) || Owner.act_get(id) !== null) {
+  if (has(chat, id)) {
     return {};
   }
   text = mon === chat.id ? text : delivery_relayed(text, mon);
@@ -1811,7 +1831,7 @@ let teamed: ReturnType<typeof setTimeout> | undefined;
 function mon_rows(): MonRow[] {
   return Team.all().map((a) => {
     const chat = chats.get(a.id);
-    return { id: a.id, name: a.name, about: a.about, picture: a.picture, unread: a.unread, last: chat === undefined ? "" : last(chat), busy: chat?.turn.busy === true, edited: EDITED.get(a.id) ?? 0, archived: a.archived ?? 0, submons: hooks.submons(a.id), going: Running.count(a.id), waiting: [...Addons.waiting(a.id), ...Waits.of(a.id)] };
+    return { id: a.id, name: a.name, about: a.about, picture: a.picture, unread: a.unread, last: chat === undefined ? "" : last(chat), busy: chat?.turn.busy === true, edited: EDITED.get(a.id) ?? 0, archived: a.archived ?? 0, submons: hooks.submons(a.id), going: Running.count(a.id), waiting: Answers.waiting(a.id) };
   });
 }
 

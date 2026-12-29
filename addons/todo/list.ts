@@ -193,7 +193,7 @@ export function waits_of(items: Item[]): object[] {
     return [{
       key: String(i.id), text: i.text, since: i.since, name: "Todo " + i.id, ...spec,
       ...(i.note === undefined ? {} : { note: i.note }), ...(i.options === undefined ? {} : { options: i.options }),
-      ...(stand?.asks == null ? { path: "#" + i.id, open: null, done: "done" } : { path: "/" + i.id, open: waits_for[stand.asks] }),
+      ...(stand?.asks == null ? { path: "#" + i.id, done: "done" } : { path: "/" + i.id, open: waits_for[stand.asks] }),
     }];
   });
 }

@@ -15,6 +15,7 @@ import * as Service from "../core/service/service.ts";
 import { Running } from "../core/running/running.ts";
 import { Usage, type Worker } from "../core/usage/usage.ts";
 import * as Pins from "../features/pins/pins.ts";
+import { Answers } from "../core/answers/answers.ts";
 import { Waits } from "../core/waits/waits.ts";
 import { DEVICE_TOOLS, Tools, type ToolDef } from "../core/tools/tools.ts";
 import * as Timers from "../features/timers/timers.ts";
@@ -32,7 +33,7 @@ const PID = DATA_DIR + "/server.pid";
 
 const TOOLS: ToolDef[] = [...Search.TOOLS, ...Timers.MON_TIMERS, Chat.MESSAGE, Scripts.MESSAGE, Pins.PIN, SubmonTool.TOOL, NOTIFY, Holders.LIMITS, TeamAdmin.SETTINGS, TeamAdmin.MONS, Addons.TOOL, ...DEVICE_TOOLS, SubmonTool.MESSAGE, SubmonTool.LEAD_TOOL, ...Timers.LEAD_TIMERS];
 
-const ROUTES: Http.Route[] = [...Chat.ROUTES, ...TeamAdmin.ROUTES, Waits.ROUTE, TeamAdmin.Settings.ROUTE, TeamAdmin.Settings.MODELS, Pins.ROUTE, ...Submons.ROUTES, ...Tokens.ROUTES, ...SignIns.ROUTES, Scripts.ROUTE, ...Running.ROUTES, ...Addons.ROUTES];
+const ROUTES: Http.Route[] = [...Chat.ROUTES, ...TeamAdmin.ROUTES, Waits.ROUTE, Answers.ROUTE, TeamAdmin.Settings.ROUTE, TeamAdmin.Settings.MODELS, Pins.ROUTE, ...Submons.ROUTES, ...Tokens.ROUTES, ...SignIns.ROUTES, Scripts.ROUTE, ...Running.ROUTES, ...Addons.ROUTES];
 
 export async function serve(port: number): Promise<void> {
   Reap.start();
@@ -80,9 +81,16 @@ export async function serve(port: number): Promise<void> {
     owed   : Timers.owed,
     ran    : Timers.ran,
     spent  : meter.spent,
-    drops  : [Pins.drop, Waits.drop, Running.drop, (mon) => [mon, ...Submon.list(mon).map((s) => s.id)].forEach(Addons.drop)],
+    drops  : [Pins.drop, Waits.drop, Answers.drop, Running.drop, (mon) => [mon, ...Submon.list(mon).map((s) => s.id)].forEach(Addons.drop)],
   });
   turned_off.forEach(tools.hub.note);
+  Answers.boot({
+    changed : Chat.team_soon,
+    tell    : async (mon, id, text, again) => {
+      const chat = Chat.get(mon);
+      return chat === undefined ? "There is no mon " + mon + "." : await Chat.answered(chat, id, text, again);
+    },
+  });
   Submons.boot(tools, async (w) => {
     const chat = Chat.get(w.mon);
     return chat !== undefined && (await Chat.wake(chat, w)).error === undefined;

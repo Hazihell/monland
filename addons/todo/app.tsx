@@ -40,8 +40,8 @@ function List({ beside, ...piece }: Piece & { beside: boolean }): ReactNode {
   if (named.no !== visit.no) {
     setNamed({ no: visit.no, id: hash_of(path), met: false, back: visit.back });
   }
-  // an item answered leaves at once, and the next moves under the finger
-  const settled = useSettled(waits + " " + items.filter((i) => i.state === "waiting").map((i) => i.id).join(" "));
+  // what waits from elsewhere stands over the list, which moves as more comes
+  const settled = useSettled(String(waits));
   const landed = useSettled(named.no + " " + named.met);
   const [arrived] = useState(named.id !== "");
   const met = useCallback(() => setNamed((was) => ({ ...was, met: true })), []);
@@ -72,10 +72,10 @@ function List({ beside, ...piece }: Piece & { beside: boolean }): ReactNode {
         <Toggle value="needs" className={TOGGLE}>Needs you<Badge>{waits}</Badge></Toggle>
       </ToggleGroup>
       {needs || !beside ? <div className="px-5.5 pt-1 pb-3 empty:hidden"><monland.Waits /></div> : null}
-      {needs && waits === 0 ? <Blank>Nothing waits on you.</Blank> : null}
       <div onClickCapture={stay} onFocusCapture={stay} className={(needs && !settled) || ((arrived || named.no > 1) && !landed) ? "pointer-events-none" : undefined}>
-        <Rows monland={monland} items={items} send={send} needs={needs} named={named.met ? undefined : lit?.id} met={met} />
+        <Rows key={needs ? "needs" : "all"} monland={monland} items={items} send={send} needs={needs} named={named.met ? undefined : lit?.id} met={met} />
       </div>
+      {needs && waits === 0 ? <Blank>Nothing waits on you.</Blank> : null}
     </>
   );
 }

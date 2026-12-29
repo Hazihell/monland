@@ -12,12 +12,15 @@ import { MON_ID, SUBMON_ID } from "../../lib/ids.ts";
 import * as Md from "../../lib/md.ts";
 import { base_of, PATH } from "../../lib/places.ts";
 import type { AddonId, AddonRow, Piece, Place, Put, SHARED } from "../../protocol/addon.ts";
+import { ItsAnswers, MonBar } from "./Answers.tsx";
 import { api, failure, posting } from "./api.ts";
+import { wanting } from "../../lib/answers.ts";
 import { Asked, useWaiting } from "./Asked.tsx";
 import { Back, needs_of, type Needs } from "./Back.tsx";
 import { Blank } from "./Blank.tsx";
 import { DropdownMenuItem, DropdownMenuSeparator, Item, Separator, Spinner } from "./kit/kit.ts";
 import { Blocks, PROSE } from "./Markdown.tsx";
+import { useKept } from "./kept.ts";
 import { note, useMonland } from "./monland.ts";
 import { useHold } from "./Pages.tsx";
 import { Heading } from "./Panel.tsx";
@@ -37,6 +40,7 @@ type Api = {
   note     : (text: string) => void;
   Markdown : ComponentType<{ text: string; line?: boolean }>;
   Waits    : ComponentType;
+  Answers  : ComponentType<{ wait: string }>;
 };
 // no: which time in a row the page is arrived at; back: this time by the
 // browser's back or forward; fresh: the state is no older copy that a newer
@@ -140,8 +144,8 @@ function Markdown({ text, line = false }: { text: string; line?: boolean }): Rea
 
 // what waits on the user in this mon but the addon's own
 function Others({ mon, addon }: { mon: string; addon: AddonId }): ReactNode {
-  const others = useWaiting(mon).filter((w) => w.$ !== "put" || w.addon !== addon);
-  return others.length === 0 ? null : <div className="grid grid-cols-1 gap-2"><Asked mon={mon} waiting={others} /></div>;
+  const others = useKept(useMonland((s) => s.team).filter((m) => m.id === mon), (w) => w.$ !== "put" || w.addon !== addon);
+  return others.length === 0 ? null : <div className="grid grid-cols-1 gap-2"><Asked all={others} /></div>;
 }
 
 export const NEEDS = "?needs=1";
@@ -177,10 +181,11 @@ export function Drawn({ piece, place, mon, path = "", visit, submon, className, 
   const base = place === "settings" ? "/settings/addon/" + addon : page;
   const led = submon?.id;
   const router = useRouter();
-  const waits = useWaiting(mon).length;
+  const waits = wanting(useWaiting(mon));
   const Waits = useMemo(() => () => <Others mon={mon} addon={addon} />, [mon, addon]);
+  const Answers = useMemo(() => ({ wait }: { wait: string }) => <ItsAnswers mon={mon} addon={addon} wait={wait} />, [mon, addon]);
   const beside = place === "panel" && piece.needs === true;
-  const monland = useMemo((): Api => ({ mon: { id: mon, name }, Markdown, Waits, view: viewer_open, note, open: ({ mon: of, submon: its }) => {
+  const monland = useMemo((): Api => ({ mon: { id: mon, name }, Markdown, Waits, Answers, view: viewer_open, note, open: ({ mon: of, submon: its }) => {
     if (!is_id("mon", of) || (its !== undefined && !is_id("submon", its))) {
       throw new Error("open takes the ids of a mon and of a submon of its.");
     }
@@ -214,7 +219,7 @@ export function Drawn({ piece, place, mon, path = "", visit, submon, className, 
       throw new Error(failure(got));
     }
     return got.data.text;
-  } }), [at, base, page, addon, presses, mon, name, led, router, beside, Waits]);
+  } }), [at, base, page, addon, presses, mon, name, led, router, beside, Waits, Answers]);
   if (loaded === undefined) {
     return wait;
   }
@@ -379,7 +384,7 @@ function Opened({ piece, rest, mon, pathname, after, held }: { piece: Piece; res
   const title = <h1>{piece.name}</h1>;
   const drawn = { piece, mon, path: rest + after };
   return (
-    <section className="page">
+    <section className="page barred">
       <header className="head">
         {rest === "" ? <Back to={"/m/" + mon} label="Back to the chat" /> : <Back to={pathname.slice(0, pathname.length - rest.length)} label="Back" />}
         {piece.places.includes("head") ? held ? <Drawn {...drawn} place="head" className="flex min-w-0 flex-1 items-center gap-2" fallback={title} /> : null : title}
@@ -389,6 +394,7 @@ function Opened({ piece, rest, mon, pathname, after, held }: { piece: Piece; res
         {held ? <Drawn {...drawn} place="page" visit={visit} className="px-5.5 pt-1" wait={loading} fallback={<Blank>{"This page of " + piece.name + " stopped working. Open it again to try once more, or turn " + piece.name + " off in Settings."}</Blank>} /> : loading}
       </div>
       {held && piece.places.includes("foot") ? <Drawn {...drawn} place="foot" className="mx-(--gut) px-5.5" /> : null}
+      <MonBar mon={mon} />
     </section>
   );
 }

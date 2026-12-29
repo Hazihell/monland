@@ -11,6 +11,7 @@ export type Piece = {
     note: (text: string) => void;
     Markdown: ComponentType<{ text: string; line?: boolean }>;
     Waits: ComponentType;
+    Answers: ComponentType<{ wait: string }>;
   };
   state: unknown;
   path: string;

@@ -162,7 +162,7 @@ const WAIT = z.object({
   note    : TEXT.optional(),
   needs   : LINE.optional(),
   about   : LINE.optional(),
-  open    : z.string().min(1).max(40).nullable().optional(),
+  open    : z.string().min(1).max(40).optional(),
   name    : z.string().min(1).max(40).optional(),
   options : z.array(LINE).min(1).max(4).optional(),
   path    : z.string().max(300).regex(PATH, "a path is what follows its page's address, such as /3 or ?all=1").optional(),
