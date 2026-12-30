@@ -101,7 +101,7 @@ test.concurrent("with memory short, a command that chose room waits and its call
   expect([await told(k, "started, after waiting"), await told(k, t + "-done")]).toEqual([1, 1]);
 }, 60e3);
 
-test.concurrent("a call that waited in line before it ran, or before it moved to the background, says how long", async () => {
+test.concurrent("a call that waited in line before it ran, moved to the background or was stopped says how long", async () => {
   const its = await rig();
   const { k, load } = its;
   const t = tag();
@@ -119,6 +119,13 @@ test.concurrent("a call that waited in line before it ran, or before it moved to
   load.free = 12;
   expect(await long).toMatch(/\(moved to the background after \d+ s as job j\d+, pid \d+, after \d+ s in line, output in /);
   open(its, t);
+
+  load.free = 1;
+  const never = call(k, { command: "echo never", when: "room", timeout: 15 });
+  const { id } = await until("it in line", async () => (await rows(k)).find((r) => r.waits === true));
+  await Bun.sleep(3000);
+  await k.api("POST", "/api/running/" + id + "/stop");
+  expect(await never).toMatch(/\(stopped by the user before it started, after [2-9] s in line\)/);
 }, 60e3);
 
 test.concurrent("the line keeps its order over a restart of the server and the device: one that wants the computer alone runs with nothing from the line beside it, and none that came later passes it", async () => {

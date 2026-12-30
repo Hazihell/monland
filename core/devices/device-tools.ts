@@ -273,7 +273,8 @@ export namespace DeviceTools {
       return { text: "(waits for room as job " + job_id(c.id) + "; a message tells you when it starts, and one when it ends)", fail: false };
     }
     const { asked: since } = Commands.asked_at(c);
-    const waited = since === undefined ? "" : ", after " + lasted(state.since - since) + " in line";
+    const began = state.$ === "ended" && state.unstarted === true ? state.at : state.since;
+    const waited = since === undefined ? "" : ", after " + lasted(began - since) + " in line";
     if (state.$ === "running") {
       return { text: text + MOVED + Math.round((Date.now() - state.since) / 1000) + " s as job " + job_id(c.id) + ", pid " + Commands.pid(id) + waited + ", output in " + file + "; it reports back when it ends)", fail: false };
     }
