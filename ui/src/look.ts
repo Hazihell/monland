@@ -92,7 +92,7 @@ const said_of = (group: SubmonGroup, seen: Seen): string[] => [String(group.row.
 export const row_drawn = (row: Row): string => row.id + (row.waits === true ? " waits" : "");
 
 export function drawn(group: Group, seen: Seen): string[] {
-  return [group.id, ...("row" in group ? said_of(group, seen) : []), ...(seen.folds[group.id] === "open" && has_more(group) ? drawn_in(group, seen) : troubles_in(group, seen).rows.map((t) => t.id))];
+  return [group.id, ...("row" in group ? said_of(group, seen) : [String(has_more(group))]), ...(seen.folds[group.id] === "open" && has_more(group) ? drawn_in(group, seen) : troubles_in(group, seen).rows.map((t) => t.id))];
 }
 
 export function drawn_in(group: Group, seen: Seen): string[] {

@@ -330,8 +330,14 @@ for (const [size, as] of [["phone", PHONE], ["wide screen", DESK]] as const) {
     expect(await places()).toEqual(were);
     now_nova({ busy: true });
     await nova.getByText("Answering").waitFor();
+    await rests(page);
+    const folds = page.waitForFunction(() => {
+      const row = document.querySelector("section[aria-label=Nova] button");
+      return row === null ? null : getComputedStyle(row).pointerEvents;
+    });
     w.page = { ...w.page, running: [...w.page.running, { ...full, id: "Import", name: "Import", mon: mon_id("nova") }] };
     await button(page, "Nova Import 6% CPU").waitFor();
+    expect(await (await folds).jsonValue()).toBe("none");
     now_nova({ busy: false });
     end(w, "Import", { $: "exit", code: 0 });
     await nova.getByText("took").waitFor();
