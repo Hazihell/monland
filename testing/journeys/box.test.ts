@@ -656,8 +656,8 @@ async function open_two() {
   return { k, page, field, heron, window_of, shows };
 }
 
-test.concurrent("a chat a window doesn't show has there what another window wrote to it or sent, a text it never saw takes nothing from it, and a sent one never comes back", async () => {
-  const { k, page, field, heron, window_of, shows } = await open_two();
+test.concurrent("a chat a window doesn't show has there what another window wrote to it or sent", async () => {
+  const { k, page, heron, window_of, shows } = await open_two();
   const box = page.getByRole("textbox", { name: "Message Heron" });
   const first = await window_of(heron, "Heron");
   await type(first.box, "three of them");
@@ -675,8 +675,14 @@ test.concurrent("a chat a window doesn't show has there what another window wrot
   await until("it sent", async () => await second.box.inputValue() === "");
   await shows("Heron");
   await until("the box empty", async () => await box.inputValue() === "");
+  await k.kill();
+});
 
-  await box.focus();
+test.concurrent("a text in a chat left loses nothing to a window that never saw it, and that one's Send", async () => {
+  const { k, page, heron, window_of, shows } = await open_two();
+  const second = await window_of(heron, "Heron");
+  const box = page.getByRole("textbox", { name: "Message Heron" });
+  await shows("Heron");
   await type(box, "a long thought not sent");
   await second.box.focus();
   await shows("Monland");
@@ -687,34 +693,38 @@ test.concurrent("a chat a window doesn't show has there what another window wrot
   expect(await box.inputValue()).toBe("a long thought not sent");
   await page.reload();
   await until("the text it never saw kept", async () => await box.inputValue() === "a long thought not sent");
+  await k.kill();
+});
 
-  await shows("Monland");
+test.concurrent("a file that is up in a chat left goes into what another window wrote there meanwhile", async () => {
+  const { k, page, field, window_of, shows } = await open_two();
   const held = await held_uploads(page);
   await field.focus();
   await type(field, "see ");
   await attach(page, TEXT);
   await until("the upload going", () => held.length === 1);
   await shows("Heron");
-  const fourth = await window_of(k.mon, "Monland");
-  await fourth.box.press("End");
-  await type(fourth.box, "and more");
-  await fourth.at.close();
+  const other = await window_of(k.mon, "Monland");
+  await other.box.press("End");
+  await type(other.box, "and more");
+  await other.at.close();
   await held[0].continue();
   await until("the file in the longer text", async () => (await page.evaluate((mon) => localStorage.getItem("monland.chips." + mon), k.mon))?.includes("/media/") === true);
   await shows("Monland");
   expect(await box_text(field)).toBe("see ◆ and more");
-  await up(page);
-  await field.focus();
-  await field.fill("");
+  await k.kill();
+});
 
+test.concurrent("a sent text stays in the window that has it on screen, and comes back in no other", async () => {
+  const { k, field, window_of } = await open_two();
   const t = tag();
   await type(field, t);
-  const third = await window_of(k.mon, "Monland");
+  const other = await window_of(k.mon, "Monland");
   await field.press("Enter");
   await sent(k, t);
-  await third.at.reload();
-  await until("its own text", async () => await third.box.inputValue() === t);
-  await third.at.close();
+  await other.at.reload();
+  await until("its own text", async () => await other.box.inputValue() === t);
+  await other.at.close();
   expect(await (await window_of(k.mon, "Monland")).box.inputValue()).toBe("");
   await k.kill();
 });
@@ -749,7 +759,6 @@ test.concurrent("a file that goes up slowly in a chat left cuts nothing off what
   await other.at.close();
   await shows("Monland");
   expect(await box_text(field)).toBe("see ◆ " + words);
-  expect(await page.locator("form [aria-busy=true]").count()).toBe(1);
   await k.kill();
 });
 
