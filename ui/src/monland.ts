@@ -1,4 +1,3 @@
-import "./renamed.ts";
 import { create } from "zustand";
 import { get, parse as parsed, text_of } from "../../lib/json.ts";
 import { post } from "../../lib/post.ts";

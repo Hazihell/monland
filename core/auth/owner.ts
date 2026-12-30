@@ -23,8 +23,6 @@ const ACT_ROW = z.object({ id: z.string(), ans: Disk.json(ANSWER) });
 
 const COOKIE = "monland";
 
-const OLD_COOKIE = "monhive";
-
 // not COOKIE: another Monland on this host, at another port, may have that
 const WAIT_COOKIE = "monland_wait";
 
@@ -97,7 +95,7 @@ export namespace Owner {
   }
 
   function token(req: Request): string {
-    return bearer(req) || (token_to_rename(req) ?? cookie_of(req, COOKIE));
+    return bearer(req) || cookie_of(req, COOKIE);
   }
 
   function cookie_of(req: Request, name: string): string {
@@ -107,20 +105,6 @@ export namespace Owner {
     } catch {
       return "";
     }
-  }
-
-  function token_to_rename(req: Request): string | null {
-    const old = cookie_of(req, OLD_COOKIE);
-    return old !== "" && !known(cookie_of(req, COOKIE)) && known(old) ? old : null;
-  }
-
-  export function cookie_renamed(req: Request, res: Response): Response {
-    const old = token_to_rename(req);
-    if (old !== null) {
-      res.headers.append("set-cookie", cookie(req, COOKIE, old));
-      res.headers.append("set-cookie", cookie_gone(OLD_COOKIE));
-    }
-    return res;
   }
 
   function what_of(token: string): string | null {
@@ -348,12 +332,12 @@ export namespace Owner {
 
   function out(): Response {
     const res = new Response(null, { status: 204 });
-    [COOKIE, OLD_COOKIE, WAIT_COOKIE].forEach((name) => res.headers.append("set-cookie", cookie_gone(name)));
+    [COOKIE, WAIT_COOKIE].forEach((name) => res.headers.append("set-cookie", cookie_gone(name)));
     return res;
   }
 
   function forget(req: Request): void {
-    [token(req), cookie_of(req, OLD_COOKIE), cookie_of(req, WAIT_COOKIE)].forEach((key) => open().query("delete from logins where hash = ?").run(login_hash(key)));
+    [token(req), cookie_of(req, WAIT_COOKIE)].forEach((key) => open().query("delete from logins where hash = ?").run(login_hash(key)));
     Requests.refuse(open(), login_hash(cookie_of(req, WAIT_COOKIE)));
   }
 
