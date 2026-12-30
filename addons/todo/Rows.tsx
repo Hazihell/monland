@@ -97,6 +97,11 @@ function Row({ monland, send, submon, item, on, over, open, topic, met }: Whose 
   if (ask !== undefined && ask !== asked) {
     setAsked(ask);
   }
+  // nor as it is marked done
+  const [stood, setStood] = useState(item);
+  if (!done && item !== stood) {
+    setStood(item);
+  }
   useLayoutEffect(() => {
     if (met !== undefined) {
       row.current?.scrollIntoView({ block: "center" });
@@ -110,7 +115,7 @@ function Row({ monland, send, submon, item, on, over, open, topic, met }: Whose 
       <div className={cn("relative block min-w-0 flex-1 cursor-pointer py-2.5 ps-1.5 text-pretty wrap-anywhere", TEXT[item.state])} onClick={(ev) => ev.target instanceof Element && ev.target.closest("a, [role=button]") === null && open()}>
         <span className={done || over ? "line-through decoration-muted-foreground/70" : undefined}><monland.Markdown line text={item.text} /></span>{submon ? null : <No id={item.id} />}
         {asked === undefined ? null : <p className={cn("mt-0.5 font-normal", ask === undefined ? "text-muted-foreground" : "text-act-ink")}><monland.Markdown line text={asked} /></p>}
-        {item.state !== "doing" || item.work === undefined ? null : <div className="mt-0.5 flex items-center gap-1.5 text-sm font-normal text-muted-foreground tabular-nums"><WorkLine monland={monland} work={item.work} /></div>}
+        {stood.state !== "doing" || stood.work === undefined ? null : <div className="mt-0.5 flex items-center gap-1.5 text-sm font-normal text-muted-foreground tabular-nums"><WorkLine monland={monland} work={stood.work} /></div>}
         {topic && item.topic !== null ? <p className="text-left text-xs font-normal text-muted-foreground">{item.topic}</p> : null}
         <Button variant="ghost" className="pointer-events-none absolute inset-y-1 start-0 -end-1.5 h-auto rounded-xl" aria-label={(submon ? "Edit: " : "Open: ") + item.text} />
       </div>

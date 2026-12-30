@@ -108,7 +108,7 @@ test.concurrent("the owner sees in what runs a submon's task, and that it waits 
   await page.goto(k.url + "/m/" + k.mon + "/running");
 
   const row = page.getByRole("link", { name: /^tally/ });
-  await row.getByText("j3: tally the herons").waitFor();
+  await row.getByText("The work at hand").waitFor();
   await row.getByText(/^Usage limit · resets .*\d\d:\d\d$/).waitFor();
   await row.click();
   await page.getByRole("heading", { name: "tally" }).waitFor();
