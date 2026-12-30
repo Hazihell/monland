@@ -19,8 +19,6 @@ type Held = { page: Page | null; arrival: Page | null; sure: boolean; rows: Row[
 const NOTHING: Look = { mons: [], submons: [], most: [], own: [], order: [] };
 const FIRST: Held = { page: null, arrival: null, sure: false, rows: [], team: [], look: NOTHING, arrived: [], most: [], hot: 0 };
 
-const ids = (team: MonRow[]) => team.map((m) => m.id);
-
 function next(was: Held, page: Page, its: Pick<Held, "arrival" | "sure" | "rows" | "team">, now: number): Held {
   const came = was.arrival !== its.arrival || !was.sure;
   const same_visit = was.arrival === null || was.arrival === its.arrival;
@@ -54,7 +52,7 @@ export function useLook({ page, arrival, rows, let_go: rows_go }: Runs): Seen {
   const { look, arrived } = held;
   const in_place = placed(rows, look.order);
   return {
-    all     : tree(page?.shares ?? null, in_place, ids(team), look.submons),
+    all     : tree(page?.shares ?? null, in_place, team, look.submons),
     rows    : in_place,
     look, now, folds,
     running: page?.running ?? null,
@@ -63,7 +61,7 @@ export function useLook({ page, arrival, rows, let_go: rows_go }: Runs): Seen {
     let_go  : (group) => {
       const stays = (id: string) => arrived.some((t) => t.id === id) || (group !== null && (group.id === id || !inside(group, id)));
       rows_go((row) => !stays(row.id));
-      setHeld((h) => ({ ...h, look: let_go(h.look, rows.filter((row) => !("at" in row) || stays(row.id)), now, stays) }));
+      setHeld((h) => ({ ...h, look: let_go(h.look, h.team, rows.filter((row) => !("at" in row) || stays(row.id)), now, stays) }));
     },
     opened: (group) => page !== null && setHeld((h) => ({ ...h, look: reordered(h.look, group, page.pc) })),
   };
@@ -81,10 +79,12 @@ export function troubles_in(group: Group, { arrived, most: top, look, now, folds
   return { rows, told: its([...top, ...failed(look.submons, now)]).filter((t) => !rows.some((x) => x.id === t.id && x.$ === t.$)) };
 }
 
+export const has_more = ({ submons, commands }: Group): boolean => submons.length + commands.length > 0;
+
 export const has_itself = (group: Group, { look }: Seen): boolean => group.rest !== null || look.own.includes(group.id);
 
 // one that had failed as someone came has none while nothing is in it
-export const has_line = (group: SubmonGroup, { arrived }: Seen): boolean => group.submons.length + group.commands.length > 0 || !arrived.some((t) => t.$ === "failed" && t.id === group.id);
+export const has_line = (group: SubmonGroup, { arrived }: Seen): boolean => has_more(group) || !arrived.some((t) => t.$ === "failed" && t.id === group.id);
 
 const said_of = (group: SubmonGroup, seen: Seen): string[] => [String(group.row.limited), String(group.row.next), String(has_line(group, seen))];
 
@@ -92,7 +92,7 @@ const said_of = (group: SubmonGroup, seen: Seen): string[] => [String(group.row.
 export const row_drawn = (row: Row): string => row.id + (row.waits === true ? " waits" : "");
 
 export function drawn(group: Group, seen: Seen): string[] {
-  return [group.id, ...("row" in group ? said_of(group, seen) : []), ...(seen.folds[group.id] === "open" ? drawn_in(group, seen) : troubles_in(group, seen).rows.map((t) => t.id))];
+  return [group.id, ...("row" in group ? said_of(group, seen) : []), ...(seen.folds[group.id] === "open" && has_more(group) ? drawn_in(group, seen) : troubles_in(group, seen).rows.map((t) => t.id))];
 }
 
 export function drawn_in(group: Group, seen: Seen): string[] {

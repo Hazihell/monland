@@ -9,9 +9,11 @@ export type Row = (RunningRow | EndedRow) & { last?: string };
 
 type Submon = SubmonRow & { archived?: boolean };
 
+type Team = Array<Pick<MonRow, "id" | "busy">>;
+
 // uses: null where they can't be told; rest: what is left of them beside what is in it
 type Of<Id> = { id: Id; uses: Uses | null; rest: Uses | null; submons: SubmonGroup[]; commands: Row[] };
-export type MonGroup = Of<MonId>;
+export type MonGroup = Of<MonId> & { busy: boolean };
 export type SubmonGroup = Of<SubmonId> & { row: Submon };
 export type Group = MonGroup | SubmonGroup;
 
@@ -86,20 +88,20 @@ function grouped<Id>(id: Id, own: Uses | undefined, commands: Row[], submons: Su
   };
 }
 
-export function tree(shares: Shares | null, rows: Row[], team: MonId[], submons: Submon[]): Tree {
+export function tree(shares: Shares | null, rows: Row[], team: Team, submons: Submon[]): Tree {
   const known = new Set<string>(submons.map((w) => w.id));
-  const mons = team.map((id) => {
+  const mons = team.map(({ id, busy }) => {
     const share = shares?.mons.find((x) => x.mon === id);
     const theirs = (share?.submons ?? []).filter((s) => known.has(s.submon));
     const mine = Map.groupBy(rows.filter((row) => row.mon === id), (row) => (row.submon !== undefined && known.has(row.submon) ? row.submon : id));
     const led = (lead: string): SubmonGroup[] => submons.filter((w) => w.mon === id && (known.has(w.lead) ? w.lead : "") === lead)
       .map((w) => ({ ...grouped(w.id, theirs.find((x) => x.submon === w.id), mine.get(w.id) ?? [], led(w.id)), row: w }));
-    return grouped(id, share && less(share, added(theirs)), mine.get(id) ?? [], led(""));
+    return { ...grouped(id, share && less(share, added(theirs)), mine.get(id) ?? [], led("")), busy };
   });
   if (shares === null) {
     return { mons, monland: null, others: null };
   }
-  const gone = shares.mons.filter((x) => !team.includes(x.mon));
+  const gone = shares.mons.filter((x) => !team.some((m) => m.id === x.mon));
   const parts = rounded(shares, [...mons.map((m) => m.uses ?? NONE), shares.monland, added([shares.others, ...gone])]);
   return { mons: mons.map((m, i) => (m.uses === null ? m : sized(m, parts[i]))), monland: parts[mons.length], others: parts[mons.length + 1] };
 }
@@ -116,7 +118,7 @@ function stands(submons: SubmonRow[], w: SubmonRow, rows: Row[], now: number): b
   return submon_live(w) || submon_troubled(w, now) || w.next !== null || rows.some((row) => runs(row) && row.submon === w.id) || led_by(submons, w).some((x) => stands(submons, x, rows, now));
 }
 
-const listed = (id: MonId, { submons, most }: Look, rows: Row[], now: number): boolean => rows.some((row) => row.mon === id) || submons.some((w) => w.mon === id && (submon_live(w) || submon_troubled(w, now))) || most.some((t) => t.$ === "most" && t.mon === id);
+const listed = ({ id, busy }: Team[number], { submons, most }: Look, rows: Row[], now: number): boolean => busy || rows.some((row) => row.mon === id) || submons.some((w) => w.mon === id && (submon_live(w) || submon_troubled(w, now))) || most.some((t) => t.$ === "most" && t.mon === id);
 
 type Thing = { id: string; uses: Uses | null; started: number };
 
@@ -136,15 +138,15 @@ export function placed<T extends { id: string }>(all: T[], order: string[]): T[]
 
 const ids_of = ({ mons, submons }: Look, rows: Row[]) => new Set<string>([...mons, ...submons.map((w) => w.id), ...rows.map((row) => row.id)]);
 
-export function looked(was: Look, team: Array<Pick<MonRow, "id" | "submons">>, rows: Row[], { shares, pc }: Pick<RunningPage, "shares" | "pc">, now: number): Look {
+export function looked(was: Look, team: Array<Team[number] & Pick<MonRow, "submons">>, rows: Row[], { shares, pc }: Pick<RunningPage, "shares" | "pc">, now: number): Look {
   const all = team.flatMap((m) => m.submons ?? []);
   const stay = was.submons.map((w) => all.find((x) => x.id === w.id) ?? { ...w, archived: true });
   const submons = [...stay, ...all.filter((w) => stands(all, w, rows, now) && !stay.some((x) => x.id === w.id))];
   const ids = team.map((m) => m.id);
-  const now_drawn = tree(shares, rows, ids, submons);
+  const now_drawn = tree(shares, rows, team, submons);
   const own = now_drawn.mons.flatMap((m) => [m, ...under(m)]).flatMap((group) => (group.rest === null || was.own.includes(group.id) ? [] : group.id));
   const its = { mons: was.mons, submons, most: most(now_drawn, pc), own: [...was.own, ...own], order: was.order };
-  const mons = now_drawn.mons.filter(({ id }) => was.mons.includes(id) || listed(id, its, rows, now));
+  const mons = now_drawn.mons.filter((m) => was.mons.includes(m.id) || listed(m, its, rows, now));
   const here_now = ids_of({ ...its, mons: mons.map((m) => m.id) }, rows);
   const things = [...mons.map((m) => ({ id: m.id, uses: m.uses, started: 0 })), ...now_drawn.mons.flatMap(things_in), ...rows.filter((row) => !ids.includes(row.mon)).map(thing_of)];
   const order = [...was.order.filter((id) => here_now.has(id)), ...heaviest_first(things.filter(({ id }) => !was.order.includes(id)), pc)];
@@ -157,10 +159,10 @@ export function reordered(look: Look, group: Pick<Group, "submons" | "commands">
   return { ...look, order, submons: placed(look.submons, order) };
 }
 
-export function let_go(look: Look, rows: Row[], now: number, keep: (id: string) => boolean): Look {
+export function let_go(look: Look, team: Team, rows: Row[], now: number, keep: (id: string) => boolean): Look {
   const { submons } = look;
   const left = { ...look, own: look.own.filter(keep), submons: submons.filter((w) => keep(w.id) || (w.archived !== true && stands(submons, w, rows, now))) };
-  const mons = look.mons.filter((id) => keep(id) || listed(id, left, rows, now) || left.submons.some((w) => w.mon === id && keep(w.id)));
+  const mons = look.mons.filter((id) => keep(id) || team.some((m) => m.id === id && listed(m, left, rows, now)) || left.submons.some((w) => w.mon === id && keep(w.id)));
   const stays = ids_of({ ...left, mons }, rows);
   return { ...left, mons, order: look.order.filter((id) => stays.has(id)) };
 }

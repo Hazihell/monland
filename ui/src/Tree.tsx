@@ -12,7 +12,7 @@ import { Dots } from "./Dots.tsx";
 import { Down, type Open, Rail } from "./Ended.tsx";
 import { useFold } from "./folds.ts";
 import { Button, Collapsible, CollapsibleContent, CollapsibleTrigger } from "./kit/kit.ts";
-import { has_itself, has_line, type Seen, troubles_in, works } from "./look.ts";
+import { has_itself, has_line, has_more, type Seen, troubles_in, works } from "./look.ts";
 import { useMonland } from "./monland.ts";
 import { ending, ran, waiting } from "./running.ts";
 import { useSteady } from "./steady.ts";
@@ -185,7 +185,7 @@ function SubmonNode({ group, drawn, inset }: { group: SubmonGroup; drawn: Drawn;
   const { seen, on } = drawn;
   const [open, turn] = useTurn(group, drawn);
   const { rows, told } = troubles_in(group, seen);
-  const some = submons.length + commands.length > 0;
+  const some = has_more(group);
   const all = going(group);
   const one = submons.length === 0 && all.commands.length === 1 ? all.commands[0] : undefined;
   const line = cn("flex min-h-11 w-full items-center gap-3 rounded-2xl py-1 text-start text-sm", inset ? "ps-2 pe-3.5" : "ps-4 pe-5.5", marked(group, open, rows, on) && "bg-muted");
@@ -217,9 +217,12 @@ function mon_said(group: MonGroup, now: number): ReactNode {
   if (submon !== undefined || command !== undefined) {
     return <Dots parts={[submon?.name ?? command?.name, command === undefined ? null : command.away === true ? command.device + " is offline" : waiting(command) ? "waits for room" : null]} />;
   }
+  if (group.busy) {
+    return "Answering";
+  }
   const over = [...group.commands, ...group.submons.flatMap((s) => s.commands)].filter(ran);
   const last = over.length === 1 ? over[0] : undefined;
-  return last === undefined ? "No submon or command at work" : <Dots parts={[last.name, ending(last, now)?.said ?? "took " + lasted(last.at - last.since)]} />;
+  return last === undefined ? "Nothing at work" : <Dots parts={[last.name, ending(last, now)?.said ?? "took " + lasted(last.at - last.since)]} />;
 }
 
 export function MonNode({ group, drawn }: { group: MonGroup; drawn: Drawn }): ReactNode {
@@ -229,18 +232,29 @@ export function MonNode({ group, drawn }: { group: MonGroup; drawn: Drawn }): Re
   const { rows, told } = troubles_in(group, seen);
   const [cpu, memory] = figures_said(group.uses, hot_in(seen.most, (id) => inside(group, id)));
   const name = m?.name ?? "";
-  const red = !open && told.length > 0;
+  const live = group.busy || works(group);
+  const some = has_more(group);
+  const shown = open && some;
+  const red = !shown && told.length > 0;
+  const row = useRef<HTMLDivElement>(null);
+  const focus = useFocusKept(row);
+  const line = "flex min-h-16 w-full items-center gap-3 rounded-3xl pe-2.5 text-start";
+  const said = (
+    <>
+      <Face picture={m?.picture ?? ""} id={group.id} mood={live ? "working" : "idle"} size={40} />
+      <span className="min-w-0 flex-1">
+        <span className={cn("block font-heading text-lg/6 font-bold tracking-[-0.015em] wrap-anywhere", !live && GREY)}>{name}</span>
+        <span className={cn("block text-sm/5 text-pretty wrap-anywhere", red ? RED : GREY)}>{red ? trouble_said(told) : mon_said(group, seen.now)}</span>
+      </span>
+      {group.uses === null ? null : <span className="shrink-0 text-end text-sm tabular-nums"><span className="block font-semibold">{cpu}</span> <span className="block text-muted-foreground">{memory}</span></span>}
+    </>
+  );
   return (
-    <Collapsible open={open} onOpenChange={turn} render={<section aria-label={name} />} className={cn("mx-1.5", open && "my-1.5 rounded-3xl border border-border bg-card/60 pb-1.5")}>
-      <CollapsibleTrigger className={cn("group flex min-h-16 w-full items-center gap-3 rounded-3xl pe-2.5 text-start", open ? "ps-3.5" : "ps-4", marked(group, open, rows, on) && "bg-muted")}>
-        <Face picture={m?.picture ?? ""} id={group.id} mood={works(group) ? "working" : "idle"} size={40} />
-        <span className="min-w-0 flex-1">
-          <span className={cn("block font-heading text-lg/6 font-bold tracking-[-0.015em] wrap-anywhere", !works(group) && GREY)}>{name}</span>
-          <span className={cn("block text-sm/5 text-pretty wrap-anywhere", red ? RED : GREY)}>{red ? trouble_said(told) : mon_said(group, seen.now)}</span>
-        </span>
-        {group.uses === null ? null : <span className="shrink-0 text-end text-sm tabular-nums"><span className="block font-semibold">{cpu}</span> <span className="block text-muted-foreground">{memory}</span></span>}
-        <Down />
-      </CollapsibleTrigger>
+    <Collapsible open={shown} onOpenChange={turn} render={<section aria-label={name} />} className={cn("mx-1.5", shown && "my-1.5 rounded-3xl border border-border bg-card/60 pb-1.5")}>
+      <div ref={row} {...focus}>
+        {some ? <CollapsibleTrigger className={cn(line, "group", shown ? "ps-3.5" : "ps-4", marked(group, open, rows, on) && "bg-muted")}>{said}<Down /></CollapsibleTrigger>
+          : <Link to="/m/$mon" params={{ mon: group.id }} className={cn(line, "ps-4")}>{said}<Go /></Link>}
+      </div>
       <CollapsibleContent><Inside group={group} name={name} drawn={drawn} /></CollapsibleContent>
       {open || rows.length === 0 ? null : <Troubles group={group} name={name} rows={rows} drawn={drawn} />}
     </Collapsible>

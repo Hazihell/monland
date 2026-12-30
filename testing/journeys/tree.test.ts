@@ -40,8 +40,8 @@ function world(k: Monland): World {
   const use = (cpu: number, gb: number) => ({ cpu, memory: gb * GB });
   return {
     mons : [
-      { id: atlas, name: "Atlas", busy: true, going: 4, submons: [submon("mails", 6), submon("form", 20, { lead: submon_id("checkout") }), submon("booking", 40), submon("checkout", 90)] },
-      { id: nova, name: "Nova", busy: true, going: 1 },
+      { id: atlas, name: "Atlas", going: 4, submons: [submon("mails", 6), submon("form", 20, { lead: submon_id("checkout") }), submon("booking", 40), submon("checkout", 90)] },
+      { id: nova, name: "Nova", going: 1 },
     ],
     page : {
       pc: PC, outside: [], counts: [], cut: [], cuts: 0,
@@ -296,6 +296,57 @@ for (const [size, as] of [["phone", PHONE], ["wide screen", DESK]] as const) {
     await k.kill();
   }, 60000);
 
+  test.concurrent("on a " + size + " a mon that starts to answer gets a row under the others, which leads to its chat; it turns grey in its place as the answer ends, and is the same row through another answer and a command", async () => {
+    const k = await Monland.up();
+    const w = world(k);
+    const [full] = w.page.running;
+    w.page = { ...w.page, running: w.page.running.filter((row) => row.id !== "Import") };
+    const page = await open(k, await context(k, as), w, "/pc");
+    const nova = page.getByRole("region", { name: "Nova" });
+    const now_nova = (now: Partial<MonRow>) => {
+      w.mons = w.mons.map((m) => (m.name === "Nova" ? { ...m, ...now } : m));
+      w.tell();
+    };
+    const face = (mood: string) => nova.locator(".av.s-" + mood).waitFor();
+    await button(page, "Atlas").waitFor();
+    await rests(page);
+    expect(await nova.count()).toBe(0);
+    const above = await top(button(page, "Atlas"));
+
+    const came = await dead_once_there(page, "Answering", "Answering");
+    now_nova({ busy: true });
+    expect(await came()).toBe(true);
+    expect(await words(nova)).toBe("Nova Answering 6% CPU 1.5 GB");
+    await face("working");
+    expect(await nova.getByRole("button").count()).toBe(0);
+    const places = async () => [await top(button(page, "Atlas")), await top(nova), await top(button(page, "Ended today"))];
+    const were = await places();
+    expect(were[0]).toBe(above);
+    expect(were[1]).toBeGreaterThan(above);
+
+    now_nova({ busy: false });
+    await nova.getByText("Nothing at work").waitFor();
+    await face("idle");
+    expect(await places()).toEqual(were);
+    now_nova({ busy: true });
+    await nova.getByText("Answering").waitFor();
+    w.page = { ...w.page, running: [...w.page.running, { ...full, id: "Import", name: "Import", mon: mon_id("nova") }] };
+    await button(page, "Nova Import 6% CPU").waitFor();
+    now_nova({ busy: false });
+    end(w, "Import", { $: "exit", code: 0 });
+    await nova.getByText("took").waitFor();
+    now_nova({ busy: true });
+    await button(page, "Nova Answering").waitFor();
+    expect(await places()).toEqual(were);
+
+    await page.reload();
+    await nova.getByText("Answering").waitFor();
+    await rests(page);
+    await (as === PHONE ? nova.getByRole("link").tap() : nova.getByRole("link").click());
+    await page.waitForURL("**/m/nova");
+    await k.kill();
+  }, 60000);
+
   test.concurrent("on a " + size + " This PC has a row for each mon with what is at work in it and its use; opened in place it has its submons, then its own commands, and what is left of it, which add up to its row; it stays so after a reload and in Running, not in another browser", async () => {
     const k = await Monland.up();
     const w = world(k);
@@ -309,7 +360,7 @@ for (const [size, as] of [["phone", PHONE], ["wide screen", DESK]] as const) {
     expect(await link(page, "Full check").count()).toBe(0);
 
     await atlas.click();
-    expect(await words(atlas.locator("xpath=.."))).toBe([
+    expect(await words(page.getByRole("region", { name: "Atlas" }))).toBe([
       "Atlas 4 submons, 4 commands 50% CPU 8.0 GB",
       "booking 40 min ·17% CPU ·2.5 GB Do booking 2 commands",
       "checkout 1 h 30 min ·6% CPU ·2.0 GB Do checkout 1 submon, 1 command",
@@ -634,6 +685,12 @@ test.concurrent("where nothing tells who uses what the rows are there without fi
   const page = await open(k, await context(k, PHONE), w, "/pc");
   await button(page, "Nova").waitFor();
   expect([await words(button(page, "Atlas")), await words(button(page, "Nova"))]).toEqual(["Atlas 4 submons, 4 commands", "Nova Import ·laptop is offline"]);
+  w.mons = w.mons.map((m) => (m.name === "Nova" ? { ...m, busy: true } : m));
+  w.page = { ...w.page, running: w.page.running.filter((row) => row.id !== "Import") };
+  await page.reload();
+  const answers = page.getByRole("region", { name: "Nova" });
+  await answers.waitFor();
+  expect(await words(answers)).toBe("Nova Answering");
 
   await page.route("**/api/outside", (route) => {
     w.page = { ...w.page, outside: [] };
