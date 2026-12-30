@@ -639,7 +639,8 @@ test.concurrent("two windows with one chat each keep their own text through a re
   await k.kill();
 });
 
-test.concurrent("a chat a window doesn't show has there what another window wrote to it or sent, a text it never saw takes nothing from it, and a sent one never comes back", async () => {
+// the user's own window and a way to open more, for the chats of two mons
+async function open_two() {
   const { k, page, field } = await open(DESK);
   const heron = ((await k.api("POST", "/api/mons", { name: "Heron", about: "Watches herons.", prompt: "You are Heron." })).json as { mon: { id: string } }).mon.id;
   const window_of = async (mon: string, name: string) => {
@@ -652,6 +653,11 @@ test.concurrent("a chat a window doesn't show has there what another window wrot
     await page.getByRole("link", { name: new RegExp("^" + name + "(?!'s settings)") }).click();
     await page.getByRole("textbox", { name: "Message " + name }).waitFor();
   };
+  return { k, page, field, heron, window_of, shows };
+}
+
+test.concurrent("a chat a window doesn't show has there what another window wrote to it or sent, a text it never saw takes nothing from it, and a sent one never comes back", async () => {
+  const { k, page, field, heron, window_of, shows } = await open_two();
   const box = page.getByRole("textbox", { name: "Message Heron" });
   const first = await window_of(heron, "Heron");
   await type(first.box, "three of them");
@@ -710,6 +716,64 @@ test.concurrent("a chat a window doesn't show has there what another window wrot
   await until("its own text", async () => await third.box.inputValue() === t);
   await third.at.close();
   expect(await (await window_of(k.mon, "Monland")).box.inputValue()).toBe("");
+  await k.kill();
+});
+
+test.concurrent("a window opened again with its own text takes nothing from what another left in that chat", async () => {
+  const { k, field, window_of, shows } = await open_two();
+  const other = await window_of(k.mon, "Monland");
+  await type(other.box, "a long thought");
+  await type(field, "another note");
+  await other.at.reload();
+  await until("its own text", async () => await other.box.inputValue() === "a long thought");
+  await shows("Heron");
+  await other.box.press("End");
+  await type(other.box, "!");
+  await shows("Monland");
+  expect(await field.inputValue()).toBe("another note");
+  await k.kill();
+});
+
+test.concurrent("a file that goes up slowly in a chat left cuts nothing off what another window writes there", async () => {
+  const { k, page, field, window_of, shows } = await open_two();
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Network.enable");
+  await cdp.send("Network.emulateNetworkConditions", { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: 1_000_000 });
+  await type(field, "see ");
+  await attach(page, { ...TEXT, buffer: Buffer.alloc(12_000_000, "x") });
+  await shows("Heron");
+  const other = await window_of(k.mon, "Monland");
+  const words = "the herons came back to the pond at dawn and stood there while the fog went away over the fields";
+  await other.box.press("End");
+  await other.box.pressSequentially(words, { delay: 40 });
+  await other.at.close();
+  await shows("Monland");
+  expect(await box_text(field)).toBe("see ◆ " + words);
+  expect(await page.locator("form [aria-busy=true]").count()).toBe(1);
+  await k.kill();
+});
+
+test.concurrent("a Send that waits for a file another window took out doesn't send what is written there since", async () => {
+  const { k, page, field, window_of, shows } = await open_two();
+  const held = await held_uploads(page);
+  await type(field, "see this ");
+  await attach(page, TEXT);
+  await field.press("Enter");
+  await page.getByText("Sends once uploaded.").waitFor();
+  await shows("Heron");
+  const other = await window_of(k.mon, "Monland");
+  await other.box.press("End");
+  await other.box.press("Backspace");
+  await other.box.press("Backspace");
+  await type(other.box, "wait, I was");
+  await attach(page, TEXT);
+  await until("the next upload", () => held.length === 2);
+  await held[1].continue();
+  await up(page);
+  await page.waitForTimeout(500);
+  expect((await chat(k)).filter((m) => m.kind === "user")).toEqual([]);
+  await shows("Monland");
+  expect(await field.inputValue()).toBe("see this wait, I was");
   await k.kill();
 });
 

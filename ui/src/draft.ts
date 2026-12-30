@@ -66,6 +66,11 @@ export function caret_put(mon: string, at: number): void {
 export function draft_typed(mon: string, text: string): void {
   const { chips } = draft_of(mon);
   put(mon, known(text, chips));
+  nothing_waits(mon);
+}
+
+// a Send that waited for files since taken out is for the user to press again
+function nothing_waits(mon: string): void {
   if (in_text(draft_of(mon)).every(({ up }) => up === undefined)) {
     GOES_ONCE_UP.delete(mon);
   }
@@ -95,8 +100,8 @@ function keep(mon: string): void {
   const copy = copy_of(mon);
   keep_in_tab(copy);
   const over = localStorage.getItem(TEXT + mon);
-  const line = over !== null && over !== LINES.get(mon)?.text ? null : LINES.get(mon)?.line ?? null;
-  storage_put(LINE + mon, line ?? uuid());
+  const seen = LINES.get(mon);
+  storage_put(LINE + mon, over === null || over === seen?.text ? seen?.line ?? uuid() : uuid());
   const kept = copy.every(([key, what]) => (what === null ? (localStorage.removeItem(key), true) : storage_put(key, what)));
   if (!kept && !full) {
     note("This browser has no room left to keep your draft: send it before you leave.");
@@ -144,7 +149,11 @@ function read(mon: string, from: Storage): void {
     return [id, chip?.up !== undefined && mine?.file !== undefined && mine.label === chip.label ? mine : chip];
   });
   useDrafts.setState({ [mon]: known(from.getItem(TEXT + mon) ?? "", Object.fromEntries(chips) as Draft["chips"]) });
-  line_up(mon);
+  if (from.getItem(TEXT + mon) === localStorage.getItem(TEXT + mon)) {
+    line_up(mon);
+  } else {
+    LINES.delete(mon);
+  }
 }
 
 // line: the same for as long as each window writes over a text it has seen;
@@ -278,10 +287,13 @@ export function upload_again({ file }: Held): boolean {
   return true;
 }
 
+// how far a file is isn't kept, so nothing is written over another window's text for it
 function mark(file: string, to: Partial<Held>): void {
   for (const [mon, draft] of Object.entries(useDrafts.getState())) {
     if (draft !== undefined && Object.values(draft.chips).some((chip) => chip?.file === file)) {
-      put(mon, { ...draft, chips: Object.fromEntries(Object.entries(draft.chips).map(([id, chip]) => [id, chip?.file === file ? { ...chip, ...to } : chip])) });
+      useDrafts.setState({ [mon]: { ...draft, chips: Object.fromEntries(Object.entries(draft.chips).map(([id, chip]) => [id, chip?.file === file ? { ...chip, ...to } : chip])) } });
+      flow();
+      to.up?.$ === "going" || keep(mon);
     }
   }
 }
@@ -389,6 +401,7 @@ window.addEventListener("storage", ({ key }) => {
   }
   if (draft_of(mon).text === "" || localStorage.getItem(LINE + mon) === LINES.get(mon)?.line) {
     read(mon, localStorage);
+    nothing_waits(mon);
     flow();
   } else {
     keep_in_tab(copy_of(mon));
