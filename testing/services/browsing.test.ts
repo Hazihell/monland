@@ -3720,11 +3720,11 @@ test.concurrent("a script has no WebRTC, which goes around a proxy, in its page 
   const site = pages();
   const heard: string[] = [];
   const hear = await Bun.udpSocket({ hostname: "127.0.0.1", port: 0, socket: { data: () => void heard.push("udp") } });
-  const tcp = Bun.listen({ hostname: "127.0.0.1", port: hear.port, socket: { open: () => void heard.push("tcp"), data() {} } });
+  const tcp = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { open: () => void heard.push("tcp"), data() {} } });
   await using b = await Browser.up();
   await b.call("open", { url: site.at + "/home" });
   const frames = "document.body.insertAdjacentHTML('beforeend', '<iframe></iframe><iframe srcdoc=x></iframe><iframe src=\"javascript:1\"></iframe><object data=about:blank></object><embed src=about:blank>'); const deep = frames[0].document.createElement('iframe'); frames[0].document.body.append(deep); const all = [window, deep.contentWindow, ...Array.from({ length: frames.length }, (_, k) => frames[k])];";
-  const calls = "for (const w of all) for (const name of ['RTCPeerConnection', 'webkitRTCPeerConnection']) for (const url of ['stun:127.0.0.1:" + hear.port + "', 'turn:127.0.0.1:" + hear.port + "?transport=tcp']) { try { const c = new w[name]({ iceServers: [{ urls: url, username: 'u', credential: 'c' }] }); c.createDataChannel('x'); c.setLocalDescription(); had++; } catch {} }";
+  const calls = "for (const w of all) for (const name of ['RTCPeerConnection', 'webkitRTCPeerConnection']) for (const url of ['stun:127.0.0.1:" + hear.port + "', 'turn:127.0.0.1:" + tcp.port + "?transport=tcp']) { try { const c = new w[name]({ iceServers: [{ urls: url, username: 'u', credential: 'c' }] }); c.createDataChannel('x'); c.setLocalDescription(); had++; } catch {} }";
   expect((await b.call("read", { script: "let had = 0; " + frames + calls + "all.length + ' windows, ' + had + ' calls, ' + typeof WebTransport" })).text).toMatch(/[5-9] windows, 0 calls, undefined/);
   await Bun.sleep(500);
   expect(heard).toEqual([]);
