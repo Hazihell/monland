@@ -221,6 +221,15 @@ export async function end_all(others: () => number[], ms: number, cgroup: string
   }
 }
 
+// (only systemd tells. It ends all in a unit as the computer goes down, the one that asks too)
+export function going_down(): boolean {
+  try {
+    return Bun.spawnSync(["/bin/sh", "-c", "trap '' TERM HUP; exec systemctl is-system-running"]).stdout.toString().trim() === "stopping";
+  } catch {
+    return false;
+  }
+}
+
 export function cgroup_kill(dir: string): void {
   try {
     fs.writeFileSync(path.join(dir, "cgroup.kill"), "1");

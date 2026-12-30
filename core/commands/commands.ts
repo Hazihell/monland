@@ -9,7 +9,7 @@ import { clip } from "../../lib/clip.ts";
 import { err_code, err_why } from "../../lib/err.ts";
 import { DATA_DIR } from "../../lib/env.ts";
 import { plain } from "../../lib/plain.ts";
-import { cgroup_remove, end_all, group_pids, group_reading, port_of, process_runs, spent, words_of, type Reading } from "../../lib/proc.ts";
+import { cgroup_remove, end_all, going_down, group_pids, group_reading, port_of, process_runs, spent, words_of, type Reading } from "../../lib/proc.ts";
 import { until } from "../../lib/wait.ts";
 import { Last } from "./last.ts";
 import { Room } from "./room.ts";
@@ -598,7 +598,7 @@ export namespace Commands {
     if (restart && c.record.stays === true && c.stopped_by === null && !fs.existsSync(path.join(c.dir, "end.json")) && again(c.record, c.dir)) {
       return;
     }
-    const how = how_of(c, restart);
+    const how = how_of(c, restart || going_down());
     const told = settle(c.dir, { since: c.began ?? since, at: Date.now(), how, ...(c.waits ? { unstarted: true } : {}) });
     if (group?.cgroup !== undefined) {
       cgroup_remove(group.cgroup);

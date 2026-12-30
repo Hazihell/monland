@@ -4,7 +4,7 @@ import * as fs from "node:fs";
 import type * as net from "node:net";
 import * as path from "node:path";
 import { by_line, get, parse, str, text_of } from "../../lib/json.ts";
-import { cgroup_make, cgroup_remove, COMMAND_MARK, end_all, group_pids, group_reading, marked, process_name, process_runs, words_of, type Group } from "../../lib/proc.ts";
+import { cgroup_make, cgroup_remove, COMMAND_MARK, end_all, going_down, group_pids, group_reading, marked, process_name, process_runs, words_of, type Group } from "../../lib/proc.ts";
 import type { By, End, FromKeeper, When } from "../../protocol/command.ts";
 import { copied, exit_of, in_cgroup, logged, mark_began, mark_holds, STOP } from "./keeper.ts";
 import { Last } from "./last.ts";
@@ -234,10 +234,15 @@ export async function run_within(job: string, cwd: string, shell: string, line: 
   const file = fs.readlinkSync("/proc/self/fd/1");
   const its = watched(whose, call, { cwd, since, group: () => ({ root, cgroup }), file, waited, spent: () => proc.resourceUsage()?.cpuTime.total, choice });
   const stopped = Promise.withResolvers<null>();
+  let how: End["how"] | null = null;
   process.on("SIGINT", () => its.stop("mon"));
   for (const signal of ["SIGTERM", "SIGHUP"] as const) {
     process.on(signal, () => {
-      its.stopping("mon");
+      if (going_down()) {
+        how = { $: "cut", restart: true };
+      } else {
+        its.stopping("mon");
+      }
       proc.kill(signal);
       stopped.resolve(null);
     });
@@ -264,7 +269,7 @@ export async function run_within(job: string, cwd: string, shell: string, line: 
   if (exit.signal === "SIGTERM") {
     await Promise.race([stopped.promise, Bun.sleep(TOGETHER)]);
   }
-  const { said, unstopped } = await its.ended(exit);
+  const { said, unstopped } = await its.ended(how ?? exit);
   if (said === true) {
     fs.writeSync(1, (/(^|\n)$/.test(text_in(file).slice(-1)) ? "" : "\n") + "(" + stopped_by("owner", unstopped) + ")\n");
   }
