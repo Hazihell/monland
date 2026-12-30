@@ -115,10 +115,11 @@ export async function run(given: string | undefined): Promise<void> {
         put({ $: "done", id: told_as(c, c.state), ...end_of(c, c.state) });
       }
     }
-    const running = jobs.filter((c) => c.state.$ !== "ended").map((c) => ({ id: DeviceTools.job_id(c.id), request: c.id, mon: c.mon, command: c.command, since: c.since, tag: c.tag, submon: c.submon, task_index: c.task_index, waits: c.state.$ === "waiting" }));
+    const bg = (c: Command) => ({ id: DeviceTools.job_id(c.id), request: c.id, mon: c.mon, command: c.command, since: c.since, tag: c.tag, submon: c.submon, task_index: c.task_index, waits: c.state.$ === "waiting" });
+    const running = { jobs: jobs.filter((c) => c.state.$ !== "ended").map(bg), left: Commands.left().map(bg) };
     if (JSON.stringify(running) !== jobs_told) {
       jobs_told = JSON.stringify(running);
-      send({ $: "running", id: crypto.randomUUID(), jobs: running });
+      send({ $: "running", id: crypto.randomUUID(), ...running });
     }
   };
   const tell_rans = () => {
@@ -243,16 +244,31 @@ export async function run(given: string | undefined): Promise<void> {
   const server: Server = { url, token, device: name as DeviceName, spent };
   Lookout.boot();
   Commands.boot({
-    changed : () => {
+    changed   : () => {
       tell_rans();
       tell_jobs();
     },
-    ended   : (c, { pid, cpu, since, at }) => {
+    ended     : (c, { pid, cpu, since, at }) => {
       if (pid !== undefined && cpu !== undefined) {
         spent({ pid, cpu, mon: c.mon, submon: c.submon, ms: at - since });
       }
     },
-    again   : (c) => DeviceTools.started_with(c),
+    left_gone : (c, stopped) => {
+      const ran = Commands.ran(c);
+      if (ran !== null) {
+        rans.add(c.id);
+        put({ $: "ran", id: "ran " + c.id, ran });
+      }
+      if (stopped === "owner") {
+        put({ $: "done", id: left_id(c.id), mon: c.mon, submon: c.submon, text: DeviceTools.left_stopped(c), ok: true });
+      }
+    },
+    unstopped : (c, by, names) => {
+      if (by === "owner") {
+        put({ $: "done", id: "unstopped " + c.id, mon: c.mon, submon: c.submon, text: DeviceTools.left_stopped(c, names), ok: true });
+      }
+    },
+    again     : (c) => DeviceTools.started_with(c),
   });
   on_stop(() => {
     if (quitting) {
@@ -275,6 +291,10 @@ const CUT = "cut ";
 
 export function end_id(request: string): string {
   return ENDED + request;
+}
+
+export function left_id(request: string): string {
+  return "left " + request;
 }
 
 // one that starts again after a cut has more than one end, each told once

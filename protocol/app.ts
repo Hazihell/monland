@@ -181,7 +181,7 @@ export type Client = Act | { $: "open"; mon: string } | { $: "zoom"; part: Part 
 
 export type FromDevice =
   | { $: "servers"; mcp: unknown }
-  | { $: "running"; jobs: Bg[] }
+  | { $: "running"; jobs: Bg[]; left?: Bg[] }
   | { $: "done" } & JobEnd
   | { $: "out"; request: string; out: Out; job?: JobEnd }
   | { $: "ran"; ran: Ran }

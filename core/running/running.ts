@@ -2,7 +2,7 @@ import * as fs from "node:fs";
 import { z } from "zod";
 import { Commands, Lookout, SHOWN, stopped_by, type Use as Used } from "../commands/commands.ts";
 import * as config from "../config/config.ts";
-import { end_id } from "../devices/devices.ts";
+import { end_id, left_id } from "../devices/devices.ts";
 import { Disk } from "../disk/disk.ts";
 import { body, posted, type Route } from "../http/http.ts";
 import { command as program, PIDS } from "../service/service.ts";
@@ -18,7 +18,7 @@ import { VERSION } from "../../lib/version.ts";
 import { parse } from "../../lib/json.ts";
 import type { Use } from "../../protocol/addon.ts";
 import type { Answer, Api } from "../../protocol/app.ts";
-import { type At, type By, type CommandPage, ENDED_ASK, type EndedRow, type Going, type Opened, type OutsideAsk, type OutsideRow, type OutsideSaid, type Passed, type Ran, type RunningRow } from "../../protocol/command.ts";
+import { type At, type By, type Command, type CommandPage, ENDED_ASK, type EndedRow, type Going, type Opened, type OutsideAsk, type OutsideRow, type OutsideSaid, type Passed, type Ran, type RunningRow } from "../../protocol/command.ts";
 
 type Hooks = { tools: Tools; meter: Meter; submon: (id: SubmonId) => string | undefined; tell: (id: SubmonId, message: { key: string; text: string }) => void; recounted: () => void };
 
@@ -48,7 +48,15 @@ export namespace Running {
     db.run("create table if not exists starts (at integer not null, build text not null)");
     db.query("insert into starts (at, build) values (?, ?)").run(Date.now(), build());
     db.query("delete from starts where rowid <= (select max(rowid) from starts) - ?").run(STARTS);
-    Commands.boot_within({ changed: ends_kept, ended: () => {} });
+    Commands.boot_within({
+      changed   : ends_kept,
+      ended     : () => {},
+      unstopped : (c, by, names) => {
+        if (c.submon !== undefined && by === "owner") {
+          tell_stopped(c.submon, "unstopped " + c.id, c, names);
+        }
+      },
+    });
     Lookout.boot();
     limit();
     setInterval(recount, COUNTED).unref();
@@ -72,6 +80,12 @@ export namespace Running {
     const tools = on?.tools;
     const theirs = tools === undefined ? [] : Tools.names(tools).flatMap((device) => Tools.going(tools, device));
     return [...Commands.list().filter((c) => c.state.$ !== "ended"), ...theirs];
+  }
+
+  function left_running(): string[] {
+    const tools = on?.tools;
+    const rows = tools === undefined ? [] : Tools.names(tools).flatMap((device): Array<Pick<RunningRow, "id" | "left">> => (Tools.links(tools, device) ? Tools.going(tools, device) : (KNOWN.get(device) ?? []).map((x) => x.row)));
+    return rows.filter((c) => c.left === true).map((c) => c.id);
   }
 
   function long({ asked, since }: { asked?: number; since: number }, at = Date.now()): boolean {
@@ -106,8 +120,8 @@ export namespace Running {
         const mon = q.get("mon");
         const mine = (row: { mon: string }) => mon === null || row.mon === mon;
         const [pc, shares, running, outside] = await Promise.all([figures(), on?.meter.shares() ?? null, going(), mon === null ? outsides() : []]);
-        const { cut, cuts } = Ended.cut(mon);
-        const counts = Ended.counts(Number(q.get("since") ?? 0), mon).map((count) => ({ ...count, ...called(count.submon) }));
+        const { cut, cuts } = Ended.cut(mon, left_running());
+        const counts = Ended.counts(Number(q.get("since") ?? 0), mon, left_running()).map((count) => ({ ...count, ...called(count.submon) }));
         return Response.json({ pc: shares === null ? pc : { ...pc, cpu: shares.cpu }, shares, running: running.map((x) => x.row).filter(mine), outside, counts, cut: cut.map(shown), cuts } satisfies Api["/api/running"]);
       },
     },
@@ -118,7 +132,7 @@ export namespace Running {
         if (!ask.success) {
           return new Response("no such ask", { status: 400 });
         }
-        const { rows, more } = Ended.rows(ask.data);
+        const { rows, more } = Ended.rows(ask.data, left_running());
         return Response.json({ rows: rows.map(shown), more, days: config.section("cleanup").command_days } satisfies Api["/api/ended"]);
       },
     },
@@ -168,11 +182,15 @@ export namespace Running {
       if (ran !== null && state.$ === "ended") {
         ended(ran, "");
         if (c.submon !== undefined && state.how.$ === "stopped" && state.how.by === "owner" && state.said !== true) {
-          on?.tell(c.submon, { key: told_keys(c.id)[0], text: delivery_text("job", Bun.hash(c.id).toString(36), "your command was " + stopped_by("owner") + ": " + c.command) });
+          tell_stopped(c.submon, told_keys(c.id)[0], c);
         }
         Commands.told(c.id);
       }
     }
+  }
+
+  function tell_stopped(submon: SubmonId, key: string, { id, command }: Pick<Command, "id" | "command">, unstopped?: string[]): void {
+    on?.tell(submon, { key, text: delivery_text("job", Bun.hash(id).toString(36), "your command was " + stopped_by("owner", unstopped) + ": " + command) });
   }
 
   async function going(): Promise<Listed[]> {
@@ -229,8 +247,8 @@ export namespace Running {
     return pids === PIDS ? "" : device;
   }
 
-  function row_of({ id, mon, submon, name, command, cwd, since, asked, stays, waits, port, cpu, memory, most, last }: Going, device: string): Listed {
-    return { row: { id, mon, submon, name: named(name, command), since, asked, stays, waits, port, use: waits === true || memory === 0 ? null : { cpu, memory }, last, ...called(submon), device }, command, cwd, most };
+  function row_of({ id, mon, submon, name, command, cwd, since, asked, stays, waits, left, unstopped, port, cpu, memory, most, last }: Going, device: string): Listed {
+    return { row: { id, mon, submon, name: named(name, command), since, asked, stays, waits, left, unstopped, port, use: waits === true || memory === 0 ? null : { cpu, memory }, last, ...called(submon), device }, command, cwd, most };
   }
 
   function shown({ device, ran: { id, mon, submon, name, command, since, asked, stays, waits, at, how } }: { device: string; ran: Ran }): EndedRow {
@@ -278,7 +296,7 @@ export namespace Running {
     return starts.flatMap(({ at, build }, i) => (at <= from ? [] : [{ at, updated: i > 0 && starts[i - 1].build !== build }]));
   }
 
-  export const told_keys = (id: string): string[] => ["stopped " + id, end_id(id)];
+  export const told_keys = (id: string): string[] => ["stopped " + id, end_id(id), left_id(id)];
 
   export function stoppable(submon: SubmonId): string[] {
     if (on === null) {

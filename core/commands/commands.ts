@@ -27,11 +27,11 @@ type Asked = Omit<Command, "state" | "since" | "unit">;
 
 type How = Pick<Start, "argv" | "env">;
 
-type Kept = { record: z.infer<typeof RECORD>; dir: string; end: End | null; pid: number | null; waits: boolean; began: number | null; fresh: boolean; silent_since: number | null; stopped_by: By | null; most: number | undefined; waiters: Set<() => void> };
+type Kept = { record: z.infer<typeof RECORD>; dir: string; end: End | null; left: boolean; told: boolean; pid: number | null; waits: boolean; began: number | null; fresh: boolean; silent_since: number | null; stopped_by: By | null; most: number | undefined; waiters: Set<() => void> };
 
 export type Use = { id: string; cpu: number; memory: number; most?: number; last: string };
 
-type Hooks = { changed: () => void; ended: (c: Command, end: End) => void; again?: (c: Asked) => How };
+type Hooks = { changed: () => void; ended: (c: Command, end: End) => void; left_gone?: (c: Command, stopped: By | null) => void; unstopped?: (c: Command, by: By, names: string[]) => void; again?: (c: Asked) => How };
 
 // (one folder for both, and a device on the server's computer would take the server's for its own)
 const DEVICE = path.join(DATA_DIR, "commands");
@@ -84,7 +84,7 @@ export namespace Commands {
     what  : "command",
     sock  : (id) => {
       const c = ALL.get(id);
-      return c === undefined || c.end !== null ? null : sock_of(c.dir);
+      return c === undefined || (c.end !== null && !c.left) ? null : sock_of(c.dir);
     },
     hello : () => ({ $: "hello" }),
     read  : from_keeper,
@@ -127,13 +127,14 @@ export namespace Commands {
     if (revived(dir)) {
       return;
     }
-    if (!fs.existsSync(dir) || fs.existsSync(path.join(dir, "told")) || [...ALL.values()].some((c) => c.dir === dir)) {
+    const told = fs.existsSync(path.join(dir, "told"));
+    if (!fs.existsSync(dir) || (told && !keeper_left(dir)) || [...ALL.values()].some((c) => c.dir === dir)) {
       return;
     }
-    const c = found(dir);
+    const c = found(dir, told);
     if (c === null) {
       close(dir, () => void settle(dir, { since: Date.now(), at: Date.now(), how: { $: "cut" } }));
-    } else if (c.end === null) {
+    } else if (c.end === null || c.left) {
       LINKS.link(c.record.id);
     } else {
       changed();
@@ -172,7 +173,7 @@ export namespace Commands {
   }
 
   function started_keeper(dir: string, { mon, unit }: Kept["record"]): string | null {
-    const why = transient({ name: unit, dir }, "Monland command of " + mon, [...command(), "keep", dir], {}, ["OOMPolicy=continue", AFTER_MONLAND]);
+    const why = transient({ name: unit, dir }, "Monland command of " + mon, [...command(), "keep", dir], {}, ["Delegate=yes", "OOMPolicy=continue", AFTER_MONLAND]);
     return why === null || active({ name: unit, dir }) ? null : why;
   }
 
@@ -208,7 +209,7 @@ export namespace Commands {
 
   export function stop(id: string, by: By): void {
     const c = ALL.get(id);
-    if (c === undefined || c.end !== null) {
+    if (c === undefined || (c.end !== null && !c.left)) {
       return;
     }
     c.stopped_by ??= by;
@@ -217,7 +218,7 @@ export namespace Commands {
       return;
     }
     LINKS.send(id, { $: "stop", by: c.stopped_by });
-    setTimeout(() => c.end === null && end(c), STOPPING).unref();
+    setTimeout(() => (c.end === null || (c.left && c.end.unstopped === undefined)) && end(c), STOPPING).unref();
   }
 
   export function start(id: string): void {
@@ -225,19 +226,25 @@ export namespace Commands {
   }
 
   export function list(): Command[] {
-    return [...ALL.values()].map(shown);
+    return [...ALL.values()].filter((c) => !c.told).map(shown);
+  }
+
+  export function left(): Command[] {
+    return [...ALL.values()].filter((c) => c.left).map(shown);
   }
 
   export function going(uses: Use[]): Going[] {
     const by = new Map(uses.map((use) => [use.id, use]));
-    return list().flatMap(({ state, since, ...c }) => {
+    return [...ALL.values()].filter(live).flatMap((kept) => {
+      const { state, since, ...c } = shown(kept);
       const { cpu = 0, memory = 0, most, last = "" } = by.get(c.id) ?? {};
-      return state.$ === "ended" ? [] : [{ ...c, since: state.since, ...asked_at(c, since, state), waits: state.$ === "waiting", port: c.stays === true ? port_of(pids(c.id)) : undefined, cpu, memory, most, last }];
+      const end = kept.end ?? (shell_ended(kept) ? read(path.join(kept.dir, "end.json"), END) : null);
+      return { ...c, since: state.since, ...asked_at(c, since, state), waits: state.$ === "waiting", ...(end === null ? {} : { left: true, unstopped: end.unstopped !== undefined }), port: c.stays === true || end !== null ? port_of(pids(c.id)) : undefined, cpu, memory, most, last };
     });
   }
 
   export function ran({ state, since, ...c }: Command): Ran | null {
-    if (state.$ !== "ended") {
+    if (state.$ !== "ended" || (state.left === true && state.unstopped !== undefined)) {
       return null;
     }
     const { at, how, used, unstarted } = state;
@@ -287,10 +294,10 @@ export namespace Commands {
   }
 
   function measured(): { at: number; by: Map<string, Reading> } {
-    const live = [...ALL.values()].filter((c) => c.end === null);
-    const units = readings(live.filter((c) => c.record.group === undefined).map(unit_of));
+    const all = [...ALL.values()].filter(live);
+    const units = readings(all.filter((c) => c.record.group === undefined).map(unit_of));
     const by = new Map<string, Reading>();
-    for (const { record: { id, unit, group } } of live) {
+    for (const { record: { id, unit, group } } of all) {
       const got = group === undefined ? units.get(unit) : group_reading(id, group);
       if (got !== undefined && got !== null) {
         by.set(id, got);
@@ -326,7 +333,7 @@ export namespace Commands {
 
   function pids(id: string): number[] {
     const c = ALL.get(id);
-    return c === undefined || c.end !== null || c.waits ? [] : c.record.group === undefined ? pids_of(unit_of(c)) : group_pids(id, c.record.group);
+    return c === undefined || !live(c) || c.waits ? [] : c.record.group === undefined ? pids_of(unit_of(c)) : group_pids(id, c.record.group);
   }
 
   export function programs(id: string): string[] {
@@ -366,8 +373,13 @@ export namespace Commands {
     if (!started(id)) {
       return;
     }
-    LINKS.forget(id);
-    ALL.delete(id);
+    const c = ALL.get(id);
+    if (c?.left === true) {
+      c.told = true;
+    } else {
+      LINKS.forget(id);
+      ALL.delete(id);
+    }
     close(dir_of(id));
     tidying ??= setTimeout(tidy, TIDY).unref();
   }
@@ -388,7 +400,7 @@ export namespace Commands {
       const c = ALL.get(u.id);
       const end: End = { since: u.since, at: Date.now(), how: { $: "stopped", by: "owner" } };
       if (c !== undefined) {
-        c.end = end;
+        [c.end, c.left] = [end, false];
         c.waiters.forEach((look) => look());
       }
       told(u.id);
@@ -419,8 +431,28 @@ export namespace Commands {
     if (group === undefined) {
       kill(unit_of(c));
     } else {
-      void end_all(() => group_pids(id, group), STOPPING);
+      void end_all(() => group_pids(id, group), STOPPING, group.cgroup).then((unstopped) => {
+        const file = path.join(c.dir, "end.json");
+        const saved = unstopped.length === 0 ? null : read(file, END);
+        if (saved !== null) {
+          write_whole(file, JSON.stringify({ ...saved, unstopped }) + "\n", 0o600);
+          changed();
+        }
+      });
     }
+  }
+
+  function group_runs({ id, group }: Kept["record"], dir: string): boolean {
+    return group !== undefined && (group_pids(id, group).length > 0 || read(path.join(dir, "end.json"), END)?.unstopped?.some(process_runs) === true);
+  }
+
+  function live(c: Kept): boolean {
+    return c.end === null || c.left;
+  }
+
+  // (a keeper's socket goes with it. On Windows it is no file)
+  function keeper_left(dir: string): boolean {
+    return !WIN && top !== WITHIN && fs.existsSync(sock_of(dir));
   }
 
   function shell_ended(c: Kept): boolean {
@@ -450,26 +482,28 @@ export namespace Commands {
 
   function keep(dir: string, record: Kept["record"], end: End | null, fresh: boolean): Kept {
     const began = marked_at(dir, BEGAN);
-    const c: Kept = { record, dir, end, pid: null, waits: (record.when ?? "now") !== "now" && began === null, began, fresh, silent_since: null, stopped_by: null, most: undefined, waiters: new Set() };
+    const c: Kept = { record, dir, end, left: false, told: false, pid: null, waits: (record.when ?? "now") !== "now" && began === null, began, fresh, silent_since: null, stopped_by: null, most: undefined, waiters: new Set() };
     ALL.set(record.id, c);
     return c;
   }
 
-  function found(dir: string): Kept | null {
+  function found(dir: string, told = false): Kept | null {
     const record = read(path.join(dir, "command.json"), RECORD);
-    const left = record?.group !== undefined && group_pids(record.id, record.group).length > 0;
     if (record === null) {
       return null;
     }
     const end = read(path.join(dir, "end.json"), END);
-    const c = keep(dir, record, left ? null : end, false);
+    const c = keep(dir, record, group_runs(record, dir) ? null : end, false);
     c.most = end?.used?.memory;
+    c.told = told;
+    c.left = c.end !== null && keeper_left(dir);
+    c.stopped_by = c.end?.how.$ === "stopped" ? c.end.how.by : null;
     return c;
   }
 
   function shown(c: Kept): Command {
     const since = c.began ?? c.record.since;
-    return { ...c.record, state: c.end === null ? { $: c.waits ? "waiting" : "running", since } : { ...c.end, since, $: "ended" } };
+    return { ...c.record, state: c.end === null ? { $: c.waits ? "waiting" : "running", since } : { ...c.end, since, $: "ended", ...(c.left ? { left: true } : {}) } };
   }
 
   function got(id: string, msg: FromKeeper): void {
@@ -490,7 +524,21 @@ export namespace Commands {
       c.most = msg.memory;
     } else {
       LINKS.send(id, { $: "ack" });
-      ended(c, msg.end);
+      // (an earlier version's keeper doesn't say; it is one of these pids itself)
+      c.left = msg.left ?? pids_of(unit_of(c)).length > 1;
+      if (msg.left === undefined && c.left && msg.end.how.$ === "stopped") {
+        end(c);
+      }
+      if (c.end === null) {
+        ended(c, msg.end);
+        return;
+      }
+      const { unstopped } = msg.end;
+      if (unstopped !== undefined && c.end.unstopped === undefined) {
+        c.end = { ...c.end, unstopped };
+        hooks.unstopped?.(shown(c), c.stopped_by ?? "owner", unstopped);
+      }
+      changed();
     }
   }
 
@@ -499,23 +547,30 @@ export namespace Commands {
     if (c === undefined) {
       return false;
     }
+    if (c.end !== null) {
+      return keeper_left(c.dir) && active(unit_of(c));
+    }
     const { group } = c.record;
     if (group !== undefined) {
       if (!shell_ended(c) && process_runs(group.keeper)) {
         return true;
       }
-      if (group_pids(id, group).length === 0) {
+      if (!group_runs(c.record, c.dir)) {
         return false;
       }
       if (!shell_ended(c)) {
         end(c);
+      }
+      const its = read(path.join(c.dir, "end.json"), END);
+      if (its?.unstopped !== undefined && its.said !== true) {
+        hooks.unstopped?.(shown(c), its.how.$ === "stopped" ? its.how.by : c.stopped_by ?? "owner", its.unstopped);
       }
       return true;
     }
     c.silent_since ??= Date.now();
     const quiet = Date.now() - c.silent_since;
     if (c.fresh && c.pid === null && quiet < FRESH) {
-      return !fs.existsSync(path.join(c.dir, "end.json"));
+      return !fs.existsSync(path.join(c.dir, "end.json")) || keeper_left(c.dir);
     }
     if (quiet > SILENT) {
       kill(unit_of(c));
@@ -526,7 +581,11 @@ export namespace Commands {
 
   function gone(id: string): void {
     const c = ALL.get(id);
-    if (c === undefined || c.end !== null) {
+    if (c === undefined) {
+      return;
+    }
+    if (c.end !== null) {
+      over(c, c.end);
       return;
     }
     const { since, group } = c.record;
@@ -546,6 +605,21 @@ export namespace Commands {
       setTimeout(() => fs.rmSync(revives, { force: true }), GOING_DOWN).unref();
     }
     ended(c, left ? { ...told, at: Date.now(), how: c.stopped_by === null ? told.how : how } : told);
+  }
+
+  function over(c: Kept, { how, ...end }: End): void {
+    c.left = false;
+    fs.rmSync(sock_of(c.dir), { force: true });
+    const by = how.$ === "stopped" ? null : c.stopped_by;
+    if (by !== null) {
+      c.end = { ...end, at: Date.now(), how: { $: "stopped", by } };
+      write_whole(path.join(c.dir, "end.json"), JSON.stringify(c.end) + "\n", 0o600);
+    }
+    hooks.left_gone?.(shown(c), by);
+    if (c.told) {
+      told(c.record.id);
+    }
+    changed();
   }
 
   // one that stays on, cut while the computer went down: this Monland, still

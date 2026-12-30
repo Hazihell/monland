@@ -165,6 +165,7 @@ for (const [size, as] of [["phone", PHONE], ["wide screen", DESK]] as const) {
     await page.getByRole("alertdialog").getByRole("button", { name: "Stop" }).click();
     await story.getByText("You stopped it").waitFor();
     expect(waiting(t)).toBe(false);
+    await page.unrouteAll({ behavior: "ignoreErrors" });
     await k.kill();
   }, 60000);
 }

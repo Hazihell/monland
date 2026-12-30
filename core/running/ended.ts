@@ -49,27 +49,28 @@ export namespace Ended {
     }
   }
 
-  export function counts(since: number, mon: string | null): Array<Omit<EndedCount, "submon_name">> {
-    const rows = Disk.open().query("select mon, submon, count(*) n, count(*) filter (where cut) cut, max(at) last from ended_commands where at >= ?1 and mon = coalesce(?2, mon) group by mon, submon").all(since, mon);
+  export function counts(since: number, mon: string | null, but: string[]): Array<Omit<EndedCount, "submon_name">> {
+    const rows = Disk.open().query("select mon, submon, count(*) n, count(*) filter (where cut) cut, max(at) last from ended_commands where at >= ?1 and mon = coalesce(?2, mon) and id not in (select value from json_each(?3)) group by mon, submon").all(since, mon, JSON.stringify(but));
     return z.array(COUNT).parse(rows).map(({ submon, ...count }) => (submon === null ? count : { ...count, submon }));
   }
 
-  export function cut(mon: string | null): { cut: Row[]; cuts: number } {
-    const [since, theirs] = [Date.now() - DAY, mon === null ? ONE.all : ONE.mon(mon)];
-    const { n } = z.object({ n: z.number() }).parse(Disk.open().query("select count(*) n from ended_commands where cut and at >= ? and " + theirs.sql).get(since, ...theirs.with));
-    return { cut: n === 0 ? [] : page([{ sql: "cut and at >= ?", with: [since] }, theirs], CUT_SHOWN), cuts: n };
+  export function cut(mon: string | null, but: string[]): { cut: Row[]; cuts: number } {
+    const where = [{ sql: "cut and at >= ?", with: [Date.now() - DAY] }, mon === null ? ONE.all : ONE.mon(mon), ONE.not(but)];
+    const { n } = z.object({ n: z.number() }).parse(Disk.open().query("select count(*) n from ended_commands where " + all_of(where)).get(...where.flatMap((w) => w.with)));
+    return { cut: n === 0 ? [] : page(where, CUT_SHOWN), cuts: n };
   }
 
   export function row(id: string): Row | null {
     return page([{ sql: "id = ?", with: [id] }], 1).at(0) ?? null;
   }
 
-  export function rows(ask: EndedAsk): { rows: Row[]; more: boolean } {
+  export function rows(ask: EndedAsk, but: string[]): { rows: Row[]; more: boolean } {
     if ("ids" in ask) {
       return { rows: ask.ids.flatMap((id) => row(id) ?? []), more: false };
     }
     const { before } = ask;
     const [where, fits] = asked(ask);
+    where.push(ONE.not(but));
     const got = page(before === undefined ? where : [...where, { sql: "(at, id) < (?, ?)", with: [before.at, before.id] }], PAGE + 1, fits);
     return { rows: got.slice(0, PAGE), more: got.length > PAGE };
   }
@@ -81,6 +82,7 @@ type Where = { sql: string; with: Array<string | number | null> };
 const ONE = {
   all : { sql: "true", with: [] },
   mon : (mon: string): Where => ({ sql: "mon = ?", with: [mon] }),
+  not : (ids: string[]): Where => ({ sql: "id not in (select value from json_each(?))", with: [JSON.stringify(ids)] }),
   by  : (submon: SubmonId | null): Where => ({ sql: "submon is ?", with: [submon] }),
 };
 
@@ -106,9 +108,11 @@ function like(word: string): string {
   return "%" + word.replace(/[\\%_]/g, "\\$&").replace(/[^\0-\x7f]/gu, "_") + "%";
 }
 
+const all_of = (where: Where[]) => where.map((w) => w.sql).join(" and ");
+
 function page(where: Where[], most: number, fits: (ran: Ran) => boolean = () => true): Row[] {
   const found: Row[] = [];
-  const rows = Disk.open().query("select id, device, ran from ended_commands where " + where.map((w) => w.sql).join(" and ") + " order by at desc, id desc").iterate(...where.flatMap((w) => w.with));
+  const rows = Disk.open().query("select id, device, ran from ended_commands where " + all_of(where) + " order by at desc, id desc").iterate(...where.flatMap((w) => w.with));
   for (const x of rows) {
     found.push(...Disk.readable([x], (got) => Disk.row("ended_commands", ROW, got)).filter(({ ran }) => fits(ran)));
     if (found.length === most) {

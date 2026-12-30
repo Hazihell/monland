@@ -288,6 +288,10 @@ export namespace DeviceTools {
     return delivery_text("job", job_id(c.id), c.device + ": started, after waiting " + lasted(since - c.since) + ". Another message tells you its end.");
   }
 
+  export function left_stopped(c: Command, unstopped?: string[]): string {
+    return delivery_text("job", job_id(c.id), c.device + ": what your command left running was " + stopped_by("owner", unstopped) + ": " + c.command);
+  }
+
   export function holds(c: Command, text: string): string {
     return delivery_text("job", job_id(c.id), c.device + ": " + text);
   }
@@ -300,13 +304,13 @@ export namespace DeviceTools {
     return "j" + (Bun.hash.crc32(request) % 1e6);
   }
 
-  function ended({ how, unstarted }: End, stays?: boolean): string {
+  function ended({ how, unstarted, unstopped }: End, stays?: boolean): string {
     switch (how.$) {
       case "exit": {
         return how.signal === undefined ? "exit " + how.code : "killed by " + how.signal;
       }
       case "stopped": {
-        return stopped_by(how.by) + (unstarted === true ? " before it started" : "");
+        return stopped_by(how.by, unstopped) + (unstarted === true ? " before it started" : "");
       }
       case "cut": {
         return "cut off: " + (stays === true && how.restart !== true ? "if the computer is going down, it starts again with it; if something killed it, it stays off" : "the computer restarted or something killed it, so it didn't finish and isn't started again");

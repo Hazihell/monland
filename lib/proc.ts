@@ -107,7 +107,7 @@ export function group_pids(id: string, { root, cgroup, mark = COMMAND_MARK }: Gr
   if (cgroup !== undefined) {
     return cgroup_pids(cgroup);
   }
-  return [...new Set([...marked(id, mark), ...(process_runs(root) ? tree(parseInt(root, 10)) : [])])];
+  return [...new Set([...marked(id, mark), ...(process_runs(root) ? trees([parseInt(root, 10)]) : [])])];
 }
 
 export function words_of(pid: number): string[] {
@@ -129,20 +129,24 @@ export function port_of(pids: number[]): number | undefined {
   return ports.length === 0 ? undefined : Math.min(...ports);
 }
 
-function tree(root: number): number[] {
-  const under = new Map<number, number[]>();
-  for (const pid of running_pids()) {
+function parents(): Array<[number, number]> {
+  if (process.platform === "darwin") {
+    return ps("-axo", "pid=,ppid=").map((line) => line.split(/\s+/).map(Number) as [number, number]);
+  }
+  return running_pids().flatMap((pid): Array<[number, number]> => {
     const stat = read("/proc/" + pid + "/stat");
     const { state, parent } = stat === null ? { state: "Z", parent: 0 } : stat_read(stat);
-    if (state !== "Z") {
-      under.set(parent, [...(under.get(parent) ?? []), pid]);
-    }
-  }
-  const all = [root];
+    return state === "Z" ? [] : [[pid, parent]];
+  });
+}
+
+function trees(roots: number[]): number[] {
+  const under = Map.groupBy(parents(), ([, parent]) => parent);
+  const all = new Set(roots);
   for (const pid of all) {
-    all.push(...(under.get(pid) ?? []));
+    under.get(pid)?.forEach(([child]) => all.add(child));
   }
-  return all;
+  return [...all];
 }
 
 export function cgroup_make(name: string): string | null {
@@ -191,7 +195,7 @@ export function cgroup_pids(dir: string): number[] {
   return [...own, ...under.flatMap(cgroup_pids)];
 }
 
-function own_cgroup(name: string): string | null {
+export function own_cgroup(name: string): string | null {
   const own = (read("/proc/self/cgroup") ?? "").split("\n").map((line) => line.split(":").slice(2).join(":")).find((cgroup) => path.basename(cgroup) === name + ".service");
   return own === undefined ? null : cgroup_dir(own);
 }
@@ -201,14 +205,27 @@ export function unit_others(name: string): () => number[] {
   return () => (dir === null ? marked(name) : cgroup_pids(dir)).filter((pid) => pid !== process.pid);
 }
 
-export async function end_all(others: () => number[], ms: number): Promise<void> {
-  for (const end = Date.now() + ms; Date.now() < end; ) {
-    const left = others();
-    if (left.length === 0) {
-      return;
+export async function end_all(others: () => number[], ms: number, cgroup: string | null = null): Promise<string[]> {
+  const seen = new Set<string>();
+  const end = Date.now() + ms;
+  for (let wait = 20; ; wait = Math.min(320, 2 * wait)) {
+    const pids = others();
+    (cgroup === null && pids.length > 0 ? trees(pids) : pids).forEach((pid) => seen.add(process_name(pid)));
+    const left = [...seen].filter(process_runs);
+    if (left.length === 0 || Date.now() >= end) {
+      return left;
     }
-    signal_all(left, "SIGKILL");
-    await Bun.sleep(20);
+    cgroup !== null && cgroup_kill(cgroup);
+    signal_all(left.map((name) => parseInt(name, 10)), "SIGKILL");
+    await Bun.sleep(wait);
+  }
+}
+
+export function cgroup_kill(dir: string): void {
+  try {
+    fs.writeFileSync(path.join(dir, "cgroup.kill"), "1");
+  } catch {
+    // a kernel before 5.14 has none
   }
 }
 

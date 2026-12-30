@@ -4,7 +4,7 @@ import * as path from "node:path";
 import { err_code, err_why } from "../../lib/err.ts";
 import { quoted } from "../../lib/shell.ts";
 import { until } from "../../lib/wait.ts";
-import { birth_of, BOOT, cgroup_dir, cgroup_pids, cgroup_reading, mark_of, procs_reading, running_pids, sweep, UNIT_MARK, unit_others, type Reading } from "../../lib/proc.ts";
+import { birth_of, BOOT, cgroup_dir, cgroup_kill, cgroup_pids, cgroup_reading, mark_of, procs_reading, running_pids, sweep, UNIT_MARK, unit_others, type Reading } from "../../lib/proc.ts";
 import { CONFIG_HOME, DATA_DIR, ENV, environment, variables_set, variable } from "../../lib/env.ts";
 
 export type Part = "serve" | "device";
@@ -754,6 +754,9 @@ const SYSTEMD_UNIT: Kind = {
   },
   kill   : (u) => {
     if (systemd()) {
+      // root's part too, which systemctl can't end
+      const dir = cgroup(u.name);
+      dir !== null && cgroup_kill(dir);
       run(["systemctl", "--user", "kill", "--signal=SIGKILL", u.name]);
     }
   },

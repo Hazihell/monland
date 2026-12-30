@@ -28,7 +28,7 @@ type Device = {
   mcp    : config.McpServer[];
   why    : string;
   clash  : string;
-  bg     : { link_id: string; jobs: Bg[] };
+  bg     : { link_id: string; jobs: Bg[]; left: Bg[] };
 };
 
 type Running = { link_id: string; since: number; request: DeviceRequest; out: Promise<Out>; end: (out: Out) => void };
@@ -497,7 +497,7 @@ export namespace Tools {
     if (!rejoined) {
       forget(tools, name);
     }
-    const d: Device = tools.devices.get(name) ?? { login, host, links: new Map(), requests: new Map(), skills: [], mcp: [], why: "", clash: "", bg: { link_id: "", jobs: [] } };
+    const d: Device = tools.devices.get(name) ?? { login, host, links: new Map(), requests: new Map(), skills: [], mcp: [], why: "", clash: "", bg: { link_id: "", jobs: [], left: [] } };
     d.links.set(link_id, link);
     tools.devices.set(name, d);
     for (const run of d.requests.values()) {
@@ -585,16 +585,16 @@ export namespace Tools {
         tools.mons.get(job.mon)?.ran(job.tag, "gone", said);
       }
     }
-    d.bg = { link_id: "", jobs: [] };
+    d.bg = { link_id: "", jobs: [], left: [] };
   }
 
-  export function running(tools: Tools, device: DeviceName, link_id: string, jobs: Bg[]): void {
+  export function running(tools: Tools, device: DeviceName, link_id: string, jobs: Bg[], left: Bg[] = []): void {
     const d = tools.devices.get(device);
     if (d !== undefined) {
       if ([...tools.stops].filter(([id, stop]) => stop.device === device && tools.stops.delete(id)).length > 0) {
         save_stops(tools);
       }
-      d.bg = { link_id, jobs: jobs.map(({ task_index, ...j }) => (j.submon === undefined ? j : { ...j, task_index: task_index ?? 0 })) };
+      d.bg = { link_id, jobs: jobs.map(({ task_index, ...j }) => (j.submon === undefined ? j : { ...j, task_index: task_index ?? 0 })), left };
       tools.hub.change();
     }
   }
@@ -629,8 +629,8 @@ export namespace Tools {
       const { cwd: mon, submon, input } = request;
       return !is_command(request) || mon === "main" || mon === "" ? [] : [{ id, mon, submon, name: str(input.name), command: text_of(input.command), cwd: "", since }];
     });
-    const jobs = (d?.bg.jobs ?? []).filter((j) => !calls.some((c) => c.id === j.request));
-    return [...calls, ...jobs.map(({ request, mon, submon, tag, command, since, waits }) => ({ id: request, mon, submon, tag, command, cwd: "", since, waits }))];
+    const jobs = [...d?.bg.jobs ?? [], ...d?.bg.left.map((j) => ({ ...j, left: true })) ?? []].filter((j) => !calls.some((c) => c.id === j.request));
+    return [...calls, ...jobs.map(({ request, mon, submon, tag, command, since, waits, ...j }) => ({ id: request, mon, submon, tag, command, cwd: "", since, waits, left: "left" in j }))];
   }
 
   const LOOKS = new Map<string, (got: Seen | null) => void>();
@@ -876,12 +876,11 @@ export namespace Tools {
   }
 
   function stop_command(tools: Tools, device: DeviceName, id: string, by: StoppedBy): void {
-    if (tools.stops.has(id)) {
-      return;
+    if (!tools.stops.has(id)) {
+      tools.stops.set(id, { device, by });
+      save_stops(tools);
+      settled(tools, (c) => c.id === id);
     }
-    tools.stops.set(id, { device, by });
-    save_stops(tools);
-    settled(tools, (c) => c.id === id);
     tools.devices.get(device)?.links.forEach((link) => link.send({ $: "stop", id, by }));
   }
 

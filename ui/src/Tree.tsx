@@ -41,7 +41,7 @@ function CommandRow({ row, now, who, inset = false, open, on, hot = [], again }:
   const place = row.device === "" ? null : "on " + row.device;
   const parts = over
     ? [end === null ? null : <span className={end.bad ? RED : undefined}>{end.said}</span>, who, clock(row.at, now), place, row.waits === true ? "never started" : row.how.$ === "cut" ? null : "took " + lasted(row.at - row.since)]
-    : [who, waiting(row) ? "waits for room" : lasted(now - row.since), row.stays === true && !waiting(row) ? "stays on" : null, row.port === undefined ? null : "port " + row.port, ...figures_said(row.use, hot), row.away === true ? row.device + " is offline" : place];
+    : [who, waiting(row) ? "waits for room" : lasted(now - row.since), row.left === true ? "left running" : null, row.unstopped === true ? <span className={RED}>Stop couldn't end all of it</span> : null, row.stays === true && !waiting(row) ? "stays on" : null, row.port === undefined ? null : "port " + row.port, ...figures_said(row.use, hot), row.away === true ? row.device + " is offline" : place];
   const box = useSteady(over);
   return (
     <div ref={box} className={cn("flex items-start gap-2 rounded-2xl", inset ? "px-2" : "px-4", row.id === on && "bg-muted")}>
@@ -50,7 +50,7 @@ function CommandRow({ row, now, who, inset = false, open, on, hot = [], again }:
         <span className={cn("min-w-0 flex-1", over && GREY)}>
           <span className="block font-medium wrap-anywhere in-[.panel]:text-sm">{row.name}</span>
           <span className="block text-sm text-muted-foreground tabular-nums"><Dots parts={parts.filter((part) => part !== undefined)} oneLine={over} /></span>
-          {row.last === undefined || row.waits === true ? null : <span className={cn("block truncate font-mono text-xs/5", row.last === "" && GREY)}>{row.last === "" ? "No output yet" : row.last}</span>}
+          {row.last === undefined || row.waits === true || (row.last === "" && (over || row.left === true)) ? null : <span className={cn("block truncate font-mono text-xs/5", row.last === "" && GREY)}>{row.last === "" ? "No output yet" : row.last}</span>}
         </span>
         {over ? <Go /> : null}
       </Link>
