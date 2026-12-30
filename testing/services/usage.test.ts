@@ -25,8 +25,8 @@ const [LEAD, HAND] = [submon_id("0000aaaa"), submon_id("0000bbbb")];
 const MB = 2 ** 20;
 
 // cpu and reaped in ticks of 1/100 s; env null: it can't be read; ids: its
-// id in each namespace below the computer's
-type P = { pid: number; parent?: number; start?: number; cpu?: number; reaped?: number; mb?: number; env?: string[] | null; cmd?: string[]; state?: string; ids?: number[] };
+// id in each namespace below the computer's; unit: the one whose cgroup it is in
+type P = { pid: number; parent?: number; start?: number; cpu?: number; reaped?: number; mb?: number; env?: string[] | null; cmd?: string[]; state?: string; ids?: number[]; unit?: string };
 
 function write(file: string, text: string): void {
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -38,10 +38,11 @@ function computer(proc: string, ticks: number, all: P[], used_mb = 0): void {
   fs.rmSync(proc, { recursive: true, force: true });
   write(path.join(proc, "meminfo"), "MemTotal:       16384000 kB\nMemFree:          100000 kB\nMemAvailable:   " + (16384000 - used_mb * 1024) + " kB\n");
   write(path.join(proc, "stat"), "cpu  " + ticks / 2 + " 0 0 " + ticks / 2 + " 0 0 0 0 0 0\ncpu0 1 1 1 1\n");
-  for (const { pid, parent = 1, start = pid, cpu = 0, reaped = 0, mb = 0, env = [], cmd = [], state = "S", ids = [] } of all) {
+  for (const { pid, parent = 1, start = pid, cpu = 0, reaped = 0, mb = 0, env = [], cmd = [], state = "S", ids = [], unit } of all) {
     write(path.join(proc, String(pid), "stat"), [pid, "(a b) c)", state, parent, pid, pid, 0, -1, 0, 0, 0, 0, 0, cpu, 0, reaped, 0, 20, 0, 1, 0, start, 0].join(" "));
     write(path.join(proc, String(pid), "status"), "Name:\tx\nRssAnon:\t" + mb * 1024 + " kB\nNSpid:\t" + [pid, ...ids].join("\t") + "\nRssFile:\t999999 kB\nRssShmem:\t0 kB\n");
     write(path.join(proc, String(pid), "cmdline"), [...cmd, ""].join("\0"));
+    unit !== undefined && write(path.join(proc, String(pid), "cgroup"), "0::/../../.." + CGROUP + "/" + unit + ".service\n");
     env !== null && write(path.join(proc, String(pid), "environ"), ["HOME=/home/x", ...env, ""].join("\0"));
   }
 }
@@ -248,4 +249,40 @@ test("one look tells what the mons, each of their submons, Monland's own program
   };
   expect(await look(1000)).toEqual({ all: [50, 1000], mons: [[KI, 18, 65, [LEAD, 5, 20]], [OLA, 2.5, 10]], monland: [5, 350], others: [24.5, 575] });
   expect(await look(400)).toEqual({ all: [50, 425], mons: [[KI, 18, 65, [LEAD, 5, 20]], [OLA, 2.5, 10]], monland: [5, 350], others: [24.5, 0] });
+});
+
+test("a copy of Monland that a mon's command started is the mon's, with all it runs, also once its marks are cleared or what started it has ended; Monland's own server, device, keepers and holders stay its own, and a copy in a container is another program", async () => {
+  const proc = folder();
+  const kept = (id: string, its: object) => {
+    const dir = path.join(path.dirname(proc), "commands", id);
+    write(path.join(dir, "command.json"), JSON.stringify({ id, unit: "monland-cmd-" + id, ...its }));
+    return ["/usr/bin/monland", "keep", dir];
+  };
+  const [tests, left] = [kept("tests", { mon: KI, submon: LEAD }), kept("left", { mon: OLA })];
+  const inside = { unit: "monland-cmd-tests" };
+  unit("monland-cmd-left.service", 0, 0, [90, 91, 92]);
+  const procs = (n: number): P[] => [
+    { pid: 60, cpu: n * 10, mb: 100, cmd: ["/usr/bin/monland", "serve"] },
+    { pid: 61, cpu: n * 10, mb: 50, cmd: ["/usr/bin/monland", "device"] },
+    { pid: 62, cpu: n * 10, mb: 40, cmd: ["/usr/bin/monland", "hold", "/home/x/.monland/submons/a"] },
+    { pid: 70, cpu: n * 10, mb: 5, cmd: tests, ...inside },
+    { pid: 71, parent: 70, cpu: n * 10, mb: 10, env: ["MONLAND_MON=ki", "MONLAND_SUBMON=0000aaaa"], ...inside },
+    { pid: 72, parent: 71, cpu: n * 200, mb: 300, cmd: ["bun", "/src/ops/cli.ts", "serve", "20800"], ...inside },
+    { pid: 73, parent: 72, cpu: n * 90, mb: 30, cmd: ["bun", "/src/ops/cli.ts", "keep", "/tmp/commands/x"], ...inside },
+    // the first process of the tests' namespace has what ended before it in there
+    { pid: 74, parent: 71, ids: [1], ...inside },
+    { pid: 75, parent: 74, cpu: n * 50, mb: 20, ids: [9], cmd: ["bun", "/src/ops/cli.ts", "hold", "/tmp/submons/b"], ...inside },
+    // a command whose shell ended, and the server it left with a program of its own
+    { pid: 90, cpu: n * 10, mb: 5, cmd: left, unit: "monland-cmd-left" },
+    { pid: 91, cpu: n * 40, mb: 60, cmd: ["bun", "/src/ops/cli.ts", "serve", "20801"], unit: "monland-cmd-left" },
+    { pid: 92, parent: 91, cpu: n * 20, mb: 7, unit: "monland-cmd-left" },
+    { pid: 95, cpu: n * 40, mb: 90, ids: [12], cmd: ["bun", "/app/ops/cli.ts", "serve", "8788"] },
+  ];
+  computer(proc, 10000, procs(1), 1000);
+  const got = Usage.meter(proc, () => [mon(KI, "Ki"), mon(OLA, "OLA"), submon(LEAD, "lead")]).shares();
+  computer(proc, 11000, procs(2), 1000);
+  const shares = await got;
+  const brief = (x = { cpu: 0, memory: 0 }) => [Math.round(x.cpu * 1000) / 10, x.memory / MB];
+  expect(shares?.mons.map((x) => [x.mon, ...brief(x), ...x.submons.map((s) => [s.submon, ...brief(s)])])).toEqual([[OLA, 6, 67], [KI, 35, 360, [LEAD, 35, 360]]]);
+  expect([brief(shares?.monland), brief(shares?.others)]).toEqual([[5, 200], [4, 373]]);
 });

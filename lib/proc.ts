@@ -191,13 +191,13 @@ export function cgroup_pids(dir: string): number[] {
   return [...own, ...under.flatMap(cgroup_pids)];
 }
 
-function own_cgroup(name: string): string | null {
-  const own = (read("/proc/self/cgroup") ?? "").split("\n").map((line) => line.split(":").slice(2).join(":")).find((cgroup) => path.basename(cgroup) === name + ".service");
+export function cgroup_of(unit: string, process = "/proc/self"): string | null {
+  const own = (read(path.join(process, "cgroup")) ?? "").split("\n").map((line) => line.split(":").slice(2).join(":")).find((cgroup) => path.basename(cgroup) === unit + ".service");
   return own === undefined ? null : cgroup_dir(own);
 }
 
 export function unit_others(name: string): () => number[] {
-  const dir = own_cgroup(name);
+  const dir = cgroup_of(name);
   return () => (dir === null ? marked(name) : cgroup_pids(dir)).filter((pid) => pid !== process.pid);
 }
 
@@ -224,7 +224,7 @@ export function group_reading(id: string, group: Group): Reading | null {
 }
 
 export function own_reading(name: string): () => Reading | null {
-  const dir = own_cgroup(name);
+  const dir = cgroup_of(name);
   return () => (dir === null ? procs_reading(marked(name)) : cgroup_reading(dir));
 }
 

@@ -1,17 +1,19 @@
 // What each mon and submon uses of the computer now: its units' processes,
 // and the commands it had the device run, which carry whose they are in
-// their environment (MON_MARK, SUBMON_MARK), as all they start does.
+// their environment (MON_MARK, SUBMON_MARK), as all they start does unless
+// it was cleared: then what started it tells, or the unit it is left in.
 // Measured only when asked, between this look and the one before; a command
 // that ended between two is known by what its device says it took.
 
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { MON_MARK, SUBMON_MARK } from "../../lib/env.ts";
+import { get, parse, str, text_of } from "../../lib/json.ts";
 import type { Use } from "../../protocol/addon.ts";
 import type { Shares, Uses } from "../../protocol/command.ts";
 import type { Spent } from "../../protocol/app.ts";
 import { in_cgroup, PIDS, readings, unit_pids, type Unit } from "../service/service.ts";
-import { HZ, running_pids, spent, stat_read, status_memory, UNIT_MARK, type Reading, type Stat } from "../../lib/proc.ts";
+import { cgroup_of, cgroup_pids, HZ, running_pids, spent, stat_read, status_memory, UNIT_MARK, type Reading, type Stat } from "../../lib/proc.ts";
 import { memory } from "../../lib/computer.ts";
 
 export type Worker = Omit<Use, "cpu" | "memory"> & { units: Unit[] };
@@ -27,6 +29,7 @@ type Proc = Stat & { whose: Id | null; memory: number; adopts: boolean };
 type Look = { at: number; ticks: number; rest: number; memory: number; units: Map<string, Reading>; procs: Map<number, Proc> };
 
 const OWN = /(?:^|\/|\0)(?:monland|ops\/cli\.ts)(?:\.exe)?\0(?:serve|device|keep|within|hold)(?:\0|$)/;
+const KEEPS = /\0keep\0([^\0]+)/;
 
 const SHARED_MS = 1000;
 const RECENT_MS = 10e3;
@@ -109,20 +112,26 @@ function look(proc: string, workers: Worker[]): Look {
     const stat = text(proc, pid, "stat");
     stat !== null && procs.set(pid, { ...stat_read(stat), whose: null, memory: 0, adopts: false });
   }
-  const marked = whose_by_mark(workers);
+  const owner = owner_among(workers);
   const known = new Map<number, Id | null>();
+  // one with an id in a namespace below too is a copy in a container
+  const own = (pid: number) => OWN.test(text(proc, pid, "cmdline") ?? "") && !/^NSpid:\t\d+\t/m.test(text(proc, pid, "status") ?? "");
   // one that no mark of its own names is its parent's
   const whose = (pid: number): Id | null => {
     const [its, before] = [procs.get(pid), known.get(pid)];
     if (its === undefined || before !== undefined) {
       return before ?? null;
     }
-    const got = marked(text(proc, pid, "environ") ?? "") ?? (OWN.test(text(proc, pid, "cmdline") ?? "") ? MONLAND : whose(its.parent));
+    const environ = text(proc, pid, "environ") ?? "";
+    const got = owner({ mon: value_of(environ, MON_MARK), submon: value_of(environ, SUBMON_MARK), unit: value_of(environ, UNIT_MARK) }) ?? whose(its.parent) ?? (own(pid) ? MONLAND : null);
     known.set(pid, got);
     return got;
   };
   procs.forEach((its, pid) => {
     its.whose = whose(pid);
+  });
+  own_left(proc, procs, owner);
+  procs.forEach((its, pid) => {
     const status = its.whose === null ? "" : text(proc, pid, "status") ?? "";
     its.memory = status_memory(status);
     // its id in each namespace it is in, its own last
@@ -132,21 +141,39 @@ function look(proc: string, workers: Worker[]): Look {
   return { at: performance.now(), ...ticks(proc), memory: total - free, units: readings(counted), procs };
 }
 
-function whose_by_mark(workers: Worker[]): (environ: string) => Id | null {
+type Owner = (its: { mon?: string; submon?: string; unit?: string }) => Id | null;
+
+// what a command left behind has its keeper beside it, in the same unit
+function own_left(proc: string, procs: Map<number, Proc>, owner: Owner): void {
+  for (const [keeper, { whose }] of procs) {
+    const dir = whose === MONLAND ? KEEPS.exec(text(proc, keeper, "cmdline") ?? "")?.[1] : undefined;
+    if (dir === undefined) {
+      continue;
+    }
+    const record = parse(text(dir, "command.json"));
+    const id = owner({ mon: str(get(record, "mon")), submon: str(get(record, "submon")) });
+    const cgroup = cgroup_of(text_of(get(record, "unit")), path.join(proc, String(keeper)));
+    for (const pid of id === null || cgroup === null ? [] : cgroup_pids(cgroup)) {
+      const its = procs.get(pid);
+      if (its !== undefined && pid !== keeper && (its.whose === null || its.whose === MONLAND)) {
+        its.whose = id;
+      }
+    }
+  }
+}
+
+function owner_among(workers: Worker[]): Owner {
   const by = (of: (w: Worker) => string[]) => new Map(workers.flatMap((w) => of(w).map((value) => [value, id_of(w)] as const)));
   const mons = by((w) => (w.submon === undefined ? [w.mon] : []));
   const submons = by((w) => (w.submon === undefined ? [] : [w.submon]));
   const units = by((w) => w.units.map((u) => u.name));
-  return (environ) => {
-    const of = (marks: Map<string, Id>, name: string) => marks.get(value_of(environ, name) ?? "");
-    return of(submons, SUBMON_MARK) ?? of(mons, MON_MARK) ?? of(units, UNIT_MARK) ?? null;
-  };
+  return ({ mon, submon, unit }) => submons.get(submon ?? "") ?? mons.get(mon ?? "") ?? units.get(unit ?? "") ?? null;
 }
 
-function value_of(environ: string, name: string): string | null {
+function value_of(environ: string, name: string): string | undefined {
   const all = "\0" + environ;
   const at = all.indexOf("\0" + name + "=");
-  return at < 0 ? null : all.slice(at + name.length + 2).split("\0", 1)[0];
+  return at < 0 ? undefined : all.slice(at + name.length + 2).split("\0", 1)[0];
 }
 
 function used(then: Look, now: Look, workers: Worker[], commands: (id: Id) => number): Use[] {
