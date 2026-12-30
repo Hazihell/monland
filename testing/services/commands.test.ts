@@ -392,3 +392,26 @@ for (const over of [false, true]) {
     }
   });
 }
+
+test("a Stop of a submon's command that was cut before, and that nothing could end, names what still runs, once it's pressed", () => {
+  const cgroup = path.join(DIR, "cut-cgroup");
+  fs.mkdirSync(cgroup);
+  // (no kill from inside a pid namespace ends its first process)
+  fs.writeFileSync(path.join(cgroup, "cgroup.procs"), "1\n");
+  const [dir, name] = [path.join(DIR, "submon-commands", "cut-stuck"), process_name(1)];
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, "command.json"), JSON.stringify({ id: "cut-stuck", mon: "m1", submon: "aaaaaaaa", command: "make", cwd: DIR, device: "", since: 1000, unit: "", group: { keeper: "999999 1 gone", root: name, cgroup } }));
+  fs.writeFileSync(path.join(dir, "end.json"), JSON.stringify({ since: 1000, at: 2000, how: { $: "cut" }, unstopped: [name] }));
+  const again = `
+    const { Commands } = await import(process.argv[1]);
+    const said = Promise.withResolvers();
+    Commands.boot_within({ changed: () => {}, ended: () => {}, unstopped: (...told) => said.resolve(told) });
+    while (Commands.going([]).length === 0) await Bun.sleep(50);
+    const early = await Promise.race([said.promise, Bun.sleep(2000)]);
+    Commands.stop("cut-stuck", "owner");
+    const [c, by, names] = await said.promise;
+    console.log(JSON.stringify([early === undefined, c.id, by, names]));
+    process.exit(0);`;
+  const { stdout } = Bun.spawnSync(["bun", "-e", again, path.join(ROOT, "core/commands/commands.ts")], { env: process.env, stdout: "pipe", stderr: "inherit", timeout: 20e3 });
+  expect(stdout.toString()).toBe(JSON.stringify([true, "cut-stuck", "owner", [name]]) + "\n");
+}, 30e3);
