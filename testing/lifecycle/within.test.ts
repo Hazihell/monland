@@ -103,6 +103,25 @@ test.concurrent("a submon the user stops ends its command, which is listed as st
   expect(waiting(t)).toBe(false);
 }, 60e3);
 
+test.concurrent("a submon's command that the computer's restart ends is listed as cut by it, not as stopped", async () => {
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), "going-down-"));
+  const k = await Monland.up({}, ROOT, {}, [], ["env", "PATH=" + bin + ":" + process.env.PATH]);
+  const t = tag();
+  const s = await working(k, t, gate(t));
+  await row(k, t);
+  fs.writeFileSync(path.join(bin, "systemctl"), "#!/bin/sh\nmkdir \"$0.asked\" 2>/dev/null && kill -KILL $$\n[ \"$*\" = is-system-running ] && echo stopping\nexit 1\n", { mode: 0o755 });
+  await k.kill();
+  // as systemd does, all in its unit at once
+  const all = procs();
+  const under = (pid: number): number[] => [pid, ...all.filter((p) => p.ppid === pid).flatMap((p) => under(p.pid))];
+  const holder = s.holder();
+  expect(holder).not.toBeNull();
+  Bun.spawnSync(["kill", "-TERM", ...under(holder ?? NaN).map(String)], { stderr: "ignore" });
+  await until("all of it gone", () => s.holder() === null && !waiting(t));
+  await k.start();
+  expect((await gone(k, t)).how).toEqual({ $: "cut", restart: true });
+}, 60e3);
+
 test.concurrent("a server its command left running is listed till it ends, and Stop ends it", async () => {
   const k = await Monland.up();
   const t = tag();

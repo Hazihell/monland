@@ -230,6 +230,39 @@ test.concurrent("no row moves while the page is open: one that ends stays in its
   await k.kill();
 });
 
+test.concurrent("a command that ends without a word of output has none in its row", async () => {
+  const k = await Monland.up();
+  const { check } = rows(...await two(k));
+  let its = NOT_YET;
+  const page = await open(k, PHONE, "/pc", async (p) => (its = await listed(p, { running: [{ ...check, last: "" }] }, () => ({ rows: [ended(check, { $: "exit", code: 0 })] }))));
+  await fold(page, "Monland").tap();
+  const row = page.getByRole("link", { name: "Full check" });
+  await row.getByText("No output yet").waitFor();
+  its.page = { ...its.page, running: [] };
+  await until("its end", async () => / ·took 9 min$/.test(words(await row.innerText())));
+  await k.kill();
+});
+
+test.concurrent("a container that is gone before the answer to its Stop comes says that it is stopping, and then that the user stopped it", async () => {
+  const k = await Monland.up();
+  let its = NOT_YET;
+  const page = await open(k, PHONE, "/pc", async (p) => (its = await listed(p, { outside: [{ id: "podman web", kind: "container", name: "web", since: null, device: "" }] })));
+  const answer = Promise.withResolvers<null>();
+  await page.route("**/api/outside", async (route) => {
+    its.page = { ...its.page, outside: [] };
+    await answer.promise;
+    await route.fulfill({ json: {} });
+  });
+  await page.getByRole("button", { name: "Stop web" }).tap();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Stop" }).tap();
+  const said = page.getByText(/^(It's over|Stopping|You stopped it)$/);
+  await said.waitFor();
+  expect(await said.innerText()).toBe("Stopping");
+  answer.resolve(null);
+  await page.getByText("You stopped it", { exact: true }).waitFor();
+  await k.kill();
+});
+
 test.concurrent("an end that is told late still stays in its place, and one that never comes takes its row away", async () => {
   const k = await Monland.up();
   const { check, tests, server } = rows(...await two(k));

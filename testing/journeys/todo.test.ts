@@ -690,6 +690,31 @@ test.concurrent("the owner edits an item in a sheet and keeps their typing as th
   await k.kill();
 });
 
+test.concurrent("a slow save that ends once the owner is editing another item leaves that editor open", async () => {
+  const k = await Monland.up();
+  await mon_lists(k, { action: "add", items: [{ text: "Buy milk" }, { text: "Call the bank" }] });
+  const page = await phone(k);
+  await page.goto(k.url + "/m/" + k.mon + "/todo");
+  const slow = Promise.withResolvers<null>();
+  await page.getByText("Buy milk", { exact: true }).tap();
+  const field = page.getByRole("textbox", { name: "The item" });
+  await field.fill("Buy oat milk");
+  await page.route("**/api/addons/todo/call", async (route) => {
+    await slow.promise;
+    await route.continue();
+  });
+  await page.getByRole("button", { name: "Save" }).tap();
+  await page.getByRole("button", { name: "Cancel" }).tap();
+  await field.waitFor({ state: "detached" });
+  await page.getByText("Call the bank", { exact: true }).tap();
+  await field.fill("Call the bank at 10");
+  slow.resolve(null);
+  await page.getByText("Buy oat milk", { exact: true }).waitFor({ state: "attached" });
+  await rests(page);
+  expect(await field.inputValue()).toBe("Call the bank at 10");
+  await k.kill();
+});
+
 test.concurrent("the owner taps a file a mon names by its path in a todo item, shown by its file name alone, and the file opens, not the item's edit sheet", async () => {
   const k = await Monland.up();
   const res = await fetch(k.url + "/api/media?mon=" + k.mon + "&name=cabins.html", { method: "POST", headers: { cookie: k.cookie }, body: "<h1>Cabins</h1>" });
