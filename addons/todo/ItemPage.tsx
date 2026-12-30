@@ -87,11 +87,11 @@ export function ItemPage({ piece, id }: At): ReactNode {
     setAsked(true);
   }
   const say: Say = (what, yes) => monland.call("answer", { item: id, id: what, yes }).then(() => {}, () => {});
+  if (is_edit(piece.path)) {
+    return item === undefined && !gone ? null : <EditForm key={id} piece={piece} id={id} item={item} send={send} />;
+  }
   if (shown === undefined) {
     return gone ? <Blank>This task is gone.</Blank> : null;
-  }
-  if (is_edit(piece.path)) {
-    return item === undefined ? null : <EditForm key={id} piece={piece} item={item} send={send} />;
   }
   const stands = standing(shown, monland.mon.name);
   const note = details_after(shown.ask, item?.note);

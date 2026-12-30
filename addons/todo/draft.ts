@@ -1,8 +1,12 @@
-import { useState } from "react";
-import { NOTHING, type Words } from "./written.ts";
+import { useEffect, useRef, useState } from "react";
+import { keep_here } from "./device.ts";
+import { is_same, NOTHING, type Words } from "./written.ts";
 
 // was: what the task said as the user began on it
 type Draft = { now: Words; was: Words };
+
+// latest: as it is by now, for who waited since the page was drawn
+type Kept = Draft & { begun: boolean; set: (next: Draft | null) => void; latest: () => Words };
 
 const place = (mon: string, id: number | "new") => "monland.todo." + mon + "." + id;
 
@@ -19,13 +23,25 @@ function kept(at: string): Draft | null {
   }
 }
 
-// what the user typed, on this device till it is sent or cancelled
-export function useDraft(mon: string, id: number | "new", first: Words = NOTHING): [Draft, (next: Draft | null) => void, boolean] {
+// what the user typed, on this device till it is sent or cancelled: the same
+// in every window
+export function useDraft(mon: string, id: number | "new", first: Words = NOTHING): Kept {
   const at = place(mon, id);
   const [draft, setDraft] = useState(() => kept(at));
-  const set = (next: Draft | null) => {
-    next === null ? localStorage.removeItem(at) : localStorage.setItem(at, JSON.stringify(next));
+  const last = useRef(draft);
+  const show = (next: Draft | null) => {
+    last.current = next;
     setDraft(next);
   };
-  return [draft ?? { now: first, was: first }, set, draft !== null];
+  useEffect(() => {
+    const hears = ({ key }: StorageEvent) => (key === at || key === null) && show(kept(at));
+    window.addEventListener("storage", hears);
+    return () => window.removeEventListener("storage", hears);
+  }, [at]);
+  const set = (next: Draft | null) => {
+    const left = next === null || is_same(next.now, next.was) ? null : next;
+    show(left);
+    keep_here(at, left === null ? null : JSON.stringify(left));
+  };
+  return { ...(draft ?? { now: first, was: first }), begun: draft !== null, set, latest: () => last.current?.now ?? first };
 }

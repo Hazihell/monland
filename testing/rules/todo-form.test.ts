@@ -1,8 +1,9 @@
 import { expect, test } from "bun:test";
 import { formats_of, FRESH } from "../../addons/todo/format.ts";
 import type { Item } from "../../addons/todo/item.ts";
-import { changed, heard, told, unheard, type Args, type List } from "../../addons/todo/list.ts";
-import { offered, type Topic } from "../../addons/todo/topics.ts";
+import { changed, heard, list_said, told, unheard, type Args, type List } from "../../addons/todo/list.ts";
+import { brief } from "../../addons/todo/starts.ts";
+import { each_once, offered, type Topic } from "../../addons/todo/topics.ts";
 import { meanwhile, rewritten, words_of } from "../../addons/todo/written.ts";
 
 const LONG = "Refund mails go out in Dutch only, also to guests who booked in English. Send them in the language of the booking.";
@@ -48,6 +49,10 @@ test("the topics of the list are offered, the last used first, six at most, and 
   expect(offered("o", Array.from({ length: 9 }, (_, k) => ({ name: "Topic " + k }))).shown).toHaveLength(5);
 });
 
+test("a topic spelled in two ways is one, as it was last used, and past only when no task of the list has it", () => {
+  expect(each_once([{ name: "Office" }, { name: "Garden", past: true }, { name: "OFFICE", past: true }, { name: "garden" }, { name: "Boats", past: true }, { name: "boats", past: true }])).toEqual([{ name: "Office" }, { name: "Garden" }, { name: "Boats", past: true }]);
+});
+
 test("a long title from before stands in the form's details, whole and once, for the user to title it", () => {
   const shown = (item: Partial<Item>) => words_of(told(one(item).items)[0]);
   expect(shown({ text: "Refund mails", note: "In two languages.", topic: "Mails" })).toEqual({ text: "Refund mails", note: "In two languages.", topic: "Mails" });
@@ -67,10 +72,26 @@ test("only what the user rewrote is sent, and only what its mon changed of that 
 test("a mon that writes over words of the user's it hasn't read is given them first, once", () => {
   const written = change(one({ note: "In two languages." }), "user", { action: "update", items: [{ id: 1, note: "In three languages." }] }).items;
   const over = [{ id: 1, note: "In English." }];
-  expect(unheard(written, over)).toContain("The user wrote the details of 1, and you haven't read it yet:\nIn three languages.");
+  expect(unheard(written, over)?.text).toContain("The user wrote the details of 1, and you haven't read it yet:\nIn three languages.");
   expect(unheard(written, [{ id: 1, topic: "Mails" }])).toBeNull();
-  expect(unheard(heard(written, [1]), over)).toBeNull();
-  const again = change({ items: heard(written, [1]), next: 2 }, "mon", { action: "update", items: over }).items;
+  expect(unheard(heard(written, 1), over)).toBeNull();
+  const again = change({ items: heard(written, 1), next: 2 }, "mon", { action: "update", items: over }).items;
   expect(again[0].note).toBe("In English.");
   expect(unheard(again, [{ id: 1, note: "" }])).toBeNull();
+});
+
+test("a mon is given only the words it writes over, and the rest of the user's still count as unread", () => {
+  const list = change(one({}), "user", { action: "update", items: [{ id: 1, text: "Refund mails in English", note: "Not to guests of last year." }] }).items;
+  const first = unheard(list, [{ id: 1, text: "Refunds" }]);
+  expect(first?.text).toContain("Refund mails in English");
+  expect(first?.text).not.toContain("Not to guests of last year.");
+  expect(unheard(first?.items ?? [], [{ id: 1, text: "Refunds" }])).toBeNull();
+  expect(unheard(first?.items ?? [], [{ id: 1, note: "All guests." }])?.text).toContain("Not to guests of last year.");
+});
+
+test("a mon sees in its list where the user wrote details it hasn't read, and who works on a task gets them", () => {
+  const { items } = change(one({}), "user", { action: "update", items: [{ id: 1, note: "Only for guests of 2026." }] });
+  expect(list_said(told(items), true)).toEndWith("\n1|open|Refund mails (new details from the user)");
+  expect(list_said(told(heard(items, 1)), true)).toEndWith("\n1|open|Refund mails");
+  expect(brief(items[0], "Builder")).toBe("You work on task 1 of your mon's todo list: Refund mails\nIts details: Only for guests of 2026.\nYour part: Builder.");
 });

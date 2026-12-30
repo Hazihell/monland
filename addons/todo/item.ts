@@ -66,8 +66,9 @@ export const READS = { line: "Read and approve", change: "Read and answer" };
 // what the mon and the screens are given: waiting, whatever its stage, while it
 // needs the user. less: the note, files and spec left out, too much to send at
 // each change, but for how the spec stands and who is at work. untitled: text
-// is what stands in for its title
-export type Shown = Omit<Item, "stage" | "needs"> & { state: State; since?: number; closed?: Closed; ask?: string; options?: string[]; work?: Work[]; untitled?: true; less?: { stand: Stand | null } };
+// is what stands in for its title. unread: the user wrote its note,
+// and its mon hasn't read it
+export type Shown = Omit<Item, "stage" | "needs"> & { state: State; since?: number; closed?: Closed; ask?: string; options?: string[]; work?: Work[]; untitled?: true; unread?: true; less?: { stand: Stand | null } };
 
 export function closed_why(closed: Closed | undefined): string | undefined {
   return closed !== undefined && "at" in closed ? closed.why : undefined;

@@ -66,6 +66,6 @@ export function label_of(item: Item): string {
 }
 
 // what a submon is told at each of its runs
-export function brief({ id, text, spec }: Item, role: string): string {
-  return "You work on task " + id + " of your mon's todo list: " + text + "\nYour part: " + role + "." + (spec?.$ === "approved" ? "\nIts " + spec_lines(spec) : "");
+export function brief({ id, text, note, spec }: Item, role: string): string {
+  return "You work on task " + id + " of your mon's todo list: " + text + (note === undefined ? "" : "\nIts details: " + note) + "\nYour part: " + role + "." + (spec?.$ === "approved" ? "\nIts " + spec_lines(spec) : "");
 }

@@ -9,6 +9,17 @@ const key = (name: string) => one_line(name).normalize("NFC").toLowerCase();
 
 export const same_topic = (a: string | null, b: string | null): boolean => (a === null || b === null ? a === b : key(a) === key(b));
 
+// one for each topic, spelled as it was last used
+export function each_once(topics: Topic[]): Topic[] {
+  const by = new Map<string, Topic>();
+  for (const { name, past } of topics) {
+    const known = by.get(key(name));
+    const live = past !== true || (known !== undefined && known.past !== true);
+    by.set(key(name), { name: known?.name ?? name, ...(live ? {} : { past: true }) });
+  }
+  return [...by.values()];
+}
+
 // one the list has already, however this is typed, else as it is
 export function spelled(name: string, known: string[]): string {
   return known.find((k) => same_topic(k, name)) ?? one_line(name);

@@ -101,7 +101,8 @@ function staged({ stage, needs }: Item, to: State | undefined, why: string | und
   return { stage: who === "user" && is_checked(stage) ? { state: "check", since: stage.closed.since } : to === "open" ? OPEN : { state: to, since: now }, needs: stage.state === "done" ? kept : undefined };
 }
 
-const UNHEARD = ["text", "note"] as const;
+type Written = "text" | "note";
+const UNHEARD: Written[] = ["text", "note"];
 
 const repeated = (was: string, text: string) => text === was || (!is_title(text) && text === first_sentence(was));
 
@@ -178,17 +179,25 @@ function removed(items: Item[], ids: number[], { who, coded = () => false }: By)
   return left;
 }
 
-// what the user wrote that its mon is about to write over, unread
-export function unheard(items: Item[], given: GivenItem[]): string | null {
-  const said = given.flatMap((x) => {
-    const item = items.find((i) => i.id === x.id);
-    return UNHEARD.filter((f) => item?.unheard?.includes(f) === true && x[f] !== undefined && x[f] !== item[f]).map((f) => "The user wrote the " + (f === "text" ? "title" : "details") + " of " + item?.id + ", and you haven't read it yet:\n" + (item?.[f] ?? ""));
-  });
-  return said.length === 0 ? null : said.join("\n\n") + "\n\nNothing was changed. Send it again if it should still change, with their words in it.";
+// what the user wrote that its mon is about to write over, unread, and the
+// items as they are once it is told
+export function unheard(items: Item[], given: GivenItem[]): { text: string; items: Item[] } | null {
+  const over = given.flatMap((x) => items.filter((i) => i.id === x.id).flatMap((item) => UNHEARD.filter((f) => item.unheard?.includes(f) === true && x[f] !== undefined && x[f] !== item[f]).map((f) => ({ item, f }))));
+  return over.length === 0 ? null : {
+    text: over.map(({ item, f }) => "The user wrote the " + (f === "text" ? "title" : "details") + " of " + item.id + ", and you haven't read it yet:\n" + (item[f] ?? "")).join("\n\n") + "\n\nNothing was changed. Send it again if it should still change, with their words in it.",
+    items: over.reduce((so_far, { item, f }) => heard(so_far, item.id, [f]), items),
+  };
 }
 
-export function heard(items: Item[], ids: number[]): Item[] {
-  return items.map(({ unheard: was, ...i }) => (was === undefined || ids.includes(i.id) ? i : { ...i, unheard: was }));
+export function heard(items: Item[], id: number, read: Written[] = UNHEARD): Item[] {
+  return items.map((i) => {
+    if (i.id !== id || i.unheard === undefined) {
+      return i;
+    }
+    const { unheard: was, ...rest } = i;
+    const left = was.filter((f) => !read.includes(f));
+    return left.length === 0 ? rest : { ...rest, unheard: left };
+  });
 }
 
 export function named<I extends { id: number }>(items: I[], id: number | undefined): I {
@@ -259,9 +268,9 @@ export const title_of = (item: Item): string => headed(item).text ?? item.text;
 // works: who works on a mon's tasks; a submon's own steps have none
 export function told(items: Item[], { steps = false, works }: { steps?: boolean; works?: Map<number, Work[]> } = {}): Shown[] {
   return items.map((item) => {
-    const { stage, needs, topic_at: _, unheard: __, ...own } = item;
+    const { stage, needs, topic_at: _, unheard: news, ...own } = item;
     const work = works?.get(item.id) ?? (stage.state === "doing" && works !== undefined ? [] : undefined);
-    const rest = { ...own, ...(steps ? {} : headed(item)), ...(work === undefined ? {} : { work }) };
+    const rest = { ...own, ...(steps ? {} : headed(item)), ...(news?.includes("note") === true ? { unread: true as const } : {}), ...(work === undefined ? {} : { work }) };
     const since = stage.state === "done" ? null : needs?.since ?? (rest.spec === undefined ? null : spec_waits(rest.spec));
     return since === null ? { ...rest, ...stage } : { ...rest, state: "waiting", since, ...(needs?.ask === undefined ? {} : { ask: needs.ask }), ...(needs?.options === undefined ? {} : { options: needs.options }) };
   });
@@ -269,7 +278,7 @@ export function told(items: Item[], { steps = false, works }: { steps?: boolean;
 
 function line(item: Shown): string {
   return item.id + "|" + item.state + "|" + (item.topic === null ? "" : "[" + item.topic + "] ") + item.text + (item.spec === undefined ? "" : " (spec: " + spec_count(item.spec) + " done)") + (item.ask === undefined ? "" : " (needs: " + item.ask + ")")
-    + (item.state === "doing" && item.work?.some(is_running) === false ? " (nothing runs)" : "");
+    + (item.state === "doing" && item.work?.some(is_running) === false ? " (nothing runs)" : "") + (item.unread === true ? " (new details from the user)" : "");
 }
 
 const said_of = ({ role, name, status, line, says }: Work) => "work: " + role + " (" + name + "), " + status + (line === undefined ? "" : ", " + line) + (says === undefined ? "" : ": " + says);

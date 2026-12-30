@@ -130,10 +130,10 @@ function about_list(call: Call, stored: By["stored"]): CalledOut {
       submon !== undefined && args.result !== undefined && result(mon, submon, args.result);
       const unread = steps || args.action !== "update" ? null : unheard(was.items, args.items ?? []);
       if (unread !== null) {
-        keep({ ...was, items: heard(was.items, args.items?.flatMap((i) => i.id ?? []) ?? []) });
-        return { text: unread, fail: true };
+        keep({ ...was, items: unread.items });
+        return { text: unread.text, fail: true };
       }
-      args.action === "show" && args.id !== undefined && was.items.some((i) => i.id === args.id && i.unheard !== undefined) && keep({ ...was, items: heard(was.items, [args.id]) });
+      args.action === "show" && args.id !== undefined && was.items.some((i) => i.id === args.id && i.unheard !== undefined) && keep({ ...was, items: heard(was.items, args.id) });
       const items = told_of(whose, kept_as(given, "mon").items);
       return said(args.action === "show" && args.id !== undefined ? item_said(named(items, args.id)) : list_said(items, args.action === "show") + history_said(whose, args) + next_said(call.mon, told(was.items, { steps }), items));
     }

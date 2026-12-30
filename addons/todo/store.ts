@@ -5,7 +5,7 @@ import { words_of } from "./history.ts";
 import type { Item, Stage } from "./item.ts";
 import { MOST, type List } from "./list.ts";
 import { details } from "./title.ts";
-import type { Topic } from "./topics.ts";
+import { each_once, type Topic } from "./topics.ts";
 import { begins, type Report, type Work } from "./work.ts";
 
 export type Whose = { mon: string; submon?: string };
@@ -338,8 +338,8 @@ export function done_last(whose: Whose, most: number, terms: string[] = [], afte
 
 // of all a mon's tasks, the last used first
 export function topics(mon: string): Topic[] {
-  return DB.query<{ name: string; past: number }, [string]>("select json_extract(body, '$.topic') as name, min(closed is not null) as past from tasks where list = ? and name is not null group by name order by max(coalesce(json_extract(body, '$.topic_at'), 0)) desc, max(id) desc").all(mon)
-    .map(({ name, past }) => ({ name, ...(past === 1 ? { past: true } : {}) }));
+  return each_once(DB.query<{ name: string; past: number }, [string]>("select json_extract(body, '$.topic') as name, min(closed is not null) as past from tasks where list = ? and name is not null group by name order by max(coalesce(json_extract(body, '$.topic_at'), 0)) desc, max(id) desc").all(mon)
+    .map(({ name, past }) => ({ name, ...(past === 1 ? { past: true } : {}) })));
 }
 
 type On = { mon: string; task: number; role: string };

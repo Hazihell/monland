@@ -17,6 +17,14 @@ export function words_of({ text, note, ask, topic }: Shown): Words {
   return { text: is_title(text) ? text : "", note: is_title(text) || under.includes(text) ? under : [text, under].filter((x) => x !== "").join("\n\n"), topic: topic ?? "" };
 }
 
+export const is_same = (a: Words, b: Words): boolean => FIELDS.every((f) => a[f] === b[f]);
+
+// what the user typed on while the rest was sent
+export function typed_since(sent: Words, now: Words): Words {
+  const left = (f: keyof Words) => (now[f] === sent[f] ? "" : now[f]);
+  return { text: left("text"), note: left("note"), topic: left("topic") };
+}
+
 const tidy = ({ text, note, topic }: Words): Words => ({ text: one_line(text), note: note.trim(), topic: one_line(topic) });
 
 export function rewritten(was: Words, now: Words): Meanwhile {
