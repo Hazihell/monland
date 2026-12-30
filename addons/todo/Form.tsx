@@ -10,7 +10,7 @@ import { item_path } from "./lists.ts";
 import { why, type Piece, type Send } from "./shared.ts";
 import { is_title } from "./title.ts";
 import { offered, same_topic, type Topic } from "./topics.ts";
-import { is_same, NOTHING, rewritten, typed_over, words_of, type Meanwhile, type Words } from "./written.ts";
+import { is_same, NOTHING, rewritten, typed_over, typed_since, words_of, type Meanwhile, type Words } from "./written.ts";
 
 type Monland = Piece["monland"];
 
@@ -174,7 +174,7 @@ function useHere(): () => boolean {
 }
 
 // what was typed on meanwhile stays, as a task of its own
-function useAdd({ now, set, latest }: ReturnType<typeof useDraft>, send: Send, leave: () => void): { adds: boolean; add: () => Promise<void> } {
+function useAdd({ now, begun, set, latest }: ReturnType<typeof useDraft>, send: Send, leave: () => void): { adds: boolean; add: () => Promise<void> } {
   const [adds, setAdds] = useState(false);
   const here = useHere();
   const add = async () => {
@@ -183,9 +183,14 @@ function useAdd({ now, set, latest }: ReturnType<typeof useDraft>, send: Send, l
     }
     setAdds(true);
     if (await send(as_new(now))) {
-      const next = typed_over(now, latest()?.now ?? NOTHING, NOTHING);
-      set(is_blank(next) ? null : { now: next, was: NOTHING });
-      is_blank(next) && here() && leave();
+      const next = latest();
+      const typed = next?.begun === begun ? typed_since(now, next.now) : NOTHING;
+      if (!is_blank(typed)) {
+        set({ now: typed, was: NOTHING });
+      } else if (next === null || next.begun === begun) {
+        set(null);
+        here() && leave();
+      }
     }
     setAdds(false);
   };
@@ -251,11 +256,11 @@ export function EditForm({ piece: { monland, path }, id, item, gone, send }: { p
       const next = latest();
       if ("meanwhile" in got) {
         setSince(got.meanwhile);
-      } else if (next === null || is_same(next.now, now)) {
+      } else if (next === null || (next.begun === begun && is_same(next.now, now))) {
         set(null);
         here() && leave();
-      } else if (here()) {
-        set({ now: typed_over(now, next.now, got.stands), was: got.stands });
+      } else if (next.begun === begun) {
+        set(typed_over({ was, now }, next, got.stands));
       }
     } catch (err) {
       monland.note(why(err));
@@ -265,6 +270,7 @@ export function EditForm({ piece: { monland, path }, id, item, gone, send }: { p
   // chosen with what the mon wrote in sight, so it is what the user goes on from
   const settled = (field: keyof Words, text: string) => {
     const { [field]: theirs = "", ...rest } = since;
+    still();
     set({ now: { ...now, [field]: text }, was: { ...was, [field]: theirs } });
     setSince(rest);
   };
@@ -272,10 +278,10 @@ export function EditForm({ piece: { monland, path }, id, item, gone, send }: { p
     if (await send({ action: "remove", ids: [id] })) {
       set(null);
       history_drop(id);
-      monland.go("", { back: true });
+      here() && monland.go("", { back: true });
     }
   };
-  if (item === undefined && !begun) {
+  if (item === undefined && begun === null) {
     return gone ? <Blank>This task is gone.</Blank> : null;
   }
   const spec = item !== undefined && has_spec(item);

@@ -142,8 +142,9 @@ for (const width of [390, 1440]) {
 
   test.concurrent("a task the mon changed while the owner had it open for an edit isn't overwritten: both texts stand there to choose from or put together, at " + width + " px", async () => {
     const k = await Monland.up();
-    await mon_lists(k, { action: "add", items: [{ text: "Refund mails", note: "In two languages.", topic: "Mails" }] });
+    await mon_lists(k, { action: "add", items: [{ text: "Refund mails", note: "In two languages.", topic: "Mails" }, ...["Post", "Garden", "Website"].map((topic) => ({ text: "Task of " + topic, topic }))] });
     const page = await open(k, "/m/" + k.mon + "/todo/1", width);
+    const first = async () => (await items(k)).find((i) => i.id === 1);
     const edits = async (note: string, by_mon: string) => {
       await presses(page, button(page, "Edit the text"));
       await page.getByRole("heading", { name: "Edit", level: 1 }).waitFor();
@@ -152,13 +153,13 @@ for (const width of [390, 1440]) {
       expect(await field(page, "Details").inputValue()).toBe(note);
       await presses(page, button(page, "Save"));
       await page.getByRole("group", { name: "Changed meanwhile" }).getByText(by_mon).waitFor();
-      expect((await last(k))?.note).toBe(by_mon);
+      expect((await first())?.note).toBe(by_mon);
       expect(await button(page, "Save").isDisabled()).toBe(true);
     };
     const saved = async (note: string) => {
       await presses(page, button(page, "Save"));
       await page.getByRole("heading", { name: "Refund mails #1", level: 1 }).waitFor();
-      expect(await last(k)).toMatchObject({ text: "Refund mails", note, topic: "Mails" });
+      expect(await first()).toMatchObject({ text: "Refund mails", note, topic: "Mails" });
     };
     await edits("In three languages.", "In English.");
     await presses(page, button(page, "Put together"));
@@ -169,7 +170,8 @@ for (const width of [390, 1440]) {
     await presses(page, button(page, "Take this"));
     await saved("The mon's.");
     await edits("Mine again.", "The mon's again.");
-    await presses(page, button(page, "Keep mine"));
+    await rests(page);
+    await button(page, "Keep mine").dblclick({ delay: 40 });
     await saved("Mine again.");
     await k.kill();
   });
@@ -336,6 +338,7 @@ test.concurrent("a save the owner cancels, or leaves for another task, brings no
   await presses(page, button(page, "Edit the text"));
   await field(page, "Details").fill("In five languages.");
   await presses(page, button(page, "Save"));
+  await field(page, "Topic").fill("Post");
   await page.goBack();
   await presses(page, page.getByText("Order paper", { exact: true }));
   await presses(page, button(page, "Edit the text"));
@@ -344,6 +347,14 @@ test.concurrent("a save the owner cancels, or leaves for another task, brings no
   await until("the first save", async () => (await note(1)) === "In five languages.");
   await rests(page);
   expect([new URL(page.url()).pathname, ...(await said(page))]).toEqual(["/m/" + k.mon + "/todo/2/edit", "Order paper", "A5.", ""]);
+  await page.goBack();
+  await presses(page, page.getByText("Refund mails", { exact: true }));
+  await presses(page, button(page, "Edit the text"));
+  expect(await said(page)).toEqual(["Refund mails", "In five languages.", "Post"]);
+  await presses(page, button(page, "Save"));
+  await goes();
+  await page.getByRole("heading", { name: "Refund mails #1", level: 1 }).waitFor();
+  expect((await items(k)).find((i) => i.id === 1)).toMatchObject({ note: "In five languages.", topic: "Post" });
   await k.kill();
 });
 

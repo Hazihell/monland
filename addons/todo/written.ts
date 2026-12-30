@@ -19,10 +19,17 @@ export function words_of({ text, note, ask, topic }: Shown): Words {
 
 export const is_same = (a: Words, b: Words): boolean => FIELDS.every((f) => a[f] === b[f]);
 
-// what the user typed on while the rest was sent, on what stands since
-export function typed_over(sent: Words, now: Words, stands: Words): Words {
-  const left = (f: keyof Words) => (now[f] === sent[f] ? stands[f] : now[f]);
-  return { text: left("text"), note: left("note"), topic: left("topic") };
+const each = (of: (f: keyof Words) => string): Words => ({ text: of("text"), note: of("note"), topic: of("topic") });
+
+// what the user typed on while the rest was added
+export const typed_since = (sent: Words, now: Words): Words => each((f) => (now[f] === sent[f] ? "" : now[f]));
+
+// what the user typed on while the rest was saved, on what stands since: a
+// field that was none of it still began from what the user saw
+export function typed_over(sent: { was: Words; now: Words }, next: { was: Words; now: Words }, stands: Words): { was: Words; now: Words } {
+  const wrote = rewritten(sent.was, sent.now);
+  const typed = (f: keyof Words) => next.now[f] !== sent.now[f];
+  return { now: each((f) => (typed(f) ? next.now[f] : stands[f])), was: each((f) => (typed(f) && wrote[f] === undefined ? next.was[f] : stands[f])) };
 }
 
 const tidy = ({ text, note, topic }: Words): Words => ({ text: one_line(text), note: note.trim(), topic: one_line(topic) });

@@ -4,7 +4,7 @@ import type { Item } from "../../addons/todo/item.ts";
 import { changed, heard, list_said, told, unheard, type Args, type List } from "../../addons/todo/list.ts";
 import { brief } from "../../addons/todo/starts.ts";
 import { each_once, offered, type Topic } from "../../addons/todo/topics.ts";
-import { meanwhile, rewritten, words_of } from "../../addons/todo/written.ts";
+import { meanwhile, rewritten, typed_over, words_of } from "../../addons/todo/written.ts";
 
 const LONG = "Refund mails go out in Dutch only, also to guests who booked in English. Send them in the language of the booking.";
 
@@ -95,4 +95,14 @@ test("a mon sees in its list where the user wrote details it hasn't read, and wh
   expect(list_said(told(heard(items, 1)), true)).toEndWith("\n1|open|Refund mails");
   expect(list_said(told(change({ items, next: 2 }, "user", { action: "update", items: [{ id: 1, note: "" }] }).items), true)).toEndWith("\n1|open|Refund mails");
   expect(brief(items[0], "Builder")).toBe("You work on task 1 of your mon's todo list: Refund mails\nIts details: Only for guests of 2026.\nYour part: Builder.");
+});
+
+test("what the user types on during a save starts from what they saw: a title the mon changed meanwhile isn't theirs to write over", () => {
+  const was = { text: "Refund mails", note: "In two languages.", topic: "" };
+  const now = { ...was, note: "In three languages." };
+  const stands = { text: "Refund mails by Friday", note: "In three languages.", topic: "Mails" };
+  const typed = typed_over({ was, now }, { was, now: { ...now, text: "Refund mails to guests" } }, stands);
+  expect(typed).toEqual({ now: { text: "Refund mails to guests", note: "In three languages.", topic: "Mails" }, was: { text: "Refund mails", note: "In three languages.", topic: "Mails" } });
+  expect(meanwhile(typed.was, rewritten(typed.was, typed.now), stands)).toEqual({ text: "Refund mails by Friday" });
+  expect(typed_over({ was, now }, { was, now: { ...now, note: "In three languages. And Frisian." } }, stands)).toEqual({ now: { ...stands, note: "In three languages. And Frisian." }, was: stands });
 });
