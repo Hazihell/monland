@@ -18,7 +18,7 @@ const CALLS = path.join(BIN, "calls");
 const CGROUP = path.join(BIN, "cg");
 const TOLD = "/../../.." + CGROUP;
 for (const name of ["systemctl", "systemd-run"]) {
-  fs.writeFileSync(path.join(BIN, name), "#!/bin/sh\necho \"" + name + " $*\" >> " + CALLS + "\n[ \"$2\" = is-active ] && echo active\n[ \"$2\" = show ] && echo \"" + TOLD + "/$6\"\nexit 0\n", { mode: 0o755 });
+  fs.writeFileSync(path.join(BIN, name), "#!/bin/sh\necho \"" + name + " $*\" >> " + CALLS + "\ncase \"$*\" in *unanswered*) exec sleep 20 ;; esac\n[ \"$2\" = is-active ] && echo active\n[ \"$2\" = show ] && echo \"" + TOLD + "/$6\"\nexit 0\n", { mode: 0o755 });
 }
 process.env.PATH = BIN + ":" + process.env.PATH;
 
@@ -41,11 +41,15 @@ test("where the user's systemd answers, a unit runs as a transient systemd user 
   expect(calls()).toEqual(["systemctl --user is-active monland-hold-ab12cd34-1", "systemctl --user stop --no-block monland-hold-ab12cd34-1"]);
 });
 
-test("a command and a submon's holder run as units of less weight for the processor than Monland's own, a mon's turn as one of the same", () => {
-  const weights = () => calls().flatMap((call) => (call.startsWith("systemd-run ") ? [/ CPUWeight=(\d+) /.exec(call)?.[1] ?? null] : []));
+test("commands and submons' holders run in one slice, which weighs less for the processor than Monland and leaves the rest of the computer 2 GB of its memory, or a quarter of a small one's; a mon's turn doesn't", () => {
+  let all: string[] = [];
+  const slices = () => (all = calls()).flatMap((call) => (call.startsWith("systemd-run ") ? [/ Slice=(\S+) /.exec(call)?.[1] ?? null] : []));
   calls();
   expect(Commands.begin({ id: "weighed", mon: mon_id("m1"), command: "true", cwd: DIR, device: device_name("box") }, { argv: ["true"], env: {} })).toBeNull();
-  expect(weights()).toEqual(["20"]);
+  expect(slices()).toEqual(["app-monland.slice"]);
+  const limit = /^systemctl --user set-property --runtime app-monland\.slice CPUWeight=20 MemoryMax=(\d+)$/.exec(all.find((call) => call.includes("set-property")) ?? "")?.[1];
+  const left = os.totalmem() - Number(limit);
+  expect(left).toBe(os.totalmem() >= 8 * 2 ** 30 ? 2 * 2 ** 30 : Math.floor(os.totalmem() / 4));
   const holder = (id: string) => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "holder-"));
     return Holders.named({ id, dir, n: 1 });
@@ -53,7 +57,7 @@ test("a command and a submon's holder run as units of less weight for the proces
   const its = { model: "claude-haiku-7-1", speed: "", system: "" };
   expect(Holders.launch(holder("5ab30001"), "a submon", { tools: [], message: "", launch: { ...its, account: { provider: "claude-sub", id: "main", kind: "key", dir: null }, effort: "", own: "", context: { resume: "", first: [], run: [], task: "" }, cwd: null, write: true, web: 0, dropped: [] } })).toBeNull();
   expect(Holders.launch(holder("5ab30002"), "a turn", { tools: [], turn: { ask: { ...its, vendor: "claude-api", name: "", effort: null, falls: [], blocks: [], searches: 0 }, notes: {}, shared: { ai: AskAI.shared(), limits: Limit.shared() } } })).toBeNull();
-  expect(weights()).toEqual(["20", null]);
+  expect(slices()).toEqual(["app-monland.slice", null]);
 });
 
 // a unit's cgroup folder with these files
@@ -90,4 +94,11 @@ test("a systemd unit whose cgroup keeps no counts (cgroup v1, or its controllers
   } finally {
     p.kill();
   }
+});
+
+test("a systemd that doesn't answer holds a look at many units up only once, and shortly", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "unit-"));
+  const from = Date.now();
+  expect(readings([1, 2, 3, 4, 5].map((n) => ({ name: "monland-hold-unanswered-" + n, dir }))).size).toBe(0);
+  expect(Date.now() - from).toBeLessThan(4000);
 });

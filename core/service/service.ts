@@ -4,7 +4,7 @@ import * as path from "node:path";
 import { err_code, err_why } from "../../lib/err.ts";
 import { quoted } from "../../lib/shell.ts";
 import { until } from "../../lib/wait.ts";
-import { birth_of, BOOT, cgroup_dir, cgroup_kill, cgroup_pids, cgroup_reading, mark_of, procs_reading, running_pids, sweep, UNIT_MARK, unit_others, type Reading } from "../../lib/proc.ts";
+import { AFTER_MONLAND_SLICE, birth_of, BOOT, cgroup_dir, cgroup_kill, cgroup_pids, cgroup_reading, mark_of, procs_reading, running_pids, sweep, UNIT_MARK, unit_others, type Reading } from "../../lib/proc.ts";
 import { CONFIG_HOME, DATA_DIR, ENV, environment, variables_set, variable } from "../../lib/env.ts";
 
 export type Part = "serve" | "device";
@@ -743,6 +743,7 @@ type Kind = {
 
 const SYSTEMD_UNIT: Kind = {
   start: (u, about, cmd, env, systemd_props) => {
+    systemd_props.includes(AFTER_MONLAND) && slice_limited();
     const r = run(["systemd-run", "--user", "--collect", "--quiet", "--unit=" + u.name, "--description=" + about, "-p", "TimeoutStopSec=" + UNIT_STOP / 1000, ...systemd_props.flatMap((p) => ["-p", p]), ...Object.entries(env).map(([k, v]) => "--setenv=" + k + "=" + v), "--", ...cmd]);
     return r.code === 0 ? null : "systemd-run failed: " + output(r);
   },
@@ -803,9 +804,26 @@ function kind(u: Unit): Kind {
   return fs.existsSync(pid_file(u)) ? DETACHED : SYSTEMD_UNIT;
 }
 
+export const AFTER_MONLAND = "Slice=" + AFTER_MONLAND_SLICE;
+
 // systemd's default is 100
 const CPU_WEIGHT = 20;
-export const AFTER_MONLAND = "CPUWeight=" + CPU_WEIGHT;
+const LEFT_FREE = 2 * 2 ** 30;
+
+let LIMITED = false;
+
+// (at MemoryHigh a command too big for it neither ends nor goes on where there is no swap)
+function slice_limited(): void {
+  if (LIMITED) {
+    return;
+  }
+  LIMITED = true;
+  const total = os.totalmem();
+  const r = run(["systemctl", "--user", "set-property", "--runtime", AFTER_MONLAND_SLICE, "CPUWeight=" + CPU_WEIGHT, "MemoryMax=" + (total - Math.min(LEFT_FREE, Math.floor(total / 4)))]);
+  if (r.code !== 0) {
+    console.error("monland: commands and submons run without a limit to their memory: " + output(r));
+  }
+}
 
 export function transient(u: Unit, about: string, cmd: string[], env: Record<string, string>, systemd_props: string[] = []): string | null {
   return (systemd() ? SYSTEMD_UNIT : DETACHED).start(u, about, cmd, env, systemd_props);
@@ -842,6 +860,8 @@ export const PIDS = BOOT + " " + (fs.existsSync("/proc/self/ns/pid") ? fs.readli
 const CGROUPS = new Map<string, string>();
 const MISSED = new Map<string, number>();
 const AGAIN = 30e3;
+const LONGEST_WAIT = 1000;
+let silent_since = -Infinity;
 
 // each unit's that runs, by name, read now: the detached ones' processes
 // found in one pass over /proc
@@ -890,10 +910,14 @@ export function pids_of(u: Unit): number[] {
 
 function cgroup(name: string): string | null {
   const known = CGROUPS.get(name);
-  if (known !== undefined || !systemd() || Date.now() - (MISSED.get(name) ?? -Infinity) < AGAIN) {
+  if (known !== undefined || !systemd() || Date.now() - Math.max(silent_since, MISSED.get(name) ?? -Infinity) < AGAIN) {
     return known ?? null;
   }
-  const r = run(["systemctl", "--user", "show", "-p", "ControlGroup", "--value", name]);
+  const r = run(["systemctl", "--user", "show", "-p", "ControlGroup", "--value", name], {}, LONGEST_WAIT);
+  if (r.late) {
+    silent_since = Date.now();
+    return null;
+  }
   const dir = r.code === 0 && r.out !== "" ? cgroup_dir(r.out) : null;
   if (dir === null) {
     MISSED.set(name, Date.now());
@@ -903,9 +927,9 @@ function cgroup(name: string): string | null {
   return dir;
 }
 
-export function run(cmd: string[], env: Record<string, string> = {}): { code: number; out: string; err: string } {
-  const p = Bun.spawnSync(cmd, { env: { ...environment(), ...env }, stdin: "ignore", stdout: "pipe", stderr: "pipe", windowsHide: true });
-  return { code: p.exitCode ?? 1, out: p.stdout.toString().trim(), err: p.stderr.toString().trim() };
+export function run(cmd: string[], env: Record<string, string> = {}, timeout?: number): { code: number; out: string; err: string; late: boolean } {
+  const p = Bun.spawnSync(cmd, { timeout, killSignal: "SIGKILL", env: { ...environment(), ...env }, stdin: "ignore", stdout: "pipe", stderr: "pipe", windowsHide: true });
+  return { code: p.exitCode ?? 1, out: p.stdout.toString().trim(), err: p.stderr.toString().trim(), late: p.exitedDueToTimeout === true };
 }
 
 // what a run printed, both streams
