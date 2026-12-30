@@ -81,19 +81,26 @@ export function Text({ mon, area, typed, choose, hidden, ...props }: Props): Rea
   }), [mon, area]);
 
   useEffect(() => {
+    let pressed = false;
     const moved = (ev: Event) => {
       const el = area.current;
+      if (ev.type === "mousedown") {
+        pressed = ev.target === el;
+        return;
+      }
       const on = el !== null && document.activeElement === el;
-      if (on && ev.type === "focusin" && el.selectionEnd !== caret_kept(mon)) {
+      // a press puts the caret where it is, in Firefox before the focus comes
+      if (on && ev.type === "focusin" && !pressed && el.selectionEnd !== caret_kept(mon)) {
         el.setSelectionRange(caret_kept(mon), caret_kept(mon));
       }
       if (el !== null && (on || (ev.type === "focusout" && ev.target === el))) {
         caret_put(mon, el.selectionEnd);
       }
+      pressed &&= ev.type === "selectionchange";
       const [from, to] = on && el.selectionStart !== el.selectionEnd ? [el.selectionStart, el.selectionEnd] : [0, 0];
       setPicked((was) => (was[0] === from && was[1] === to ? was : [from, to]));
     };
-    const kinds = ["selectionchange", "focusin", "focusout"];
+    const kinds = ["mousedown", "selectionchange", "focusin", "focusout"];
     kinds.forEach((kind) => document.addEventListener(kind, moved));
     return () => kinds.forEach((kind) => document.removeEventListener(kind, moved));
   }, [mon, area]);

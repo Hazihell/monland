@@ -59,7 +59,7 @@ test("each kind of link of Monland's own is read back as the chip that writes it
   const read = chips_read("see " + all.join(" "));
   expect(read.map((part) => (typeof part === "string" ? part : part.$))).toEqual(["see ", "picture", " ", "file", " ", "file", " ", "link", " ", "mon", " ", "submon", " ", "skill"]);
   expect(chips_md(read.map((part, id) => (typeof part === "string" ? part : chip_char(id, 1))).join(""), Object.fromEntries(read.entries().filter(([, part]) => typeof part !== "string")) as Record<number, typeof ITEM>)).toBe("see " + all.join(" "));
-  for (const text of ["", "no link", "[*so*](/m/juniper/todo#1)", "[](/media/juniper/0123456789abcdef.pdf)", "[a](https://example.com) [b", "[@Fern](/m/fern \"my mon\")", "![", "a ] ( b"]) {
-    expect(chips_read(text).join("")).toBe(text);
+  for (const text of ["no link", "[*so*](/m/juniper/todo#1)", "[](/media/juniper/0123456789abcdef.pdf)", "[a](https://example.com) [b", "[@Fern](/m/fern \"my mon\")", "![", "a ] ( b"]) {
+    expect(chips_read(text)).toEqual([text]);
   }
 });

@@ -6,7 +6,7 @@ import { get, parse, rec, str } from "../../lib/json.ts";
 import { ext_kind, media_ext } from "../../lib/media.ts";
 import { base_of } from "../../lib/places.ts";
 import { ref_label } from "../../lib/ref.ts";
-import { act, holds, note, storage_put } from "./monland.ts";
+import { act, holds, note, OUT, storage_put } from "./monland.ts";
 import { uuid } from "./view.ts";
 
 type Up = { $: "going"; part: number } | { $: "failed" };
@@ -60,10 +60,14 @@ export function caret_put(mon: string, at: number): void {
 // typed there, taken out again or not; a chip nobody knows is dropped
 export function draft_typed(mon: string, text: string): void {
   const { chips } = draft_of(mon);
-  put(mon, { text: chips_cut(text).filter(({ id }) => id === null || id in chips).map((cut) => cut.text).join(""), chips });
+  put(mon, known(text, chips));
   if (in_text(draft_of(mon)).every(({ up }) => up === undefined)) {
     GOES_ONCE_UP.delete(mon);
   }
+}
+
+function known(text: string, chips: Draft["chips"]): Draft {
+  return { text: chips_cut(text).filter(({ id }) => id === null || id in chips).map((cut) => cut.text).join(""), chips };
 }
 
 function put(mon: string, draft: Draft): void {
@@ -78,20 +82,36 @@ function in_text({ text, chips }: Draft): Held[] {
 
 let full = false;
 
+// the tab's own copy is what its reload opens, as another tab with the same
+// chat writes over the browser's
 function keep(mon: string): void {
+  if (signed_out_since()) {
+    location.reload();
+    return;
+  }
   const { text, chips } = draft_of(mon);
   const ids = chips_cut(text).flatMap(({ id }) => id ?? []);
-  if (text === "") {
-    localStorage.removeItem(TEXT + mon);
-  }
-  if (ids.length === 0) {
-    localStorage.removeItem(CHIPS + mon);
-  }
-  const kept = (ids.length === 0 || storage_put(CHIPS + mon, JSON.stringify(Object.fromEntries(ids.map((id) => [id, kept_as(chips[id])]))))) && (text === "" || storage_put(TEXT + mon, text));
+  const copy: Copy = [
+    [CHIPS + mon, ids.length === 0 ? null : JSON.stringify(Object.fromEntries(ids.map((id) => [id, kept_as(chips[id])])))],
+    [TEXT + mon, text === "" ? null : text],
+  ];
+  keep_in_tab(copy);
+  const kept = copy.every(([key, what]) => (what === null ? (localStorage.removeItem(key), true) : storage_put(key, what)));
   if (!kept && !full) {
     note("This browser has no room left to keep your draft: send it before you leave.");
   }
   full = !kept;
+}
+
+type Copy = Array<[key: string, what: string | null]>;
+
+function keep_in_tab(copy: Copy): void {
+  copy.forEach(([key]) => sessionStorage.removeItem(key));
+  try {
+    copy.forEach(([key, what]) => what !== null && sessionStorage.setItem(key, what));
+  } catch {
+    copy.forEach(([key]) => sessionStorage.removeItem(key));
+  }
 }
 
 function kept_as(chip: Held | undefined): Held | undefined {
@@ -160,8 +180,9 @@ export type Said = { to: string; text: string; name?: string };
 export function item_add(mon: string, { to, text, name }: Said, words = ""): void {
   draft_add(mon, [item(to, ref_label(text), name === undefined ? "" : ref_label(name))]);
   const typed = draft_of(mon).text;
-  if (words !== "" && !typed.includes(words)) {
-    draft_put(mon, [chips_md(typed, {}).trim() === "" ? words : (typed.endsWith("\n") ? "" : "\n") + words], [typed.length, typed.length]);
+  const lines = chips_md(typed, {}).split("\n").map((line) => line.trim()).join("\n");
+  if (words !== "" && !("\n" + lines + "\n").includes("\n" + words.trim() + "\n")) {
+    draft_put(mon, [lines.trim() === "" ? words : (typed.endsWith("\n") ? "" : "\n") + words], [typed.length, typed.length]);
   }
 }
 
@@ -180,7 +201,7 @@ export function draft_attach(mon: string, files: File[], over: number | null = n
     const picture = ext === "" ? file.type.startsWith("image/") : ext_kind(ext) === "image";
     const key = uuid();
     UPLOADS.set(key, { file, mon, peek: picture ? URL.createObjectURL(file) : "" });
-    return { $: picture ? "picture" : "file", label: file.name.replace(/[[\]\\\n]/g, "") || "file", to: "", file: key, up: { $: "going", part: 0 } };
+    return { $: picture ? "picture" : "file", label: file.name.replace(/[[\]\\\n]/g, "").trim() || "file", to: "", file: key, up: { $: "going", part: 0 } };
   });
   const { text } = draft_of(mon);
   const old = over === null ? undefined : chips_cut(text).find(({ id }) => id === over);
@@ -274,14 +295,13 @@ function waited(mon: string): void {
 export function draft_send(mon: string): void {
   const draft = draft_of(mon);
   const ups = in_text(draft).flatMap(({ up }) => up ?? []);
-  const at = deletions;
   GOES_ONCE_UP.delete(mon);
   if (ups.some(({ $ }) => $ === "failed")) {
     note("A file didn't upload: retry it or remove it.");
   } else if (ups.length > 0) {
     GOES_ONCE_UP.add(mon);
     note("Sends once uploaded.");
-  } else if (act({ $: "Send", text: chips_md(draft.text, draft.chips) }, { mon, failed: () => at === deletions && draft_of(mon).text.trim() === "" && put(mon, draft) })) {
+  } else if (act({ $: "Send", text: chips_md(draft.text, draft.chips) }, { mon, failed: () => draft_of(mon).text.trim() === "" && put(mon, draft) })) {
     put(mon, EMPTY);
     CARETS.delete(mon);
     files_drop();
@@ -298,46 +318,53 @@ function files_drop(): void {
   });
 }
 
-let deletions = 0;
-const OTHERS = new BroadcastChannel("monland.drafts");
-OTHERS.onmessage = () => forget();
+const SIGNED_OUT = localStorage.getItem(OUT);
+
+function signed_out_since(): boolean {
+  return (localStorage.getItem(OUT) ?? SIGNED_OUT) !== SIGNED_OUT;
+}
 
 // every draft of this browser, those its other tabs hold too: only for a
 // sign-out the user asked for, never for a session that ended by itself
 export function drafts_delete(): void {
-  forget();
-  OTHERS.postMessage(null);
-}
-
-function forget(): void {
-  deletions++;
   CARETS.clear();
   GOES_ONCE_UP.clear();
   useDrafts.setState({}, true);
   flow();
   files_drop();
-  for (const storage of [localStorage, sessionStorage]) {
-    Object.keys(storage).filter((k) => [TEXT, CHIPS, REFS].some((of) => k.startsWith(of))).forEach((k) => storage.removeItem(k));
+  clear(localStorage);
+  clear(sessionStorage);
+  localStorage.setItem(OUT, uuid());
+}
+
+window.addEventListener("storage", ({ key }) => {
+  key === OUT && signed_out_since() && location.reload();
+});
+
+function kept_in(storage: Storage, of: string): string[] {
+  return Object.keys(storage).filter((k) => k.startsWith(of)).map((k) => k.slice(of.length));
+}
+
+function clear(storage: Storage): void {
+  [TEXT, CHIPS, REFS].forEach((of) => kept_in(storage, of).forEach((mon) => storage.removeItem(of + mon)));
+}
+
+// a tab that slept through a sign-out still has its own copies
+if (SIGNED_OUT !== null && sessionStorage.getItem(OUT) !== SIGNED_OUT) {
+  clear(sessionStorage);
+  sessionStorage.setItem(OUT, SIGNED_OUT);
+}
+
+for (const mon of new Set([localStorage, sessionStorage].flatMap((storage) => kept_in(storage, TEXT)))) {
+  const from = sessionStorage.getItem(TEXT + mon) === null ? localStorage : sessionStorage;
+  const [text, chips] = [from.getItem(TEXT + mon) ?? "", from.getItem(CHIPS + mon)];
+  const kept = parse(chips);
+  useDrafts.setState({ [mon]: known(text, rec(kept) ? kept as Draft["chips"] : {}) });
+  if (from === localStorage) {
+    keep_in_tab([[CHIPS + mon, chips], [TEXT + mon, text]]);
+  } else if (localStorage.getItem(TEXT + mon) === null) {
+    keep(mon);
   }
-}
-
-function kept_chips(mon: string): Draft["chips"] {
-  const kept = parse(localStorage.getItem(CHIPS + mon));
-  return rec(kept) ? kept as Draft["chips"] : {};
-}
-
-for (const key of Object.keys(localStorage).filter((k) => k.startsWith(TEXT))) {
-  const mon = key.slice(TEXT.length);
-  useDrafts.setState({ [mon]: { text: "", chips: kept_chips(mon) } });
-  draft_typed(mon, localStorage.getItem(key) ?? "");
-}
-
-// a version before kept them in the tab, the things to go after the text apart
-for (const key of Object.keys(sessionStorage).filter((k) => k.startsWith(TEXT))) {
-  const mon = key.slice(TEXT.length);
-  const [now, was] = [draft_of(mon).text, sessionStorage.getItem(key) ?? ""];
-  draft_typed(mon, now + (now === "" || was === "" ? "" : "\n") + was);
-  sessionStorage.removeItem(key);
 }
 
 // what a version kept whose list was the app's own: only the item's number
@@ -359,4 +386,4 @@ export function refs_moved(mon: string, needs?: Piece): void {
   }
 }
 
-Object.keys(sessionStorage).filter((k) => k.startsWith(REFS)).forEach((k) => refs_moved(k.slice(REFS.length)));
+kept_in(sessionStorage, REFS).forEach((mon) => refs_moved(mon));

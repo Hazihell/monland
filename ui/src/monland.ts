@@ -54,6 +54,8 @@ const SIGNED = "monland.signed";
 const TEAM   = "monland.team";
 const COPY   = "monland.copy.";
 export const MARKS = "monland.marks.";
+// the last sign-out the user asked for, which tabs asleep during it find here
+export const OUT = "monland.signed-out";
 const COPY_MOST  = 2 ** 19;
 const COPY_PARTS = 120;
 const COPY_AFTER = 2000;
@@ -577,7 +579,7 @@ export function import_flow(): void {
 
 // signed out: nothing of the session stays in this browser
 export function signed_out(): void {
-  Object.keys(localStorage).filter((k) => k.startsWith("monland.") && k !== "monland.look" && k !== "monland.notify" && k !== INTRO).forEach((k) => localStorage.removeItem(k));
+  Object.keys(localStorage).filter((k) => k.startsWith("monland.") && k !== "monland.look" && k !== "monland.notify" && k !== INTRO && k !== OUT).forEach((k) => localStorage.removeItem(k));
   location.assign("/");
 }
 

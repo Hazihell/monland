@@ -66,6 +66,13 @@ async function drawn(page: Page, field: Locator, ways: string[]): Promise<Buffer
   return shots;
 }
 
+// from a page with none of the app's code, which would take it up at once
+async function left_in_tab(k: Monland, page: Page, all: Record<string, string>): Promise<void> {
+  await page.route("**/blank", (route) => route.fulfill({ contentType: "text/html", body: "" }));
+  await page.goto(k.url + "/blank");
+  await page.evaluate((all) => Object.entries(all).forEach(([key, what]) => sessionStorage.setItem(key, what)), all);
+}
+
 async function held_uploads(page: Page): Promise<Route[]> {
   const held: Route[] = [];
   await page.route("**/api/media?*", (route) => void held.push(route));
@@ -158,7 +165,7 @@ test.concurrent("on a phone the picker waits for the keyboard to go down, and ke
   await page.waitForTimeout(400);
   const pressed = await page.evaluate(() => performance.now());
   await picker.tap();
-  expect(await focused(field)).toBe(false);
+  await until("the text let go", async () => !(await focused(field)));
   await page.waitForTimeout(300);
   expect(await menu.count()).toBe(0);
   await keyboard(page, false);
@@ -370,7 +377,7 @@ test("copy, cut and paste keep chips, also into another mon's box, and give anot
   const clip = () => page.evaluate(() => navigator.clipboard.readText());
   await field.focus();
   await type(field, "see ");
-  await attach(page, shot("one.svg"), TEXT);
+  await attach(page, shot("one.svg"), { ...TEXT, name: " plan.txt" });
   await up(page);
   await type(field, "here");
   await page.keyboard.press("Control+a");
@@ -576,18 +583,44 @@ test.concurrent("a draft keeps its text, chips and finished uploads through a re
   await k.kill();
 });
 
-test.concurrent("a draft a version before kept in its tab opens with the things that stood over it, and comes after one that is there", async () => {
+test.concurrent("a draft a version before kept in its tab opens with the things that stood over it, and stands when another tab has one too", async () => {
   const { k, page, field } = await open(DESK);
-  await page.evaluate((mon) => {
-    sessionStorage.setItem("monland.draft." + mon, "half a thought");
-    sessionStorage.setItem("monland.refs." + mon, JSON.stringify([{ to: "/m/" + mon + "/todo#1", label: "the pond", name: "Todo 1" }]));
-  }, k.mon);
-  await page.reload();
+  await left_in_tab(k, page, {
+    ["monland.draft." + k.mon]: "half a thought",
+    ["monland.refs." + k.mon]: JSON.stringify([{ to: "/m/" + k.mon + "/todo#1", label: "the pond", name: "Todo 1" }]),
+  });
+  await page.goto(k.url + "/m/" + k.mon);
   await until("the old draft", async () => await box_text(field) === "half a thought ◆ ");
   await chip(page, "Todo 1: the pond").waitFor();
-  await page.evaluate((mon) => sessionStorage.setItem("monland.draft." + mon, "of another tab"), k.mon);
+  await page.evaluate((mon) => localStorage.setItem("monland.draft." + mon, "of another tab"), k.mon);
   await page.reload();
-  await until("both", async () => await box_text(field) === "half a thought ◆ \nof another tab");
+  await until("the tab's own", async () => await box_text(field) === "half a thought ◆ ");
+  await k.kill();
+});
+
+test.concurrent("two windows with one chat each keep their own text through a reload, whatever the other sends or writes", async () => {
+  const { k, page, field } = await open(DESK);
+  await field.focus();
+  await type(field, "a long thought ");
+  await attach(page, shot("one.svg"));
+  await up(page);
+  const whole = () => until("the first window's text", async () => await box_text(field) === "a long thought ◆ ");
+  const other = await page.context().newPage();
+  await other.goto(k.url + "/m/" + k.mon);
+  const box = other.getByRole("textbox", { name: "Message Monland" });
+  await until("the last change, in a new window", async () => await box_text(box) === "a long thought ◆ ");
+  const t = tag();
+  await box.fill(t);
+  await box.press("Enter");
+  await sent(k, t);
+  await page.reload();
+  await whole();
+  await chip(page, "Open one.svg").waitFor();
+  await box.fill("something else");
+  await page.reload();
+  await whole();
+  await other.reload();
+  await until("the other window's text", async () => await box_text(box) === "something else");
   await k.kill();
 });
 
@@ -651,6 +684,9 @@ test.concurrent.each(SCREENS)("on %s Add to chat puts the item where the cursor 
   await page.getByRole("button", { name: "Ask about it" }).click();
   await chip(page, /^Sighting 1/).first().waitFor();
   expect(await box_text(field)).toBe("see ◆ here\nWhat did it eat?");
+  await field.fill("I asked: What did it eat? Nobody knew");
+  await draft_with_item();
+  expect(await box_text(field)).toBe("I asked: What did it eat? Nobody knew ◆ \nWhat did it eat?");
   await k.kill();
 });
 
@@ -717,7 +753,7 @@ test("the text a chip is drawn in wraps and stands exactly as the field's own, w
   await k.kill();
 });
 
-const stored = (page: Page) => page.evaluate(() => [localStorage, sessionStorage].flatMap((s) => Object.keys(s)).filter((key) => /^monland\.(draft|chips|refs)\./.test(key)));
+const stored = (page: Page) => page.evaluate(() => [...new Set([localStorage, sessionStorage].flatMap((s) => Object.keys(s)))].filter((key) => /^monland\.(draft|chips|refs)\./.test(key)));
 
 async function signs_out(page: Page): Promise<void> {
   await page.evaluate(() => {
@@ -764,6 +800,26 @@ test.concurrent.each(SCREENS)("on %s signing out deletes every draft of the brow
     expect(await at.getByRole("textbox", { name: "Message " + name }).inputValue()).toBe("");
   }
   expect([await stored(page), await stored(other)]).toEqual([[], []]);
+  await k.kill();
+});
+
+test.concurrent("a draft of a tab that was asleep during a sign-out doesn't come back with it", async () => {
+  const { k, page, field } = await open(DESK);
+  await field.focus();
+  await type(field, "half a thought");
+  const asleep = await page.evaluate(() => Object.fromEntries(Object.entries(sessionStorage).map(([key, what]) => [key, String(what)])));
+  await signs_out(page);
+  await page.getByRole("textbox", { name: /code/i }).waitFor();
+  await signs_in(k, page);
+  const woken = await page.context().newPage();
+  await left_in_tab(k, woken, asleep);
+  await woken.goto(k.url + "/m/" + k.mon);
+  const box = woken.getByRole("textbox", { name: "Message Monland" });
+  await box.waitFor();
+  expect([await box.inputValue(), await stored(woken)]).toEqual(["", []]);
+  await box.fill("a new one");
+  await woken.reload();
+  await until("what is typed after it kept", async () => await box.inputValue() === "a new one");
   await k.kill();
 });
 

@@ -9,7 +9,7 @@ import {
 } from "./kit/kit.ts";
 import { figures } from "../../lib/figures.ts";
 import * as View from "./view.ts";
-import { useMonland } from "./monland.ts";
+import { storage_put, useMonland } from "./monland.ts";
 import { FIGURES, PcFigure } from "./PcFigure.tsx";
 import { MenuPieces, PanelParts, PanelPieces, TopPieces } from "./Pieces.tsx";
 import { RunList } from "./Running.tsx";
@@ -107,7 +107,7 @@ function ThisPcNow(): ReactNode {
   const all = now === null ? null : figures(now);
   const told = all === null ? null : FIGURES.filter(([key]) => (key === "disk" ? all.disk?.hot === true : all[key] !== null)).map(([key]) => key).join();
   useEffect(() => {
-    told !== null && localStorage.setItem(LAST, told);
+    told !== null && storage_put(LAST, told);
   }, [told]);
   const keys = (told ?? localStorage.getItem(LAST) ?? "temp,cpu,memory").split(",");
   return (
