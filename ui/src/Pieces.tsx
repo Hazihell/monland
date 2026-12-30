@@ -361,9 +361,13 @@ export function PanelParts({ mon, held }: { mon: string; held: boolean }): React
 export function SubmonParts({ mon, submon, puts, children }: { mon: string; submon: string; puts: Put[]; children: ReactNode }): ReactNode {
   const pieces = usePieces("submon");
   const greeted = useMonland((s) => s.greeted);
-  const there = useLoaded((s) => pieces.every((piece) => s[piece.addon] !== undefined));
+  const loaded = useLoaded((s) => pieces.every((piece) => s[piece.addon] !== undefined));
+  const [there, setThere] = useState(false);
+  if (greeted && loaded && !there) {
+    setThere(true);
+  }
   const parts = pieces.map((piece) => <Drawn key={piece.addon} piece={piece} place="submon" mon={mon} submon={{ id: submon, state: puts.find((x) => x.addon === piece.addon)?.state ?? null }} className="mx-[calc(var(--gut)+1.375rem)] mb-2" />);
-  return <>{parts}{greeted && there ? children : null}</>;
+  return <>{parts}{there ? children : null}</>;
 }
 
 export function SubmonLinks({ mon, links, archived }: { mon: string; links: Linked[]; archived: boolean }): ReactNode {

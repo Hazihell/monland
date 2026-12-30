@@ -601,7 +601,7 @@ test.concurrent("the computer is measured only while someone looks: again and ag
 });
 
 for (const [size, as] of [["phone", PHONE], ["wide screen", DESK]] as const) {
-  test.concurrent("on a " + size + " a submon's page has one closed line with what it runs and uses; opened, its commands and the rest of its own add up to that, each command with its Stop, and what ended today opens too; it stands under the submon's steps", async () => {
+  test.concurrent("on a " + size + " a submon's page has one closed line with what it runs and uses; opened, its commands and the rest of its own add up to that, each command with its Stop, and what ended today opens too; it stands under the submon's steps, and stays there while the link is down", async () => {
     const k = await Monland.up();
     const t = tag();
     await fake.next(t + ": work", { what: "tool", calls: [["todo__steps", { action: "add", items: [{ text: "Keep the day" }] }], ["Bash", { command: gate(t), description: "Wait at the gate" }]] });
@@ -614,7 +614,17 @@ for (const [size, as] of [["phone", PHONE], ["wide screen", DESK]] as const) {
     const its_tests = { ...tests, ...own, use: { cpu: 0.146, memory: 1.52 * GB } };
     let its = NOT_YET;
     const asks: EndedAsk[] = [];
+    const app = { down: false, cut: () => {} };
     const page = await open(k, as, "/m/" + k.mon + "/s/" + s.id, async (p) => {
+      await p.routeWebSocket(/\/ws/, (ws) => {
+        if (app.down) {
+          void ws.close();
+          return;
+        }
+        const server = ws.connectToServer();
+        server.onMessage((m) => ws.send(m));
+        app.cut = () => void ws.close();
+      });
       await p.route("**/piece/**", async (route) => {
         await Bun.sleep(1500);
         await route.continue();
@@ -636,6 +646,14 @@ for (const [size, as] of [["phone", PHONE], ["wide screen", DESK]] as const) {
     expect(await top.getAttribute("aria-expanded")).toBe("false");
     expect(await line.getByRole("link").count()).toBe(0);
     expect((await top.boundingBox())?.y).toBeGreaterThan((await steps.boundingBox())?.y ?? Infinity);
+
+    const stayed = await top.elementHandle();
+    app.down = true;
+    app.cut();
+    await page.locator(".offline").waitFor();
+    expect(await stayed?.isVisible()).toBe(true);
+    app.down = false;
+    await page.locator(".offline").waitFor({ state: "detached" });
 
     await top.click();
     expect(words(await line.getByRole("link", { name: "Browser tests" }).innerText())).toMatch(/^Browser tests 2 min ·15% CPU ·1\.5 GB line of c2$/);
