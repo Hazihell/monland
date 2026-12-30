@@ -200,13 +200,19 @@ test.concurrent("a title typed on past its 80 characters, or pasted long into th
   }
   await keys.send("Input.insertText", { text: "中国人" });
   expect(await said(page)).toEqual(["a".repeat(74) + " 中国人", "", ""]);
+  await presses(page, button(page, "Cancel"));
+
+  await presses(page, field(page, "Add a task"));
+  await page.keyboard.type("  " + "a".repeat(76) + "bb");
+  await page.keyboard.press("ArrowLeft");
+  await page.keyboard.press("ArrowLeft");
+  await page.keyboard.type("123");
+  expect(await said(page)).toEqual(["", "a".repeat(76) + "123bb", ""]);
   await k.kill();
 });
 
-test.concurrent("what the owner types on while a task is added or saved stays, and a second press on Add opens nothing", async () => {
-  const k = await Monland.up();
-  await mon_lists(k, { action: "add", items: [{ text: "Refund mails", note: "In two languages." }, ...Array.from({ length: 12 }, (_, n) => ({ text: "Task " + n }))] });
-  const page = await open(k, "/m/" + k.mon + "/todo", 390);
+// lets each call that writes go on only when told to
+async function holds(page: Page): Promise<() => Promise<void>> {
   const lets: Array<() => void> = [];
   await page.route("**/api/addons/todo/call", async (route) => {
     if (["change", "write"].includes(String(get(route.request().postDataJSON(), "name")))) {
@@ -214,7 +220,14 @@ test.concurrent("what the owner types on while a task is added or saved stays, a
     }
     await route.fallback();
   });
-  const goes = () => until("what is sent", () => lets.length > 0).then(() => lets.pop()?.());
+  return () => until("what is sent", () => lets.length > 0).then(() => lets.pop()?.());
+}
+
+test.concurrent("what the owner types on while a task is added or saved stays, and a second press on Add opens nothing", async () => {
+  const k = await Monland.up();
+  await mon_lists(k, { action: "add", items: [{ text: "Refund mails", note: "In two languages." }, ...Array.from({ length: 12 }, (_, n) => ({ text: "Task " + n }))] });
+  const page = await open(k, "/m/" + k.mon + "/todo", 390);
+  const goes = await holds(page);
   await presses(page, field(page, "Add a task"));
   await page.keyboard.type("Water the plants");
   await field(page, "Details").fill("Not the cactus.");
@@ -289,6 +302,105 @@ test.concurrent("what the owner typed is the same in two windows, stays when the
   expect(await button(page, "New topic “Guests”").getAttribute("aria-pressed")).toBe("true");
   await presses(page, button(page, "Save"));
   await until("its topic", async () => (await last(k))?.topic === "Guests");
+  await k.kill();
+});
+
+test.concurrent("a save the owner cancels, or leaves for another task, brings no old words back and doesn't take them from where they are", async () => {
+  const k = await Monland.up();
+  await mon_lists(k, { action: "add", items: [{ text: "Refund mails", note: "In two languages." }, { text: "Order paper", note: "A4." }, { text: "Mend the door", topic: "Website" }] });
+  const page = await open(k, "/m/" + k.mon + "/todo", 390);
+  await presses(page, page.getByText("Refund mails", { exact: true }));
+  await presses(page, button(page, "Edit the text"));
+  const note = async (id: number) => (await items(k)).find((i) => i.id === id)?.note;
+  const goes = await holds(page);
+  await field(page, "Details").fill("In three languages.");
+  await presses(page, button(page, "Save"));
+  await presses(page, button(page, "Cancel"));
+  await page.getByRole("heading", { name: "Refund mails #1", level: 1 }).waitFor();
+  await goes();
+  await page.getByText("In three languages.").waitFor();
+  await presses(page, button(page, "Edit the text"));
+  expect(await said(page)).toEqual(["Refund mails", "In three languages.", ""]);
+
+  await field(page, "Topic").fill("website");
+  await presses(page, button(page, "Save"));
+  await field(page, "Details").fill("In four languages.");
+  await goes();
+  await until("the topic as the list spells it", async () => (await said(page))[2] === "Website");
+  await field(page, "Topic").fill("Mails");
+  await presses(page, button(page, "Save"));
+  await goes();
+  await page.getByRole("heading", { name: "Refund mails #1", level: 1 }).waitFor();
+  expect((await items(k)).find((i) => i.id === 1)).toMatchObject({ note: "In four languages.", topic: "Mails" });
+
+  await presses(page, button(page, "Edit the text"));
+  await field(page, "Details").fill("In five languages.");
+  await presses(page, button(page, "Save"));
+  await page.goBack();
+  await presses(page, page.getByText("Order paper", { exact: true }));
+  await presses(page, button(page, "Edit the text"));
+  await field(page, "Details").fill("A5.");
+  await goes();
+  await until("the first save", async () => (await note(1)) === "In five languages.");
+  await rests(page);
+  expect([new URL(page.url()).pathname, ...(await said(page))]).toEqual(["/m/" + k.mon + "/todo/2/edit", "Order paper", "A5.", ""]);
+  await k.kill();
+});
+
+test.concurrent("the owner types on in a task the mon removes under them, with no room to keep it either, and while it is added again", async () => {
+  const k = await Monland.up();
+  await mon_lists(k, { action: "add", items: [{ text: "Refund mails", note: "In two languages." }] });
+  const page = await open(k, "/m/" + k.mon + "/todo/1/edit", 390);
+  await field(page, "Details").waitFor();
+  await page.evaluate(() => {
+    Storage.prototype.setItem = () => {
+      throw new DOMException("No room.", "QuotaExceededError");
+    };
+  });
+  await field(page, "Details").press("Control+End");
+  await page.keyboard.type(" A");
+  await mon_lists(k, { action: "remove", ids: [1] });
+  await page.getByText("This task is gone. What you typed is still here.").waitFor();
+  await page.keyboard.press("Backspace");
+  await page.keyboard.press("Backspace");
+  await page.keyboard.type(" And in Frisian.");
+  expect(await said(page)).toEqual(["Refund mails", "In two languages. And in Frisian.", ""]);
+  const goes = await holds(page);
+  await presses(page, button(page, "Add as a new task"));
+  await field(page, "Topic").fill("Mails");
+  await goes();
+  await until("what was typed since", async () => (await said(page)).join() === ",,Mails");
+  expect(await last(k)).toMatchObject({ id: 2, text: "Refund mails", note: "In two languages. And in Frisian.", topic: null });
+  await k.kill();
+});
+
+test.concurrent("a second task typed right after the first is added too, a space alone is nothing typed, and a new topic picked stays picked", async () => {
+  const k = await Monland.up();
+  await mon_lists(k, { action: "add", items: [{ text: "Refund mails", note: "In two languages." }] });
+  const page = await open(k, "/m/" + k.mon + "/todo", 1440);
+  await presses(page, field(page, "Add a task"));
+  await page.keyboard.type("Water the plants");
+  await page.keyboard.press("Enter");
+  await until("the line, empty", async () => (await field(page, "Add a task").inputValue().catch(() => null)) === "");
+  await page.keyboard.insertText("Buy ink");
+  await page.keyboard.press("Enter");
+  await until("both", async () => (await items(k)).map((i) => i.text).join() === "Refund mails,Water the plants,Buy ink");
+
+  await presses(page, field(page, "Add a task"));
+  await field(page, "Topic").fill("Garden");
+  await presses(page, button(page, "New topic “Garden”"));
+  await page.reload();
+  await until("the topic picked", async () => (await button(page, "New topic “Garden”").getAttribute("aria-pressed")) === "true");
+  await presses(page, button(page, "Cancel"));
+
+  await page.goto(k.url + "/m/" + k.mon + "/todo/1/edit");
+  await field(page, "Details").press("Control+End");
+  await page.keyboard.type(" ");
+  await page.goto(k.url + "/m/" + k.mon + "/todo/1");
+  await mon_lists(k, { action: "update", items: [{ id: 1, note: "In English." }] });
+  await page.getByText("In English.").waitFor();
+  await presses(page, button(page, "Edit the text"));
+  expect(await said(page)).toEqual(["Refund mails", "In English.", ""]);
   await k.kill();
 });
 

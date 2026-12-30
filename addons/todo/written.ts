@@ -19,9 +19,9 @@ export function words_of({ text, note, ask, topic }: Shown): Words {
 
 export const is_same = (a: Words, b: Words): boolean => FIELDS.every((f) => a[f] === b[f]);
 
-// what the user typed on while the rest was sent
-export function typed_since(sent: Words, now: Words): Words {
-  const left = (f: keyof Words) => (now[f] === sent[f] ? "" : now[f]);
+// what the user typed on while the rest was sent, on what stands since
+export function typed_over(sent: Words, now: Words, stands: Words): Words {
+  const left = (f: keyof Words) => (now[f] === sent[f] ? stands[f] : now[f]);
   return { text: left("text"), note: left("note"), topic: left("topic") };
 }
 

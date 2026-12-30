@@ -151,8 +151,8 @@ function about_list(call: Call, stored: By["stored"]): CalledOut {
         return said(JSON.stringify({ meanwhile: since }));
       }
       const whole = !is_title(item.text) && (wrote.text !== undefined || wrote.note !== undefined) ? { text: now.text, note: now.note } : {};
-      kept_as({ action: "update", items: [{ id, ...wrote, ...whole }] }, "user");
-      return said("{}");
+      const stands = named(kept_as({ action: "update", items: [{ id, ...wrote, ...whole }] }, "user").items, id);
+      return said(JSON.stringify({ stands: words_of(told([stands])[0]) }));
     }
     case "topics":
       return said(JSON.stringify(topics(mon)));

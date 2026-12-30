@@ -269,7 +269,7 @@ export function told(items: Item[], { steps = false, works }: { steps?: boolean;
   return items.map((item) => {
     const { stage, needs, topic_at: _, unheard: news, ...own } = item;
     const work = works?.get(item.id) ?? (stage.state === "doing" && works !== undefined ? [] : undefined);
-    const rest = { ...own, ...(steps ? {} : headed(item)), ...(news?.includes("note") === true ? { unread: true as const } : {}), ...(work === undefined ? {} : { work }) };
+    const rest = { ...own, ...(steps ? {} : headed(item)), ...(news?.includes("note") === true && own.note !== undefined ? { unread: true as const } : {}), ...(work === undefined ? {} : { work }) };
     const since = stage.state === "done" ? null : needs?.since ?? (rest.spec === undefined ? null : spec_waits(rest.spec));
     return since === null ? { ...rest, ...stage } : { ...rest, state: "waiting", since, ...(needs?.ask === undefined ? {} : { ask: needs.ask }), ...(needs?.options === undefined ? {} : { options: needs.options }) };
   });

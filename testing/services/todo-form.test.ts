@@ -9,7 +9,7 @@ test("the user's edit writes only what they changed, also of a task done, and gi
   await add(p, { text: "Refund mails", note: "In two languages.", topic: "Mails" });
   const was = { text: "Refund mails", note: "In two languages.", topic: "Mails" };
   await p.call("list", { action: "update", items: [{ id: 1, topic: "Post", state: "done" }] });
-  expect(json(await p.call("write", { id: 1, was, now: { ...was, note: "In three languages." } }))).toEqual({});
+  expect(json(await p.call("write", { id: 1, was, now: { ...was, note: "In three languages." } }))).toEqual({ stands: { text: "Refund mails", note: "In three languages.", topic: "Post" } });
   const whole = async () => json(await p.call("whole", { id: 1 }));
   expect(await whole()).toMatchObject({ state: "done", text: "Refund mails", note: "In three languages.", topic: "Post" });
   expect(json(await p.call("write", { id: 1, was, now: { ...was, topic: "Letters" } }))).toEqual({ meanwhile: { topic: "Post" } });

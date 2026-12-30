@@ -92,7 +92,7 @@ export function ItemPage({ piece, id }: At): ReactNode {
   const left = useGone(key, item?.spec?.$ === "approved" ? item.spec.asks : NO_ASKS).length > 0;
   const say: Say = (answer) => monland.call("answer", { item: id, ...answer }).then(() => true, () => false);
   if (is_edit(piece.path)) {
-    return <EditForm key={id} piece={piece} id={id} item={item} send={send} />;
+    return <EditForm key={id} piece={piece} id={id} item={item} gone={gone} send={send} />;
   }
   if (shown === undefined) {
     return gone ? <Blank>This task is gone.</Blank> : null;

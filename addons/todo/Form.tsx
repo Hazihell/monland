@@ -10,7 +10,7 @@ import { item_path } from "./lists.ts";
 import { why, type Piece, type Send } from "./shared.ts";
 import { is_title } from "./title.ts";
 import { offered, same_topic, type Topic } from "./topics.ts";
-import { is_same, NOTHING, rewritten, typed_since, words_of, type Meanwhile, type Words } from "./written.ts";
+import { is_same, NOTHING, rewritten, typed_over, words_of, type Meanwhile, type Words } from "./written.ts";
 
 type Monland = Piece["monland"];
 
@@ -38,15 +38,15 @@ function Part({ id, label, children }: { id: string; label: string; children: Re
 
 const CHIP = "h-auto min-h-9 max-w-full py-1 text-sm whitespace-normal wrap-anywhere pointer-coarse:min-h-11";
 
-function Topics({ typed, topics, pick }: { typed: string; topics: Topic[]; pick: (name: string) => void }): ReactNode {
+function Topics({ typed, topics, over, pick }: { typed: string; topics: Topic[]; over: boolean; pick: (name: string) => void }): ReactNode {
   const { shown, fresh } = offered(typed, topics);
-  const [made, setMade] = useState<string | null>(null);
+  const [made, setMade] = useState<string | null>(typed);
   const makes = (name: string | null) => {
     setMade(name);
     pick(name ?? "");
   };
   const chip = (on: boolean) => ({ variant: "outline", "aria-pressed": on, className: cn(CHIP, on && "border-foreground bg-muted dark:border-foreground") }) as const;
-  return shown.length === 0 && fresh === null ? null : (
+  return over || (shown.length === 0 && fresh === null) ? null : (
     <div role="group" aria-label="Topics" className="mt-1 flex flex-wrap gap-2">
       {shown.map((name) => {
         const on = same_topic(name, typed);
@@ -94,7 +94,8 @@ function Fields({ words, set, topics, folded = false, opens, since = {}, settled
     const no_title = !is_title(one_line(text));
     setLong(no_title);
     set(no_title ? { ...words, text: "", note: [text.trim(), words.note].filter((x) => x !== "").join("\n\n") } : { ...words, text });
-    no_title && typed != null && setCaret({ at: Math.min(typed, text.trim().length) });
+    const spaces = text.length - text.trimStart().length;
+    no_title && typed != null && setCaret({ at: Math.min(Math.max(typed - spaces, 0), text.trim().length) });
   };
   const paste = (ev: ClipboardEvent<HTMLInputElement>) => {
     const { value, selectionStart, selectionEnd } = ev.currentTarget;
@@ -126,7 +127,8 @@ function Fields({ words, set, topics, folded = false, opens, since = {}, settled
           </Part>
           <Part id={id + "topic"} label="Topic">
             <Input id={id + "topic"} className="rounded-2xl" value={words.topic} aria-invalid={over_topic > 0} placeholder="None" autoComplete="off" onChange={(ev) => set({ ...words, topic: ev.target.value })} />
-            {over_topic > 0 ? <p role="status" className="text-sm text-destructive">{over_topic} characters too many: a topic has at most {TOPIC}.</p> : <Topics typed={words.topic} topics={topics} pick={(topic) => set({ ...words, topic })} />}
+            {over_topic > 0 ? <p role="status" className="text-sm text-destructive">{over_topic} characters too many: a topic has at most {TOPIC}.</p> : null}
+            <Topics typed={words.topic} topics={topics} over={over_topic > 0} pick={(topic) => set({ ...words, topic })} />
             {theirs("topic")}
           </Part>
           <div className="flex justify-end gap-2">{children}</div>
@@ -142,46 +144,71 @@ const fits = (w: Words) => one_line(w.text) !== "" && is_title(one_line(w.text))
 const as_new = ({ text, note, topic }: Words) => ({ action: "add" as const, items: [{ text, ...(note.trim() === "" ? {} : { note }), ...(topic.trim() === "" ? {} : { topic }) }] });
 
 const DOUBLE_CLICK = 400;
+const SAME_PLACE = 30;
+
+let PRESS = { x: 0, y: 0 };
+
+window.addEventListener("pointerdown", ({ clientX: x, clientY: y }) => { PRESS = { x, y }; }, { capture: true, passive: true });
 
 // the second press of a double one, on a button that has gone, is not for what
 // moved under it
 function still(): void {
+  const { x, y } = PRESS;
   const stop = (ev: MouseEvent) => {
-    ev.preventDefault();
-    ev.stopPropagation();
+    if (ev.detail > 0 && Math.hypot(ev.clientX - x, ev.clientY - y) < SAME_PLACE) {
+      ev.preventDefault();
+      ev.stopPropagation();
+    }
   };
   window.addEventListener("click", stop, true);
-  setTimeout(() => window.removeEventListener("click", stop, true), DOUBLE_CLICK);
+  requestAnimationFrame(() => setTimeout(() => window.removeEventListener("click", stop, true), DOUBLE_CLICK));
+}
+
+// for who waited: the user may have left meanwhile
+function useHere(): () => boolean {
+  const here = useRef(true);
+  useEffect(() => () => {
+    here.current = false;
+  }, []);
+  return () => here.current;
+}
+
+// what was typed on meanwhile stays, as a task of its own
+function useAdd({ now, set, latest }: ReturnType<typeof useDraft>, send: Send, leave: () => void): { adds: boolean; add: () => Promise<void> } {
+  const [adds, setAdds] = useState(false);
+  const here = useHere();
+  const add = async () => {
+    if (adds || !fits(now)) {
+      return;
+    }
+    setAdds(true);
+    if (await send(as_new(now))) {
+      const next = typed_over(now, latest()?.now ?? NOTHING, NOTHING);
+      set(is_blank(next) ? null : { now: next, was: NOTHING });
+      is_blank(next) && here() && leave();
+    }
+    setAdds(false);
+  };
+  return { adds, add };
 }
 
 // one line for a quick title, in whose place the whole form opens
 export function AddForm({ monland, send }: { monland: Monland; send: Send }): ReactNode {
-  const { now, set, latest } = useDraft(monland.mon.id, "new");
+  const draft = useDraft(monland.mon.id, "new");
+  const { now, set } = draft;
   const [opened, setOpened] = useState(false);
   const open = opened || !is_blank(now);
-  const [busy, setBusy] = useState(false);
   const topics = useTopics(monland, open);
-  const keep = (words: Words) => set({ now: words, was: NOTHING });
-  const close = () => {
-    set(null);
+  const leave = () => {
     setOpened(false);
     still();
   };
-  const add = async () => {
-    if (busy || !fits(now)) {
-      return;
-    }
-    setBusy(true);
-    const ok = await send(as_new(now));
-    setBusy(false);
-    const next = typed_since(now, latest());
-    ok && (is_blank(next) ? close() : keep(next));
-  };
+  const { adds, add } = useAdd(draft, send, leave);
   return (
     <div className="px-5.5 pt-1 pb-1.5">
-      <Fields words={now} set={(next) => { setOpened(true); keep(next); }} topics={topics} folded={!open} opens={() => setOpened(true)} send={() => void add()}>
-        <Button variant="outline" size="lg" className="pointer-coarse:h-11" onClick={close}>Cancel</Button>
-        <Button type="submit" size="lg" className="pointer-coarse:h-11 data-disabled:opacity-50" disabled={busy || !fits(now)} focusableWhenDisabled>Add</Button>
+      <Fields words={now} set={(next) => { setOpened(true); set({ now: next, was: NOTHING }); }} topics={topics} folded={!open} opens={() => setOpened(true)} send={() => void add()}>
+        <Button variant="outline" size="lg" className="pointer-coarse:h-11" onClick={() => { set(null); leave(); }}>Cancel</Button>
+        <Button type="submit" size="lg" className="pointer-coarse:h-11 data-disabled:opacity-50" disabled={adds || !fits(now)} focusableWhenDisabled>Add</Button>
       </Fields>
     </div>
   );
@@ -189,42 +216,51 @@ export function AddForm({ monland, send }: { monland: Monland; send: Send }): Re
 
 const has_spec = (i: Shown) => i.spec !== undefined || i.less?.stand != null;
 
-// item: undefined when it was removed meanwhile, which leaves what the user
-// typed of it
-export function EditForm({ piece: { monland, path }, id, item, send }: { piece: Piece; id: number; item: Shown | undefined; send: Send }): ReactNode {
-  const { now, was, begun, set, latest } = useDraft(monland.mon.id, id, item === undefined ? NOTHING : words_of(item));
+// item: undefined till it is read, and once it is gone, which leaves what the
+// user typed of it
+export function EditForm({ piece: { monland, path }, id, item, gone, send }: { piece: Piece; id: number; item: Shown | undefined; gone: boolean; send: Send }): ReactNode {
+  const draft = useDraft(monland.mon.id, id, item === undefined ? NOTHING : words_of(item));
+  const { now, was, begun, set, latest } = draft;
   const [since, setSince] = useState<Meanwhile>({});
-  const [busy, setBusy] = useState(false);
+  const [saves, setSaves] = useState(false);
+  const here = useHere();
   const topics = useTopics(monland, true);
   const wrote = rewritten(was, now);
+  const leave = () => {
+    still();
+    gone ? monland.go("", { back: true }) : monland.go(item_path(id, path), { replace: true });
+  };
   const close = () => {
     set(null);
-    still();
-    item === undefined ? monland.go("", { back: true }) : monland.go(item_path(id, path), { replace: true });
+    leave();
   };
+  const { adds, add } = useAdd(draft, send, leave);
+  const type = (next: Words) => set(gone ? { now: next, was: NOTHING } : !saves && is_same(next, was) ? null : { now: next, was });
   const save = async () => {
-    if (busy || Object.keys(since).length > 0) {
+    if (saves || item === undefined || Object.keys(since).length > 0) {
       return;
     }
     if (Object.keys(wrote).length === 0) {
       close();
       return;
     }
-    setBusy(true);
+    setSaves(true);
     try {
-      const got: unknown = JSON.parse(await monland.call("write", { id, was, now }));
-      const { meanwhile = {} } = got as { meanwhile?: Meanwhile };
-      if (Object.keys(meanwhile).length > 0) {
-        setSince(meanwhile);
-      } else if (is_same(latest(), now)) {
-        close();
-      } else {
-        set({ now: latest(), was: now });
+      const said: unknown = JSON.parse(await monland.call("write", { id, was, now }));
+      const got = said as { meanwhile: Meanwhile } | { stands: Words };
+      const next = latest();
+      if ("meanwhile" in got) {
+        setSince(got.meanwhile);
+      } else if (next === null || is_same(next.now, now)) {
+        set(null);
+        here() && leave();
+      } else if (here()) {
+        set({ now: typed_over(now, next.now, got.stands), was: got.stands });
       }
     } catch (err) {
       monland.note(why(err));
     }
-    setBusy(false);
+    setSaves(false);
   };
   // chosen with what the mon wrote in sight, so it is what the user goes on from
   const settled = (field: keyof Words, text: string) => {
@@ -239,28 +275,20 @@ export function EditForm({ piece: { monland, path }, id, item, send }: { piece: 
       monland.go("", { back: true });
     }
   };
-  const add = async () => {
-    setBusy(true);
-    await send(as_new(now)) && close();
-    setBusy(false);
-  };
-  if (item === undefined) {
-    return !begun ? <Blank>This task is gone.</Blank> : (
-      <>
-        <p role="status" className="pb-3.5 text-pretty">This task is gone. What you typed is still here.</p>
-        <Fields words={now} set={(next) => set({ now: next, was })} topics={topics} send={() => void add()}>
-          <Button variant="outline" size="lg" className="pointer-coarse:h-11" onClick={close}>Cancel</Button>
-          <Button type="submit" size="lg" className="pointer-coarse:h-11 data-disabled:opacity-50" disabled={busy || !fits(now)} focusableWhenDisabled>Add as a new task</Button>
-        </Fields>
-      </>
-    );
+  if (item === undefined && !begun) {
+    return gone ? <Blank>This task is gone.</Blank> : null;
   }
-  const trash = <Button variant="outline" size="icon-lg" className="me-auto pointer-coarse:size-11" aria-label="Remove" onClick={has_spec(item) ? undefined : () => void remove()}><Icon d={ICONS.TRASH} /></Button>;
+  const spec = item !== undefined && has_spec(item);
+  const trash = <Button variant="outline" size="icon-lg" className="me-auto pointer-coarse:size-11" aria-label="Remove" onClick={spec ? undefined : () => void remove()}><Icon d={ICONS.TRASH} /></Button>;
+  const cannot = gone ? adds || !fits(now) : saves || item === undefined || Object.keys(since).length > 0 || is_over(now) || (Object.keys(wrote).some((f) => f !== "topic") && !fits(now));
   return (
-    <Fields words={now} set={(next) => set({ now: next, was })} topics={topics} since={since} settled={settled} send={() => void save()}>
-      {has_spec(item) ? <Sure title="Remove this task?" about="Its spec goes with it, its results and older versions too." verb="Remove" yes={() => void remove()}>{trash}</Sure> : <Hint text="Remove">{trash}</Hint>}
-      <Button variant="outline" size="lg" className="pointer-coarse:h-11" onClick={close}>Cancel</Button>
-      <Button type="submit" size="lg" className="pointer-coarse:h-11 data-disabled:opacity-50" disabled={busy || Object.keys(since).length > 0 || is_over(now) || (Object.keys(wrote).some((f) => f !== "topic") && !fits(now))} focusableWhenDisabled>Save</Button>
-    </Fields>
+    <>
+      {gone ? <p role="status" className="pb-3.5 text-pretty">This task is gone. What you typed is still here.</p> : null}
+      <Fields words={now} set={type} topics={topics} since={gone ? {} : since} settled={settled} send={() => void (gone ? add() : save())}>
+        {item === undefined ? null : spec ? <Sure title="Remove this task?" about="Its spec goes with it, its results and older versions too." verb="Remove" yes={() => void remove()}>{trash}</Sure> : <Hint text="Remove">{trash}</Hint>}
+        <Button variant="outline" size="lg" className="pointer-coarse:h-11" onClick={close}>Cancel</Button>
+        <Button type="submit" size="lg" className="pointer-coarse:h-11 data-disabled:opacity-50" disabled={cannot} focusableWhenDisabled>{gone ? "Add as a new task" : "Save"}</Button>
+      </Fields>
+    </>
   );
 }

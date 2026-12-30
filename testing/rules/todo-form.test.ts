@@ -93,5 +93,6 @@ test("a mon sees in its list where the user wrote details it hasn't read, and wh
   const { items } = change(one({}), "user", { action: "update", items: [{ id: 1, note: "Only for guests of 2026." }] });
   expect(list_said(told(items), true)).toEndWith("\n1|open|Refund mails (new details from the user)");
   expect(list_said(told(heard(items, 1)), true)).toEndWith("\n1|open|Refund mails");
+  expect(list_said(told(change({ items, next: 2 }, "user", { action: "update", items: [{ id: 1, note: "" }] }).items), true)).toEndWith("\n1|open|Refund mails");
   expect(brief(items[0], "Builder")).toBe("You work on task 1 of your mon's todo list: Refund mails\nIts details: Only for guests of 2026.\nYour part: Builder.");
 });
