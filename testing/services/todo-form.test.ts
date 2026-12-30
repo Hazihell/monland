@@ -9,7 +9,7 @@ test("the user's edit writes only what they changed, also of a task done, and gi
   await add(p, { text: "Refund mails", note: "In two languages.", topic: "Mails" });
   const was = { text: "Refund mails", note: "In two languages.", topic: "Mails" };
   await p.call("list", { action: "update", items: [{ id: 1, topic: "Post", state: "done" }] });
-  expect(json(await p.call("write", { id: 1, was, now: { ...was, note: "In three languages." } }))).toEqual({ stands: { text: "Refund mails", note: "In three languages.", topic: "Post" } });
+  expect(json(await p.call("write", { id: 1, was, now: { ...was, note: "In three languages." } }))).toMatchObject({ stands: { text: "Refund mails", note: "In three languages.", topic: "Post" } });
   const whole = async () => json(await p.call("whole", { id: 1 }));
   expect(await whole()).toMatchObject({ state: "done", text: "Refund mails", note: "In three languages.", topic: "Post" });
   expect(json(await p.call("write", { id: 1, was, now: { ...was, topic: "Letters" } }))).toEqual({ meanwhile: { topic: "Post" } });
@@ -58,7 +58,7 @@ test("a task with a long title from before gives back the details its mon change
   const now = { ...was, text: "Refund mails" };
   const theirs = long + "\n\nThe mon's new details.";
   expect(json(await p.call("write", { id: 1, was, now }))).toEqual({ meanwhile: { note: theirs } });
-  expect(json(await p.call("write", { id: 1, was: { ...was, note: theirs }, now: { ...now, note: theirs } }))).toEqual({ stands: { text: "Refund mails", note: theirs, topic: "" } });
+  expect(json(await p.call("write", { id: 1, was: { ...was, note: theirs }, now: { ...now, note: theirs } }))).toMatchObject({ stands: { text: "Refund mails", note: theirs, topic: "" } });
   await p.kill();
 });
 
@@ -92,4 +92,21 @@ test("a save sent again, its answer lost, is no conflict with itself: of an old 
   await p.call("list", { action: "update", items: [{ id: 1, note: "Ask the office." }] });
   expect(json(await p.call("write", { id: 1, was, now, unanswered: [more] }))).toEqual({ meanwhile: { note: "Ask the office." } });
   await p.kill();
+});
+
+test("a save whose answer is lost hides nothing its mon changed: of an old question titled so, the details typed since are saved, or stand against its mon's", async () => {
+  const long = "Refund mails go out in Dutch only, also to guests who booked in English. Send them in the language of the booking?";
+  const was = { text: "", note: long, topic: "" };
+  const titled = { ...was, text: "Refund mails" };
+  const now = { ...titled, note: long + "\n\nNot to guests of last year." };
+  for (const theirs of [null, "Ask the office."]) {
+    const dir = folder();
+    await Bun.write(dir + "/mon-ann.json", JSON.stringify({ mon: "ann", next: 2, items: [{ id: 1, text: long, topic: null, state: "waiting", since: 5 }], took: null }));
+    const p = await new Program(dir).start([mon("ann")]);
+    await p.call("write", { id: 1, was, now: titled });
+    await p.call("list", { action: "show", id: 1 });
+    theirs !== null && expect(await p.call("list", { action: "update", items: [{ id: 1, note: theirs }] })).toMatchObject({ fail: false });
+    expect(json(await p.call("write", { id: 1, was, now, unanswered: [titled] }))).toMatchObject(theirs === null ? { stands: { note: "Not to guests of last year." } } : { meanwhile: { note: theirs } });
+    await p.kill();
+  }
 });

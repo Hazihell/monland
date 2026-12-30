@@ -64,9 +64,10 @@ test("only what the user rewrote is sent, and only what its mon changed of that 
   const was = { text: "Refund mails", note: "In two languages.", topic: "Mails" };
   const wrote = rewritten(was, { text: "Refund mails ", note: "In three languages.", topic: "" });
   expect(wrote).toEqual({ note: "In three languages.", topic: "" });
-  expect(meanwhile(was, wrote, { ...was, text: "Refunds" })).toEqual({});
-  expect(meanwhile(was, wrote, { ...was, note: "In English." })).toEqual({ note: "In English." });
-  expect(meanwhile(was, wrote, { ...was, note: "In three languages." })).toEqual({});
+  const left = [{ ...was, note: "In three languages.", topic: "" }];
+  expect(meanwhile(was, wrote, { ...was, text: "Refunds" }, left)).toEqual({});
+  expect(meanwhile(was, wrote, { ...was, note: "In English." }, left)).toEqual({ note: "In English." });
+  expect(meanwhile(was, wrote, { ...was, note: "In three languages." }, left)).toEqual({});
 });
 
 test("a mon that writes over words of the user's it hasn't read is given them first, once", () => {
@@ -101,8 +102,9 @@ test("what the user types on during a save starts from what they saw: a title th
   const was = { text: "Refund mails", note: "In two languages.", topic: "" };
   const now = { ...was, note: "In three languages." };
   const stands = { text: "Refund mails by Friday", note: "In three languages.", topic: "Mails" };
-  const typed = typed_over({ was, now }, { was, now: { ...now, text: "Refund mails to guests" } }, stands);
+  const wrote = { note: "In three languages." };
+  const typed = typed_over(now, { was, now: { ...now, text: "Refund mails to guests" } }, { stands, wrote });
   expect(typed).toEqual({ now: { text: "Refund mails to guests", note: "In three languages.", topic: "Mails" }, was: { text: "Refund mails", note: "In three languages.", topic: "Mails" } });
-  expect(meanwhile(typed.was, rewritten(typed.was, typed.now), stands)).toEqual({ text: "Refund mails by Friday" });
-  expect(typed_over({ was, now }, { was, now: { ...now, note: "In three languages. And Frisian." } }, stands)).toEqual({ now: { ...stands, note: "In three languages. And Frisian." }, was: stands });
+  expect(meanwhile(typed.was, rewritten(typed.was, typed.now), stands, [typed.now])).toEqual({ text: "Refund mails by Friday" });
+  expect(typed_over(now, { was, now: { ...now, note: "In three languages. And Frisian." } }, { stands, wrote })).toEqual({ now: { ...stands, note: "In three languages. And Frisian." }, was: stands });
 });

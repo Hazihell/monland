@@ -412,6 +412,10 @@ export function reword(mon: string, item: Item): void {
   DB.query("update tasks set words = ? where list = ? and id = ? and closed is not null").run(words_of(item, reports(mon, item.id)), mon, item.id);
 }
 
+export function running(): Array<{ submon: string; run: number; at: number }> {
+  return DB.query<{ submon: string; run: number; at: number }, []>("select submon, run, at from work_runs where status = 'running'").all();
+}
+
 export function last_run(): number {
   return number_of("select max(at) as n from work_runs");
 }

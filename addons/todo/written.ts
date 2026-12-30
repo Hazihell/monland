@@ -7,6 +7,8 @@ export type Words = { text: string; note: string; topic: string };
 
 export type Meanwhile = Partial<Words>;
 
+export type Saved = { stands: Words; wrote: Meanwhile };
+
 export const NOTHING: Words = { text: "", note: "", topic: "" };
 
 const FIELDS = ["text", "note", "topic"] as const;
@@ -26,9 +28,8 @@ export const typed_since = (sent: Words, now: Words): Words => each((f) => (now[
 
 // what the user typed on while the rest was saved, on what stands since: a
 // field that was none of it still began from what the user saw
-export function typed_over(sent: { was: Words; now: Words }, next: { was: Words; now: Words }, stands: Words): { was: Words; now: Words } {
-  const wrote = rewritten(sent.was, sent.now);
-  const typed = (f: keyof Words) => next.now[f] !== sent.now[f];
+export function typed_over(sent: Words, next: { was: Words; now: Words }, { stands, wrote }: Saved): { was: Words; now: Words } {
+  const typed = (f: keyof Words) => next.now[f] !== sent[f];
   return { now: each((f) => (typed(f) ? next.now[f] : stands[f])), was: each((f) => (typed(f) && wrote[f] === undefined ? next.was[f] : stands[f])) };
 }
 
@@ -40,8 +41,8 @@ export function rewritten(was: Words, now: Words): Meanwhile {
 }
 
 // what stands there now of the fields the user rewrote, where that is neither
-// what they started from nor what they wrote
-export function meanwhile(was: Words, wrote: Meanwhile, stands: Words): Meanwhile {
-  const [before, now] = [tidy(was), tidy(stands)];
-  return Object.fromEntries(FIELDS.filter((f) => wrote[f] !== undefined && now[f] !== before[f] && now[f] !== wrote[f]).map((f) => [f, now[f]]));
+// what they started from nor what stands once words of theirs are written
+export function meanwhile(was: Words, wrote: Meanwhile, stands: Words, written: Words[]): Meanwhile {
+  const [before, now, ...own] = [was, stands, ...written].map(tidy);
+  return Object.fromEntries(FIELDS.filter((f) => wrote[f] !== undefined && now[f] !== before[f] && own.every((o) => now[f] !== o[f])).map((f) => [f, now[f]]));
 }

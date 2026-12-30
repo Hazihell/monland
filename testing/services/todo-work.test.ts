@@ -110,7 +110,7 @@ test("what ended while it was off is there once it is on again, as are the tasks
   await p.put("ann");
   await p.kill();
   const back = await new Program(dir).start([mon("ann", ["b"])]);
-  expect(await back.missed([ran("b", { status: "running", at: 1200 }), ran("a", { status: "done", at: 5000, result: "Built." }), ran("b", { status: "failed", at: 6000, why: "It broke." })])).toBe(1200);
+  expect(await back.missed([ran("b", { status: "running", at: 1200 }), ran("a", { status: "done", at: 5000, result: "Built." }), ran("b", { status: "failed", at: 6000, why: "It broke." })])).toBe(1000);
   expect(await task(back, 1)).toMatchObject({ state: "doing", work: [{ submon: "a", status: "done", says: "Built." }, { submon: "b", status: "failed", says: "It broke." }] });
 });
 

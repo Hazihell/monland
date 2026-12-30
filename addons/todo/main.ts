@@ -8,9 +8,9 @@ import { answered, changed, heard, item_said, list_said, name_of, named, next_sa
 import type { Answer } from "./spec.ts";
 import { linked_item } from "./lists.ts";
 import { brief, label_of, taken, working, type Taken, type Wanted } from "./starts.ts";
-import { adopt, done_last, done_many, id_of, in_one, is_coded, is_readable, last_run, load, put_result, put_run, put_work, read, reports, reword, save, set_up, setup, submons_kept, sweep, task_of, team_of, topics, works, type Kept, type Whose } from "./store.ts";
+import { adopt, done_last, done_many, id_of, in_one, is_coded, is_readable, last_run, load, put_result, put_run, put_work, read, reports, reword, running, save, set_up, setup, submons_kept, sweep, task_of, team_of, topics, works, type Kept, type Whose } from "./store.ts";
 import { is_title } from "./title.ts";
-import { meanwhile, rewritten, words_of, type Words } from "./written.ts";
+import { meanwhile, rewritten, words_of, type Saved, type Words } from "./written.ts";
 import { is_running, step_of } from "./work.ts";
 
 type Call = Extract<ToAddon, { $: "call" }>;
@@ -28,6 +28,8 @@ const TOOL = { mon: "todo__list", submon: "todo__steps" };
 
 let MONS: Known[] = [];
 const PUT = new Set<string>();
+// what ran as this began
+let RUNNING: ReturnType<typeof running> = [];
 const ASKED = new Map<string, (there: boolean) => void>();
 let last: Promise<void> = Promise.resolve();
 
@@ -110,8 +112,9 @@ function about_list(call: Call, stored: By["stored"]): CalledOut {
     show(whose);
     task_of(submon) !== null && step_of(was.items) !== step_of(now.items) && show({ mon });
   };
+  const with_change = (args: Args, who: By["who"]): Kept => ({ ...was, ...changed(was, args, { who, steps, now: Date.now(), stored, coded: (id) => is_coded(mon, id), topics: steps ? [] : topics(mon).map((t) => t.name), when: setup().when, formats: formats_of(setup(), call.mon) }) });
   const kept_as = (args: Args, who: By["who"]): Kept => {
-    const now = { ...was, ...changed(was, args, { who, steps, now: Date.now(), stored, coded: (id) => is_coded(mon, id), topics: steps ? [] : topics(mon).map((t) => t.name), when: setup().when, formats: formats_of(setup(), call.mon) }) };
+    const now = with_change(args, who);
     if (args.action !== "show") {
       keep(now);
     }
@@ -143,18 +146,20 @@ function about_list(call: Call, stored: By["stored"]): CalledOut {
       return said("");
     }
     case "write": {
-      const { id, was: from, now } = call.input as { id: number; was: Words; now: Words };
+      const { id, was: from, now, unanswered = [] } = call.input as { id: number; was: Words; now: Words; unanswered?: Words[] };
       const item = named(was.items, id);
+      const stands = ({ items }: List) => words_of(told([named(items, id)])[0]);
+      const whole = ({ text, ...rest }: Words) => stands(with_change({ action: "update", items: [{ id, ...rest, ...(text.trim() === "" ? {} : { text }) }] }, "user"));
       const changes = rewritten(from, now);
       // a long title from before stands in the details: the two are written as one
       const as_one = !is_title(item.text) && (changes.text !== undefined || changes.note !== undefined);
       const wrote = as_one ? { ...changes, note: now.note } : changes;
-      const since = meanwhile(from, wrote, words_of(told([item])[0]));
+      const since = meanwhile(from, wrote, stands(was), [now, ...unanswered].flatMap((words) => safely(() => whole(words)) ?? []));
       if (Object.keys(since).length > 0) {
         return said(JSON.stringify({ meanwhile: since }));
       }
-      const stands = named(kept_as({ action: "update", items: [{ id, ...wrote, ...(as_one ? { text: now.text } : {}) }] }, "user").items, id);
-      return said(JSON.stringify({ stands: words_of(told([stands])[0]) }));
+      const saved = kept_as({ action: "update", items: [{ id, ...wrote, ...(as_one ? { text: now.text } : {}) }] }, "user");
+      return said(JSON.stringify({ stands: stands(saved), wrote } satisfies Saved));
     }
     case "topics":
       return said(JSON.stringify(topics(mon)));
@@ -245,7 +250,9 @@ function link({ mon, by, starts }: Asked): Linked {
   }) };
 }
 
-function ran({ submon, run, status, at, branch, result: report, why }: LinkedRun): void {
+type Ran = Omit<LinkedRun, "key" | "submon"> & { submon: string };
+
+function ran({ submon, run, status, at, branch, result: report, why }: Ran): void {
   const on = task_of(submon);
   if (on === null) {
     return;
@@ -262,6 +269,12 @@ function ran({ submon, run, status, at, branch, result: report, why }: LinkedRun
     now.filter((i) => i.id === task).forEach((i) => reword(mon, i));
   });
   show_change(mon, was.items, now);
+}
+
+// those Monland doesn't know: a power cut can take its record of a start and
+// leave this one
+function lost(known: LinkedRun[]): Ran[] {
+  return RUNNING.filter((r) => !known.some((k) => k.submon === r.submon && k.run === r.run && k.at >= r.at)).map((r) => ({ ...r, status: "failed", why: "Monland's record of it was lost, so what it did isn't known." }));
 }
 
 function why_of(err: unknown): string {
@@ -399,7 +412,8 @@ for await (const line of console) {
       load();
       adopt(msg.old ?? []);
       send({ $: "ready" });
-      send({ $: "runs", id: "runs", since: last_run() });
+      RUNNING = running();
+      send({ $: "runs", id: "runs", since: Math.min(last_run(), ...RUNNING.map((r) => r.at)) });
       break;
     case "ping":
       send({ $: "pong" });
@@ -409,7 +423,7 @@ for await (const line of console) {
     case "answer":
       ASKED.get(msg.id)?.(msg.value !== undefined);
       ASKED.delete(msg.id);
-      msg.runs?.forEach((run) => safely(() => ran(run)));
+      msg.runs !== undefined && lost(msg.runs).concat(msg.runs).forEach((run) => safely(() => ran(run)));
       msg.ok || console.error(msg.id + ": " + msg.why);
       break;
     case "mons": {

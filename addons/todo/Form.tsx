@@ -10,7 +10,7 @@ import { item_path } from "./lists.ts";
 import { why, type Piece, type Send } from "./shared.ts";
 import { is_title } from "./title.ts";
 import { offered, same_topic, type Topic } from "./topics.ts";
-import { is_same, NOTHING, rewritten, typed_over, typed_since, words_of, type Meanwhile, type Words } from "./written.ts";
+import { is_same, NOTHING, rewritten, typed_over, typed_since, words_of, type Meanwhile, type Saved, type Words } from "./written.ts";
 
 type Monland = Piece["monland"];
 
@@ -228,6 +228,8 @@ export function EditForm({ piece: { monland, path }, id, item, gone, send }: { p
   const { now, was, begun, set, latest } = draft;
   const [since, setSince] = useState<Meanwhile>({});
   const [saves, setSaves] = useState(false);
+  // each may have been taken all the same
+  const unanswered = useRef<Words[]>([]);
   const here = useHere();
   const topics = useTopics(monland, true);
   const wrote = rewritten(was, now);
@@ -251,8 +253,8 @@ export function EditForm({ piece: { monland, path }, id, item, gone, send }: { p
     }
     setSaves(true);
     try {
-      const said: unknown = JSON.parse(await monland.call("write", { id, was, now }));
-      const got = said as { meanwhile: Meanwhile } | { stands: Words };
+      const said: unknown = JSON.parse(await monland.call("write", { id, was, now, unanswered: unanswered.current }));
+      const got = said as { meanwhile: Meanwhile } | Saved;
       const next = latest();
       if ("meanwhile" in got) {
         setSince(got.meanwhile);
@@ -260,9 +262,13 @@ export function EditForm({ piece: { monland, path }, id, item, gone, send }: { p
         set(null);
         here() && leave();
       } else if (next.begun === begun) {
-        set(typed_over({ was, now }, next, got.stands));
+        set(typed_over(now, next, got));
+      }
+      if ("stands" in got) {
+        unanswered.current = [];
       }
     } catch (err) {
+      unanswered.current.push(now);
       monland.note(why(err));
     }
     setSaves(false);
