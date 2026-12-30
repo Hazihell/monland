@@ -75,3 +75,21 @@ test("details written on a task with a long title from before are no conflict ov
   expect(json(await p.call("whole", { id: 1 }))).toMatchObject({ text: first, note, state: "waiting" });
   await p.kill();
 });
+
+test("a save sent again, its answer lost, is no conflict with itself: of an old question's title and details, and of a topic typed with other capitals", async () => {
+  const dir = folder();
+  const long = "Refund mails go out in Dutch only, also to guests who booked in English. Send them in the language of the booking?";
+  await Bun.write(dir + "/mon-ann.json", JSON.stringify({ mon: "ann", next: 3, items: [{ id: 1, text: long, topic: null, state: "waiting", since: 5 }, { id: 2, text: "Post", topic: "Mails", state: "open" }], took: null }));
+  const p = await new Program(dir).start([mon("ann")]);
+  const was = { text: "", note: long, topic: "" };
+  const now = { text: "Refund mails", note: long + "\n\nNot to guests of last year.", topic: "mails" };
+  const stands = { stands: { text: "Refund mails", note: "Not to guests of last year.", topic: "Mails" } };
+  expect(json(await p.call("write", { id: 1, was, now }))).toMatchObject(stands);
+  expect(json(await p.call("write", { id: 1, was, now }))).toMatchObject(stands);
+  const more = { ...now, note: now.note + " Nor of 2024." };
+  expect(json(await p.call("write", { id: 1, was, now: more, unanswered: [now] }))).toMatchObject({ stands: { note: "Not to guests of last year. Nor of 2024." } });
+  await p.call("list", { action: "show", id: 1 });
+  await p.call("list", { action: "update", items: [{ id: 1, note: "Ask the office." }] });
+  expect(json(await p.call("write", { id: 1, was, now, unanswered: [more] }))).toEqual({ meanwhile: { note: "Ask the office." } });
+  await p.kill();
+});

@@ -1152,6 +1152,46 @@ test.concurrent("a slow save of a submon's step that ends once the owner has its
   await k.kill();
 });
 
+test.concurrent("what the owner types on in a submon's step, or in the line that adds one, during a slow save stays, to be saved too", async () => {
+  const { k, at, edit } = await stepped({ text: "Write the notes" });
+  const page = await phone(k);
+  await page.goto(at);
+  await edit(page);
+  const lets: Array<() => void> = [];
+  await page.route("**/api/addons/todo/call", async (route) => {
+    await new Promise<void>((go) => lets.push(go));
+    await route.fallback();
+  });
+  const goes = () => until("what is sent", () => lets.length > 0).then(() => lets.pop()?.());
+  const step = page.getByRole("button", { name: /^Edit: / });
+  const text = page.getByRole("textbox", { name: "The task" });
+  const topic = page.getByRole("textbox", { name: "Its topic" });
+  const save = page.getByRole("button", { name: "Save" });
+  await text.fill("Write all the notes");
+  await topic.fill("Work");
+  await rests(page);
+  await save.tap();
+  await text.press("Control+End");
+  await page.keyboard.type(" by ten");
+  await goes();
+  await page.getByRole("button", { name: "Edit: Write all the notes" }).waitFor({ state: "attached" });
+  await rests(page);
+  expect([await text.inputValue(), await topic.inputValue()]).toEqual(["Write all the notes by ten", "Work"]);
+  await save.tap();
+  await goes();
+  await text.waitFor({ state: "detached" });
+  await page.getByRole("button", { name: "Edit: Write all the notes by ten" }).waitFor();
+
+  const line = page.getByRole("textbox", { name: "Add a task" });
+  await line.fill("Send them");
+  await line.press("Enter");
+  await page.keyboard.type(" to the office");
+  await goes();
+  await until("the step added", async () => await step.count() === 2);
+  expect(await line.inputValue()).toBe("Send them to the office");
+  await k.kill();
+});
+
 test.concurrent("every key typed on a slow screen as the window gets narrow, then wide again, goes into the submon's step, and the box still gives the focus back as it closes", async () => {
   const { k, at, edit } = await stepped({ text: "Write the notes", topic: "At work" });
   const page = await phone(k);

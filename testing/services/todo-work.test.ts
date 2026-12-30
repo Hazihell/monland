@@ -114,6 +114,27 @@ test("what ended while it was off is there once it is on again, as are the tasks
   expect(await task(back, 1)).toMatchObject({ state: "doing", work: [{ submon: "a", status: "done", says: "Built." }, { submon: "b", status: "failed", says: "It broke." }] });
 });
 
+test("a submon whose record Monland lost isn't said to work on for good, nor one of which only the latest start is lost", async () => {
+  const dir = folder();
+  const p = await new Program(dir).start([mon("ann", ["a", "b", "c"])]);
+  await p.link([start("a", { on: "Ship it", as: "Builder" }), start("b", { on: "Mail it", as: "Fix" }), start("c", { on: "Sell it", as: "Review" })]);
+  p.tell(ran("b", { status: "running", at: 1000 }));
+  p.tell(ran("b", { status: "failed", at: 2000, why: "It broke." }));
+  p.tell(ran("c", { status: "running", at: 2500 }));
+  p.tell(ran("b", { status: "running", at: 3000 }));
+  p.tell(ran("a", { status: "running", at: 4000 }));
+  await p.put("ann");
+  await p.kill();
+  const back = await new Program(dir).start([mon("ann", ["b", "c"])]);
+  expect(await back.missed([ran("b", { status: "failed", at: 2000, why: "It broke." }), ran("c", { status: "running", at: 2500 })])).toBe(2500);
+  expect(await task(back, 1)).toMatchObject({ work: [{ submon: "a", status: "failed", spent: 0 }] });
+  expect(await task(back, 2)).toMatchObject({ work: [{ submon: "b", status: "failed", spent: 1000 }] });
+  expect(await task(back, 3)).toMatchObject({ work: [{ submon: "c", status: "running" }] });
+  expect(await line(back, 1)).toBe("1|doing|Ship it (nothing runs)");
+  back.tell(ran("b", { status: "running", at: 9000 }));
+  expect(await task(back, 2)).toMatchObject({ work: [{ submon: "b", status: "running" }] });
+});
+
 test("a done task keeps what its submons said, found by a search, also what came after it was done", async () => {
   const p = await new Program(folder()).start([mon("ann", ["a"])]);
   await p.link([start("a", { on: "Ship it", as: "Review" })]);

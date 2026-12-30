@@ -509,16 +509,21 @@ test.concurrent("a second task typed right after the first is added too, a space
   await k.kill();
 });
 
+// the first task as an earlier version wrote it
+async function from_before(k: Monland, more: object): Promise<void> {
+  await k.crash("SIGTERM");
+  const db = new Database(path.join(k.dir, "addons/todo/data/tasks.db"));
+  const { body } = z.object({ body: z.string() }).parse(db.query("select body from tasks where id = 1").get());
+  db.query("update tasks set body = ? where id = 1").run(JSON.stringify({ ...z.looseObject({}).parse(JSON.parse(body)), ...more }));
+  db.close();
+  await k.start();
+}
+
 test.concurrent("a task whose title is a long text from before opens for an edit with that text whole in its details, and saves with a short title", async () => {
   const k = await Monland.up();
   await mon_lists(k, { action: "add", items: [{ text: "Refund mails" }] });
-  await k.crash("SIGTERM");
   const old = LONG.replace("\n", " ").replace(".", ",");
-  const db = new Database(path.join(k.dir, "addons/todo/data/tasks.db"));
-  const { body } = z.object({ body: z.string() }).parse(db.query("select body from tasks where id = 1").get());
-  db.query("update tasks set body = ? where id = 1").run(JSON.stringify({ ...z.looseObject({}).parse(JSON.parse(body)), text: old }));
-  db.close();
-  await k.start();
+  await from_before(k, { text: old });
   const page = await open(k, "/m/" + k.mon + "/todo/1", 390);
   await presses(page, button(page, "Edit the text"));
   await field(page, "Title").waitFor();
@@ -548,5 +553,50 @@ test.concurrent("a task edited while its spec waits for the owner's yes comes ba
   await page.getByText("They go out in two languages.").waitFor();
   await presses(page, button(page, "Approve"));
   await page.getByText("Not checked yet.").waitFor();
+  await k.kill();
+});
+
+test.concurrent("what the owner types on during a slow save that gives an old question its title is no change of someone else's", async () => {
+  const k = await Monland.up();
+  await mon_lists(k, { action: "add", items: [{ text: "Refund mails" }] });
+  const old = LONG.replace("\n", " ").replace(".", ",");
+  await from_before(k, { text: old, needs: { since: 5 } });
+  const page = await open(k, "/m/" + k.mon + "/todo/1/edit", 390);
+  const goes = await holds(page);
+  await field(page, "Title").fill("Refund mails");
+  await presses(page, button(page, "Save"));
+  await field(page, "Details").press("Control+End");
+  await page.keyboard.type(" And in Frisian.");
+  await goes();
+  await until("the first save", async () => (await last(k))?.text === "Refund mails");
+  await presses(page, button(page, "Save"));
+  await goes();
+  await page.getByRole("heading", { name: "Refund mails #1", level: 1 }).waitFor();
+  expect(await last(k)).toMatchObject({ text: "Refund mails", note: old + " And in Frisian.", ask: old });
+  await k.kill();
+});
+
+test.concurrent("a save whose answer is lost is the owner's own once they save again, as it was or typed on", async () => {
+  const k = await Monland.up();
+  await mon_lists(k, { action: "add", items: [{ text: "Refund mails", note: "In two languages." }] });
+  const page = await open(k, "/m/" + k.mon + "/todo/1/edit", 390);
+  let lost = 0;
+  await page.route("**/api/addons/todo/call", async (route) => {
+    if (get(route.request().postDataJSON(), "name") === "write" && lost < 2) {
+      await route.fetch();
+      lost += 1;
+      return route.abort();
+    }
+    await route.fallback();
+  });
+  for (const [n, note] of ["In three languages.", "In four languages."].entries()) {
+    await field(page, "Details").fill(note);
+    await presses(page, button(page, "Save"));
+    await until("its answer lost", () => lost === n + 1);
+  }
+  await field(page, "Details").fill("In five languages.");
+  await presses(page, button(page, "Save"));
+  await page.getByRole("heading", { name: "Refund mails #1", level: 1 }).waitFor();
+  expect(await last(k)).toMatchObject({ note: "In five languages." });
   await k.kill();
 });
