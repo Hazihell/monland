@@ -50,7 +50,8 @@ export type Call = To & { id: string; folders: string[]; stop: AbortSignal };
 
 // what every part drawn in the app is given. state: what put() last gave for
 // this mon or submon, null for nothing; path: what follows the page's address.
-// waits: how many things wait on the user in this mon; visit: only for the page.
+// waits: how many things wait on the user in this mon; visit: only for the page;
+// open: only for a list, the path of the page that stands beside it.
 // Markdown, Waits, Answers and Switch are components
 export type Piece = {
   monland: {
@@ -71,6 +72,7 @@ export type Piece = {
   waits: number;
   submon?: string;
   visit?: { no: number; back: boolean; fresh: boolean };
+  open?: string;
 };
 
 // a line in the user's "Waiting on you"

@@ -55,7 +55,7 @@ export const LATE_EXIT = 3;
 
 const FILE = /^(?!\.\.?\/)[\w.-]+(\/(?!\.\.?\/)[\w.-]+)*$/;
 
-const PLACE_IN_APP = z.enum(["menu", "page", "head", "lead", "foot", "panel", "submon", "card", "settings", "settings-head", "settings-foot"]);
+const PLACE_IN_APP = z.enum(["menu", "page", "head", "lead", "foot", "beside", "panel", "submon", "card", "settings", "settings-head", "settings-foot"]);
 export type Place = z.infer<typeof PLACE_IN_APP>;
 
 const ADDRESS = z.string().regex(/^[a-z][a-z0-9-]{0,29}$/, "an address is 1 to 30 lowercase letters, digits and dashes, a letter first").refine((word) => !RESERVED.includes(word), { error: (issue) => "Monland has a page at " + String(issue.input) + " itself" });
@@ -85,7 +85,7 @@ const APP = z.strictObject({
   top          : z.boolean().default(false),
   needs        : z.boolean().default(false),
   calls        : z.array(APP_CALL).max(50).default([]),
-}).refine((app) => app.places.includes("page") || (app.address === undefined && !app.needs && !app.places.some((place) => ["head", "lead", "foot", "card"].includes(place))), "an address, needs, a head, a lead, a foot and a card are of its page: name page in its places too")
+}).refine((app) => app.places.includes("page") || (app.address === undefined && !app.needs && !app.places.some((place) => ["head", "lead", "foot", "beside", "card"].includes(place))), "an address, needs, a head, a lead, a foot, a beside and a card are of its page: name page in its places too")
   .refine((app) => app.places.includes("settings") || !app.places.some((place) => place === "settings-head" || place === "settings-foot"), "a settings-head and a settings-foot are of its settings screen: name settings in its places too");
 
 export const START_FIELDS = ["task", "name", "model", "effort", "memory", "repo", "base", "branch", "write", "mcp", "browser", "parts", "report", "ephemeral", "lead"] as const;

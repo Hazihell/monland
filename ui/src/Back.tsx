@@ -32,7 +32,9 @@ export function turn({ fromLocation, toLocation, pathChanged }: { fromLocation?:
   moved = false;
   const list = (path: string) => /^(?:\/pc|\/m\/[^/]+\/running)(?=\/|$)/.exec(path)?.[0];
   const beside = fromLocation !== undefined && BESIDE.matches && list(fromLocation.pathname) !== undefined && list(fromLocation.pathname) === list(toLocation.pathname);
-  if (fromLocation === undefined || !pathChanged || gesture || beside) {
+  const two = document.querySelector<HTMLElement>("[data-two]")?.dataset.two;
+  const in_two = two !== undefined && (toLocation.pathname + "/").startsWith(two + "/");
+  if (fromLocation === undefined || !pathChanged || gesture || beside || in_two) {
     return false;
   }
   const depth = (path: string) => path.split("/").filter((part) => part !== "").length;
