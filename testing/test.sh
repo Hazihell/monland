@@ -23,6 +23,8 @@ fi
 T=$MONLAND_TEST_DIR
 mount -t tmpfs -o mode=700 tmpfs "$T"
 ip link set lo up
+# no process here has a number as low as those a test makes up
+echo 300 > /proc/sys/kernel/ns_last_pid
 HOSTS="api.anthropic.com claude.com platform.claude.com console.anthropic.com mcp-proxy.anthropic.com claude.ai api.openai.com auth.openai.com chatgpt.com"
 # the fake push service, on an address outside the server's networks (TEST-NET-3)
 PUSH=push.example.net

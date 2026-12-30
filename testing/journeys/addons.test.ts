@@ -513,11 +513,11 @@ setInterval(() => send({ $: "card", id: "r", mon: ${JSON.stringify(k.mon)} as Mo
     const lines = () => card.getByText(/^line \d+$/).count();
     const before = await lines();
     // a line that comes between the look and the press may take the button away from under it
-    for (let n = 0; n < 5 && acts().length === 0; n++) {
+    await until("a press that counts", async () => {
       await press(await middle(card.getByRole("button", { name: "Stop" })));
       await Bun.sleep(250);
-    }
-    expect(acts()[0]).toBe("stop");
+      return acts()[0] === "stop";
+    });
     await until("one more line", async () => await lines() > before);
     await k.kill();
   });
