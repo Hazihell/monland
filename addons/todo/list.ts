@@ -87,8 +87,7 @@ function staged({ stage, needs }: Item, to: State | undefined, why: string | und
     return { stage, needs };
   }
   if (to === "waiting") {
-    // after the user's Done it is asked afresh
-    return stage.state === "done" ? { stage: OPEN, needs: { since: now } } : { stage, needs: needs ?? { since: now } };
+    return { stage: stage.state === "done" ? OPEN : stage, needs: needs ?? { since: now } };
   }
   // the user can take back their Done, and is asked again then
   const kept = who === "user" ? needs : undefined;
@@ -121,7 +120,7 @@ function kept(was: Item, { state, options, ask: asked, why, ...given }: Fields, 
   const note = gets_title && (by.who === "mon" || given.note === undefined) ? details(was.text, noted) : noted ?? "";
   const ask = asked ?? needs?.ask ?? (gets_title ? was.text : "");
   const picks = options ?? needs?.options ?? [];
-  refuse(by.who === "mon" && was.needs !== needs && needs !== undefined && ask === "" && is_title(rest.text) && (spec === undefined || spec_waits(spec) === null) && "Say what you need from the user, in need: one line, shown under the title.");
+  refuse(by.who === "mon" && was.needs === undefined && needs !== undefined && ask === "" && is_title(rest.text) && (spec === undefined || spec_waits(spec) === null) && "Say what you need from the user, in need: one line, shown under the title.");
   const unheard = by.steps === true ? [] : UNHEARD.filter((f) => (given[f] === undefined || given[f] === (was[f] ?? "") ? was.unheard?.includes(f) : by.who === "user"));
   const topic_at = rest.topic === null || by.steps === true ? undefined : given.topic === undefined ? was.topic_at : by.now;
   return {

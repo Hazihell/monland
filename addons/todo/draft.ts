@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { keep_here } from "./device.ts";
+import { keep_here, kept_here } from "./device.ts";
 import { is_same, NOTHING, type Words } from "./written.ts";
 
 // was: what the task said as the user began on it
@@ -8,7 +8,7 @@ type Draft = { now: Words; was: Words };
 // latest: as it is by now, for who waited since the page was drawn
 type Kept = Draft & { begun: boolean; set: (next: Draft | null) => void; latest: () => Words };
 
-const place = (mon: string, id: number | "new") => "monland.todo." + mon + "." + id;
+const place = (mon: string, id: number | "new") => mon + "." + id;
 
 function is_words(x: unknown): x is Words {
   return typeof x === "object" && x !== null && "text" in x && "note" in x && "topic" in x && [x.text, x.note, x.topic].every((y) => typeof y === "string");
@@ -16,7 +16,7 @@ function is_words(x: unknown): x is Words {
 
 function kept(at: string): Draft | null {
   try {
-    const x: unknown = JSON.parse(localStorage.getItem(at) ?? "null");
+    const x: unknown = JSON.parse(kept_here(at) ?? "null");
     return typeof x === "object" && x !== null && "now" in x && "was" in x && is_words(x.now) && is_words(x.was) ? { now: x.now, was: x.was } : null;
   } catch {
     return null;
@@ -34,7 +34,7 @@ export function useDraft(mon: string, id: number | "new", first: Words = NOTHING
     setDraft(next);
   };
   useEffect(() => {
-    const hears = ({ key }: StorageEvent) => (key === at || key === null) && show(kept(at));
+    const hears = ({ key }: StorageEvent) => (key === "monland.todo." + at || key === null) && show(kept(at));
     window.addEventListener("storage", hears);
     return () => window.removeEventListener("storage", hears);
   }, [at]);

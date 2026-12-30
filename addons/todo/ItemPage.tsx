@@ -4,13 +4,14 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { before, near_minute } from "./dates.ts";
 import { EditForm } from "./Form.tsx";
 import { Icon, ICONS } from "./icons.tsx";
-import { spec_stand, spec_waits, type File as ItemFile, type Shown } from "./item.ts";
+import { spec_stand, spec_waits, type Ask, type File as ItemFile, type Shown } from "./item.ts";
 import { Blank, Button, Hint, No } from "./kit.tsx";
 import { said, Tick, ToChat } from "./Rows.tsx";
 import { is_edit, item_path } from "./lists.ts";
 import { useOpened, useOpening, type Piece } from "./shared.ts";
 import { SpecPart, type Say } from "./SpecPart.tsx";
 import { details_after } from "./title.ts";
+import { useGone } from "./typed.ts";
 import { Fold, LinkRow, WorkPart } from "./WorkPart.tsx";
 
 type At = { piece: Piece; id: number };
@@ -64,6 +65,7 @@ function File({ file, view }: { file: ItemFile; view: Piece["monland"]["view"] }
 }
 
 const TOP = "todo-top";
+const NO_ASKS: Ask[] = [];
 
 function standing({ state, since, closed }: Shown, mon: string): { is: string; since: string } | null {
   if (state === "done" && closed !== undefined) {
@@ -86,9 +88,11 @@ export function ItemPage({ piece, id }: At): ReactNode {
   if (asks && !asked) {
     setAsked(true);
   }
-  const say: Say = (what, yes) => monland.call("answer", { item: id, id: what, yes }).then(() => {}, () => {});
+  const key = monland.mon.id + "/" + id;
+  const left = useGone(key, item?.spec?.$ === "approved" ? item.spec.asks : NO_ASKS).length > 0;
+  const say: Say = (answer) => monland.call("answer", { item: id, ...answer }).then(() => true, () => false);
   if (is_edit(piece.path)) {
-    return item === undefined && !gone ? null : <EditForm key={id} piece={piece} id={id} item={item} send={send} />;
+    return <EditForm key={id} piece={piece} id={id} item={item} send={send} />;
   }
   if (shown === undefined) {
     return gone ? <Blank>This task is gone.</Blank> : null;
@@ -106,7 +110,7 @@ export function ItemPage({ piece, id }: At): ReactNode {
     </>
   );
   const work = item?.work ?? [];
-  const spec = item?.spec === undefined || read === null ? null : <SpecPart monland={monland} spec={item.spec} say={say} over={over} bare={!asks} read={read} setRead={read_too} />;
+  const spec = item?.spec === undefined || read === null ? null : <SpecPart monland={monland} item={key} spec={item.spec} say={say} over={over} bare={!asks} read={read} setRead={read_too} />;
   return (
     <>
       <div id={TOP} className="-ms-3 -mt-1 flex scroll-mt-20 items-start">
@@ -124,7 +128,7 @@ export function ItemPage({ piece, id }: At): ReactNode {
       {work.length === 0 || made ? null : <WorkPart monland={monland} work={work} over={false} />}
       <div className="mt-6 divide-y divide-border border-y border-border empty:hidden">
         {judged && details !== null ? <Fold name="Details" end="">{details}</Fold> : null}
-        {asks || item?.spec === undefined || spec === null ? null : <Fold name="Spec" end={spec_stand(item.spec, over).says} open={asked}>{spec}</Fold>}
+        {asks || item?.spec === undefined || spec === null ? null : <Fold name="Spec" end={spec_stand(item.spec, over).says} open={asked || left}>{spec}</Fold>}
         {work.length === 0 || !made ? null : <WorkPart monland={monland} work={work} over />}
         {item?.links?.map((l) => <LinkRow key={l.url} monland={monland} {...l} />)}
       </div>

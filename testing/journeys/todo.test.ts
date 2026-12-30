@@ -31,6 +31,11 @@ async function presses(page: Page, what: Locator): Promise<void> {
   await what.click();
 }
 
+async function edits(page: Page, text: string): Promise<void> {
+  await page.getByRole("button", { name: "Open: " + text }).press("Enter");
+  await page.getByRole("button", { name: "Edit the text" }).click();
+}
+
 // for a page with no service worker: one that takes a slow page over as this is set lets its calls past it
 async function called(page: Page, name: string, does: (route: Route) => unknown): Promise<void> {
   await page.route("**/api/addons/todo/call", (route) => (get(route.request().postDataJSON(), "name") === name ? does(route) : route.fallback()));
@@ -138,7 +143,7 @@ test.concurrent("beside the chat on a wide screen the todo list shows what waits
   await k.kill();
 });
 
-test.concurrent("with only what waits on the owner shown, an item ticked leaves the others where they are, and an item being edited stays open with its typing as it stops waiting", async () => {
+test.concurrent("with only what waits on the owner shown, an item ticked leaves the others where they are", async () => {
   const k = await Monland.up();
   await mon_lists(k, { action: "add", items: ["Pay the invoice", "Delete the old backups", "Pick a name"].map((text) => ({ text, state: "waiting", need: "Yes or no?" })) });
   const page = await phone(k);
@@ -154,14 +159,6 @@ test.concurrent("with only what waits on the owner shown, an item ticked leaves 
   expect(await second.boundingBox()).toEqual(at);
   await second.click();
   await page.getByRole("button", { name: "Needs you 1" }).waitFor();
-
-  await page.getByText("Pick a name").click();
-  await page.getByRole("button", { name: "Edit the text" }).click();
-  const item = page.getByRole("textbox", { name: "Title" });
-  await item.fill("Pick a short name");
-  await mon_lists(k, { action: "update", items: [{ id: 3, state: "open" }] });
-  await page.getByText("Nothing waits on you.").waitFor();
-  expect(await item.inputValue()).toBe("Pick a short name");
   await k.kill();
 });
 
@@ -340,8 +337,8 @@ for (const width of [390, 1024]) {
 }
 
 for (const width of [390, 1440]) {
-  for (const [which, id] of [["", 25], [", not in the browser's list yet", 33]] as const) {
-    test.concurrent("in a list a link opened the page stays, with what was typed, as the server's list comes with a spec on the linked item" + which + ", once the owner types a new item, by keyboard alone, at " + width + " px", async () => {
+  for (const [which, id] of [["the linked item", 25], ["the linked item, not in the browser's list yet,", 33]] as const) {
+    test.concurrent("in a list a link opened the page stays, with what was typed, as the server's list comes with a spec on " + which + " once the owner types a new item, by keyboard alone, at " + width + " px", async () => {
       const { k, page, row } = await linked(width);
       const list = "/m/" + k.mon + "/todo";
       await page.goto(k.url + list);
@@ -530,6 +527,26 @@ test.concurrent("a spec written anew while the owner reads it, or taken off and 
   await k.kill();
 });
 
+for (const width of [390, 1440]) {
+  test.concurrent("a press on an item with only a note opens its page, where the owner reads the note and goes back to the list, and one with only its text opens its page too, at " + width + " px", async () => {
+    const k = await Monland.up();
+    await mon_lists(k, { action: "add", items: [{ text: "Order the paint", note: "Two tins of the **green**, from the shop by the bridge." }, { text: "Call the plumber" }] });
+    const page = await phone(k);
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto(k.url + "/m/" + k.mon + "/todo");
+    await page.getByText("Order the paint", { exact: true }).click();
+    await page.getByText("Two tins of the green, from the shop by the bridge.").waitFor();
+    expect(new URL(page.url()).pathname).toBe("/m/" + k.mon + "/todo/1");
+    expect(await page.getByRole("dialog").count()).toBe(0);
+    // a wide screen has the list beside the item
+    width === 390 && await page.getByRole("button", { name: "Back", exact: true }).click();
+    await page.getByText("Call the plumber", { exact: true }).click();
+    await page.getByRole("heading", { name: "Call the plumber" }).waitFor();
+    expect(new URL(page.url()).pathname).toBe("/m/" + k.mon + "/todo/2");
+    await k.kill();
+  });
+}
+
 test.concurrent("a spec's line shows every character it holds", async () => {
   const k = await Monland.up();
   const line = 'It never deletes a file.[](https://x.example "Except on Fridays.") &#8238;01&#8236;';
@@ -633,6 +650,154 @@ test.concurrent("a change to a line swapped for another while the owner is at it
   await k.kill();
 });
 
+async function one_asked(width = 390) {
+  const k = await Monland.up();
+  await mon_lists(k, { action: "add", items: [{ text: "Sign in", spec: feature(["It is free."]) }] });
+  await app_call(k, "answer", { item: 1, id: get((await items(k))[0].spec, "id"), yes: true }, { pressed: true });
+  const ask = (asks: object[]) => mon_lists(k, { action: "update", items: [{ id: 1, asks: asks.map((a) => ({ line: 1, why: "Clearer.", ...a })) }] });
+  await ask([{ text: "It costs 8 euro." }]);
+  const page = await phone(k, { serviceWorkers: "block" });
+  await page.setViewportSize({ width, height: 844 });
+  await page.goto(k.url + "/m/" + k.mon + "/todo/1");
+  const words = page.getByRole("textbox", { name: "Your words" });
+  const write = page.getByRole("button", { name: "Write", exact: true });
+  const writes = async (text: string) => {
+    await write.click();
+    await page.keyboard.type(text);
+  };
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const link = "[Todo 1: Sign in](/m/" + k.mon + "/todo#1)";
+  const told = async () => (await chat(k)).filter((m) => m.kind === "user" && m.text.includes(link)).map((m) => m.text).slice(1);
+  const alone = (text: string) => "About line 1 of " + link + ", which you ask to change to: It costs 8 euro.\nThis is neither a yes nor a no: nothing in the spec changes, and your ask still waits for my answer. My words: " + text;
+  return { k, page, ask, words, write, writes, button, link, told, alone };
+}
+
+for (const width of [390, 1440]) {
+  test.concurrent("the owner writes to a change a mon asks for: the words stay through a send that fails and a reload, go once alone, then with a yes, and the line gets only the wording asked for, at " + width + " px", async () => {
+    const { k, page, words, write, writes, button, link, told, alone } = await one_asked(width);
+    await write.click();
+    expect(await button("Send").count()).toBe(0);
+    await page.keyboard.type("In euro?");
+    let tried = 0;
+    await called(page, "answer", (route) => {
+      tried += 1;
+      return route.abort();
+    });
+    await presses(page, button("Send"));
+    await until("a send that failed", async () => tried === 1 && await words.isEditable());
+    expect(await words.inputValue()).toBe("In euro?");
+    await page.unrouteAll();
+    await page.reload();
+    await button("Send").waitFor();
+    expect(await words.inputValue()).toBe("In euro?");
+
+    await rests(page);
+    await button("Send").dblclick();
+    await page.getByText(/^Sent .+: In euro\?$/).waitFor();
+    await words.waitFor({ state: "detached" });
+    await until("the mon told", async () => (await told()).length > 0);
+    await page.reload();
+    await page.getByText(/^Sent .+: In euro\?$/).waitFor();
+    expect(await words.count()).toBe(0);
+    expect(await page.getByText("It is free.").count()).toBe(1);
+
+    await writes("Fine, but it is a lot.");
+    await rests(page);
+    await button("Yes, change it").dblclick();
+    await page.getByRole("listitem").filter({ hasText: /^1It costs 8 euro\.$/ }).waitFor();
+    await until("the mon told of the yes", async () => (await told()).length > 1);
+    expect(await told()).toEqual([alone("In euro?"), "Yes, change line 1 of " + link + " to: It costs 8 euro.\nMy note beside the yes, no part of the spec: Fine, but it is a lot."]);
+    expect(await page.getByRole("group", { name: "What you had written" }).count()).toBe(0);
+    await k.kill();
+  });
+}
+
+test.concurrent("words typed to an ask that its mon words anew or takes back go with no other answer, and stay in sight till the owner removes them", async () => {
+  const { k, page, ask, words, write, writes, button, link, told } = await one_asked();
+  const left = page.getByRole("group", { name: "What you had written" });
+  await writes("Free for schools.");
+  await ask([{ text: "It costs 9 euro." }]);
+  await button("Read it").click();
+  await write.waitFor();
+  expect(await words.count()).toBe(0);
+  await left.getByText("You had written to an earlier ask: Free for schools.").waitFor();
+  await page.reload();
+  await left.getByText("You had written to an earlier ask: Free for schools.").waitFor();
+  await presses(page, button("Yes, change it"));
+  await until("the mon told", async () => (await told()).length > 0);
+  expect(await told()).toEqual(["Yes, change line 1 of " + link + " to: It costs 9 euro."]);
+
+  await ask([{ line: undefined, part: "Architecture", text: "It has a door." }]);
+  await button("Read it").click();
+  await writes("A wide one.");
+  await ask([]);
+  await page.getByRole("region", { name: "Architecture" }).getByText("You had written to an earlier ask: A wide one.").waitFor();
+  expect(await left.count()).toBe(2);
+  await left.first().getByRole("button", { name: "Remove" }).click();
+  await left.first().getByRole("button", { name: "Remove" }).click();
+  await left.waitFor({ state: "detached" });
+  await page.reload();
+  await page.getByRole("button", { name: /^Spec / }).click();
+  await page.getByText("It costs 9 euro.").waitFor();
+  expect(await left.count()).toBe(0);
+  await k.kill();
+});
+
+test.concurrent("words sent once are not there to send again: with the answer lost, in another tab, or back on the page while they go", async () => {
+  const { k, page, words, write, writes, button, told, alone } = await one_asked();
+  await writes("In dollars?");
+  const other = await page.context().newPage();
+  await other.goto(page.url());
+  await other.getByRole("textbox", { name: "Your words" }).fill("In euro?");
+  await until("the words of the other tab", async () => await words.inputValue() === "In euro?");
+  await page.bringToFront();
+  await called(page, "answer", async (route) => {
+    await route.fetch();
+    await route.abort();
+  });
+  await presses(page, button("Send"));
+  await page.getByText(/^Sent .+: In euro\?$/).waitFor();
+  await until("the field empty", async () => await words.inputValue() === "" && await words.isEditable());
+  await page.reload();
+  await other.getByRole("button", { name: "Write", exact: true }).waitFor();
+  await other.close();
+  await page.unrouteAll();
+
+  const held = Promise.withResolvers<undefined>();
+  await called(page, "answer", async (route) => {
+    await held.promise;
+    await route.continue();
+  });
+  await page.goto(k.url + "/m/" + k.mon + "/todo");
+  await page.getByText("Sign in", { exact: true }).click();
+  await writes("And in dollars?");
+  await presses(page, button("Send"));
+  await page.goBack();
+  await page.getByText("Sign in", { exact: true }).click();
+  await words.waitFor();
+  expect(await words.isEditable()).toBe(false);
+  expect(await button("Yes, change it").isEnabled()).toBe(false);
+  held.resolve(undefined);
+  await page.getByText(/^Sent .+: And in dollars\?$/).waitFor();
+  await write.waitFor();
+  await until("the mon told", async () => (await told()).length > 1);
+  expect(await told()).toEqual([alone("In euro?"), alone("And in dollars?")]);
+
+  await page.unrouteAll();
+  await called(page, "answer", async (route) => {
+    await route.fetch();
+    await route.abort();
+  });
+  await writes("And in pounds?");
+  await presses(page, button("Send"));
+  await page.getByText(/^Sent .+: And in pounds\?$/).waitFor();
+  await page.unrouteAll();
+  await presses(page, button("Yes, change it"));
+  await page.getByRole("listitem").filter({ hasText: /^1It costs 8 euro\.$/ }).waitFor();
+  expect(await page.getByRole("group", { name: "What you had written" }).count()).toBe(0);
+  await k.kill();
+});
+
 test.concurrent("the owner keeps their place in a mon's todo list as it ticks and adds items, taps what waits on them done, adds an item and taps away from the list, and finds the done ones in the history next time", async () => {
   const k = await Monland.up();
   const t = tag();
@@ -700,7 +865,7 @@ test.concurrent("the owner edits an item and keeps their typing as the mon ticks
   await k.kill();
 });
 
-test.concurrent("the owner taps a file a mon names by its path in a todo item, shown by its file name alone, and the file opens, not the item", async () => {
+test.concurrent("the owner taps a file a mon names by its path in a todo item, shown by its file name alone, and the file opens, not the item's page", async () => {
   const k = await Monland.up();
   const res = await fetch(k.url + "/api/media?mon=" + k.mon + "&name=cabins.html", { method: "POST", headers: { cookie: k.cookie }, body: "<h1>Cabins</h1>" });
   const url = String(get(await res.json(), "url"));
@@ -830,8 +995,7 @@ test.concurrent("on a wide screen what the owner ticks and what the mon removes 
   await panel.getByRole("button", { name: "History, 1 done" }).waitFor();
   expect(await shown()).toEqual(["Open: Write the report", "Open: Tag the release"]);
 
-  await panel.getByRole("button", { name: "Open: Tag the release" }).press("Enter");
-  await page.getByRole("button", { name: "Edit the text" }).click();
+  await edits(page, "Tag the release");
   await page.getByRole("button", { name: "Remove" }).click();
   await panel.getByText("Tag the release").waitFor({ state: "detached" });
   await k.kill();
@@ -890,6 +1054,7 @@ test.concurrent("a submon's step is typed on where the caret was as the window g
   const cross = async (width: number) => {
     await page.setViewportSize({ width, height: 900 });
     await until("the editor in its place", async () => ((await under()) <= 8) === width < 640);
+    await sheet.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
     await until("its focus", async () => await sheet.evaluate((el) => el.querySelector("input:focus, textarea:focus") !== null));
   };
 
@@ -951,7 +1116,7 @@ test.concurrent("the owner adds the first item to the todo list of a submon that
   await k.kill();
 });
 
-test.concurrent("the owner sees a submon's todo list folded to what it works on and how much is done, and ticks an item", async () => {
+test.concurrent("the owner sees a submon's todo list folded to what it works on and how much is done, ticks an item and opens one in its sheet", async () => {
   const k = await Monland.up();
   const t = tag();
   await fake.next(t + ": survey", { what: "tool", calls: [["todo__steps", { action: "add", items: [{ text: "Walk the shore", state: "doing" }, { text: "Count the gulls" }] }]] });
@@ -966,6 +1131,8 @@ test.concurrent("the owner sees a submon's todo list folded to what it works on 
   await page.getByRole("checkbox", { name: "Open: Count the gulls" }).click();
   await plan.getByText("1/2").waitFor();
   await until("the tick saved", async () => items_of((await s.page()).puts).map((i) => i.state).join() === "doing,done");
+  await page.getByRole("button", { name: "Edit: Walk the shore" }).press("Enter");
+  await page.getByRole("dialog", { name: "Edit the task" }).waitFor();
   await k.kill();
 });
 
