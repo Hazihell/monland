@@ -102,7 +102,7 @@ test("the fullest list there can be still fits what an addon may show", () => {
 test("the context's block holds the open and doing items, none done, and nothing once none is left", () => {
   plan("m6");
   calls("m6", { action: "update", items: [{ id: 1, state: "done" }] });
-  expect(block("m6")).toBe("Your todo list's open, doing and waiting items, as id|state|title, done ones left out (the tool todo__list changes it):\n2|open|[parser] Test it\n3|doing|Ship it");
+  expect(block("m6")).toBe("Your todo list, as id|state|title, done ones left out (the tool todo__list changes it):\n2|open|[parser] Test it\n3|doing|Ship it");
   calls("m6", { action: "update", items: [{ id: 2, state: "done" }, { id: 3, state: "done" }] });
   expect(block("m6")).toBe("");
 });
@@ -127,7 +127,7 @@ test("a note is optional, at most 3000 characters, \"\" or null clears it, and o
   const added = calls("w2", { action: "add", items: [{ text: "Merge PR 18", state: "waiting", need: "Yes or no?", note: "  Tests pass.\n\n- one\n- two\n" }, { text: "Later", note: "Not now." }] });
   expect(added.text).toBe("Your todo list, as id|state|title:\n1|waiting|Answer the question (needs: Yes or no?)\n2|waiting|Merge PR 18 (needs: Yes or no?)\n3|open|Later");
   expect(calls("w2", { action: "add", items: [{ text: "Long", note: "y".repeat(3000) }] }).fail).toBe(false);
-  expect(block("w2")).toBe("Your todo list's open, doing and waiting items, as id|state|title, done ones left out (the tool todo__list changes it):\n1|waiting|Answer the question (needs: Yes or no?)\n2|waiting|Merge PR 18 (needs: Yes or no?)\n3|open|Later\n4|open|Long");
+  expect(block("w2")).toBe("Your todo list, as id|state|title, done ones left out (the tool todo__list changes it):\n1|waiting|Answer the question (needs: Yes or no?)\n2|waiting|Merge PR 18 (needs: Yes or no?)\n3|open|Later\n4|open|Long");
   expect(calls("w2", { action: "show" }).text).toBe("Your todo list, as id|state|title:\n1|waiting|Answer the question (needs: Yes or no?)\n2|waiting|Merge PR 18 (needs: Yes or no?)\n  Tests pass.\n\n  - one\n  - two\n3|open|Later\n4|open|Long");
   calls("w2", { action: "update", items: [{ id: 2, note: "" }] });
   expect(calls("w2", { action: "show" }).text).toBe("Your todo list, as id|state|title:\n1|waiting|Answer the question (needs: Yes or no?)\n2|waiting|Merge PR 18 (needs: Yes or no?)\n3|open|Later\n4|open|Long");
@@ -320,7 +320,7 @@ test("an answer to a changed line leaves what its item waits on the user for", (
 test("the context carries a spec's count and none of its lines, and show with an item's id gives it whole", () => {
   agreed("p3");
   calls("p3", { action: "update", items: [{ id: 1, note: "For the phone.", results: [{ line: 1, result: "done", proof: "It did." }, { line: 2, result: "different", proof: "It closed\nthe chat too." }], asks: [{ line: 3, text: null, why: "Close does it." }, { part: "How it works", text: "Back closes it.", why: "It was left out." }] }] });
-  expect(block("p3")).toBe("Your todo list's open, doing and waiting items, as id|state|title, done ones left out (the tool todo__list changes it):\n1|waiting|Sign in on the phone (spec: 1 of 3 done)");
+  expect(block("p3")).toBe("Your todo list, as id|state|title, done ones left out (the tool todo__list changes it):\n1|waiting|Sign in on the phone (spec: 1 of 3 done)");
   expect(calls("p3", { action: "show", id: 1 }).text).toBe(`1|waiting|Sign in on the phone (spec: 1 of 3 done)
 For the phone.
 spec, in the format Feature, approved by the user, as line|result|text:

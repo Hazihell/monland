@@ -31,6 +31,12 @@ export function near_time(at: number): string {
   return near(at) === "Today" ? "at " + clock(at) : day(at);
 }
 
+// "14:05" today, "yesterday, 18:40", "Friday, 16:12" in the last week
+export function near_since(at: number): string {
+  const week = Date.now() - at < 6 * 864e5;
+  return near(at) === "Today" ? clock(at) : near(at) === null && week ? new Date(at).toLocaleDateString(undefined, { weekday: "long" }) + ", " + clock(at) : near_minute(at);
+}
+
 export function lasted(ms: number): string {
   const minutes = Math.max(0, Math.floor(ms / 60e3));
   const hours = Math.floor(minutes / 60);

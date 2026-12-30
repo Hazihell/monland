@@ -125,7 +125,7 @@ test("what the mon is told changes only with what it says: a note, a file or an 
   const p = await new Program(folder()).start([mon("ann")]);
   await p.call("list", { action: "add", items: [{ text: "Which name?", state: "waiting", need: "Yes or no?", options: ["Ann"] }, { text: "Dig", topic: "garden" }] });
   const before = (await p.put("ann"))?.text;
-  expect(before).toEndWith("\n\nYour todo list's open, doing and waiting items, as id|state|title, done ones left out (the tool todo__list changes it):\n1|waiting|Which name? (needs: Yes or no?)\n2|open|[garden] Dig");
+  expect(before).toEndWith("\n\nYour todo list, as id|state|title, done ones left out (the tool todo__list changes it):\n1|waiting|Which name? (needs: Yes or no?)\n2|open|[garden] Dig");
   await p.call("list", { action: "update", items: [{ id: 1, note: "Ask Bo too.", options: ["Ann", "Bo"] }] });
   expect((await p.put("ann"))?.text).toBe(before);
 });

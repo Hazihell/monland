@@ -1,4 +1,5 @@
 import { cn } from "cn";
+import { CheckFoot, CheckPart } from "./CheckPart.tsx";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { before, near_minute } from "./dates.ts";
 import { draft_of, Edit, NO_DRAFT } from "./Edit.tsx";
@@ -68,6 +69,9 @@ function standing({ state, since, closed }: Shown, mon: string): { is: string; s
   if (state === "done" && closed !== undefined) {
     return { is: "Done", since: "at" in closed ? "by " + (closed.by === "user" ? "you" : mon) + ", " + near_minute(closed.at) : before(closed.before) };
   }
+  if (state === "check" && since !== undefined) {
+    return { is: "To check", since: "since " + near_minute(since) };
+  }
   return state === "doing" && since !== undefined ? { is: "Doing", since: "since " + near_minute(since) } : null;
 }
 
@@ -89,6 +93,15 @@ export function ItemPage({ piece, id }: At): ReactNode {
   const stands = standing(shown, monland.mon.name);
   const note = details_after(shown.ask, item?.note);
   const over = shown.state === "done";
+  // how it was asked for is folded under what came of it
+  const judged = item?.check?.changed !== undefined && (over || item.state === "check");
+  const made = over || shown.state === "check";
+  const details = note === undefined && item?.files === undefined ? null : (
+    <>
+      {note === undefined ? null : <div className="text-pretty wrap-anywhere"><monland.Markdown text={note} /></div>}
+      {item?.files === undefined ? null : <div className="grid grid-cols-2 gap-2 not-first:mt-3.5 sm:flex sm:flex-wrap">{item.files.map((f) => <File key={f.url + f.name} file={f} view={monland.view} />)}</div>}
+    </>
+  );
   const work = item?.work ?? [];
   const spec = item?.spec === undefined || read === null ? null : <SpecPart monland={monland} spec={item.spec} say={say} over={over} bare={!asks} read={read} setRead={(what) => set({ read: what })} />;
   return (
@@ -101,14 +114,15 @@ export function ItemPage({ piece, id }: At): ReactNode {
           {stands === null ? null : <p className="mt-1 text-sm text-muted-foreground tabular-nums"><b className={cn("font-semibold", shown.state === "doing" ? "text-act-ink" : "text-foreground")}>{stands.is}</b> {stands.since}</p>}
         </div>
       </div>
-      {note === undefined ? null : <div className="mt-3.5 text-pretty wrap-anywhere"><monland.Markdown text={note} /></div>}
-      {item?.files === undefined ? null : <div className="mt-3.5 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">{item.files.map((f) => <File key={f.url + f.name} file={f} view={monland.view} />)}</div>}
-      <div className="mt-3.5 empty:hidden"><monland.Answers wait={String(id)} /></div>
+      {item === undefined ? null : <CheckPart monland={monland} item={item} />}
+      {judged ? null : <div className="mt-3.5 empty:hidden">{details}</div>}
+      {shown.state === "check" ? null : <div className="mt-3.5 empty:hidden"><monland.Answers wait={String(id)} /></div>}
       {asks ? spec : null}
-      {work.length === 0 || over ? null : <WorkPart monland={monland} work={work} over={false} />}
+      {work.length === 0 || made ? null : <WorkPart monland={monland} work={work} over={false} />}
       <div className="mt-6 divide-y divide-border border-y border-border empty:hidden">
+        {judged && details !== null ? <Fold name="Details" end="">{details}</Fold> : null}
         {asks || item?.spec === undefined || spec === null ? null : <Fold name="Spec" end={spec_stand(item.spec, over).says} open={asked}>{spec}</Fold>}
-        {work.length === 0 || !over ? null : <WorkPart monland={monland} work={work} over />}
+        {work.length === 0 || !made ? null : <WorkPart monland={monland} work={work} over />}
         {item?.links?.map((l) => <LinkRow key={l.url} monland={monland} {...l} />)}
       </div>
     </>
@@ -136,9 +150,12 @@ export function ItemHead({ piece, id }: At): ReactNode {
 // the yes is to what the page shows: with no page there is nothing to approve
 export function ItemFoot({ piece, id }: At): ReactNode {
   const { monland } = piece;
-  const { item, read, set } = useOpened(piece, id);
+  const { item, read, set, send } = useOpened(piece, id);
   const [busy, setBusy] = useState(false);
-  if (item?.spec?.$ !== "asked" || item.state === "done" || read === null) {
+  if (item?.state === "check" || item?.state === "done") {
+    return <CheckFoot key={id} monland={monland} item={item} send={send} />;
+  }
+  if (item?.spec?.$ !== "asked" || read === null) {
     return null;
   }
   const { spec } = item;

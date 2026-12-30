@@ -16,7 +16,7 @@ import { delivery_text } from "../../lib/delivery.ts";
 import { err_why } from "../../lib/err.ts";
 import type { MonId, SubmonId } from "../../lib/ids.ts";
 import { base_of } from "../../lib/places.ts";
-import type { Api, MonRow, Waiting } from "../../protocol/app.ts";
+import type { Api, MonRow, Waiting, Work } from "../../protocol/app.ts";
 import type { Block, Out } from "../../protocol/model.ts";
 import { COMMAND_S, field_wrong, INPUTS, LATE_EXIT, PRESS, SIZE, STATE_MOST, type AddonId, type AddonRow, type CalledOut, type EndedCard, type Field, type Known, type Link, type LinkedRun, type Old, type Piece, type Put, type SettingShown, type ToAddon, type Use, type Value, type Wait } from "../../protocol/addon.ts";
 import { adopted, type Adopted } from "./adopted.ts";
@@ -273,6 +273,10 @@ export namespace Addons {
       const { note, path, answered: _, ...w } = wait;
       return { $: "put", addon: p.addon.id, by: shipped(p) || typeof p.addon.program === "string" ? null : p.addon.program.manifest.name, ...w, ...(w.check === undefined ? { noted: note !== undefined } : { noted: false, note }), stamp: Waits.stamp(wait), ...(path === undefined ? {} : { to: base_of({ addon: p.addon.id, address: address_of(p) }, mon) + path }) };
     }))];
+  }
+
+  export function works(mon: MonId): Work[] {
+    return shown_for(mon).flatMap(([p, { works = [] }]) => works.map(({ path, ...w }) => ({ ...w, addon: p.addon.id, to: base_of({ addon: p.addon.id, address: address_of(p) }, mon) + path })));
   }
 
   export function answer_call(mon: MonId, addon: AddonId, key: string): string | undefined {
@@ -837,21 +841,21 @@ async function hear(tools: Tools, p: Program, msg: Said, over: AbortSignal, send
 }
 
 function put(p: Program, msg: Extract<Said, { $: "put" }>): string | null {
-  const { mon, submon, state, waits = [] } = msg;
+  const { mon, submon, state, waits = [], works = [] } = msg;
   const { program } = p.addon;
   const app = typeof program === "string" ? undefined : program.manifest.app;
-  const lost = waits.flatMap((w) => [w.done, w.answered]).find((name) => name !== undefined && app?.calls.some((c) => c.name === name) !== true);
+  const lost = waits.flatMap((w) => [w.done, w.undone, w.answered]).find((name) => name !== undefined && app?.calls.some((c) => c.name === name) !== true);
   if (submon !== undefined && !HOME.leads(mon, submon)) {
     return none_led(mon, submon);
   }
-  if (submon !== undefined && waits.length > 0) {
-    return "What waits on the user is a mon's, not a submon's.";
+  if (submon !== undefined && waits.length + works.length > 0) {
+    return "What waits on the user, or is worked on, is a mon's, not a submon's.";
   }
   if (lost !== undefined) {
     return "Its addon.json has no app call " + lost + ".";
   }
-  if (waits.some((w) => w.path !== undefined) && app?.places.includes("page") !== true) {
-    return "A wait has a path, but the addon has no page.";
+  if ([...waits, ...works].some((w) => w.path !== undefined) && app?.places.includes("page") !== true) {
+    return "A wait or a work has a path, but the addon has no page.";
   }
   if (state !== undefined && Buffer.byteLength(JSON.stringify(state)) > STATE_MOST) {
     return "A state is " + STATE_MOST / 2 ** 10 + " KB at most.";

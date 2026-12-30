@@ -10,7 +10,7 @@ import { app_call, items, items_of, mon_lists, puts } from "../todo.ts";
 
 afterAll(down);
 
-const head = (tool: string) => "Your todo list's open, doing and waiting items, as id|state|title, done ones left out (the tool " + tool + " changes it):";
+const head = (tool: string) => "Your todo list, as id|state|title, done ones left out (the tool " + tool + " changes it):";
 const HEAD = head("todo__list");
 const STEPS = head("todo__steps");
 

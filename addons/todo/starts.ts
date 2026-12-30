@@ -1,3 +1,4 @@
+import { is_users } from "./check.ts";
 import type { Item, Stage } from "./item.ts";
 import { one_line, refuse } from "./line.ts";
 import { added, name_of, title_of, type By, type List } from "./list.ts";
@@ -13,10 +14,8 @@ const HOW = "say which task, as todo: {on: 94 or a title, as: \"Review\"}.";
 
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
-// null: what the user closed never opens again by itself
 function begun(stage: Stage, now: number): Stage | null {
-  const closed = stage.state === "done" ? stage.closed : null;
-  return closed !== null && (!("by" in closed) || closed.by === "user") ? null : stage.state === "doing" ? stage : { state: "doing", since: now };
+  return is_users(stage) ? null : stage.state === "doing" ? stage : { state: "doing", since: now };
 }
 
 // a submon began on it. again: by a message, or resumed, when what waits for

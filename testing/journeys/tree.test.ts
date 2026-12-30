@@ -72,7 +72,7 @@ async function open(k: Monland, ctx: BrowserContext, w: World, at: string, befor
         ws.send(m);
         return;
       }
-      w.tell = () => ws.send(JSON.stringify({ ...told, mons: w.mons.map((mon) => ({ about: "", picture: "", unread: 0, last: "", busy: false, archived: 0, submons: [], waiting: [], going: 0, ...mon })) }));
+      w.tell = () => ws.send(JSON.stringify({ ...told, mons: w.mons.map((mon) => ({ about: "", picture: "", unread: 0, last: "", busy: false, archived: 0, submons: [], waiting: [], works: [], going: 0, ...mon })) }));
       w.tell();
     }));
   });

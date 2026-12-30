@@ -2,12 +2,13 @@ import type { CalledOut, Known, Linked, LinkedRun, ToAddon } from "../../protoco
 import { brought_back, changed as reformed, dropped, format_said, formats_of, formats_said, is_original, is_shipped, made, recorded, records, rule_of, type Given, type Setup, type When } from "./format.ts";
 import { one_line, refuse } from "./line.ts";
 import { found_in, terms_of } from "./history.ts";
+import { is_checked, not_right } from "./check.ts";
 import type { Item, Shown } from "./item.ts";
-import { answered, changed, item_said, list_said, name_of, named, next_said, state_of, text_of, title_of, told, waits_of, type Args, type By, type GivenItem, type List } from "./list.ts";
+import { answered, changed, item_said, list_said, name_of, named, next_said, not_right_said, state_of, text_of, title_of, told, waits_of, works_of, type Args, type By, type GivenItem, type List } from "./list.ts";
 import type { Answer } from "./spec.ts";
 import { linked_item } from "./lists.ts";
 import { brief, label_of, taken, working, type Taken, type Wanted } from "./starts.ts";
-import { adopt, done_last, done_many, id_of, in_one, is_readable, last_run, load, put_result, put_run, put_work, read, reports, reword, save, set_up, setup, submons_kept, sweep, task_of, team_of, works, type Kept, type Whose } from "./store.ts";
+import { adopt, done_last, done_many, id_of, in_one, is_coded, is_readable, last_run, load, put_result, put_run, put_work, read, reports, reword, save, set_up, setup, submons_kept, sweep, task_of, team_of, works, type Kept, type Whose } from "./store.ts";
 import { is_running, step_of } from "./work.ts";
 
 type Call = Extract<ToAddon, { $: "call" }>;
@@ -18,6 +19,8 @@ type Asked = Extract<ToAddon, { $: "link" }>;
 const DONE_SHOWN = 20;
 
 const RESULT = 80;
+
+const JUDGED = new Set(["not_right", "wrong", "undone"]);
 
 const TOOL = { mon: "todo__list", submon: "todo__steps" };
 
@@ -48,7 +51,7 @@ function show({ mon, submon }: Whose): void {
   PUT.add(submon ?? mon);
   if (submon === undefined) {
     const items = told_of({ mon }, read({ mon }).items);
-    send({ $: "put", id: "put " + mon, mon, state: { ...state_of([...items, ...told_of({ mon }, done_last({ mon }, DONE_SHOWN))]), done: done_many({ mon }) }, text: text_of(items, TOOL.mon, rule_of(setup(), mon)), waits: waits_of(items) });
+    send({ $: "put", id: "put " + mon, mon, state: { ...state_of([...items, ...told_of({ mon }, done_last({ mon }, DONE_SHOWN))]), done: done_many({ mon }) }, text: text_of(items, TOOL.mon, rule_of(setup(), mon)), waits: waits_of(items), works: works_of(items) });
     return;
   }
   const items = told_of({ mon, submon }, read({ mon, submon }).items);
@@ -105,11 +108,16 @@ function about_list(call: Call, stored: By["stored"]): CalledOut {
     task_of(submon) !== null && step_of(was.items) !== step_of(now.items) && show({ mon });
   };
   const kept_as = (args: Args, who: By["who"]): Kept => {
-    const now = { ...was, ...changed(was, args, { who, steps, now: Date.now(), stored, when: setup().when, formats: formats_of(setup(), call.mon) }) };
+    const now = { ...was, ...changed(was, args, { who, steps, now: Date.now(), stored, coded: (id) => is_coded(mon, id), when: setup().when, formats: formats_of(setup(), call.mon) }) };
     if (args.action !== "show") {
       keep(now);
     }
     return now;
+  };
+  const judged = (id: number, why: string, request?: string): CalledOut => {
+    const item = not_right(named(was.items, id), why, Date.now(), request);
+    keep({ ...was, items: was.items.map((i) => (i.id === id ? item : i)) });
+    return said("");
   };
   switch (call.tool) {
     case "list":
@@ -130,6 +138,18 @@ function about_list(call: Call, stored: By["stored"]): CalledOut {
       refuse((now?.text !== call.input.text || now?.note !== call.input.note || now?.asks !== call.input.asks) && "This changed as you pressed Done, so nothing was done: read it again.");
       kept_as({ action: "update", items: [{ id: Number(call.input.key), state: "done" }] }, "user");
       return said("");
+    }
+    case "undone":
+      refuse(!was.items.some((i) => i.id === Number(call.input.key) && is_checked(i.stage)) && "This changed since you pressed Done, so it stays as it is.");
+      kept_as({ action: "update", items: [{ id: Number(call.input.key), state: "open" }] }, "user");
+      return said("");
+    case "not_right": {
+      const { key, text, request } = call.input as { key: string; text: string; request: string };
+      return judged(Number(key), text, request);
+    }
+    case "wrong": {
+      const { id, why } = call.input as { id: number; why: string };
+      return { ...judged(id, why), say: not_right_said(call.mon, named(was.items, id), why) };
     }
     case "whole":
       return said(JSON.stringify(told_of(whose, was.items.filter((i) => i.id === call.input.id)).at(0) ?? null));
@@ -200,7 +220,7 @@ function link({ mon, by, starts }: Asked): Linked {
   }) };
 }
 
-function ran({ submon, run, status, at, result: report, why }: LinkedRun): void {
+function ran({ submon, run, status, at, branch, result: report, why }: LinkedRun): void {
   const on = task_of(submon);
   if (on === null) {
     return;
@@ -209,7 +229,7 @@ function ran({ submon, run, status, at, result: report, why }: LinkedRun): void 
   const was = read({ mon }, [task]);
   let now = was.items;
   in_one(() => {
-    const what = put_run({ submon, run, status, at, report: report ?? why });
+    const what = put_run({ submon, run, status, at, branch, report: report ?? why });
     if (what === "first" || what === "again") {
       now = was.items.map((i) => (i.id === task ? working(i, what === "again", at) : i));
       save(was, { ...was, items: now });
@@ -237,8 +257,8 @@ function ids_in({ tool, input }: Call): number[] {
   if (tool === "labels") {
     return (input as { paths: string[] }).paths.flatMap((path) => linked_item(path) ?? []);
   }
-  if (tool === "whole" || tool === "answer") {
-    return [Number(tool === "whole" ? input.id : input.item)];
+  if (tool === "whole" || tool === "answer" || JUDGED.has(tool)) {
+    return [Number(input.id ?? input.item ?? input.key)];
   }
   if (tool === "history") {
     return (input as HistoryArgs).seen ?? [];
