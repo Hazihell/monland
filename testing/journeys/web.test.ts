@@ -415,7 +415,7 @@ test.concurrent("down the list of mons, on a phone and beside a chat, what waits
   const mon_add = async (name: string) => ((await k.api("POST", "/api/mons", { name, about: "Keeps the garden plans, the seed orders and the watering rota in order.", prompt: "You are " + name + "." })).json as { mon: { id: string } }).mon.id;
   const [alder, birch] = [await mon_add("Alder"), await mon_add("Birch")];
   for (const mon of [k.mon, alder]) {
-    await mon_lists(k, { action: "add", items: [{ text: "Approve the release", state: "waiting" }] }, mon);
+    await mon_lists(k, { action: "add", items: [{ text: "Approve the release", state: "waiting", need: "Yes or no?" }] }, mon);
   }
   const unread = async (mon: string) => ((await k.api("GET", "/api/mons")).json as { mons: Array<{ id: string; unread: number }> }).mons.find((a) => a.id === mon)?.unread;
   const phone_page = await phone(k, true);

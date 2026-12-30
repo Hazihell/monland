@@ -132,7 +132,7 @@ test("started again with the same rows, as after a crash halfway, it doubles not
   const again = await new Program(dir).start([mon("ann"), mon("bo")], rows);
   expect((await again.call("list", { action: "show" })).text).toEndWith("\n2 more, done, in the history the user sees: show with an id gives one back.");
   expect((await again.call("list", { action: "show", id: 5 })).text).toStartWith("5|done|Which name?");
-  expect((await again.call("list", { action: "show" }, { mon: "bo" })).text).toBe("Your todo list, as id|state|text:\n1|open|Dig");
+  expect((await again.call("list", { action: "show" }, { mon: "bo" })).text).toBe("Your todo list, as id|state|title:\n1|open|Dig");
   expect(fs.readdirSync(dir).filter((name) => name.startsWith("aside"))).toEqual([]);
 });
 
@@ -142,7 +142,7 @@ test("a row an earlier version changed since takes the list's place, and the lis
   await first.call("list", { action: "add", items: [{ text: "Only here" }] });
   await first.kill();
   const back = await new Program(dir).start([mon("ann"), mon("bo")], [row("ann", [ITEMS[1]], 13), row("bo", [{ id: 1, text: "Dig", state: "done", topic: null }], 2)]);
-  expect((await back.call("list", { action: "show" })).text).toBe("Your todo list, as id|state|text:\n5|waiting|Which name?\n1 more, done, in the history the user sees: show with an id gives one back.");
+  expect((await back.call("list", { action: "show" })).text).toBe("Your todo list, as id|state|title:\n5|waiting|Which name?\n1 more, done, in the history the user sees: show with an id gives one back.");
   expect((await back.call("list", { action: "show", id: 1 }, { mon: "bo" })).text).toStartWith("1|done|Dig");
   const aside = fs.readdirSync(dir).filter((name) => name.startsWith("aside"));
   expect(aside).toEqual([expect.stringMatching(/^aside-\d+-mon-ann\.json$/) as string]);
@@ -213,25 +213,27 @@ test("a mon and a submon each have their own list, and a submon's keeps only a p
 
 test("what the mon is told changes only with what it says: a note, a file or an answer's option leaves it word for word", async () => {
   const p = await new Program(folder()).start([mon("ann")]);
-  await p.call("list", { action: "add", items: [{ text: "Which name?", state: "waiting", options: ["Ann"] }, { text: "Dig", topic: "garden" }] });
+  await p.call("list", { action: "add", items: [{ text: "Which name?", state: "waiting", need: "Yes or no?", options: ["Ann"] }, { text: "Dig", topic: "garden" }] });
   const before = (await p.put("ann"))?.text;
-  expect(before).toEndWith("\n\nYour todo list's open, doing and waiting items, as id|state|text, done ones left out (the tool todo__list changes it):\n1|waiting|Which name?\n2|open|[garden] Dig");
+  expect(before).toEndWith("\n\nYour todo list's open, doing and waiting items, as id|state|title, done ones left out (the tool todo__list changes it):\n1|waiting|Which name? (needs: Yes or no?)\n2|open|[garden] Dig");
   await p.call("list", { action: "update", items: [{ id: 1, note: "Ask Bo too.", options: ["Ann", "Bo"] }] });
   expect((await p.put("ann"))?.text).toBe(before);
 });
 
 test("what waits on the user is put with what it asks: a question with its answers and a Done, a spec with no Done to press unread", async () => {
   const p = await new Program(folder()).start([mon("ann")]);
-  await p.call("list", { action: "add", items: [{ text: "Which name?", state: "waiting", note: "For the boat.", options: ["Ann"] }, { text: "Sign in", spec: feature(["Open works.", "Close works."]) }, { text: "Dig" }] });
+  await p.call("list", { action: "add", items: [{ text: "Which name?", state: "waiting", need: "Yes or no?", note: "For the boat.", options: ["Ann"] }, { text: "Sign in", spec: feature(["Open works.", "Close works."]) }, { text: "Dig" }] });
   const waits = (await p.put("ann"))?.waits;
   expect(waits).toEqual([
-    { key: "1", name: "Todo 1", text: "Which name?", since: expect.any(Number), note: "For the boat.", options: ["Ann"], path: "#1", done: "done" },
-    { key: "2", name: "Todo 2", text: "Sign in", since: expect.any(Number), needs: "Spec, 2 lines", path: "/2", open: "Read and approve" },
+    { key: "1", mark: "#1", name: "Todo 1", text: "Which name?", asks: "Yes or no?", since: expect.any(Number), note: "For the boat.", options: ["Ann"], path: "#1", done: "done" },
+    { key: "2", mark: "#2", name: "Todo 2", text: "Sign in", since: expect.any(Number), needs: "Spec, 2 lines", path: "/2", open: "Read and approve" },
   ]);
   const no = { text: "This changed as you pressed Done, so nothing was done: read it again.", fail: true };
-  expect(await p.call("done", { key: "1", text: "Which colour?", note: "For the boat." })).toEqual(no);
-  expect(await p.call("done", { key: "1", text: "Which name?" })).toEqual(no);
-  await p.call("done", { key: "1", text: "Which name?", note: "For the boat." });
+  const read = { key: "1", text: "Which name?", asks: "Yes or no?", note: "For the boat." };
+  expect(await p.call("done", { ...read, text: "Which colour?" })).toEqual(no);
+  expect(await p.call("done", { ...read, asks: "Now?" })).toEqual(no);
+  expect(await p.call("done", { ...read, note: undefined })).toEqual(no);
+  await p.call("done", read);
   expect((await p.put("ann"))?.waits?.map((w) => w.key)).toEqual(["2"]);
 });
 
@@ -409,7 +411,7 @@ test("a done task leaves the list for the history, with who closed it and when, 
   const since = Date.now();
   await p.call("list", { action: "update", items: [{ id: 1, state: "done" }] });
   await p.call("change", { action: "update", items: [{ id: 2, state: "done" }] });
-  expect((await p.call("list", { action: "show" })).text).toBe("Your todo list, as id|state|text:\n3|open|Sail\n2 more, done, in the history the user sees: show with an id gives one back.");
+  expect((await p.call("list", { action: "show" })).text).toBe("Your todo list, as id|state|title:\n3|open|Sail\n2 more, done, in the history the user sees: show with an id gives one back.");
   const { tasks, more } = await history(p);
   expect(tasks).toEqual([{ id: 2, text: "Row", closed: { by: "user", at: NUMBER } }, { id: 1, text: "Dig", closed: { by: "mon", at: NUMBER } }]);
   expect(more).toBe(false);
@@ -434,7 +436,7 @@ test("the history has no limit and is searched by title, note, spec and result, 
   expect([first.tasks.length, first.more, first.tasks[0].id, next.tasks[0].id]).toEqual([50, true, 600, 550]);
   const zoe = await history(p, "zoe PAID");
   expect(zoe.tasks.map((t) => t.id)).toEqual([551, 451, 351, 251, 151, 51]);
-  expect(zoe.tasks[0].found).toEqual({ place: "Note", text: "Paid by Zoë." });
+  expect(zoe.tasks[0].found).toEqual({ place: "Details", text: "Paid by Zoë." });
   expect((await history(p, "zoe digs")).tasks).toEqual([]);
   expect((await p.call("list", { action: "add", items: Array.from({ length: 100 }, (_, n) => ({ text: "New " + n })) })).fail).toBe(false);
   expect(await p.call("list", { action: "add", items: [{ text: "One too many" }] })).toEqual({ text: "The list keeps at most 100 items: finish or remove some first.", fail: true });
@@ -466,7 +468,7 @@ test("the version before finds every change in its files, and what it changes, a
   const { since: _, options: __, ...answered } = its(3);
   before_it(dir, [its(4), its(1), its(2), { ...answered, state: "open" }, { id: 5, text: "Added there", state: "open", topic: null }], 6);
   const back = await new Program(dir).start([mon("ann")]);
-  expect((await back.call("list", { action: "show" })).text).toBe("Your todo list, as id|state|text:\n4|doing|Row home\n3|open|[boat] Which name?\n5|open|Added there\n2 more, done, in the history the user sees: show with an id gives one back.");
+  expect((await back.call("list", { action: "show" })).text).toBe("Your todo list, as id|state|title:\n4|doing|Row home\n3|open|[boat] Which name?\n5|open|Added there\n2 more, done, in the history the user sees: show with an id gives one back.");
   expect((await history(back)).tasks.map((t) => [t.id, t.closed])).toEqual([[1, { by: "mon", at: NUMBER }], [2, { before: NUMBER }]]);
 });
 
@@ -550,4 +552,60 @@ test("a move cut off halfway leaves the files as they were, and the next start m
   const p = await new Program(dir).start([mon("ann")]);
   expect(await history(p, "item 60")).toMatchObject({ tasks: [{ id: 60 }] });
   expect(read(dir, "before-tasks-db/mon-ann.json").items).toEqual(many);
+});
+
+const LONG = "Refunds are shown twice on the card of a guest who paid by link. Merge [PR 12](https://example.com/pr/12) before Friday? It is small.";
+
+test("long texts from before keep every word over the move, back to the version before and forward again, with a title written meanwhile", async () => {
+  const dir = folder();
+  before_it(dir, [{ id: 1, text: LONG, state: "open", topic: null, note: "n".repeat(2000) }, { id: 2, text: LONG, state: "waiting", topic: null, since: 7, options: ["Yes"], note: "Seen by Bo." }, { id: 3, text: LONG, state: "done", topic: null }], 4);
+  const p = await new Program(dir).start([mon("ann")]);
+  const [first, second] = (await p.put("ann"))?.state?.items ?? [];
+  expect(first).toMatchObject({ text: "Refunds are shown twice on the card of a guest who paid by link.", note: LONG + "\n\n" + "n".repeat(2000), untitled: true });
+  expect(second).toMatchObject({ text: LONG, note: "Seen by Bo." });
+  expect(read(dir, "mon-ann.json").items.map((i) => i.text)).toEqual([LONG, LONG, LONG]);
+  await p.call("list", { action: "update", items: [{ id: 2, text: "Refunds shown twice", need: "Merge it?" }] });
+  await p.kill();
+  expect(read(dir, "mon-ann.json").items[1]).toMatchObject({ text: "Refunds shown twice", note: "Merge it?\n\n" + LONG + "\n\nSeen by Bo.", options: ["Yes"] });
+  const again = await new Program(dir).start([mon("ann")]);
+  expect((await again.put("ann"))?.state?.items[1]).toMatchObject({ text: "Refunds shown twice", ask: "Merge it?", note: LONG + "\n\nSeen by Bo." });
+});
+
+test("a question from before that got its title keeps its words through a change in the version before and its answer", async () => {
+  const dir = folder();
+  before_it(dir, [{ id: 1, text: LONG, state: "waiting", topic: null, since: 7, note: "Seen by Bo." }], 2);
+  const p = await new Program(dir).start([mon("ann")]);
+  await p.call("list", { action: "update", items: [{ id: 1, text: "Refunds shown twice" }] });
+  await p.kill();
+  before_it(dir, read(dir, "mon-ann.json").items.map((i) => ({ ...i, topic: "money" })), 2);
+  const again = await new Program(dir).start([mon("ann")]);
+  expect((await again.put("ann"))?.waits).toMatchObject([{ text: "Refunds shown twice", asks: LONG, note: "Seen by Bo." }]);
+  await again.call("list", { action: "update", items: [{ id: 1, state: "doing" }] });
+  expect((await again.put("ann"))?.state?.items).toMatchObject([{ text: "Refunds shown twice", note: LONG + "\n\nSeen by Bo." }]);
+});
+
+test("what the version before changes of an item with a question comes over with the question, or with it among the details once those are written anew, and as details once it no longer waits", async () => {
+  const dir = folder();
+  const p = await new Program(dir).start([mon("ann")]);
+  await p.call("list", { action: "add", items: [1, 2].map((n) => ({ text: "Boat " + n, state: "waiting", need: "Buy it?", note: "Blue." })) });
+  await p.kill();
+  const [one, two] = FILE.parse(JSON.parse(fs.readFileSync(path.join(dir, "mon-ann.json"), "utf8"))).items;
+  const { since: _, options: __, ...rest } = two;
+  before_it(dir, [{ ...one, topic: "sea" }, { ...rest, state: "open" }, { ...one, id: 3, note: "Which colour should it have?" }, { ...rest, id: 4, state: "doing", note: "Bo looks at it." }], 5);
+  const { state, waits = [] } = await (await new Program(dir).start([mon("ann")])).put("ann") ?? {};
+  const [still, answered, , doing] = state?.items ?? [];
+  expect(still).toMatchObject({ state: "waiting", topic: "sea", ask: "Buy it?" });
+  expect(waits.map((w) => [w.asks, w.note])).toEqual([["Buy it?", "Blue."], [undefined, "Which colour should it have?\n\nBuy it?"]]);
+  expect(answered).toMatchObject({ state: "open", note: "Buy it?\n\nBlue." });
+  expect(doing).toMatchObject({ state: "doing", note: "Bo looks at it.\n\nBuy it?" });
+});
+
+test("a done task is found by its number, with or without the sign, and a link to any task says its title as it is now", async () => {
+  const p = await new Program(folder()).start([mon("ann")]);
+  await p.call("list", { action: "add", items: Array.from({ length: 12 }, (_, k) => ({ text: "Task " + (k === 2 ? "number 12" : "of the day"), state: "done" })) });
+  expect((await history(p, "#12")).tasks.map((t) => t.id)).toEqual([12]);
+  expect((await history(p, "12")).tasks.map((t) => t.id)).toEqual([12, 3]);
+  await p.call("list", { action: "update", items: [{ id: 3, text: "Ask **Ana** for `the list`, see [PR 12](https://example.com/12)" }, { id: 4, text: "https://example.com/a" }] });
+  const { text } = await p.call("labels", { paths: ["#3", "#4", "/12?needs=1", "/99", "", "/history"] });
+  expect(JSON.parse(text)).toEqual({ "#3": { label: "Ask Ana for the list, see PR 12", mark: "#3" }, "#4": { label: "https://example.com/a", mark: "#4" }, "/12?needs=1": { label: "Task of the day", mark: "#12" } });
 });

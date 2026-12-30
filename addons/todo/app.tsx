@@ -15,7 +15,7 @@ export { SpecCard as Card } from "./Card.tsx";
 export { list_of as beside } from "./lists.ts";
 export { Settings, SettingsFoot, SettingsHead } from "./Settings.tsx";
 
-const paged = (i: Shown) => i.spec !== undefined || i.files !== undefined || i.less !== undefined;
+const paged = (i: Shown) => i.spec !== undefined || i.files !== undefined || i.note !== undefined || i.less !== undefined;
 
 const left_of = (items: Shown[]) => items.filter((i) => i.state !== "done").length;
 

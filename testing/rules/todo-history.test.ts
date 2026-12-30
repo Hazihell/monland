@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { found_in, lit, looked_at, terms_of, words_of, type Past } from "../../addons/todo/history.ts";
+import { found_in, lit, looked_at, terms_of, words_of, type Looked, type Past } from "../../addons/todo/history.ts";
 import type { Item } from "../../addons/todo/item.ts";
 
 const TASK: Item = {
@@ -17,12 +17,13 @@ const finds = (search: string) => found_in(TASK, terms_of(search));
 test("a search says where the words are that the title lacks: the line, the result, the sentence of the note, the file, the topic", () => {
   expect(finds("refund due")).toEqual({ place: "Spec, line 6", text: "The mail says if a refund is due." });
   expect(finds("money")).toEqual({ place: "Result of line 1", text: "The money came back." });
-  expect(finds("CAFE")).toEqual({ place: "Note", text: "Café refunds go by hand." });
+  expect(finds("CAFE")).toEqual({ place: "Details", text: "Café refunds go by hand." });
   expect(finds("bo")).toEqual({ place: "Topic", text: "Booking" });
   expect(finds("plan guests")).toEqual({ place: "File", text: "Plan of the mails" });
 });
 
-test("a search the title answers, or none, points at nothing", () => {
+test("a search the title answers, its number too, or none, points at nothing", () => {
+  expect(finds("#7")).toBeUndefined();
   expect(finds("STAY  cancel")).toBeUndefined();
   expect(finds("  ")).toBeUndefined();
 });
@@ -52,6 +53,12 @@ test("a row looked at keeps its place as it is renamed out of the search, put ba
   const now = looked_at(PAGE, { tasks: [done(1, 60)], more: false, seen: [[3, done(3, 30, "Renamed")], [2, { id: 2, text: "Task 2" }], [1, done(1, 60)]] });
   expect(now).toEqual({ tasks: [done(3, 30, "Renamed"), { ...done(2, 20), open: true }, done(1, 10)], more: false });
   expect(looked_at(PAGE, { tasks: [done(1, 10)], more: false, seen: [[3, null], [2, null], [1, done(1, 10)]] }).tasks).toEqual([done(1, 10)]);
+});
+
+test("more done since than one page brings leave none out: they take the place of the rows looked at, which are under them", () => {
+  const now = { tasks: [done(9, 90), done(8, 80)], more: true, seen: [[3, done(3, 30)], [2, done(2, 20)], [1, done(1, 10)]] } satisfies Looked;
+  expect(looked_at({ ...PAGE, more: false }, now)).toEqual({ tasks: [done(9, 90), done(8, 80)], more: true });
+  expect(looked_at({ tasks: [], more: false }, { ...now, seen: [] })).toEqual({ tasks: [done(9, 90), done(8, 80)], more: true });
 });
 
 test("rows that came while the newest were asked for stay, and an empty page fills", () => {

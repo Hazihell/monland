@@ -2,10 +2,10 @@ import { Checkbox } from "@base-ui/react/checkbox";
 import { Collapsible } from "@base-ui/react/collapsible";
 import { cn } from "cn";
 import { memo, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { draft_of, Edit, type Draft } from "./Edit.tsx";
+import { draft_of, Edit, NO_DRAFT } from "./Edit.tsx";
 import { Icon, ICONS } from "./icons.tsx";
 import { spec_stand, type Shown, type Stand, type State } from "./item.ts";
-import { Badge, Blank, Button, button, Hint } from "./kit.tsx";
+import { Badge, Blank, Button, button, Hint, No } from "./kit.tsx";
 import { item_path } from "./lists.ts";
 import type { Piece, Send } from "./shared.ts";
 
@@ -95,6 +95,11 @@ function Row({ monland, send, submon, list, item, on, over, open, topic, met }: 
   const done = item.state === "done";
   const stand = item.less === undefined ? item.spec === undefined ? null : spec_stand(item.spec, done) : item.less.stand;
   const row = useRef<HTMLDivElement>(null);
+  // stays as it is answered, so no row moves
+  const [asked, setAsked] = useState(item.ask);
+  if (item.ask !== undefined && item.ask !== asked) {
+    setAsked(item.ask);
+  }
   useLayoutEffect(() => {
     if (met !== undefined) {
       row.current?.scrollIntoView({ block: "center" });
@@ -106,7 +111,8 @@ function Row({ monland, send, submon, list, item, on, over, open, topic, met }: 
     <div ref={row} data-slot="item" aria-current={on || undefined} className={cn("mx-1.5 flex flex-wrap items-start rounded-2xl border border-transparent ps-2.5 pe-4 text-base transition-colors duration-100 in-[.panel]:text-sm hover:bg-muted", on && "bg-muted")}>
       <Tick item={item} send={send} />
       <div className={cn("relative block min-w-0 flex-1 cursor-pointer py-2.5 ps-1.5 text-pretty wrap-anywhere", TEXT[item.state])} onClick={(ev) => ev.target instanceof Element && ev.target.closest("a, [role=button]") === null && open()}>
-        <span className={done || over ? "line-through decoration-muted-foreground/70" : undefined}><monland.Markdown line text={item.text} /></span>
+        <span className={done || over ? "line-through decoration-muted-foreground/70" : undefined}><monland.Markdown line text={item.text} /></span>{submon ? null : <No id={item.id} />}
+        {asked === undefined ? null : <p className={cn("mt-0.5 font-normal", item.ask === undefined ? "text-muted-foreground" : "text-act-ink")}><monland.Markdown line text={asked} /></p>}
         {topic && item.topic !== null ? <p className="text-left text-xs font-normal text-muted-foreground">{item.topic}</p> : null}
         <Button variant="ghost" className="pointer-events-none absolute inset-y-1 start-0 -end-1.5 h-auto rounded-xl" aria-label={(submon ? "Edit: " : "Open: ") + item.text} />
       </div>
@@ -153,7 +159,7 @@ export const Rows = memo(function Rows({ monland, items, send, submon = false, n
   const [shown, setShown] = useState(() => laid(mine));
   const [seen, setSeen] = useState({ items, by: new Map(items.map((i) => [i.id, i])) });
   const [dropped, setDropped] = useState<number[]>([]);
-  const [draft, setDraft] = useState<Draft>({ id: 0, text: "", topic: "" });
+  const [draft, setDraft] = useState(NO_DRAFT);
   const [editing, setEditing] = useState(false);
   const known = new Set([...shown.list, ...shown.fold]);
   const fresh = mine.filter((i) => !known.has(i.id) && (submon || i.state !== "done"));
