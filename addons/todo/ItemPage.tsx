@@ -1,5 +1,5 @@
 import { cn } from "cn";
-import { CheckFoot, CheckPart } from "./CheckPart.tsx";
+import { CheckFoot, CheckPart, has_words } from "./CheckPart.tsx";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { before, near_minute } from "./dates.ts";
 import { draft_of, Edit, NO_DRAFT } from "./Edit.tsx";
@@ -116,7 +116,7 @@ export function ItemPage({ piece, id }: At): ReactNode {
       </div>
       {item === undefined ? null : <CheckPart monland={monland} item={item} />}
       {judged ? null : <div className="mt-3.5 empty:hidden">{details}</div>}
-      {shown.state === "check" ? null : <div className="mt-3.5 empty:hidden"><monland.Answers wait={String(id)} /></div>}
+      {shown.check !== undefined && shown.state !== "waiting" ? null : <div className="mt-3.5 empty:hidden"><monland.Answers wait={String(id)} /></div>}
       {asks ? spec : null}
       {work.length === 0 || made ? null : <WorkPart monland={monland} work={work} over={false} />}
       <div className="mt-6 divide-y divide-border border-y border-border empty:hidden">
@@ -156,7 +156,7 @@ export function ItemFoot({ piece, id }: At): ReactNode {
     return <CheckFoot key={id} monland={monland} item={item} send={send} />;
   }
   if (item?.spec?.$ !== "asked" || read === null) {
-    return null;
+    return item !== undefined && has_words(monland.mon.id, id) ? <CheckFoot key={id} monland={monland} item={item} send={send} /> : null;
   }
   const { spec } = item;
   const fresh = !read.has(spec.id);

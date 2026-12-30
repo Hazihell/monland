@@ -92,6 +92,7 @@ export function Waiting(): ReactNode {
   const team = useMonland((s) => s.team).filter((m) => m.archived === 0);
   const navigate = useNavigate();
   const { show: asked } = useSearch({ strict: false });
+  const greeted = useMonland((s) => s.greeted);
   const [first, setFirst] = useState<Show | null>(null);
   const kept = useKept(team);
   const worked = useWorked(team);
@@ -99,7 +100,7 @@ export function Waiting(): ReactNode {
   const has = { needs: cards.needs.length, check: cards.check.length, doing: worked.length };
   const count = { needs: team.reduce((n, m) => n + wanting(m.waiting), 0), check: team.reduce((n, m) => n + to_check(m.waiting), 0), doing: worked.filter((x) => x.on).length };
   const show = [asked, first, ...OPENS].find((key) => key != null && has[key] > 0) ?? null;
-  if (show !== null && show !== first) {
+  if (greeted && show !== null && show !== first) {
     setFirst(show);
   }
   const drawn = (mon: string) => {

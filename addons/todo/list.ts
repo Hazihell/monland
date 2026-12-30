@@ -72,6 +72,7 @@ const reopens = (id: number) => "The user closed " + id + ", so it stays closed:
 // what a mon may not do with a task's state
 function refused({ id, stage, check }: Item, to: State | undefined, given: Pick<Fields, "check" | "why">, { coded = () => false }: By): void {
   refuse(given.check !== undefined && (to ?? stage.state) !== "check" && "check is for an item set check.");
+  refuse(given.why !== undefined && (to !== "done" || stage.state === "done") && "why goes with setting an item done.");
   if (to === undefined || to === stage.state) {
     return;
   }
@@ -139,7 +140,7 @@ const about = ({ text, note, files, needs }: Item) => JSON.stringify([text, note
 
 export function added({ items, next }: List, given: GivenItem[], by: By): List {
   refuse(given.length === 0 && "add takes items, each with its text.");
-  refuse(items.length + given.length > MOST && "The list keeps at most " + MOST + " items: finish or remove some first.");
+  refuse(items.filter((i) => i.stage.state !== "check").length + given.length > MOST && "The list keeps at most " + MOST + " items: finish or remove some first.");
   const made = given.map((x, k) => {
     const f = fields(x, by);
     if (f.text === undefined) {
@@ -170,9 +171,13 @@ function moved(items: Item[], id: number | undefined, to = 0): Item[] {
   return [...rest.slice(0, to - 1), item, ...rest.slice(to - 1)];
 }
 
-function removed(items: Item[], ids: number[], { who }: By): Item[] {
+function removed(items: Item[], ids: number[], { who, coded = () => false }: By): Item[] {
   const approved = items.find((i) => ids.includes(i.id) && i.spec?.$ === "approved");
   refuse(who === "mon" && approved !== undefined && "The user approved the spec of item " + approved.id + ", so only they remove it, in the app: set it done instead.");
+  const judged = items.find((i) => ids.includes(i.id) && i.check !== undefined);
+  refuse(who === "mon" && judged !== undefined && "Item " + judged.id + " went through To check, so only the user closes or removes it.");
+  const code = who === "mon" ? ids.find(coded) : undefined;
+  refuse(code !== undefined && "A submon changed code for " + code + ": set it check, or done with why there is nothing for the user to check.");
   const left = items.filter((i) => !ids.includes(i.id));
   refuse(left.length === items.length && "No item " + (ids.join(", ") || "named: ids lists them") + ".");
   return left;
@@ -186,7 +191,15 @@ export function named<I extends { id: number }>(items: I[], id: number | undefin
   return item;
 }
 
-export function changed(list: List, { action, items: given = [], id, to, ids = [] }: Args, by: By): List {
+const checks = ({ items }: List): number => items.filter((i) => i.stage.state === "check").length;
+
+export function changed(list: List, args: Args, by: By): List {
+  const now = change(list, args, by);
+  refuse(by.who === "mon" && checks(now) > Math.max(MOST, checks(list)) && "The user has " + checks(list) + " items to check, and " + MOST + " is the most: wait until they have checked some.");
+  return now;
+}
+
+function change(list: List, { action, items: given = [], id, to, ids = [] }: Args, by: By): List {
   refuse((given.length > MOST || ids.length > MOST) && "At most " + MOST + " items a call.");
   switch (action) {
     case "show": return list;

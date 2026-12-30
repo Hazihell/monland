@@ -40,7 +40,8 @@ function useDone(mon: string, w: Asking, handled: boolean) {
   const { awake, still } = useStill(buttons);
   const name = sent_name(mon, w);
   const at = useDones((s) => s[name]);
-  const was = useRef(handled);
+  // one done here and taken back elsewhere may wait again as the page opens
+  const was = useRef(true);
   useEffect(() => {
     was.current && !handled && done_forget(name);
     was.current = handled;

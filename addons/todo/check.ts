@@ -14,8 +14,7 @@ const PICTURE = /\.(png|jpeg|gif|webp|svg)$/;
 export const OPENS = /^(?:https?:\/\/|\/(?![/\\]))[^\s\\]+$/i;
 
 const SAID_MOST = 20;
-const CARD_MOST = 4000;
-const CARD_SAID = 1500;
+const WHY = 4000;
 
 export const SAY_CHANGED = "To set it check, say in check what changed, in the user's words, and where they see it: {changed, where or look: {name, url}, untested: what wasn't tested, pictures}.";
 
@@ -47,7 +46,7 @@ export function not_right(item: Item, words: string, now: number, request?: stri
     return item;
   }
   refuse(item.stage.state !== "check" && item.stage.state !== "done" && "This is being worked on again, so there is nothing to check yet.");
-  refuse(why === "" && "Say what isn't right.");
+  refuse((why === "" || why.length > WHY) && "Say what isn't right, in at most " + WHY + " characters.");
   return { ...rest, check, said: [...said, { why, at: now, ...(request === undefined ? {} : { request }) }].slice(-SAID_MOST), stage: { state: "doing", since: now } };
 }
 
@@ -55,10 +54,10 @@ export function not_right(item: Item, words: string, now: number, request?: stri
 export function card_of({ check: { changed, where, look, untested } = {}, said = [], note }: Pick<Item, "check" | "said" | "note">): string | undefined {
   const last = said.at(-1)?.why;
   const parts = [
-    ...(last === undefined ? [] : ["**You said.** " + (last.length > CARD_SAID ? last.slice(0, CARD_SAID).trimEnd() + "…" : last)]),
+    ...(last === undefined ? [] : ["**You said.** " + last]),
     ...(changed === undefined ? [note ?? ""] : [changed]),
     ...(where === undefined || look !== undefined ? [] : [where]),
     ...(untested === undefined ? [] : ["**Not tested.** " + untested]),
   ].filter((p) => p !== "");
-  return parts.length === 0 ? undefined : parts.join("\n\n").slice(0, CARD_MOST);
+  return parts.length === 0 ? undefined : parts.join("\n\n");
 }

@@ -35,6 +35,52 @@ test("what a mon closed in the last 7 days before there was To check is to check
   expect(await shown(await new Program(dir).start([mon("ann")]))).toEqual([{ id: 2, state: "check", since: at[1] }, { id: 5, state: "open", since: undefined }]);
 });
 
+test("all of a busy list's last days come to check, and the mon still adds and closes its own", async () => {
+  const dir = folder();
+  const first = await new Program(dir).start([mon("ann")]);
+  const some = (n: number) => Array.from({ length: n }, (_, k) => ({ text: "Task " + k }));
+  await first.call("list", { action: "add", items: some(60) });
+  await first.call("list", { action: "update", items: some(60).map((_, k) => ({ id: k + 1, state: "done" })) });
+  await first.call("list", { action: "add", items: some(99) });
+  await first.kill();
+  in_db(dir, (db) => db.run("pragma user_version = 1"));
+
+  const then = await new Program(dir).start([mon("ann")]);
+  expect((await shown(then))?.filter((i) => i.state === "check")).toHaveLength(60);
+  expect((await then.call("list", { action: "add", items: some(1) })).fail).not.toBe(true);
+  expect(await then.call("list", { action: "add", items: some(1) })).toMatchObject({ fail: true, text: "The list keeps at most 100 items: finish or remove some first." });
+});
+
+test("what waits to be checked is still there after the version before took it out of a full list to make room", async () => {
+  const dir = folder();
+  const p = await new Program(dir).start([mon("ann")]);
+  const check = { changed: "It is there.", where: "Home." };
+  await p.call("list", { action: "add", items: [{ text: "Change a booking", state: "check", check }] });
+  await p.call("list", { action: "add", items: Array.from({ length: 100 }, (_, k) => ({ text: "Task " + k })) });
+  await p.kill();
+  const file = path.join(dir, "mon-ann.json");
+  const kept = z.looseObject({ items: THINGS }).parse(await Bun.file(file).json());
+  await Bun.write(file, JSON.stringify({ ...kept, items: kept.items.filter((i) => i.id !== 1) }));
+
+  const back = await new Program(dir).start([mon("ann")]);
+  expect((await shown(back))?.filter((i) => i.state === "check")).toMatchObject([{ id: 1 }]);
+});
+
+test("a list written before a submon's code was kept takes its next submons", async () => {
+  const dir = folder();
+  const start = (submon: string) => ({ submon, name: submon, given: { on: 1, as: "Fix" }, again: false });
+  const first = await new Program(dir).start([mon("ann", ["a", "b"])]);
+  await first.call("list", { action: "add", items: [{ text: "Change a booking" }] });
+  await first.link([start("a")]);
+  await first.kill();
+  in_db(dir, (db) => db.run("alter table works drop column branch"));
+
+  const then = await new Program(dir).start([mon("ann", ["a", "b"])]);
+  await then.link([start("b")]);
+  then.tell({ $: "run", submon: "b", key: "1", run: 1, at: 1000, status: "running", branch: "monland/b" });
+  expect((await then.put("ann"))?.state?.items).toMatchObject([{ id: 1, work: [{ submon: "b", status: "running" }] }]);
+});
+
 test("the version before shows a task to check as done, and it is to check again on the way forward, with what the user said of it", async () => {
   const dir = folder();
   const p = await new Program(dir).start([mon("ann")]);

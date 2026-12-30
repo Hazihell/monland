@@ -120,14 +120,15 @@ export function ItsAnswers({ mon, addon, wait }: { mon: string; addon: string; w
   const had = useMarks((s) => s.kept[mon]?.marks[addon + "/" + wait]);
   const greeted = useMonland((s) => s.greeted);
   const [last, setLast] = useState<Asking>();
-  if (now !== undefined && takes_answer(now) && now !== last) {
-    setLast(now);
+  const asked = now === undefined || !is_check(now) ? now : undefined;
+  if (asked !== undefined && takes_answer(asked) && asked !== last) {
+    setLast(asked);
   }
-  const w = now ?? last ?? (greeted ? had?.w : undefined);
-  if (w === undefined || !takes_answer(w)) {
+  const w = asked ?? last ?? (greeted ? had?.w : undefined);
+  if (w === undefined || !takes_answer(w) || is_check(w)) {
     return null;
   }
-  const off = now === undefined;
+  const off = asked === undefined;
   return (
     <div className="grid gap-2">
       <div className="flex items-center gap-2 text-sm text-muted-foreground"><Status mon={mon} w={w} off={off} /></div>

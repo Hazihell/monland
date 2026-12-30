@@ -1,9 +1,10 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { cn } from "cn";
 import { near_since } from "./dates.ts";
 import { Icon, ICONS } from "./icons.tsx";
 import { closed_why, type File, type Shown } from "./item.ts";
 import { button, Button, Textarea } from "./kit.tsx";
+import { said } from "./Rows.tsx";
 import type { Piece, Send } from "./shared.ts";
 
 type Monland = Piece["monland"];
@@ -33,8 +34,8 @@ function Look({ monland, look: { name, url } }: { monland: Monland; look: File }
 }
 
 // what the user judges a task by, what they said of it last on top
-export function CheckPart({ monland, item: { check = {}, said = [], state, closed } }: { monland: Monland; item: Shown }): ReactNode {
-  const last = said.at(-1);
+export function CheckPart({ monland, item: { check = {}, said: words = [], state, closed } }: { monland: Monland; item: Shown }): ReactNode {
+  const last = words.at(-1);
   const nothing = closed_why(closed);
   const { changed, where, look, untested, pictures = [] } = state === "check" || state === "done" ? check : {};
   return (
@@ -58,15 +59,19 @@ export function CheckPart({ monland, item: { check = {}, said = [], state, close
   );
 }
 
-// kept while the user goes to look at it again
-const WORDS = new Map<string, string>();
+// what the user began to say of it, on this device till it is sent or dropped
+const place = (mon: string, id: number) => "monland.todo." + mon + "." + id + ".why";
 
-export function CheckFoot({ monland, item: { id, state }, send }: { monland: Monland; item: Shown; send: Send }): ReactNode {
-  const at = monland.mon.id + "/" + id;
-  const [words, setWords] = useState(WORDS.get(at) ?? null);
+export const has_words = (mon: string, id: number): boolean => localStorage.getItem(place(mon, id)) !== null;
+
+export function CheckFoot({ monland, item, send }: { monland: Monland; item: Shown; send: Send }): ReactNode {
+  const { id, state } = item;
+  const judged = state === "check" || state === "done";
+  const at = place(monland.mon.id, id);
+  const [words, setWords] = useState(() => localStorage.getItem(at));
   const [busy, setBusy] = useState(false);
   const keep = (now: string | null) => {
-    now === null ? WORDS.delete(at) : WORDS.set(at, now);
+    now === null ? localStorage.removeItem(at) : localStorage.setItem(at, now);
     setWords(now);
   };
   const during = (does: Promise<unknown>) => {
@@ -74,18 +79,32 @@ export function CheckFoot({ monland, item: { id, state }, send }: { monland: Mon
     void does.then(() => setBusy(false));
   };
   const not_right = () => during(monland.call("wrong", { id, why: words ?? "" }).then(() => keep(null), () => {}));
+  // its state changes a moment before the send is over
+  const late = !judged && !busy;
+  // sent from another page, or the reply to it was lost
+  const over = late && words !== null && item.said?.at(-1)?.why === words.trim();
+  useEffect(() => {
+    if (over) {
+      localStorage.removeItem(at);
+    }
+  }, [at, over]);
+  if (late && (words === null || over)) {
+    return null;
+  }
   const two = "grid grid-cols-2 gap-2";
   return (
     <footer className="-mx-5.5 border-t border-border px-5.5 pt-3 pb-1.5">
       {words !== null ? (
         <>
-          <Textarea aria-label="What isn't right" placeholder="What isn't right?" rows={1} maxLength={4000} autoFocus className="mb-2.5 max-h-[30dvh]" value={words} onChange={(ev) => keep(ev.target.value)} />
+          {!late ? null : <p className="pb-2.5 text-sm text-pretty text-muted-foreground">This is being worked on again, so your words weren't sent.</p>}
+          <Textarea aria-label="What isn't right" placeholder="What isn't right?" rows={1} maxLength={4000} readOnly={busy} autoFocus={words === ""} className="mb-2.5 max-h-[30dvh]" value={words} onChange={(ev) => keep(ev.target.value)} />
           <div className={two}>
             <Button variant="outline" className="h-11" onClick={() => keep(null)}>Back</Button>
-            <Button className="h-11 data-disabled:opacity-50" data-press={"not right " + id} disabled={busy || words.trim() === ""} focusableWhenDisabled onClick={not_right}><Icon d={ICONS.UP} />Send to {monland.mon.name}</Button>
+            {!late ? <Button className="h-11 data-disabled:opacity-50" data-press={"not right " + id} disabled={busy || words.trim() === ""} focusableWhenDisabled onClick={not_right}><Icon d={ICONS.UP} />Send to {monland.mon.name}</Button>
+              : <Button className="h-11" onClick={() => { monland.add({ ...said(item), answer: words }); keep(null); }}><Icon d={ICONS.CHAT} />Add to chat</Button>}
           </div>
         </>
-      ) : state === "done" ? <Button variant="outline" className="h-11 w-full" onClick={() => keep("")}>Not right after all</Button> : (
+      ) : state === "done" ? <Button variant="outline" className="h-11" onClick={() => keep("")}>Not right after all</Button> : (
         <div className={two}>
           <Button variant="outline" className="h-11" onClick={() => keep("")}>Not right</Button>
           <Button className="h-11 data-disabled:opacity-50" data-press={"done " + id} disabled={busy} focusableWhenDisabled onClick={() => during(send({ action: "update", items: [{ id, state: "done" }] }))}><Icon d={ICONS.CHECK} />Done</Button>

@@ -37,11 +37,13 @@ type Worked = { mon: string; work: Work };
 
 // those worked on no more keep their row, as what waits does
 export function useWorked(team: MonRow[]): Array<Worked & { on: boolean }> {
-  const [seen, setSeen] = useState<ReadonlyMap<string, Worked>>(new Map());
+  const greeted = useMonland((s) => s.greeted);
+  const [{ sure, all }, setSeen] = useState<{ sure: boolean; all: ReadonlyMap<string, Worked> }>({ sure: greeted, all: new Map() });
+  const seen = greeted && !sure ? new Map<string, Worked>() : all;
   const live = new Map(team.flatMap((m) => m.works.map((work) => [m.id + "/" + work.addon + "/" + work.key, { mon: m.id, work }] as const)));
   const fresh = [...live].filter(([at, x]) => JSON.stringify(seen.get(at)) !== JSON.stringify(x));
-  if (fresh.length > 0) {
-    setSeen(new Map([...seen, ...fresh]));
+  if (fresh.length > 0 || seen !== all) {
+    setSeen({ sure: sure || greeted, all: new Map([...seen, ...fresh]) });
   }
   return [...seen].map(([at, x]) => ({ ...x, on: live.has(at) })).filter((x) => x.on || team.some((m) => m.id === x.mon));
 }

@@ -171,7 +171,7 @@ const WAIT = z.object({
   mark    : MARK.optional(),
   asks    : z.string().min(1).max(500).optional(),
   since   : z.number().optional(),
-  note    : TEXT.optional(),
+  note    : z.string().max(10000).optional(),
   needs   : LINE.optional(),
   about   : LINE.optional(),
   open    : z.string().min(1).max(40).optional(),
@@ -203,8 +203,8 @@ export const STATE_MOST = 320 * 2 ** 10;
 const TOLD_MOST = 64 * 2 ** 10;
 const PUT = {
   state : z.json().optional(),
-  waits : z.array(WAIT).max(100).refine((all) => unique(all.map((w) => w.key)), "two waits have one key").optional(),
-  works : z.array(WORK).max(100).refine((all) => unique(all.map((w) => w.key)), "two works have one key").optional(),
+  waits : z.array(WAIT).max(200).refine((all) => unique(all.map((w) => w.key)), "two waits have one key").optional(),
+  works : z.array(WORK).max(200).refine((all) => unique(all.map((w) => w.key)), "two works have one key").optional(),
   text  : z.string().max(TOLD_MOST).optional(),
 };
 

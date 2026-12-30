@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { chromium, type Browser, type Locator, type Page } from "playwright-core";
 import { rests } from "../press.ts";
 import { chat, down, Monland, until } from "../rig.ts";
-import { items, mon_lists } from "../todo.ts";
+import { app_call, items, mon_lists } from "../todo.ts";
 
 let browser: Browser;
 
@@ -140,5 +140,109 @@ test.concurrent("a filter with nothing in it isn't shown, and what only is worke
   await page.getByRole("link", { name: "Waiting on you 0", exact: true }).click();
   await card(page, "Write to the bank").waitFor();
   expect(await page.getByRole("group", { name: "Show" }).getByRole("button").allTextContents()).toEqual(["Doing1"]);
+  await k.kill();
+}, 60000);
+
+for (const width of [390, 1440]) {
+  test.concurrent("what the owner began to say of a task outlives a reload and the task going back to work, and a second press on Done opens nothing, at " + width + " px", async () => {
+    const k = await Monland.up();
+    const at = "/m/" + k.mon + "/todo/1";
+    await mon_lists(k, { action: "add", items: [{ text: BOOKING }, { text: SEARCH }] });
+    await mon_lists(k, { action: "update", items: [released(1, "Dates and price."), released(2, "From the first letter.")] });
+    const page = await open(k, at, width);
+    const why = page.getByRole("textbox", { name: "What isn't right" });
+    await button(page, "Not right").click();
+    await why.fill("The price is old.");
+    await page.reload();
+    await page.getByText("Dates and price.").waitFor();
+    expect(await why.inputValue()).toBe("The price is old.");
+
+    await mon_lists(k, { action: "update", items: [{ id: 1, state: "doing" }] });
+    await page.getByText("This is being worked on again, so your words weren't sent.").waitFor();
+    expect(await why.inputValue()).toBe("The price is old.");
+    await presses(page, button(page, "Add to chat").last());
+    await page.waitForURL("**/m/" + k.mon + "*");
+    await page.getByText("The price is old.").waitFor();
+    expect(await told(k)).toEqual([]);
+
+    await mon_lists(k, { action: "update", items: [released(1, "Now the price too.")] });
+    await page.goto(k.url + at);
+    await button(page, "Not right").click();
+    await why.fill("Still old.");
+    await page.route("**/api/addons/todo/call", async (route) => {
+      await route.fetch();
+      await route.abort();
+    }, { times: 1 });
+    await presses(page, page.getByRole("button", { name: /^Send to / }));
+    await page.getByRole("heading", { name: /^You said, / }).waitFor();
+    await why.waitFor({ state: "detached" });
+    expect(await page.getByText("your words weren't sent").count()).toBe(0);
+    expect((await told(k)).map((text) => text.split("\n").at(-1))).toEqual(["Still old."]);
+
+    await page.goto(k.url + "/m/" + k.mon + "/todo/2");
+    await button(page, "Done").waitFor();
+    await rests(page);
+    await button(page, "Done").dblclick();
+    await button(page, "Not right after all").waitFor();
+    await rests(page);
+    expect([await state(k, 2), await why.count()]).toEqual(["done", 0]);
+    await k.kill();
+  }, 60000);
+
+  test.concurrent("no row moves as a task is marked done in the list, a reason is there again after Put back, and one taken back elsewhere can be done again, at " + width + " px", async () => {
+    const k = await Monland.up();
+    await mon_lists(k, { action: "add", items: [{ text: BOOKING }, { text: SEARCH }, { text: "Rooms on a map", state: "doing" }, { text: "Refunds", state: "waiting", need: "Card or credit?", options: ["Card", "Credit"] }, { text: "Mails" }] });
+    await mon_lists(k, { action: "update", items: [released(1, "Dates and price."), released(2, "From the first letter.")] });
+    const page = await open(k, "/m/" + k.mon + "/todo", width);
+    await row(page, 3).waitFor();
+    await rests(page);
+    const tops = () => page.locator("[data-slot=item]").evaluateAll((all) => all.map((el) => Math.round(el.getBoundingClientRect().top)));
+    const before = await tops();
+    await mon_lists(k, { action: "update", items: [released(4, "To the card.")] });
+    await page.getByRole("checkbox", { name: "To check: Refunds" }).waitFor();
+    for (const [id, was, name] of [[1, "To check: ", BOOKING], [3, "Doing: ", "Rooms on a map"], [4, "To check: ", "Refunds"]] as const) {
+      await page.getByRole("checkbox", { name: was + name }).click();
+      await page.getByRole("checkbox", { name: "Done: " + name }).waitFor();
+      await until("it is done", async () => await state(k, id) === "done");
+    }
+    await rests(page);
+    expect(await tops()).toEqual(before);
+
+    await page.goto(k.url + "/waiting");
+    const search = card(page, SEARCH);
+    await presses(page, button(search, "Not right"));
+    await page.keyboard.type("Too slow.");
+    await presses(page, button(search, "Done"));
+    await presses(page, button(search, "Put back"));
+    await search.getByRole("textbox").waitFor();
+    expect(await search.getByRole("textbox").inputValue()).toBe("Too slow.");
+    await presses(page, button(search, "Done"));
+    await button(search, "Put back").waitFor();
+    await page.getByRole("link", { name: "Monland", exact: true }).first().click();
+    await search.waitFor({ state: "detached" });
+    await app_call(k, "change", { action: "update", items: [{ id: 2, state: "open" }] });
+    await until("it is to check again", async () => await state(k, 2) === "check");
+    await page.goBack();
+    await presses(page, button(search, "Done"));
+    await until("it is done", async () => await state(k, 2) === "done");
+    await k.kill();
+  }, 60000);
+}
+
+test.concurrent("on a computer, a day later, the home screen opens on what needs the owner, not on what was worked on the day before", async () => {
+  const k = await Monland.up();
+  await mon_lists(k, { action: "add", items: [{ text: "Write to the bank", state: "doing" }, { text: "Refunds" }] });
+  const page = await open(k, "/", 1440);
+  await card(page, "Write to the bank").waitFor();
+  await page.evaluate(() => navigator.serviceWorker.ready.then(() => 1));
+  await page.reload();
+  await card(page, "Write to the bank").waitFor();
+  const ctx = page.context();
+  await page.close();
+  await mon_lists(k, { action: "update", items: [{ id: 1, state: "done" }, { id: 2, state: "waiting", need: "Card or credit?" }] });
+  const next = await ctx.newPage();
+  await next.goto(k.url + "/");
+  await card(next, "Refunds").getByText("Card or credit?").waitFor();
+  expect(await next.getByRole("group", { name: "Show" }).getByRole("button").allTextContents()).toEqual(["Needs you1"]);
   await k.kill();
 }, 60000);

@@ -38,15 +38,18 @@ const hash_of = (path: string) => /#(.*)$/.exec(path)?.[1] ?? "";
 
 const TOGGLE = "touch-target inline-flex h-9 min-w-9 shrink-0 items-center justify-center gap-1 rounded-3xl bg-transparent px-3 text-sm font-medium whitespace-nowrap text-muted-foreground transition-colors outline-none hover:bg-muted hover:text-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/30 aria-pressed:bg-muted aria-pressed:text-foreground";
 
+// the mons whose list by the chat shows what to check, there again on the way
+// back from a task: the chat's address tells only what needs the owner
+const CHECKS = new Set<string>();
+
 // panel: by the chat, where what waits from elsewhere has its place in the
 // chat already
 function List({ panel, ...piece }: Piece & { panel: boolean }): ReactNode {
   const { monland, state, path, waits, open, visit = { no: 0, back: false, fresh: true } } = piece;
   const [items, send] = useTodo(piece);
-  // the chat's address tells only what needs the owner
-  const [checks, setChecks] = useState(false);
-  const only = only_in(path) ?? (panel && checks ? "check" : null);
   const check = items.filter((i) => i.state === "check").length;
+  const [checks, setChecks] = useState(() => check > 0 && CHECKS.has(monland.mon.id));
+  const only = only_in(path) ?? (panel && checks ? "check" : null);
   const [named, setNamed] = useState<Named>(() => ({ no: visit.no, id: visit.back ? "" : hash_of(path), met: false, back: false }));
   if (named.no !== visit.no) {
     setNamed({ no: visit.no, id: hash_of(path), met: false, back: visit.back });
@@ -76,6 +79,7 @@ function List({ panel, ...piece }: Piece & { panel: boolean }): ReactNode {
   const pick = (to: Only) => {
     stay();
     setChecks(to === "check");
+    to === "check" ? CHECKS.add(monland.mon.id) : CHECKS.delete(monland.mon.id);
     monland.go(list_path(panel && to === "check" ? null : to), { replace: true });
   };
   return (

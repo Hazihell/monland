@@ -88,8 +88,11 @@ export function mark(mon: string, w: Asking, { pick, words }: Reply): void {
   keep(mon, { marks: drops ? marks : { ...marks, [name]: { w, pick, words, was } }, last });
 }
 
-export function mark_drop(mon: string, w: Asking): void {
-  unmark(mon, (name) => name === asked_name(asked_of(w)));
+export function mark_drop(mon: string, w: Asking): Mark | undefined {
+  const at = asked_name(asked_of(w));
+  const had = kept_of(mon).marks[at];
+  unmark(mon, (name) => name === at);
+  return had;
 }
 
 export function marked({ waiting }: MonRow, { marks }: Marks = NONE): Given[] {

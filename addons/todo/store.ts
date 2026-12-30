@@ -127,7 +127,7 @@ const TABLES = [
   "create table if not exists lists (id text primary key, mon text not null, submon text, next integer not null, took text, as_took integer not null default 0, seen integer not null default 0, gone integer)",
   "create table if not exists tasks (list text not null, id integer not null, pos integer not null, closed integer, words text, body text not null, primary key (list, id))",
   "create index if not exists tasks_closed on tasks (list, closed, id) where closed is not null",
-  "create table if not exists works (submon text primary key, list text not null, task integer not null, name text not null, role text not null, lead text, branch text, made integer not null)",
+  "create table if not exists works (submon text primary key, list text not null, task integer not null, name text not null, role text not null, lead text, made integer not null)",
   "create index if not exists works_task on works (list, task)",
   "create table if not exists work_runs (submon text not null, run integer not null, status text not null, began integer not null, spent integer not null, at integer not null, line text, ok integer, report text, primary key (submon, run))",
 ];
@@ -220,8 +220,9 @@ function taken(x: ListFile): boolean {
   }
   const was = rows("(closed is null or id in (select value from json_each(?2)))", id, JSON.stringify([...marks.keys(), ...items.map((i) => i.id)]));
   const here = items.flatMap((i) => (same(i) ? was.filter((w) => w.id === i.id) : [unfiled(i, Date.now())]));
-  // a done one it removed from a full list, to make room, stays in the history
-  const left = was.filter((w) => !items.some((i) => i.id === w.id) && (!marks.has(w.id) || (w.stage.state === "done" && wrote.length >= MOST)));
+  // a done one it removed from a full list, to make room, stays, in the history
+  // or to check
+  const left = was.filter((w) => !items.some((i) => i.id === w.id) && (!marks.has(w.id) || ((w.stage.state === "done" || w.stage.state === "check") && wrote.length >= MOST)));
   put(id, was, [...here, ...left]);
   put_list(whose, Math.max(next, is.next), {});
   return true;
@@ -242,11 +243,10 @@ function back_up(names: string[]): void {
 }
 
 // before there was To check a mon closed what it had released, and the user
-// never said it was right. As many as leave the mon room for new ones
+// never said it was right
 function to_check(now: number): void {
   for (const row of DB.query<ListRow, []>("select * from lists where submon is null").all()) {
-    const room = Math.floor((MOST - number_of("select count(*) as n from tasks where list = ? and closed is null", row.id)) / 2);
-    const was = rows("id in (select id from tasks where list = ?1 and closed >= ?2 and json_extract(body, '$.stage.closed.by') = 'mon' order by closed desc limit max(0, ?3)) order by pos", row.id, now - UNCHECKED_MS, room);
+    const was = rows("id in (select id from tasks where list = ?1 and closed >= ?2 and json_extract(body, '$.stage.closed.by') = 'mon' order by closed desc limit ?3) order by pos", row.id, now - UNCHECKED_MS, MOST);
     if (was.length > 0) {
       put(row.id, was, was.map((i) => ({ ...i, stage: { state: "check", since: i.stage.state === "done" && "at" in i.stage.closed ? i.stage.closed.at : now }, check: {} })));
       write(file_of(whose_of(row)), file(row.id));
@@ -270,6 +270,7 @@ export function load(): void {
   }
   in_one(() => {
     TABLES.forEach((made) => DB.run(made));
+    number_of("select count(*) as n from pragma_table_info('works') where name = 'branch'") === 0 && DB.run("alter table works add column branch text");
     for (const name of names) {
       const text = fs.readFileSync(name, "utf8");
       const x = parsed(text);

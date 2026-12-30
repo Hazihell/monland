@@ -122,7 +122,7 @@ function Row({ monland, send, submon, item, on, over, open, topic, met }: Whose 
         <Button variant="ghost" className="pointer-events-none absolute inset-y-1 start-0 -end-1.5 h-auto rounded-xl" aria-label={(submon ? "Edit: " : "Open: ") + item.text} />
       </div>
       {submon ? null : <ToChat monland={monland} item={item} variant="ghost" className="my-0.5 ms-1.5" />}
-      {submon || item.state === "check" ? null : <div className="basis-full ps-12.5 pb-2.5 empty:hidden"><monland.Answers wait={String(item.id)} /></div>}
+      {submon ? null : <div className="basis-full ps-12.5 pb-2.5 empty:hidden"><monland.Answers wait={String(item.id)} /></div>}
     </div>
   );
 }
