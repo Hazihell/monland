@@ -278,7 +278,7 @@ export function EditForm({ piece: { monland, path }, id, item, gone, send }: { p
     if (await send({ action: "remove", ids: [id] })) {
       history_drop(id);
       const typed = latest();
-      if (typed !== null && typed.begun !== begun) {
+      if (typed !== null && (typed.begun !== begun || !is_same(typed.now, now))) {
         return;
       }
       set(null);

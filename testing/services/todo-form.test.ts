@@ -61,3 +61,17 @@ test("a task with a long title from before gives back the details its mon change
   expect(json(await p.call("write", { id: 1, was: { ...was, note: theirs }, now: { ...now, note: theirs } }))).toEqual({ stands: { text: "Refund mails", note: theirs, topic: "" } });
   await p.kill();
 });
+
+test("details written on a task with a long title from before are no conflict over a title the user left alone, as its mon sets it waiting meanwhile", async () => {
+  const dir = folder();
+  const first = "Refund mails go out in Dutch only, also to guests who booked in English.";
+  const long = first + " Send them in the language of the booking.";
+  await Bun.write(dir + "/mon-ann.json", JSON.stringify({ mon: "ann", next: 2, items: [{ id: 1, text: long, topic: null, state: "open" }], took: null }));
+  const p = await new Program(dir).start([mon("ann")]);
+  const was = { text: first, note: long, topic: "" };
+  expect(await p.call("list", { action: "update", items: [{ id: 1, state: "waiting" }] })).toMatchObject({ fail: false });
+  const note = long + "\n\nNot to guests of last year.";
+  expect(json(await p.call("write", { id: 1, was, now: { ...was, note } }))).not.toHaveProperty("meanwhile");
+  expect(json(await p.call("whole", { id: 1 }))).toMatchObject({ text: first, note, state: "waiting" });
+  await p.kill();
+});

@@ -391,6 +391,33 @@ test.concurrent("what the owner begins anew while a task is added or removed sta
   await k.kill();
 });
 
+test.concurrent("what the owner types on in an edit already begun stays as a Remove pressed before is done, in the open form or back in it", async () => {
+  const k = await Monland.up();
+  await mon_lists(k, { action: "add", items: ["Refund mails", "Order paper"].map((text) => ({ text, note: "Old." })) });
+  const page = await open(k, "/m/" + k.mon + "/todo", 390);
+  const goes = await holds(page);
+  const opens = async (text: string) => {
+    await presses(page, page.getByText(text, { exact: true }));
+    await presses(page, button(page, "Edit the text"));
+  };
+  for (const [text, away] of [["Refund mails", true], ["Order paper", false]] as const) {
+    await opens(text);
+    await field(page, "Details").fill("In three languages.");
+    await presses(page, button(page, "Remove"));
+    if (away) {
+      await page.goBack();
+      await opens(text);
+    }
+    await field(page, "Details").press("Control+End");
+    await page.keyboard.type(" And Frisian.");
+    await goes();
+    await page.getByText("This task is gone. What you typed is still here.").waitFor();
+    expect(await said(page)).toEqual([text, "In three languages. And Frisian.", ""]);
+    await page.goto(k.url + "/m/" + k.mon + "/todo");
+  }
+  await k.kill();
+});
+
 test.concurrent("the owner types on in a task the mon removes under them, with no room to keep it either, and while it is added again", async () => {
   const k = await Monland.up();
   await mon_lists(k, { action: "add", items: [{ text: "Refund mails", note: "In two languages." }] });

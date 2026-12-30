@@ -147,12 +147,13 @@ function about_list(call: Call, stored: By["stored"]): CalledOut {
       const item = named(was.items, id);
       const changes = rewritten(from, now);
       // a long title from before stands in the details: the two are written as one
-      const wrote = !is_title(item.text) && (changes.text !== undefined || changes.note !== undefined) ? { ...changes, text: now.text, note: now.note } : changes;
+      const as_one = !is_title(item.text) && (changes.text !== undefined || changes.note !== undefined);
+      const wrote = as_one ? { ...changes, note: now.note } : changes;
       const since = meanwhile(from, wrote, words_of(told([item])[0]));
       if (Object.keys(since).length > 0) {
         return said(JSON.stringify({ meanwhile: since }));
       }
-      const stands = named(kept_as({ action: "update", items: [{ id, ...wrote }] }, "user").items, id);
+      const stands = named(kept_as({ action: "update", items: [{ id, ...wrote, ...(as_one ? { text: now.text } : {}) }] }, "user").items, id);
       return said(JSON.stringify({ stands: words_of(told([stands])[0]) }));
     }
     case "topics":
