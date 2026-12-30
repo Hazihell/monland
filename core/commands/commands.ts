@@ -566,7 +566,7 @@ export namespace Commands {
         end(c);
       }
       const its = read(path.join(c.dir, "end.json"), END);
-      if (its?.unstopped !== undefined && its.said !== true && its.how.$ !== "cut") {
+      if (its?.unstopped !== undefined && its.said !== true && (its.how.$ !== "cut" || c.stopped_by !== null)) {
         hooks.unstopped?.(shown(c), its.how.$ === "stopped" ? its.how.by : c.stopped_by ?? "owner", its.unstopped);
       }
       return true;
