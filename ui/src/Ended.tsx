@@ -13,7 +13,7 @@ import { Dots } from "./Dots.tsx";
 import { useFold } from "./folds.ts";
 import { Button, Collapsible, CollapsibleContent, CollapsibleTrigger, InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput, Spinner } from "./kit/kit.ts";
 import { useMonland } from "./monland.ts";
-import { ended, ending, type Page, usePoll } from "./running.ts";
+import { ended, ending, EVERY, type Page, usePoll } from "./running.ts";
 import { useSettled } from "./settled.ts";
 import { useSteady } from "./steady.ts";
 import { RED, submon_over, submon_said, submon_seed, useNow } from "./Submons.tsx";
@@ -92,18 +92,21 @@ function List({ ask, n, who, foot, shown }: { ask: Whole; n?: number; who?: (row
   const loaded = useContext(Loaded);
   const [asked] = useState(ask);
   const [whole] = useState(n);
-  const load = useCallback(async (rows: EndedRow[]) => {
+  const load = useCallback(async (rows: EndedRow[], hidden?: AbortSignal) => {
     const last = rows.at(-1);
-    const more = await ended(last === undefined ? asked : { ...asked, before: { at: last.at, id: last.id } });
+    const more = await ended(last === undefined ? asked : { ...asked, before: { at: last.at, id: last.id } }, hidden);
+    if (hidden?.aborted === true) {
+      return;
+    }
     setState(more.ok ? "rests" : { why: failure(more) });
     more.ok && setGot((was) => ((was?.rows.length ?? 0) === rows.length ? { ...more.data, rows: [...rows, ...more.data.rows] } : was));
     loaded();
   }, [asked, loaded]);
   const none = got === null;
-  const first = useCallback(async () => {
-    none && await load([]);
+  const first = useCallback(async (hidden: AbortSignal) => {
+    none && await load([], hidden);
   }, [none, load]);
-  usePoll(first, null);
+  usePoll(first, none ? EVERY : null);
   const rows = got?.rows ?? [];
   const again = () => {
     setState("asks");

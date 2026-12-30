@@ -5,7 +5,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { figures, lasted, size, uses } from "../../lib/figures.ts";
 import { get, str, text_of } from "../../lib/json.ts";
-import { cgroup_dir, cgroup_reading, group_reading, marked, process_name, process_runs, procs_reading, spent, type Reading as Spending } from "../../lib/proc.ts";
+import { AFTER_MONLAND_SLICE, cgroup_dir, cgroup_reading, group_reading, marked, process_name, process_runs, procs_reading, spent, type Reading as Spending } from "../../lib/proc.ts";
 import type { Used, When } from "../../protocol/command.ts";
 import { computer, memory } from "../../lib/computer.ts";
 import { json_of, Last, number, WHENS, type Whose } from "./last.ts";
@@ -193,7 +193,7 @@ function fits(needs: number, line: Place[]): boolean {
 
 function unit_reading(unit: string): () => Spending | null {
   const uid = process.getuid?.() ?? 0;
-  const dir = cgroup_dir("/user.slice/user-" + uid + ".slice/user@" + uid + ".service/app.slice/" + unit + ".service");
+  const dir = cgroup_dir("/user.slice/user-" + uid + ".slice/user@" + uid + ".service/app.slice/" + AFTER_MONLAND_SLICE + "/" + unit + ".service");
   return () => (dir === null ? procs_reading(marked(unit)) : cgroup_reading(dir));
 }
 

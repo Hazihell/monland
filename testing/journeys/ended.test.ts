@@ -230,25 +230,28 @@ test.concurrent("in Running, where nothing is at work, the count starts over at 
   await k.kill();
 });
 
-test.concurrent("a first answer that comes a second time, late, takes nothing away of what came after it", async () => {
+test.concurrent("a list that got no answer is asked for again by itself; that answer, come late, takes nothing away of what Try again and Show earlier brought meanwhile", async () => {
   const k = await Monland.up();
   kept(k, Array.from({ length: 45 }, (_, i) => ({ id: "own-" + i })));
-  const [first, second] = [Promise.withResolvers<true>(), Promise.withResolvers<true>()];
+  const second = Promise.withResolvers<true>();
   let asked = 0;
   const page = await open(k, PHONE, "/pc", (p) => p.route("**/api/ended?*", async (route) => {
     asked++;
-    await [first, second].at(asked - 1)?.promise;
-    await route.continue();
+    if (asked === 1) {
+      return route.abort();
+    }
+    if (asked === 2) {
+      await second.promise;
+    }
+    return route.continue();
   }));
   await fold(page, "Ended today").tap();
   await until("a press taken", async () => await fold(page, "Monland itself").evaluate((el) => getComputedStyle(el).pointerEvents) !== "none");
   await fold(page, "Monland itself").tap();
-  await until("asked", () => asked === 1);
-  await look(page, "hidden");
-  await look(page, "visible");
-  first.resolve(true);
+  await until("asked again by itself", () => asked === 2);
+  await page.getByRole("button", { name: "Try again" }).tap();
   const rows = page.getByRole("link", { name: /^Look at own-/ });
-  await until("the newest 30, asked for again", async () => await rows.count() === 30 && asked === 2);
+  await until("the newest 30", async () => await rows.count() === 30);
   await page.getByRole("button", { name: "Show 15 earlier" }).tap();
   await until("the rest", async () => await rows.count() === 45);
   const answered = page.waitForResponse("**/api/ended?*");

@@ -11,6 +11,8 @@ export const COMMAND_MARK = "MONLAND_COMMAND";
 
 export const CALL_MARK = "CODEX_TOOL_CALL_ID";
 
+export const AFTER_MONLAND_SLICE = "app-monland.slice";
+
 const PF_EXITING = 0x4;
 const ANSWERS = 2000;
 
