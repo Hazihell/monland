@@ -1,6 +1,7 @@
 import { afterAll, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as net from "node:net";
+import * as os from "node:os";
 import * as path from "node:path";
 import type { EndedAsk, EndedPage, RunningPage } from "../../protocol/command.ts";
 import { Load } from "../load.ts";
@@ -14,10 +15,10 @@ const SOON = 8000;
 type Box = Awaited<ReturnType<Monland["device"]>>;
 type Rig = { k: Monland; load: Load; box: Box };
 
-async function rig(): Promise<Rig> {
+async function rig(within: string[] = []): Promise<Rig> {
   const load = new Load();
   await load.ready;
-  const k = await Monland.up({}, ROOT, {}, [], load.under);
+  const k = await Monland.up({}, ROOT, {}, [], [...within, ...load.under]);
   return { k, load, box: await k.device("box") };
 }
 
@@ -411,7 +412,8 @@ test.concurrent("a submon's own shell takes the same choice before its command: 
 }, 90e3);
 
 test.concurrent("a server set to stay on is listed so with its port, starts again after a restart of the computer but not of Monland, and stays off once it is stopped", async () => {
-  const { k, box } = await rig();
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), "going-down-"));
+  const { k, box } = await rig(["env", "PATH=" + bin + ":" + process.env.PATH]);
   const t = tag();
   const starts = () => fs.readFileSync(path.join(box.scratch, k.mon, "starts-" + t), "utf8").length;
   const server = () => procs().filter((p) => p.cmd.includes("serve-" + t) && p.cmd.startsWith("bun")).length;
@@ -438,9 +440,12 @@ test.concurrent("a server set to stay on is listed so with its port, starts agai
   expect(starts()).toBe(2);
   expect(await told(k, "cut off")).toBe(0);
 
+  const systemctl = path.join(bin, "systemctl");
+  fs.writeFileSync(systemctl, "#!/bin/sh\n[ \"$*\" = is-system-running ] && echo stopping\n", { mode: 0o755 });
   cut_server(box, t);
   await until("its cut told", async () => await told(k, "if the computer is going down, it starts again with it") === 1, 15000);
   expect(server()).toBe(0);
+  fs.rmSync(systemctl);
   const [cut] = fs.globSync(path.join(box.home, ".monland", "commands", "*", "revives"));
   fs.utimesSync(cut, 1, 1);
   await restarted();

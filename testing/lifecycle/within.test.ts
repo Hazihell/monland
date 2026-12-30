@@ -2,8 +2,9 @@ import { afterAll, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { process_name } from "../../lib/proc.ts";
 import { END, RECORD, type CommandPage, type EndedPage, type RunningPage } from "../../protocol/command.ts";
-import { down, fake, gate, last_before_submon_commands, Monland, procs, repo, ROOT, tag, until, waiting, type Submon } from "../rig.ts";
+import { chat, down, fake, gate, last_before_submon_commands, Monland, procs, repo, ROOT, tag, until, waiting, type Submon } from "../rig.ts";
 
 afterAll(down);
 
@@ -100,6 +101,25 @@ test.concurrent("a submon the user stops ends its command, which is listed as st
   await k.api("POST", "/api/submons/" + s.id + "/stop");
   expect((await gone(k, t)).how).toEqual({ $: "stopped", by: "owner" });
   expect(waiting(t)).toBe(false);
+}, 60e3);
+
+test.concurrent("a submon's command that the computer's restart ends is listed as cut by it, not as stopped", async () => {
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), "going-down-"));
+  const k = await Monland.up({}, ROOT, {}, [], ["env", "PATH=" + bin + ":" + process.env.PATH]);
+  const t = tag();
+  const s = await working(k, t, gate(t));
+  await row(k, t);
+  fs.writeFileSync(path.join(bin, "systemctl"), "#!/bin/sh\nmkdir \"$0.asked\" 2>/dev/null && kill -KILL $$\n[ \"$*\" = is-system-running ] && echo stopping\nexit 1\n", { mode: 0o755 });
+  await k.kill();
+  // as systemd does, all in its unit at once
+  const all = procs();
+  const under = (pid: number): number[] => [pid, ...all.filter((p) => p.ppid === pid).flatMap((p) => under(p.pid))];
+  const holder = s.holder();
+  expect(holder).not.toBeNull();
+  Bun.spawnSync(["kill", "-TERM", ...under(holder ?? NaN).map(String)], { stderr: "ignore" });
+  await until("all of it gone", () => s.holder() === null && !waiting(t));
+  await k.start();
+  expect((await gone(k, t)).how).toEqual({ $: "cut", restart: true });
 }, 60e3);
 
 test.concurrent("a server its command left running is listed till it ends, and Stop ends it", async () => {
@@ -350,3 +370,31 @@ for (const [whose, restarted] of [["a submon's own", "server"], ["a mon's on a d
     await k.kill();
   }, 90e3);
 }
+
+test.concurrent("a lead stopped while a command of its submon can't be ended, whose keeper went with the submon, stays stopped, and their mon is told once what still runs", async () => {
+  const k = await Monland.up();
+  const t = tag();
+  await fake.next(t + ": lead", { what: "tool", calls: [["submon", { action: "start", tasks: [{ task: t + ": work", name: "worker", model: "haiku-7.1", memory: false }] }], ["Bash", { command: gate("lead-" + t) }]] });
+  await fake.next(t + ": work", { what: "tool", calls: [["Bash", { command: gate(t) }]] });
+  const [lead] = await k.submons({ task: t + ": lead", name: "lead", lead: true, memory: false });
+  await until("both at work", () => waiting(t) && waiting("lead-" + t));
+  const worker = await until("the worker", async () => (await k.listed()).find((s) => s.name === "worker"));
+  await k.kill();
+  const id = "stuck-" + t;
+  const cgroup = fs.mkdtempSync(path.join(os.tmpdir(), "cgroup-"));
+  // (no kill from inside a pid namespace ends its first process)
+  fs.writeFileSync(path.join(cgroup, "cgroup.procs"), "1\n");
+  const dir = path.join(k.dir, "submon-commands", id);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, "command.json"), JSON.stringify({ id, mon: k.mon, submon: worker.id, command: "make " + t, cwd: "/tmp", device: "", since: Date.now(), unit: "", group: { keeper: "999999 1 gone", root: process_name(1), cgroup } }));
+  await k.start();
+  await k.login();
+  await until("it in the list", async () => ((await k.api("GET", "/api/running")).json as RunningPage).running.some((r) => r.id === id));
+  await k.api("POST", "/api/submons/" + lead.id + "/stop");
+  const told = async () => (await chat(k)).map((m) => m.text).filter((x) => x.includes("couldn't be ended"));
+  await until("their mon told", async () => (await told()).length > 0, 60e3);
+  const [first, ...more] = await told();
+  expect(first).toMatch(/^\[Job \S+\] this command was stopped by the user, but not all of it: \S+ \(pid 1\) couldn't be ended and still runs: make /);
+  expect(more).toEqual([]);
+  expect(await lead.page()).toMatchObject({ status: "stopped", runs: [{ n: 1 }] });
+}, 120e3);

@@ -138,6 +138,41 @@ for (const [size, as] of [["phone", PHONE], ["wide screen", DESK]] as const) {
   }, 60000);
 }
 
+for (const [size, as] of [["phone", PHONE], ["wide screen", DESK]] as const) {
+  test.concurrent("on a " + size + " a command that ended and left a program running keeps its row and its Stop, says so there and on its page, and says when Stop couldn't end all of it", async () => {
+    const k = await Monland.up();
+    await k.device("box");
+    const t = tag();
+    await fake.next(t + ": go", { what: "tool", calls: [["shell", { device: "box", command: "(" + gate(t) + ") > /dev/null 2>&1 &", name: "Dev server " + t }]] });
+    await k.tell(t + ": go");
+    await until("the command's end told", async () => (await chat(k)).some((m) => m.text.includes("(exit 0 in")));
+    let stuck = true;
+    const page = await open(k, as, "/pc", (p) => p.route("**/api/running**", async (route) => {
+      const got = await route.fetch();
+      const text = await got.text();
+      return route.fulfill({ response: got, body: stuck ? text.replaceAll('"unstopped":false', '"unstopped":true') : text });
+    }));
+    await page.getByRole("button", { name: /^Monland Dev server / }).click({ timeout: 20000 });
+    const row = page.getByRole("link", { name: "Dev server " + t });
+    await until("that Stop couldn't", async () => /^Dev server \w+ \d+ s ·left running ·Stop couldn't end all of it ·[^·]+% CPU ·[^·]+ GB$/.test(words(await row.innerText())));
+    expect(await sideways(page)).toBe(0);
+    await row.click();
+    const story = page.getByRole("list", { name: "What happened to it" });
+    await story.getByText("Stop couldn't end all of it").waitFor();
+    expect(await sideways(page)).toBe(0);
+
+    stuck = false;
+    await until("its page without it", async () => /Started It ended, and what it started still runs$/.test(words(await story.innerText())));
+    await page.getByText("It printed nothing.").waitFor();
+    await page.getByRole("button", { name: "Stop", exact: true }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Stop" }).click();
+    await story.getByText("You stopped it").waitFor();
+    expect(waiting(t)).toBe(false);
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+    await k.kill();
+  }, 60000);
+}
+
 function rows(ki: string, ola: string) {
   const now = Date.now();
   const of = (id: string, mon: string, name: string, minutes: number): RunningRow => ({ id, mon: mon_id(mon), name, device: "", since: now - minutes * 60e3, use: { cpu: 0.2, memory: GB }, last: "line of " + id });
@@ -195,6 +230,39 @@ test.concurrent("no row moves while the page is open: one that ends stays in its
   await page.reload();
   await page.getByRole("link", { name: "Late one" }).waitFor();
   expect(await page.getByRole("link", { name: "Full check" }).count()).toBe(0);
+  await k.kill();
+});
+
+test.concurrent("a command that ends without a word of output has none in its row", async () => {
+  const k = await Monland.up();
+  const { check } = rows(...await two(k));
+  let its = NOT_YET;
+  const page = await open(k, PHONE, "/pc", async (p) => (its = await listed(p, { running: [{ ...check, last: "" }] }, () => ({ rows: [ended(check, { $: "exit", code: 0 })] }))));
+  await fold(page, "Monland").tap();
+  const row = page.getByRole("link", { name: "Full check" });
+  await row.getByText("No output yet").waitFor();
+  its.page = { ...its.page, running: [] };
+  await until("its end", async () => / ·took 9 min$/.test(words(await row.innerText())));
+  await k.kill();
+});
+
+test.concurrent("a container that is gone before the answer to its Stop comes says that it is stopping, and then that the user stopped it", async () => {
+  const k = await Monland.up();
+  let its = NOT_YET;
+  const page = await open(k, PHONE, "/pc", async (p) => (its = await listed(p, { outside: [{ id: "podman web", kind: "container", name: "web", since: null, device: "" }] })));
+  const answer = Promise.withResolvers<null>();
+  await page.route("**/api/outside", async (route) => {
+    its.page = { ...its.page, outside: [] };
+    await answer.promise;
+    await route.fulfill({ json: {} });
+  });
+  await page.getByRole("button", { name: "Stop web" }).tap();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Stop" }).tap();
+  const said = page.getByText(/^(It's over|Stopping|You stopped it)$/);
+  await said.waitFor();
+  expect(await said.innerText()).toBe("Stopping");
+  answer.resolve(null);
+  await page.getByText("You stopped it", { exact: true }).waitFor();
   await k.kill();
 });
 

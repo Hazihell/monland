@@ -1127,6 +1127,31 @@ test.concurrent("a submon's step is typed on where the caret was as the window g
   await k.kill();
 });
 
+test.concurrent("a slow save of a submon's step that ends once the owner has its box open again leaves that box open, with what they typed", async () => {
+  const { k, at, edit } = await stepped({ text: "Write the notes" });
+  const page = await phone(k);
+  await page.goto(at);
+  await edit(page);
+  const text = page.getByRole("textbox", { name: "The task" });
+  const slow = Promise.withResolvers<null>();
+  await page.route("**/api/addons/todo/call", async (route) => {
+    await slow.promise;
+    await route.continue();
+  });
+  await text.fill("Write all the notes");
+  await rests(page);
+  await page.getByRole("button", { name: "Save" }).tap();
+  await page.getByRole("button", { name: "Cancel" }).tap();
+  await text.waitFor({ state: "detached" });
+  await edit(page);
+  await text.fill("Write the notes by ten");
+  slow.resolve(null);
+  await page.getByText("Write all the notes", { exact: true }).first().waitFor({ state: "attached" });
+  await rests(page);
+  expect(await text.inputValue()).toBe("Write the notes by ten");
+  await k.kill();
+});
+
 test.concurrent("every key typed on a slow screen as the window gets narrow, then wide again, goes into the submon's step, and the box still gives the focus back as it closes", async () => {
   const { k, at, edit } = await stepped({ text: "Write the notes", topic: "At work" });
   const page = await phone(k);

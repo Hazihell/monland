@@ -52,14 +52,16 @@ import { PICTURE, VIDEO } from "../../lib/media.ts";
 import { clock } from "../../lib/time.ts";
 import { backoff, until } from "../../lib/wait.ts";
 import type { By as StoppedBy } from "../../protocol/command.ts";
-import type { Calling, Ev, Told } from "../../protocol/hold.ts";
+import { type Calling, type Ev, type Told, Wire } from "../../protocol/hold.ts";
 import { DATA_DIR } from "../../lib/env.ts";
 
 // what became of a message: into the run at work, kept for the next run,
 // a run started on it, or nothing (one with its request id came already)
 type Sent = "steered" | "queued" | "started" | "again";
 
-const JOB = z.object({ launch: LAUNCH, mcp: z.boolean(), devices: z.boolean(), skills: z.boolean(), lead: z.boolean() });
+const WHOSE = z.object({ mon: z.string().transform((id) => id as MonId), name: z.string() });
+
+const JOB = z.object({ whose: WHOSE.optional(), launch: LAUNCH, mcp: z.boolean(), devices: z.boolean(), skills: z.boolean(), lead: z.boolean() });
 
 type SubmonJob = z.infer<typeof JOB>;
 
@@ -183,6 +185,7 @@ export namespace Submons {
     Capacity.sample();
     Holders.boot({ holder: held, told: of_submon(told, () => {}), welcome: of_submon(welcome, undefined), gone: of_submon(gone, undefined), call: of_submon(call, undefined), took: (_, c) => Submon.took(c), mine: (id) => Submon.id_of(id) !== null });
     Submon.unsent().forEach(deliver);
+    lost().forEach(deliver);
     ring();
     for (const s of Submon.list(null)) {
       if (s.status === "running") {
@@ -200,6 +203,21 @@ export namespace Submons {
         reap(s.id);
       }
     }
+  }
+
+  function lost(): Kept[] {
+    const known = Submon.known();
+    const folders = fs.existsSync(DIR) ? fs.readdirSync(DIR).filter((id) => new RegExp("^" + SUBMON_ID + "$").test(id) && !known.has(id)) : [];
+    return folders.flatMap((id) => {
+      const dir = path.join(DIR, id);
+      const sub = job_in(dir);
+      const { whose = null, launch } = typeof sub === "string" ? {} : sub;
+      if (whose !== null && Team.get(whose.mon) === null) {
+        return [];
+      }
+      const task = launch === undefined ? "" : "\nIts task: " + Wire.clip(launch.context.task) + "\nIts folder: " + launch.cwd;
+      return Submon.lost(id, whose, "the computer went off before its record was on the disk, so it isn't in your list, and what it did isn't known. Look at what is left before you start it again." + task + "\nIts files: " + dir);
+    }).flatMap((f) => (f.do === "deliver" ? [f.delivery] : []));
   }
 
   function of_submon<A extends unknown[], R>(run: (id: SubmonId, ...args: A) => R, or: R): (id: string, ...args: A) => R {
@@ -269,7 +287,7 @@ export namespace Submons {
   // branch made again, and set up again, if its last run's end removed
   // it). null: started; else why not
   function start_holder(s: Submon, h: Holder, message: string): string | null {
-    const sub = job_of(s);
+    const sub = job_in(s.dir);
     if (typeof sub === "string") {
       return sub;
     }
@@ -283,7 +301,7 @@ export namespace Submons {
       Setup.arm(s.mon, { repo: s.repo, worktree: s.worktree, dir: s.dir });
     }
     const launch = { ...sub.launch, context: { ...sub.launch.context, resume: s.provider_session ?? "", run: [Addons.block(s.id)] }, dropped: Addons.replaced(), whose: { mon: s.mon, submon: s.id, who: Submon.who(s.mon, s.id) } };
-    return Holders.launch(h, "Monland submon " + s.name, { launch, message, tools: kit_of(s, sub) });
+    return Holders.launch(h, "Monland submon " + s.name, { launch, message, tools: kit_of(s, sub), seq: s.ack });
   }
 
   // Monland's tools a submon is offered, as its record says
@@ -292,18 +310,20 @@ export namespace Submons {
   }
 
   // a submon's record, or why it can't be read
-  function job_of(s: Submon): SubmonJob | string {
+  function job_in(dir: string): SubmonJob | string {
     try {
-      return read_json(path.join(s.dir, SUB), JOB) ?? "its record is gone: no " + SUB + " in " + s.dir;
+      return read_json(path.join(dir, SUB), JOB) ?? "its record is gone: no " + SUB + " in " + dir;
     } catch (err) {
       return "its record can't be read: " + err_why(err);
     }
   }
 
   // a submon made (SubmonTool), its record written in its folder
-  export function add(s: Parameters<typeof Submon.add>[0], sub: SubmonJob, task: string, texts: Linking["texts"]): Submon {
+  export function add(s: Parameters<typeof Submon.add>[0], sub: Omit<SubmonJob, "whose">, task: string, texts: Linking["texts"]): Submon {
     fs.mkdirSync(s.dir, { recursive: true, mode: 0o700 });
-    fs.writeFileSync(path.join(s.dir, SUB), JSON.stringify(sub) + "\n", { mode: 0o600 });
+    fs.writeFileSync(path.join(s.dir, SUB), JSON.stringify({ ...sub, whose: { mon: s.mon, name: s.name } }) + "\n", { mode: 0o600 });
+    void Disk.wrote(path.join(s.dir, SUB));
+    void Disk.wrote(s.dir);
     return Disk.open().transaction(() => {
       texts.forEach((text) => Addons.brief(s.mon, s.id, text));
       return Submon.add(s, task);
@@ -408,7 +428,7 @@ export namespace Submons {
       return;
     }
     // a tool a submon's options leave out is refused here too
-    const sub = job_of(s);
+    const sub = job_in(s.dir);
     const offered = typeof sub !== "string" && kit_of(s, sub).some((t) => t.name === tool);
     if (!offered) {
       Holders.send(id, { $: "result", id: c, out: { text: "No tool " + tool + ".", fail: true } });
@@ -514,7 +534,7 @@ export namespace Submons {
       }, 1000).unref();
       return;
     }
-    const sub = job_of(s);
+    const sub = job_in(s.dir);
     const why = archive(id, false);
     if (why !== null) {
       console.error("monland: ephemeral submon " + s.name + " not archived: " + why);
@@ -659,6 +679,19 @@ export namespace Submons {
     }
     after(id, Submon.report(id, { key, text }));
     return true;
+  }
+
+  // what a Stop couldn't end of its commands, to it, or up to the first above
+  // it where it can't take it or that one did it
+  export function unstopped(id: SubmonId, by: StoppedBy, message: { key: string; text: string }): void {
+    const above = (submon: SubmonId) => Submon.get(submon)?.lead ?? null;
+    let to = by === "mon" ? above(id) : id;
+    while (to !== null && !report(to, message)) {
+      to = above(to);
+    }
+    if (to === null) {
+      after(id, Submon.report(id, message, null));
+    }
   }
 
   // whether a device's job the submon started for its latest task runs,

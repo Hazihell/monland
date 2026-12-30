@@ -13,7 +13,7 @@ import * as Client from "./client.ts";
 import type { DeviceName, MonId, SubmonId } from "../../lib/ids.ts";
 import { lasted } from "../../lib/figures.ts";
 import { delivery_text } from "../../lib/delivery.ts";
-import type { Command, End, Start } from "../../protocol/command.ts";
+import type { By, Command, End, Start } from "../../protocol/command.ts";
 import { type Choice, Commands, Last, refusing, Room, stopped_by } from "../commands/commands.ts";
 import { DATA_DIR, DATA_NAMED, ENV, environment, from_home, MON_MARK, SUBMON_MARK, variable } from "../../lib/env.ts";
 
@@ -275,17 +275,20 @@ export namespace DeviceTools {
     if (state.$ === "running") {
       return { text: text + MOVED + Math.round((Date.now() - state.since) / 1000) + " s as job " + job_id(c.id) + ", pid " + Commands.pid(id) + ", output in " + file + "; it reports back when it ends)", fail: false };
     }
-    return { text: text + "(" + ended(state, c.stays) + (state.how.$ === "cut" ? "" : " in " + ((state.at - state.since) / 1000).toFixed(1) + " s") + (state.unsaved === true ? ", " + UNSAVED : "") + ")", fail: !succeeded(state) };
+    return { text: text + "(" + ended(state, ((state.at - state.since) / 1000).toFixed(1), c.stays) + (state.unsaved === true ? ", " + UNSAVED : "") + ")", fail: !succeeded(state) };
   }
 
   export function report(c: Command, end: End): { text: string; ok: boolean } {
     const { text, file } = output(c);
-    const took = end.how.$ === "cut" || end.unstarted === true ? "" : " in " + Math.round((end.at - end.since) / 1000) + " s";
-    return { text: delivery_text("job", job_id(c.id), c.device + ": " + ended(end, c.stays) + took + ", output in " + file + (end.unsaved === true ? " (" + UNSAVED + ")" : "") + fenced(text)), ok: succeeded(end) };
+    return { text: delivery_text("job", job_id(c.id), c.device + ": " + ended(end, String(Math.round((end.at - end.since) / 1000)), c.stays) + ", output in " + file + (end.unsaved === true ? " (" + UNSAVED + ")" : "") + fenced(text)), ok: succeeded(end) };
   }
 
   export function started(c: Command, since: number): string {
     return delivery_text("job", job_id(c.id), c.device + ": started, after waiting " + lasted(since - c.since) + ". Another message tells you its end.");
+  }
+
+  export function left_stopped(c: Command, by: By, unstopped?: string[]): string {
+    return delivery_text("job", job_id(c.id), c.device + ": what this command left running was " + stopped_by(by, unstopped) + ": " + c.command);
   }
 
   export function holds(c: Command, text: string): string {
@@ -300,13 +303,14 @@ export namespace DeviceTools {
     return "j" + (Bun.hash.crc32(request) % 1e6);
   }
 
-  function ended({ how, unstarted }: End, stays?: boolean): string {
+  function ended({ how, unstarted, unstopped }: End, seconds: string, stays?: boolean): string {
+    const took = " in " + seconds + " s";
     switch (how.$) {
       case "exit": {
-        return how.signal === undefined ? "exit " + how.code : "killed by " + how.signal;
+        return (how.signal === undefined ? "exit " + how.code : "killed by " + how.signal) + took;
       }
       case "stopped": {
-        return stopped_by(how.by) + (unstarted === true ? " before it started" : "");
+        return stopped_by(how.by, unstopped, unstarted === true ? " before it started" : took);
       }
       case "cut": {
         return "cut off: " + (stays === true && how.restart !== true ? "if the computer is going down, it starts again with it; if something killed it, it stays off" : "the computer restarted or something killed it, so it didn't finish and isn't started again");

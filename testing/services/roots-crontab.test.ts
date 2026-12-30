@@ -4,6 +4,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { Lookout } from "../../core/commands/commands.ts";
 import { Outsiders } from "../outsiders.ts";
+import { until } from "../rig.ts";
 
 const pc = new Outsiders();
 process.env.PATH = pc.bin + ":" + process.env.PATH;
@@ -67,4 +68,20 @@ test("where cron is installed after the first look, a command's line in root's c
     console.log((await Lookout.answer({ $: "stop", id: "none" })).rows.map((r) => r.id).filter((id) => id.startsWith("cron root")).join());`;
   const { stdout } = Bun.spawnSync(["unshare", "-m", "sh", "-c", "mount -t tmpfs tmpfs /var/spool && exec \"$@\"", "sh", "bun", "-e", script, path.resolve("core/commands/commands.ts"), ROOTS], { env: { ...process.env, MONLAND_DIR: fs.mkdtempSync(path.join(DIR, "late-")) }, stdout: "pipe", stderr: "inherit" });
   expect(stdout.toString()).toBe("cron root's 8 8 * * * late\n");
+});
+
+test("root's container is listed by its name, one of another program's or with no id isn't, and Stop ends it by its id", async () => {
+  const conmon = (id: string, name: string, exits: string) => Bun.spawn(["bash", "-c", "exec -a /usr/bin/conmon bun -e 'setInterval(() => {}, 1e6)' -- \"$@\"", "bash", "--api-version", "1", "-c", id, "-u", id, "-n", name, "--exit-dir", exits]);
+  const all = [conmon("e".repeat(64), "roots-web", "/run/libpod/exits"), conmon("f".repeat(64), "k8s", "/var/run/crio/exits"), conmon("--all", "photos", "/run/libpod/exits")];
+  try {
+    const rows = await until("it in the list", async () => {
+      const got = (await Lookout.answer({ $: "stop", id: "none" })).rows.filter((r) => r.kind === "container");
+      return got.length > 0 && got;
+    }, 5000);
+    expect(rows.map((r) => r.name)).toEqual(["roots-web"]);
+    expect((await Lookout.answer({ $: "stop", id: rows[0].id })).why).toBeNull();
+    expect(pc.calls("sudo").at(-1)).toBe("sudo -n podman stop " + "e".repeat(64));
+  } finally {
+    all.forEach((p) => p.kill());
+  }
 });

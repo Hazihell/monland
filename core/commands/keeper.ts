@@ -6,7 +6,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { err_why } from "../../lib/err.ts";
 import { by_line, get, list, parse, rec, str, text_of } from "../../lib/json.ts";
-import { end_all, own_reading, UNIT_MARK, unit_others } from "../../lib/proc.ts";
+import { cgroup_make, end_all, own_cgroup, own_reading, process_runs, UNIT_MARK, unit_others } from "../../lib/proc.ts";
 import type { By, End, FromKeeper, Start } from "../../protocol/command.ts";
 import { Last, number, WHENS } from "./last.ts";
 import { metered, SHOWN } from "./meter.ts";
@@ -28,13 +28,29 @@ const LEFT = 5000;
 
 const WIN = process.platform === "win32";
 
+const JOIN = "{ echo 0 > \"$0/cgroup.procs\"; } 2>/dev/null; ";
+
+export function in_cgroup(cgroup: string | null, argv: string[], first = ""): string[] {
+  return cgroup === null && first === "" ? argv : ["/bin/sh", "-c", JOIN + first + "exec \"$@\"", cgroup ?? "", ...argv];
+}
+
 export async function keep(dir: string): Promise<never> {
   const start = started(dir);
   const others = unit_others(start.unit);
+  // one of the command's own, as ending a whole one would end its keeper too
+  const cgroup = own_cgroup(start.unit) === null ? null : cgroup_make("command");
   const out = logged(path.join(dir, "out.log"));
   const k: Keeping = { since: null, conn: null, proc: null, end: null, stopped: null };
   const acked = Promise.withResolvers<null>();
   const halted = Promise.withResolvers<null>();
+  const cleared = Promise.withResolvers<null>();
+  let unstopped: string[] = [];
+  const goes_on = () => others().length > 0 || unstopped.some(process_runs);
+  const all_gone = async () => {
+    while (goes_on()) {
+      await Bun.sleep(LEFT);
+    }
+  };
   const data = path.dirname(path.dirname(dir));
   const turn = start.line === undefined ? null : (await import("./room.ts")).Room.join(data, start.key, start.line, { waits: () => {}, holds: (text) => {
     mark_holds(dir, text);
@@ -45,9 +61,20 @@ export async function keep(dir: string): Promise<never> {
   const welcome = () => tell({ $: "welcome", pid: k.proc?.pid ?? null, waits: turn !== null && k.since === null, since: k.since ?? undefined });
   const stop = (by: By) => {
     k.stopped ??= by;
+    void end_all(others, STOP, cgroup).then((left) => {
+      unstopped = left;
+      halted.resolve(null);
+      if (left.length === 0) {
+        cleared.resolve(null);
+      } else if (k.end !== null) {
+        k.end = { ...k.end, unstopped };
+        void save(path.join(dir, "end.json"), k.end);
+        tell_end(k.end);
+      }
+    });
     kill_tree(k.proc);
-    void end_all(others, STOP).then(() => halted.resolve(null));
   };
+  const tell_end = (end: End) => tell({ $: "end", end, left: goes_on() });
   // (SIGTERM is the computer going down)
   process.on("SIGINT", () => stop("mon"));
   const heard = (sock: net.Socket, msg: unknown) => {
@@ -58,7 +85,7 @@ export async function keep(dir: string): Promise<never> {
       welcome();
       meter.tell();
       if (k.end !== null) {
-        tell({ $: "end", end: k.end });
+        tell_end(k.end);
       }
     } else if (sock === k.conn && kind === "start") {
       turn?.start();
@@ -92,7 +119,7 @@ export async function keep(dir: string): Promise<never> {
       mark_began(dir);
     }
     try {
-      const proc = Bun.spawn(start.argv, { cwd: start.cwd, env: { ...start.env, [UNIT_MARK]: start.unit }, stdin: "ignore", stdout: "pipe", stderr: WIN ? "pipe" : "ignore", detached: !WIN, windowsHide: true });
+      const proc = Bun.spawn(in_cgroup(cgroup, start.argv), { cwd: start.cwd, env: { ...start.env, [UNIT_MARK]: start.unit }, stdin: "ignore", stdout: "pipe", stderr: WIN ? "pipe" : "ignore", detached: !WIN, windowsHide: true });
       k.proc = proc;
       const ended = Promise.all([proc.stdout, proc.stderr].map((stream) => read(stream, out.add))).then(() => proc.exited);
       if (turn !== null) {
@@ -113,18 +140,16 @@ export async function keep(dir: string): Promise<never> {
   const at = Date.now();
   const quick = at - since < SHOWN;
   turn?.over();
-  k.end = { since, at, how, unsaved: !out.whole(), pid: k.proc?.pid, cpu, ...(k.proc === null && k.stopped !== null ? { unstarted: true } : {}), used: meter.end(at - since, cpu) };
+  k.end = { since, at, how, unsaved: !out.whole(), pid: k.proc?.pid, cpu, ...(k.proc === null && k.stopped !== null ? { unstarted: true } : {}), ...(unstopped.length === 0 ? {} : { unstopped }), used: meter.end(at - since, cpu) };
   await save(path.join(dir, "end.json"), k.end);
-  tell({ $: "end", end: k.end });
+  tell_end(k.end);
   if (k.proc !== null) {
     quick ? Last.forget(data, start.key) : Last.ended(data, start.key, dir);
   }
   if (k.conn !== null) {
     await Promise.race([acked.promise, Bun.sleep(LINGER)]);
   }
-  while (others().length > 0) {
-    await Bun.sleep(LEFT);
-  }
+  await Promise.race([all_gone(), cleared.promise]);
   server.close();
   fs.rmSync(start.sock, { force: true });
   process.exit(0);

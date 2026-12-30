@@ -1,4 +1,4 @@
-import { useId, useRef, type ReactNode, type SyntheticEvent } from "react";
+import { useEffect, useId, useRef, type ReactNode, type SyntheticEvent } from "react";
 import { cn } from "cn";
 import type { Shown } from "./item.ts";
 import { Icon, ICONS } from "./icons.tsx";
@@ -17,24 +17,36 @@ export function draft_of(i: Shown): Draft {
 
 export function Edit({ open, draft, set, send, close }: { open: boolean; draft: Draft; set: (d: Draft) => void; send: Send; close: () => void }): ReactNode {
   const box = useRef<HTMLTextAreaElement>(null);
+  const opened = useRef(0);
   const id = useId();
   const roomy = useRoomy();
+  const closer = () => {
+    const its = opened.current;
+    return () => { its === opened.current && close(); };
+  };
   const save = async () => {
     if (draft.text.trim() === "") {
       return;
     }
+    const done = closer();
     const text = draft.text.trim() === draft.was.text ? {} : { text: draft.text };
     const topic = draft.topic.trim() === draft.was.topic ? {} : { topic: draft.topic };
     const change = { ...text, ...topic };
     if (Object.keys(change).length === 0 || (await send({ action: "update", items: [{ id: draft.id, ...change }] }))) {
-      close();
+      done();
     }
   };
   const remove = async () => {
+    const done = closer();
     if (await send({ action: "remove", ids: [draft.id] })) {
-      close();
+      done();
     }
   };
+  useEffect(() => {
+    if (!open) {
+      opened.current += 1;
+    }
+  }, [open]);
   const submit = (ev: SyntheticEvent) => { ev.preventDefault(); void save(); };
   return (
     <Sheet open={open} close={close} focus={() => box.current}>

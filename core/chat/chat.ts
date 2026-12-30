@@ -157,7 +157,7 @@ const JOB_END = { mon: z.string().brand<"MonId">(), text: z.string(), tag: z.str
 const JOB = z.object({ id: z.string(), request: z.string(), mon: z.string().brand<"MonId">(), command: z.string(), since: z.number(), tag: z.string().optional(), submon: z.string().brand<"SubmonId">().optional(), task_index: z.number().optional(), waits: z.boolean().optional() });
 const FROM_DEVICE = z.discriminatedUnion("$", [
   z.object({ $: z.literal("servers"), mcp: z.unknown() }),
-  z.object({ $: z.literal("running"), jobs: z.array(JOB) }),
+  z.object({ $: z.literal("running"), jobs: z.array(JOB), left: z.array(JOB).optional() }),
   z.object({ $: z.literal("done"), ...JOB_END }),
   z.object({ $: z.literal("out"), request: z.string(), out: z.unknown().transform(Wire.out), job: z.object(JOB_END).optional() }),
   z.object({ $: z.literal("ran"), ran: RAN }),
@@ -2009,7 +2009,7 @@ function device_act(link: Http.Device, device: DeviceName, id: string, act: From
       return {};
     }
     case "running": {
-      Tools.running(tools, device, link.tab, act.jobs);
+      Tools.running(tools, device, link.tab, act.jobs, act.left);
       Running.runs(act.jobs.map((job) => job.request));
       // a run started before this link that this device runs no more
       // and never told the end of (it came back as a new process): its

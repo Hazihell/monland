@@ -1,14 +1,15 @@
 import { DIR } from "../home.ts";
-import { afterAll, expect, test } from "bun:test";
+import { afterAll, expect, spyOn, test } from "bun:test";
 import * as fs from "node:fs";
 import * as net from "node:net";
 import * as path from "node:path";
-import { Commands } from "../../core/commands/commands.ts";
+import { Commands, stopped_by } from "../../core/commands/commands.ts";
 import { get, parse, text_of } from "../../lib/json.ts";
-import { sweep } from "../../lib/proc.ts";
+import { end_all, process_name, sweep } from "../../lib/proc.ts";
 import type { Command } from "../../protocol/command.ts";
 import { device_name, mon_id } from "../ids.ts";
 import { procs, ROOT, until } from "../rig.ts";
+import { stuck } from "../stuck.ts";
 
 const TOP = path.join(DIR, "commands");
 const CLI = path.join(ROOT, "ops/cli.ts");
@@ -314,3 +315,103 @@ test("a server cut by a restart of the computer doesn't come back once its mon i
   expect(started).toEqual(["cut-stays"]);
   await ended("cut-stays");
 });
+
+test("a command that ends and leaves a program running has its end at once, and stays among what goes on, with that program and its use, till Stop ends it", async () => {
+  begin("leaves", "echo up; sleep 661 > /dev/null 2>&1 &");
+  expect(await ended("leaves")).toMatchObject({ $: "ended", how: { $: "exit", code: 0 } });
+  Commands.told("leaves");
+
+  const going = async () => Commands.going(await Commands.uses()).find((c) => c.id === "leaves");
+  expect(await going()).toMatchObject({ command: "echo up; sleep 661 > /dev/null 2>&1 &", left: true, last: "up" });
+  expect((await going())?.memory).toBeGreaterThan(0);
+  expect(Commands.programs("leaves")).toEqual(["sleep"]);
+  expect(Commands.list().map((c) => c.id)).not.toContain("leaves");
+
+  Commands.stop("leaves", "owner");
+  await until("it gone", async () => await going() === undefined);
+  expect(runs("sleep 661")).toBe(false);
+});
+
+test("a program that a command left running, whose end its mon was told of before, is found again at the start, and is gone from the list once it ends", async () => {
+  begin("left-before", "sleep 662 > /dev/null 2>&1 &");
+  await ended("left-before");
+  const again = `
+    const { Commands } = await import(process.argv[1]);
+    const over = Promise.withResolvers();
+    const told = [];
+    Commands.boot({ changed: () => {}, ended: (c) => told.push(c.id), left_gone: (c) => c.id === "left-before" && over.resolve(null) });
+    const going = async () => Commands.going(await Commands.uses()).some((c) => c.id === "left-before");
+    while (!await going()) await Bun.sleep(50);
+    process.kill(Number(process.argv[2]), "SIGKILL");
+    await over.promise;
+    console.log(told.includes("left-before"), await going());
+    process.exit(0);`;
+  Commands.told("left-before");
+  const pid = await until("it runs", () => procs().find((p) => p.cmd === "sleep 662")?.pid);
+  const { stdout } = Bun.spawnSync(["bun", "-e", again, path.join(ROOT, "core/commands/commands.ts"), String(pid)], { env: process.env, stdout: "pipe", stderr: "inherit", timeout: 20e3 });
+  expect(stdout.toString()).toBe("false false\n");
+}, 30e3);
+
+test("what a kill can't end is named, and no more once it ends", async () => {
+  const roots = Bun.spawn(["sleep", "663"]);
+  const refused = spyOn(process, "kill").mockImplementation(() => {
+    throw Object.assign(new Error("kill EPERM"), { code: "EPERM" });
+  });
+  try {
+    expect(await end_all(() => [roots.pid], 100)).toEqual([process_name(roots.pid)]);
+  } finally {
+    refused.mockRestore();
+  }
+  expect(await end_all(() => [roots.pid], 5000)).toEqual([]);
+});
+
+for (const over of [false, true]) {
+  test("a command " + (over ? "whose program left running" : "that") + " Stop couldn't end all of stays among what goes on, and what still runs is named to its mon", async () => {
+    const id = over ? "stuck-left" : "stuck";
+    const roots = Bun.spawn(["sleep", "664"]);
+    const dir = left(id);
+    const keeper = stuck(dir, process_name(roots.pid), over);
+    const told: string[] = [];
+    try {
+      await until("its socket", () => fs.existsSync(path.join(dir, "sock")));
+      Commands.boot({
+        changed   : () => {},
+        ended     : (c, end) => c.id === id && end.how.$ === "stopped" && told.push(stopped_by(end.how.by, end.unstopped)),
+        unstopped : (c, by, names) => c.id === id && told.push(stopped_by(by, names)),
+      });
+      await until("its shell", () => Commands.pid(id) === 77 && (!over || Commands.left().some((c) => c.id === id)));
+
+      Commands.stop(id, "owner");
+      await until("its mon told", () => told.length > 0);
+      expect(told).toEqual(["stopped by the user, but not all of it: sleep (pid " + roots.pid + ") couldn't be ended and still runs"]);
+      expect(Commands.going([]).find((c) => c.id === id)).toMatchObject({ left: true, unstopped: true });
+      expect(Commands.list().filter((c) => c.id === id).map(Commands.ran)).toEqual([null]);
+    } finally {
+      keeper.kill();
+      roots.kill();
+    }
+  });
+}
+
+test("a Stop of a submon's command that was cut before, and that nothing could end, names what still runs, once it's pressed", () => {
+  const cgroup = path.join(DIR, "cut-cgroup");
+  fs.mkdirSync(cgroup);
+  // (no kill from inside a pid namespace ends its first process)
+  fs.writeFileSync(path.join(cgroup, "cgroup.procs"), "1\n");
+  const [dir, name] = [path.join(DIR, "submon-commands", "cut-stuck"), process_name(1)];
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, "command.json"), JSON.stringify({ id: "cut-stuck", mon: "m1", submon: "aaaaaaaa", command: "make", cwd: DIR, device: "", since: 1000, unit: "", group: { keeper: "999999 1 gone", root: name, cgroup } }));
+  fs.writeFileSync(path.join(dir, "end.json"), JSON.stringify({ since: 1000, at: 2000, how: { $: "cut" }, unstopped: [name] }));
+  const again = `
+    const { Commands } = await import(process.argv[1]);
+    const said = Promise.withResolvers();
+    Commands.boot_within({ changed: () => {}, ended: () => {}, unstopped: (...told) => said.resolve(told) });
+    while (Commands.going([]).length === 0) await Bun.sleep(50);
+    const early = await Promise.race([said.promise, Bun.sleep(2000)]);
+    Commands.stop("cut-stuck", "owner");
+    const [c, by, names] = await said.promise;
+    console.log(JSON.stringify([early === undefined, c.id, by, names]));
+    process.exit(0);`;
+  const { stdout } = Bun.spawnSync(["bun", "-e", again, path.join(ROOT, "core/commands/commands.ts")], { env: process.env, stdout: "pipe", stderr: "inherit", timeout: 20e3 });
+  expect(stdout.toString()).toBe(JSON.stringify([true, "cut-stuck", "owner", [name]]) + "\n");
+}, 30e3);

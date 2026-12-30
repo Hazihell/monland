@@ -30,6 +30,7 @@ import { DeviceTools } from "../../core/devices/devices.ts";
 import * as Names from "./names.ts";
 import { Pick, type Offer, type Vendor, VENDORS } from "../../lib/pick.ts";
 import { Model, Models } from "../../core/model/model.ts";
+import { Disk } from "../../core/disk/disk.ts";
 import { Prompts, Team } from "../../core/team/team.ts";
 import { type MonId, short_id, type SubmonId } from "../../lib/ids.ts";
 import { Capacity } from "./capacity.ts";
@@ -204,6 +205,7 @@ export namespace SubmonTool {
     const made = tasks.map((t, k) => start(mon, t, t.parts.has("view") ? view : [], script, lead, linked[k]));
     const ids = made.flatMap((m) => (typeof m === "string" ? [] : [m.id]));
     Submons.begin(ids);
+    await Disk.committed();
     if (linked.some((l) => l.links.some((x) => x.$ === "owed"))) {
       Addons.hand_over();
     }

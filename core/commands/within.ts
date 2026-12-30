@@ -4,9 +4,9 @@ import * as fs from "node:fs";
 import type * as net from "node:net";
 import * as path from "node:path";
 import { by_line, get, parse, str, text_of } from "../../lib/json.ts";
-import { cgroup_make, cgroup_remove, COMMAND_MARK, end_all, group_pids, group_reading, marked, process_name, process_runs, type Group } from "../../lib/proc.ts";
+import { cgroup_make, cgroup_remove, COMMAND_MARK, end_all, going_down, group_pids, group_reading, marked, process_name, process_runs, words_of, type Group } from "../../lib/proc.ts";
 import type { By, End, FromKeeper, When } from "../../protocol/command.ts";
-import { copied, exit_of, logged, mark_began, mark_holds, STOP } from "./keeper.ts";
+import { copied, exit_of, in_cgroup, logged, mark_began, mark_holds, STOP } from "./keeper.ts";
 import { Last } from "./last.ts";
 import { metered, SHOWN } from "./meter.ts";
 import type { Room, Turn } from "./room.ts";
@@ -32,15 +32,15 @@ const AGAIN = "Do something else first, or run it again with your choice at its 
 const UNCLAIMED = 10e3;
 const TOGETHER = 500;
 
-const JOIN = "{ echo 0 > \"$0/cgroup.procs\"; } 2>/dev/null; ";
 const HELD = "read -r _ <&3 || exit 1; exec 3<&-; ";
 
 export function folder_of(id: string): string {
   return /^[\w-]{1,64}$/.test(id) ? id : Bun.hash(id).toString(36);
 }
 
-export function stopped_by(by: By): string {
-  return "stopped by " + (by === "owner" ? "the user" : "its mon");
+export function stopped_by(by: By, unstopped: string[] = [], took = ""): string {
+  const left = unstopped.filter(process_runs).map((name) => parseInt(name, 10)).map((pid) => path.basename(words_of(pid).at(0) ?? "a program") + " (pid " + pid + ")");
+  return "stopped by " + (by === "owner" ? "the user" : "its mon") + took + (left.length === 0 ? "" : ", but not all of it: " + left.join(", ") + " couldn't be ended and still runs");
 }
 
 function watched({ top, ...whose }: Whose, call: Call, its: Run): Watched {
@@ -52,7 +52,7 @@ function watched({ top, ...whose }: Whose, call: Call, its: Run): Watched {
   let early = "";
   let added = 0;
   let by: By | null = null;
-  let halted: Promise<void> = Promise.resolve();
+  let halted: Promise<string[]> = Promise.resolve([]);
   const data = path.dirname(top);
   const key = Last.key_of(its.cwd, its.choice?.command ?? call.command);
   let turn: Turn | null = null;
@@ -125,7 +125,8 @@ function watched({ top, ...whose }: Whose, call: Call, its: Run): Watched {
 
   const stop = (who: By): void => {
     by ??= who;
-    halted = end_all(pids, STOP);
+    pids();
+    halted = end_all(pids, STOP, group?.cgroup);
   };
 
   const save = (at: string, end: End, all: string): void => {
@@ -179,8 +180,8 @@ function watched({ top, ...whose }: Whose, call: Call, its: Run): Watched {
       clearTimeout(timer);
       const used = began === null ? undefined : meter.end(at - since, Number(its.spent?.() ?? 0));
       turn?.over();
-      await halted;
-      const end: End = { since, at, used, ...(began === null ? { unstarted: true } : {}), how: by === null ? how : { $: "stopped", by }, ...(by === "owner" && its.waited?.() === true ? { said: true } : {}) };
+      const unstopped = await halted;
+      const end: End = { since, at, used, ...(began === null ? { unstarted: true } : {}), how: by === null ? how : { $: "stopped", by }, ...(unstopped.length === 0 ? {} : { unstopped }), ...(by === "owner" && its.waited?.() === true ? { said: true } : {}) };
       try {
         await making;
         if (making !== null && door !== null) {
@@ -228,15 +229,20 @@ export async function run_within(job: string, cwd: string, shell: string, line: 
   const env: Record<string, string | undefined> = { ...process.env, PWD: cwd, OLDPWD: undefined, [COMMAND_MARK]: call.id };
   const argv = [shell, "-c", when === undefined ? line : line.replace(call.command.slice(0, call.command.length - choice.command.length).trim(), "")];
   const since = Date.now();
-  const proc = Bun.spawn(cgroup === undefined && !waits ? argv : ["/bin/sh", "-c", JOIN + (waits ? HELD : "") + "exec \"$@\"", cgroup ?? "", ...argv], { cwd, env, stdio: ["inherit", "inherit", "inherit", ...(waits ? ["pipe" as const] : [])] });
+  const proc = Bun.spawn(in_cgroup(cgroup ?? null, argv, waits ? HELD : ""), { cwd, env, stdio: ["inherit", "inherit", "inherit", ...(waits ? ["pipe" as const] : [])] });
   const root = process_name(proc.pid);
   const file = fs.readlinkSync("/proc/self/fd/1");
   const its = watched(whose, call, { cwd, since, group: () => ({ root, cgroup }), file, waited, spent: () => proc.resourceUsage()?.cpuTime.total, choice });
   const stopped = Promise.withResolvers<null>();
+  let how: End["how"] | null = null;
   process.on("SIGINT", () => its.stop("mon"));
   for (const signal of ["SIGTERM", "SIGHUP"] as const) {
     process.on(signal, () => {
-      its.stopping("mon");
+      if (going_down()) {
+        how = { $: "cut", restart: true };
+      } else {
+        its.stopping("mon");
+      }
       proc.kill(signal);
       stopped.resolve(null);
     });
@@ -263,9 +269,9 @@ export async function run_within(job: string, cwd: string, shell: string, line: 
   if (exit.signal === "SIGTERM") {
     await Promise.race([stopped.promise, Bun.sleep(TOGETHER)]);
   }
-  const { said } = await its.ended(exit);
+  const { said, unstopped } = await its.ended(how ?? exit);
   if (said === true) {
-    fs.writeSync(1, (/(^|\n)$/.test(text_in(file).slice(-1)) ? "" : "\n") + "(" + stopped_by("owner") + ")\n");
+    fs.writeSync(1, (/(^|\n)$/.test(text_in(file).slice(-1)) ? "" : "\n") + "(" + stopped_by("owner", unstopped) + ")\n");
   }
   process.exit(exit.code);
 }

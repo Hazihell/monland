@@ -98,7 +98,7 @@ export async function serve(port: number): Promise<void> {
     const chat = Chat.get(w.mon);
     return chat !== undefined && (await Chat.wake(chat, w)).error === undefined;
   }, () => Chat.team_soon());
-  Running.boot({ tools, meter, submon: (id) => Submon.readable(id)?.name, tell: Submons.report, recounted: Chat.team_soon });
+  Running.boot({ tools, meter, submon: (id) => Submon.readable(id)?.name, tell: Submons.report, unstopped: Submons.unstopped, recounted: Chat.team_soon });
   Chat.team_soon();
   Cleanup.start();
   SubmonTool.boot(tools, async (mon) => {

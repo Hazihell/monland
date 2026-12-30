@@ -28,7 +28,7 @@ old.close();
 Team.open();
 const TOOLS = Tools.serve({ note: () => {}, change: () => {}, off: () => [], task_index: () => 0, who: () => "", taken: () => false }, []);
 const none = () => Promise.resolve(null);
-Running.boot({ tools: TOOLS, meter: { uses: none, shares: none, spent: () => {} }, submon: (id) => "submon " + id, tell: () => {}, recounted: () => {} });
+Running.boot({ tools: TOOLS, meter: { uses: none, shares: none, spent: () => {} }, submon: (id) => "submon " + id, tell: () => {}, unstopped: () => {}, recounted: () => {} });
 
 async function get(at: string): Promise<{ status: number; text: string }> {
   const url = new URL("http://monland" + at);

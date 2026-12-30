@@ -46,7 +46,7 @@ function Group({ name, children }: { name: string; children: ReactNode }): React
 const STOPS: Record<OutsideRow["kind"], string> = {
   service   : "It ends at once and doesn't start again with the computer.",
   timer     : "It ends at once, with what it runs now, and doesn't start again with the computer.",
-  cron      : "Its line in the crontab becomes a comment, so you can put it back. What it runs now goes on.",
+  cron      : "It doesn't run again. A crontab's line becomes a comment and a script stays, but can't be run, so you can put it back. What it runs now goes on.",
   at        : "It's removed and won't run.",
   container : "The container ends, and only it.",
 };
@@ -65,13 +65,13 @@ function useOutside(page: Page, arrival: Page | null): OutsideRow[] {
 }
 
 function OutsideRowOf({ row, gone, now, again }: { row: OutsideRow; gone: boolean; now: number; again: () => Promise<void> }): ReactNode {
-  const [did, setDid] = useState<"stop" | "mine" | null>(null);
+  const [did, setDid] = useState<"stopping" | "stop" | "mine" | null>(null);
   const tell = (what: "stop" | "mine", failed: string) => async () => {
+    setDid(what === "stop" ? "stopping" : what);
     const out = await post("/api/outside", { device: row.device, id: row.id, do: what });
+    setDid(out.ok === true ? what : null);
     if (out.ok !== true) {
       note(text_of(out.error, failed));
-    } else {
-      setDid(what);
     }
     await again();
     return true;
@@ -80,7 +80,7 @@ function OutsideRowOf({ row, gone, now, again }: { row: OutsideRow; gone: boolea
     return (
       <div className="mx-1.5 flex min-h-14 items-start gap-3 px-4 py-2 text-muted-foreground">
         <span className="grid w-8 shrink-0 place-items-center pt-0.5 text-dim"><WarningCircleIcon size={20} /></span>
-        <span className="min-w-0 flex-1"><span className="block font-medium wrap-anywhere">{row.name}</span><span className="block text-sm">{did === "stop" ? "You stopped it" : did === "mine" ? "It's yours" : "It's over"}</span></span>
+        <span className="min-w-0 flex-1"><span className="block font-medium wrap-anywhere">{row.name}</span><span className="block text-sm">{did === "stopping" ? "Stopping" : did === "stop" ? "You stopped it" : did === "mine" ? "It's yours" : "It's over"}</span></span>
       </div>
     );
   }
@@ -91,7 +91,7 @@ function OutsideRowOf({ row, gone, now, again }: { row: OutsideRow; gone: boolea
           <ItemMedia className="w-8 pt-0.5 text-destructive"><WarningCircleIcon size={20} weight="fill" /></ItemMedia>
           <ItemContent className="min-w-0 gap-0.5!">
             <ItemTitle className="line-clamp-none w-full wrap-anywhere">{row.name}</ItemTitle>
-            <Line><Dots parts={[row.kind === "container" ? "container" : row.kind === "cron" ? "crontab" : null, row.since === null ? null : "since " + clock(row.since, now), row.device === "" ? null : "on " + row.device, "Is this yours?"]} /></Line>
+            <Line><Dots parts={[row.kind === "container" ? "container" : row.kind === "cron" ? "cron" : null, row.since === null ? null : "since " + clock(row.since, now), row.device === "" ? null : "on " + row.device, "Is this yours?"]} /></Line>
           </ItemContent>
         </Item>
       </Ask>

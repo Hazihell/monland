@@ -62,6 +62,8 @@ function Story({ row, passed, now }: { row: Row; passed: Passed[]; now: number }
       {passed.length > some.length ? <li><ArrowsClockwiseIcon size={16} />Monland restarted {passed.length - some.length} times</li> : null}
       {some.map(({ at, updated }) => <li key={at} className="text-foreground"><ArrowsClockwiseIcon size={16} className="text-act-ink" />{clock(at, now)} Monland {updated ? "updated" : "restarted"}, the command {never ? "kept its place" : "went on"}</li>)}
       {ran(row) ? <li className={end?.bad === true ? "text-destructive" : "text-foreground"}>{end === null ? <CheckIcon size={16} /> : row.how.$ === "stopped" ? <StopIcon size={16} /> : <XIcon size={16} />}{clock(row.at, now)} {end?.said ?? "Ended"}</li> : null}
+      {!ran(row) && row.left === true ? <li className="text-foreground"><CheckIcon size={16} />It ended, and what it started still runs</li> : null}
+      {!ran(row) && row.unstopped === true ? <li className="text-destructive"><XIcon size={16} />Stop couldn't end all of it. What still runs may be root's.</li> : null}
     </ol>
   );
 }
@@ -216,7 +218,7 @@ export function Command({ id, back, read }: { id: string; back: string | null; r
   const mon = mons.find((m) => m.id === row.mon);
   const count = new Map<string, number>();
   told.programs.forEach((name) => count.set(name, (count.get(name) ?? 0) + 1));
-  const empty = !kept ? (!ran(row) && row.away === true ? row.device + " is offline, so its output can't be read now." : "Its output isn't kept.") : over ? row.waits === true ? "It never started." : "It printed nothing." : waits ? "It hasn't started yet." : "Nothing printed yet.";
+  const empty = !kept ? (!ran(row) && row.away === true ? row.device + " is offline, so its output can't be read now." : "Its output isn't kept.") : over || row.left === true ? row.waits === true ? "It never started." : "It printed nothing." : waits ? "It hasn't started yet." : "Nothing printed yet.";
   return (
     <>
       {head}
@@ -225,7 +227,7 @@ export function Command({ id, back, read }: { id: string; back: string | null; r
         <div className="mt-1.5 flex flex-wrap items-center gap-x-2 text-muted-foreground tabular-nums">
           <Face picture={mon?.picture ?? ""} id={row.mon} mood={over ? "idle" : "working"} size={22} />
           <span className="text-foreground">{mon?.name ?? "A mon"}{row.submon_name === undefined ? "" : ", " + row.submon_name}</span>
-          <Dots parts={ran(row) ? [row.waits === true ? "never started" : "took " + lasted(row.at - row.since), told.average === undefined ? null : cpu_said(told.average) + " on average", told.most === undefined ? null : memory_said(told.most) + " at most", row.device === "" ? null : "on " + row.device] : [(waits ? "waits for room, " : "running ") + lasted(now - row.since), row.stays === true ? "stays on" : null, row.port === undefined ? null : "port " + row.port, ...(row.use === null ? [] : uses(row.use)), told.most === undefined ? null : memory_said(told.most) + " at most so far", row.away === true ? row.device + " is offline" : row.device === "" ? null : "on " + row.device]} />
+          <Dots parts={ran(row) ? [row.waits === true ? "never started" : "took " + lasted(row.at - row.since), told.average === undefined ? null : cpu_said(told.average) + " on average", told.most === undefined ? null : memory_said(told.most) + " at most", row.device === "" ? null : "on " + row.device] : [(waits ? "waits for room, " : row.left === true ? "left running, " : "running ") + lasted(now - row.since), row.stays === true ? "stays on" : null, row.port === undefined ? null : "port " + row.port, ...(row.use === null ? [] : uses(row.use)), told.most === undefined ? null : memory_said(told.most) + " at most so far", row.away === true ? row.device + " is offline" : row.device === "" ? null : "on " + row.device]} />
         </div>
         <Story row={row} passed={told.passed} now={now} />
         <div className="mt-4 flex h-6 shrink-0 items-center gap-3">
