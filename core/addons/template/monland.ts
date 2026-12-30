@@ -77,7 +77,10 @@ export type Piece = {
 };
 
 // a line in the user's "Waiting on you"
-export type Wait = { key: string; text: string; mark?: string; asks?: string; since?: number; name?: string; note?: string; about?: string; needs?: string; options?: string[]; path?: string; open?: string; done?: string; answered?: string; check?: true; look?: { name: string; url: string } };
+export type Wait = { key: string; text: string; mark?: string; asks?: string; since?: number; name?: string; note?: string; about?: string; needs?: string; options?: string[]; path?: string; open?: string; done?: string; answered?: string; undone?: string; check?: true; look?: { name: string; url: string } };
+
+// what the mon works on, and by whom: at, since when it runs, or when it failed
+export type Working = { key: string; text: string; mark?: string; path: string; by: Array<{ text: string; submon?: string; at: number; failed?: true }> };
 
 // a submon about to start, or with again one that runs or ran already; given:
 // your field of the submon tool, as addon.json has it; none when it was left out
@@ -88,7 +91,7 @@ export type Start = { submon: string; name: string; given?: Record<string, unkno
 export type Link = { key: string; label: string; mark?: string; text?: string };
 
 // a run of a submon you gave a link, that started or ended; run: the n-th of its
-export type Run = { submon: string; key: string; run: number; at: number; status: "running" | "done" | "failed" | "stopped"; result?: string; why?: string };
+export type Run = { submon: string; key: string; run: number; at: number; status: "running" | "done" | "failed" | "stopped"; branch?: string; result?: string; why?: string };
 
 // runs: whether it works now
 export type Mon = { id: string; name: string; archived: boolean; submons: Array<{ id: string; name: string; runs: boolean }> };
@@ -175,7 +178,7 @@ export async function tell(to: To, text: string): Promise<void> {
 
 // kept until it is put again or the addon is removed: what is left out stays,
 // null, [] or "" takes it away
-export async function put(to: To, what: { state?: unknown; waits?: Wait[]; text?: string }): Promise<void> {
+export async function put(to: To, what: { state?: unknown; waits?: Wait[]; works?: Working[]; text?: string }): Promise<void> {
   await request({ $: "put", mon: to.mon, submon: to.submon, ...what });
 }
 

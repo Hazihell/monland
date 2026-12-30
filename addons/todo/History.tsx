@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { before, clock, near_day } from "./dates.ts";
 import { closed_at, lit, looked_at, terms_of, type Looked, type Page, type Past } from "./history.ts";
 import { Icon, ICONS } from "./icons.tsx";
+import { closed_why } from "./item.ts";
 import { Blank, Button, No } from "./kit.tsx";
 import { history_path, item_of, item_path, search_in } from "./lists.ts";
 import { DoneMark, OpenMark, OVER } from "./Rows.tsx";
@@ -112,6 +113,7 @@ export function History({ piece }: { piece: Piece }): ReactNode {
                 <div className="min-w-0 flex-1 py-2.5 ps-1.5 text-pretty wrap-anywhere">
                   <p><monland.Markdown line text={text} /><No id={id} /></p>
                   {found === undefined ? null : <p className="mt-0.5 text-sm">{found.place}: {lit(found.text, terms_of(got.words)).map((part, k) => (part.hit ? <mark key={k} className="rounded-sm bg-act/22 px-0.5 text-foreground">{part.text}</mark> : part.text))}</p>}
+                  {found !== undefined || closed_why(closed) === undefined ? null : <p className="mt-0.5 text-sm text-pretty">Nothing to check: {closed_why(closed)}</p>}
                   {by === null ? null : <p className="mt-0.5 text-sm text-muted-foreground tabular-nums">{by}</p>}
                 </div>
                 <Icon d={ICONS.CARET} className="mt-3.5 text-dim" />

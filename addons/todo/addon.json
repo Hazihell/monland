@@ -7,7 +7,7 @@
   "tools": [
     {
       "name": "list",
-      "info": "Your todo list, kept across summaries and restarts, shown to the user, who may change it too. Each item is one thing the user asked for, now or for later: add them as they come up, set the one you work on doing and each done once it is. The submons you start for one are on it, and it is doing from then on. Their end doesn't finish it: once \"nothing runs\", go on with it or set it done. Set an item waiting for what needs the user (an answer, a decision, an approval): they see every mon's on one screen. need says what you need from them, in one line, with the full link when there is one. It may carry options, up to 4 short answers (at most 80 characters each) the user can tap; both go once it stops waiting. Go on with other work. A message of the user's that links the item (/m/<your id>/todo#<id> or /todo/<id>) is about it; the item stays waiting until you set it open, doing or done once you acted on the answer. An item may hold files (/media/ links), links (PRs, pages, another mon's item it is for: /m/<its id>/todo/<id>) and a spec the user approves in the app, which no tool does; their yes reaches you as a message. A spec follows one of your formats (todo__formats tells what each part needs) and gives every part of it by name: its lines, each one thing that can be checked, and its pictures, or none: in one line, why the part doesn't apply. not: what the spec leaves out; builder: notes for who builds it (markdown). After the yes, a line changes only by asks: its line, the new text (null: take it out; no line: add one, to part) and why, each waiting for their yes; a call's asks replace those still waiting. Once it is built, have a submon that didn't build it check every line, and record what it found, and only that, with results: of each line done, missing or different, with the proof in words and, if it shows, a picture's /media/ link. Your context has its items that aren't done. show: the list as it is now; with id, that item whole, with its spec and what each submon on it said. add: items, each with its title (text: one line of at most 80 characters that names the task), its details if any (note: markdown, at most 3000 characters, \"\": none; only show with its id gives them back) and, to group it by, a topic. update: items by id, only the fields given change (topic \"\": none). move: the item id to position to (1: the top). remove: items by ids. Each answers with the whole list.",
+      "info": "Your todo list, kept across summaries and restarts; the user sees it and may change it too. Each item is one thing the user asked for, now or for later: add them as they come up, and set the one you work on doing. The submons you start for one are on it, and it is doing from then on; their end doesn't finish it. Once it is released and the user can see or feel it, set it check, with check: changed, in their words; where, or look, a link; pictures; untested: what wasn't tested, if anything. Then only the user closes it: a Not right comes as a message, and it is doing again. What they can't see (research, cleanup) you set done, with why in one line if a submon changed code for it. Set an item waiting for what needs the user (an answer, a decision, an approval): need says what, in one line, with the full link when there is one, and options up to 4 short answers (at most 80 characters each); both go once it stops waiting. Go on with other work. A message that links the item (/m/<your id>/todo#<id> or /todo/<id>) is about it; it stays waiting until you acted on the answer and set it another state. An item may hold files (/media/ links), links (PRs, pages, another mon's item it is for: /m/<its id>/todo/<id>) and a spec, which only the user approves, in the app; their yes reaches you as a message. A spec follows one of your formats (todo__formats tells what each part needs) and gives every part by name: its lines, each one thing that can be checked, and its pictures, or none: in one line, why the part doesn't apply. not: what it leaves out; builder: notes for who builds it. After the yes, a line changes only by asks: its line, the new text (null: take it out; no line: add one, to part) and why, each waiting for their yes; a call's asks replace those still waiting. Once built, have a submon that didn't build it check every line, and record only what it found, with results: each line done, missing or different, with the proof in words and, if it shows, a picture's /media/ link. show: the list as it is now; with id, that item whole, with what each submon on it said. add: items, each with its title (text: one line of at most 80 characters), details if any (note: markdown, at most 3000 characters) and, to group it by, a topic. update: items by id, only the fields given change (topic or note \"\": none). move: the item id to position to (1: the top). remove: items by ids. Each answers with the whole list.",
       "input": {
         "type": "object",
         "properties": {
@@ -38,8 +38,62 @@
                     "open",
                     "doing",
                     "waiting",
+                    "check",
                     "done"
                   ]
+                },
+                "check": {
+                  "type": "object",
+                  "properties": {
+                    "changed": {
+                      "type": "string"
+                    },
+                    "where": {
+                      "type": "string"
+                    },
+                    "look": {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string"
+                        },
+                        "url": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "url"
+                      ]
+                    },
+                    "untested": {
+                      "type": "string"
+                    },
+                    "pictures": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string"
+                          },
+                          "url": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "name",
+                          "url"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "changed"
+                  ]
+                },
+                "why": {
+                  "type": "string"
                 },
                 "topic": {
                   "type": "string"
@@ -541,6 +595,64 @@
             "key"
           ]
         }
+      },
+      {
+        "name": "undone",
+        "info": "Takes back the Done the user just gave a check.",
+        "input": {
+          "type": "object",
+          "properties": {
+            "key": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "key"
+          ]
+        }
+      },
+      {
+        "name": "not_right",
+        "info": "The user's Not right to a check, with why.",
+        "input": {
+          "type": "object",
+          "properties": {
+            "key": {
+              "type": "string"
+            },
+            "text": {
+              "type": "string"
+            },
+            "request": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "key",
+            "text",
+            "request"
+          ]
+        }
+      },
+      {
+        "name": "wrong",
+        "info": "Not right, from the task's own page.",
+        "input": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "integer"
+            },
+            "why": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "why"
+          ]
+        },
+        "press": true
       },
       {
         "name": "whole",

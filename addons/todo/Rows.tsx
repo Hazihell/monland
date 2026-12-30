@@ -2,11 +2,12 @@ import { Checkbox } from "@base-ui/react/checkbox";
 import { Collapsible } from "@base-ui/react/collapsible";
 import { cn } from "cn";
 import { memo, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { near_since } from "./dates.ts";
 import { draft_of, Edit, NO_DRAFT } from "./Edit.tsx";
 import { Icon, ICONS } from "./icons.tsx";
 import { spec_stand, type Shown, type State } from "./item.ts";
 import { Badge, Blank, Button, Hint, No } from "./kit.tsx";
-import { item_path } from "./lists.ts";
+import { item_path, type Only } from "./lists.ts";
 import type { Piece, Send } from "./shared.ts";
 import { WorkLine } from "./WorkPart.tsx";
 
@@ -116,6 +117,7 @@ function Row({ monland, send, submon, item, on, over, open, topic, met }: Whose 
         <span className={done || over ? "line-through decoration-muted-foreground/70" : undefined}><monland.Markdown line text={item.text} /></span>{submon ? null : <No id={item.id} />}
         {asked === undefined ? null : <p className={cn("mt-0.5 font-normal", ask === undefined ? "text-muted-foreground" : "text-act-ink")}><monland.Markdown line text={asked} /></p>}
         {asked !== undefined || stood.state !== "doing" || stood.work === undefined ? null : <div className="mt-0.5 flex items-center gap-1.5 text-sm font-normal text-muted-foreground tabular-nums"><WorkLine monland={monland} work={stood.work} /></div>}
+        {asked !== undefined || stood.state !== "check" || stood.since === undefined ? null : <p className="mt-0.5 text-sm text-muted-foreground tabular-nums">Since {near_since(stood.since)}</p>}
         {topic && item.topic !== null ? <p className="text-left text-xs font-normal text-muted-foreground">{item.topic}</p> : null}
         <Button variant="ghost" className="pointer-events-none absolute inset-y-1 start-0 -end-1.5 h-auto rounded-xl" aria-label={(submon ? "Edit: " : "Open: ") + item.text} />
       </div>
@@ -156,8 +158,8 @@ function HistoryRow({ monland, many }: { monland: Monland; many: number }): Reac
 }
 
 // past: how many are done, of a mon's list: those have a page of their own
-export const Rows = memo(function Rows({ monland, items, send, submon = false, needs = false, list: from = "", on, past, named, met }: Pick<Whose, "monland" | "send"> & { items: Shown[]; submon?: boolean; needs?: boolean; list?: string; on?: number | null; past?: number; named?: number; met?: () => void }): ReactNode {
-  const mine = needs ? items.filter((i) => i.state === "waiting") : items;
+export const Rows = memo(function Rows({ monland, items, send, submon = false, only = null, list: from = "", on, past, named, met }: Pick<Whose, "monland" | "send"> & { items: Shown[]; submon?: boolean; only?: Only; list?: string; on?: number | null; past?: number; named?: number; met?: () => void }): ReactNode {
+  const mine = only === null ? items : items.filter((i) => i.state === only);
   const [shown, setShown] = useState(() => laid(mine));
   const [seen, setSeen] = useState({ items, by: new Map(items.map((i) => [i.id, i])) });
   const [dropped, setDropped] = useState<number[]>([]);
@@ -172,7 +174,7 @@ export const Rows = memo(function Rows({ monland, items, send, submon = false, n
     setSeen({ items, by: new Map([...seen.by, ...items.map((i) => [i.id, i] as const)]) });
   }
   const here = new Map(items.map((i) => [i.id, i]));
-  const over = (i: Shown) => !here.has(i.id) || (needs && i.state !== "waiting");
+  const over = (i: Shown) => !here.has(i.id) || (only !== null && i.state !== only);
   const at = (ids: number[]) => ids.flatMap((id) => here.get(id) ?? (dropped.includes(id) ? [] : seen.by.get(id) ?? []));
   const [list, fold] = [at(shown.list), at(shown.fold)];
   const removes: Send = async (args) => {
@@ -195,8 +197,8 @@ export const Rows = memo(function Rows({ monland, items, send, submon = false, n
   const row = (i: Shown, topic: boolean) => <Row key={i.id} monland={monland} send={send} submon={submon} item={i} on={on === i.id} over={over(i)} open={() => open(i)} topic={topic} met={i.id === named ? met : undefined} />;
   return (
     <>
-      {needs ? null : <Add send={send} />}
-      {list.length > 0 || needs ? null : <Blank>{fold.length === 0 && (past ?? 0) === 0 ? "Nothing on it yet." : "All done."}</Blank>}
+      {only !== null ? null : <Add send={send} />}
+      {list.length > 0 || only !== null ? null : <Blank>{fold.length === 0 && (past ?? 0) === 0 ? "Nothing on it yet." : "All done."}</Blank>}
       {runs(list).map((run) => (
         <div key={run[0].id} role="group" aria-label={run[0].topic ?? "No topic"}>
           {run[0].topic === null ? null : <h3 className="px-5.5 pt-3 font-sans text-sm font-semibold text-muted-foreground">{run[0].topic}</h3>}
@@ -212,7 +214,7 @@ export const Rows = memo(function Rows({ monland, items, send, submon = false, n
           <Collapsible.Panel>{fold.map((i) => row(i, true))}</Collapsible.Panel>
         </Collapsible.Root>
       )}
-      {needs || past === undefined || past === 0 ? null : <HistoryRow monland={monland} many={past} />}
+      {only !== null || past === undefined || past === 0 ? null : <HistoryRow monland={monland} many={past} />}
       {submon ? <Edit open={editing} draft={draft} set={setDraft} item={here.get(draft.id)} send={removes} close={() => setEditing(false)} /> : null}
     </>
   );

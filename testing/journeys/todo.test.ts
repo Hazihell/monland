@@ -963,7 +963,7 @@ test.concurrent("a tick answered after the mon's newer list came leaves that lis
 
   expect(await page.getByText("Tag the release", { exact: true }).count()).toBe(1);
   expect(await page.getByRole("checkbox", { name: "Open: Check the tests" }).count()).toBe(0);
-  await mon_lists(k, { action: "update", items: [{ id: 2, state: "open" }] });
+  await app_call(k, "change", { action: "update", items: [{ id: 2, state: "open" }] });
   await page.getByRole("checkbox", { name: "Open: Check the tests" }).waitFor();
   await k.kill();
 });

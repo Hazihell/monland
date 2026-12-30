@@ -20,6 +20,8 @@ type ListFile = Whose & { items: Filed[]; next: number; took: string | null; see
 type Row = Whose & { row: Record<string, unknown> };
 
 const GONE_MS = 7 * 864e5;
+const UNCHECKED_MS = 7 * 864e5;
+const VERSION = 2;
 const SETUP = "formats.json";
 const BACKUP = "before-tasks-db";
 const NAME = /^(?:mon|submon)-[\w-]+\.json$/;
@@ -65,12 +67,15 @@ function is_spec(x: unknown): boolean {
         && every(x.past, (c) => is_number(c.at, c.n) && is_text_or_null(c.was) && is_text_or_null(c.now)));
 }
 
-const is_base = (x: Loose): boolean => is_number(x.id) && is_text(x.text) && is_text_or_null(x.topic) && maybe(x.note, is_text) && maybe(x.files, is_files) && maybe(x.links, is_files) && maybe(x.spec, is_spec);
+const is_check = (x: unknown): boolean => is_loose(x) && [x.changed, x.where, x.untested].every((t) => maybe(t, is_text)) && maybe(x.look, (l) => is_files([l])) && maybe(x.pictures, is_files);
+const is_said = (x: unknown): boolean => every(x, (s) => is_text(s.why) && is_number(s.at) && maybe(s.request, is_text));
+
+const is_base = (x: Loose): boolean => is_number(x.id) && is_text(x.text) && is_text_or_null(x.topic) && maybe(x.note, is_text) && maybe(x.files, is_files) && maybe(x.links, is_files) && maybe(x.spec, is_spec) && maybe(x.check, is_check) && maybe(x.said, is_said);
 const is_options = (x: unknown): boolean => Array.isArray(x) && x.every((o: unknown) => is_text(o));
 
 function is_stage(x: unknown): x is Stage {
   return is_loose(x) && (x.state === "open" || (x.state === "doing" && maybe(x.since, is_number)) || (x.state === "check" && is_number(x.since))
-    || (x.state === "done" && is_loose(x.closed) && (is_number(x.closed.before) || (is_number(x.closed.at) && (x.closed.by === "user" || x.closed.by === "mon")))));
+    || (x.state === "done" && is_loose(x.closed) && (is_number(x.closed.before) || (is_number(x.closed.at) && (x.closed.by === "user" || x.closed.by === "mon") && maybe(x.closed.why, is_text) && maybe(x.closed.since, is_number)))));
 }
 
 const is_item = (x: unknown): x is Item => is_loose(x) && is_base(x) && is_stage(x.stage) && maybe(x.needs, (n) => is_loose(n) && is_number(n.since) && maybe(n.ask, is_text) && maybe(n.options, is_options));
@@ -130,7 +135,7 @@ const TABLES = [
 
 type ListRow = { id: string; mon: string; submon: string | null; next: number; took: string | null; as_took: number; seen: number; gone: number | null };
 type TaskRow = { id: number; pos: number; body: string };
-type WorkRow = { submon: string; list: string; task: number; name: string; role: string; lead: string | null; made: number };
+type WorkRow = { submon: string; list: string; task: number; name: string; role: string; lead: string | null; branch: string | null; made: number };
 type RunRow = { submon: string; run: number; status: Work["status"]; began: number; spent: number; at: number; line: string | null; ok: number | null; report: string | null };
 
 const UNREADABLE = new Set<string>();
@@ -216,8 +221,9 @@ function taken(x: ListFile): boolean {
   }
   const was = rows("(closed is null or id in (select value from json_each(?2)))", id, JSON.stringify([...marks.keys(), ...items.map((i) => i.id)]));
   const here = items.flatMap((i) => (same(i) ? was.filter((w) => w.id === i.id) : [unfiled(i, Date.now())]));
-  // a done one it removed from a full list, to make room, stays in the history
-  const left = was.filter((w) => !items.some((i) => i.id === w.id) && (!marks.has(w.id) || (w.stage.state === "done" && wrote.length >= MOST)));
+  // a done one it removed from a full list, to make room, stays, in the history
+  // or to check
+  const left = was.filter((w) => !items.some((i) => i.id === w.id) && (!marks.has(w.id) || ((w.stage.state === "done" || w.stage.state === "check") && wrote.length >= MOST)));
   put(id, was, [...here, ...left]);
   put_list(whose, Math.max(next, is.next), {});
   return true;
@@ -237,6 +243,18 @@ function back_up(names: string[]): void {
   }
 }
 
+// before there was To check a mon closed what it had released, and the user
+// never said it was right
+function to_check(now: number): void {
+  for (const row of DB.query<ListRow, []>("select * from lists where submon is null").all()) {
+    const was = rows("id in (select id from tasks where list = ?1 and closed >= ?2 and json_extract(body, '$.stage.closed.by') = 'mon' order by closed desc limit ?3) order by pos", row.id, now - UNCHECKED_MS, MOST);
+    if (was.length > 0) {
+      put(row.id, was, was.map((i) => ({ ...i, stage: { state: "check", since: i.stage.state === "done" && "at" in i.stage.closed ? i.stage.closed.at : now }, check: {} })));
+      write(file_of(whose_of(row)), file(row.id));
+    }
+  }
+}
+
 export const in_one = (change: () => void): void => DB.transaction(change).immediate();
 
 export function load(): void {
@@ -253,9 +271,7 @@ export function load(): void {
   }
   in_one(() => {
     TABLES.forEach((made) => DB.run(made));
-    if (moved === 0) {
-      DB.run("pragma user_version = 1");
-    }
+    number_of("select count(*) as n from pragma_table_info('works') where name = 'branch'") === 0 && DB.run("alter table works add column branch text");
     for (const name of names) {
       const text = fs.readFileSync(name, "utf8");
       const x = parsed(text);
@@ -265,6 +281,10 @@ export function load(): void {
       } else if (taken(x) || JSON.stringify(file(id)) !== text) {
         write(name, file(id));
       }
+    }
+    if (moved < VERSION) {
+      to_check(Date.now());
+      DB.run("pragma user_version = " + VERSION);
     }
   });
   for (const { id } of DB.query<ListRow, []>("select * from lists").all()) {
@@ -358,8 +378,12 @@ export function put_work(submon: string, { mon, task, name, role, lead }: On & {
   DB.query("insert or ignore into works (submon, list, task, name, role, lead, made) values (?, ?, ?, ?, ?, ?, ?)").run(submon, mon, task, name, role, lead, now);
 }
 
+export function is_coded(mon: string, task: number): boolean {
+  return number_of("select count(*) as n from works where list = ? and task = ? and branch is not null", mon, String(task)) > 0;
+}
+
 // what it says that is new: null for one that came before, or comes late
-export function put_run({ submon, run, status, at, report }: { submon: string; run: number; status: Work["status"]; at: number; report?: string }): "first" | "again" | "over" | null {
+export function put_run({ submon, run, status, at, branch, report }: { submon: string; run: number; status: Work["status"]; at: number; branch?: string; report?: string }): "first" | "again" | "over" | null {
   const none = number_of("select count(*) as n from work_runs where submon = ?", submon) === 0;
   const is = DB.query<RunRow, [string, number]>("select * from work_runs where submon = ? and run = ?").get(submon, run);
   const ran = is?.status === "running";
@@ -368,7 +392,7 @@ export function put_run({ submon, run, status, at, report }: { submon: string; r
   }
   const over = status !== "running";
   DB.query("insert or replace into work_runs (submon, run, status, began, spent, at, line, ok, report) values (?, ?, ?, ?, ?, ?, ?, ?, ?)").run(submon, run, status, over ? is?.began ?? at : at, (is?.spent ?? 0) + (over && ran ? at - is.began : 0), at, is?.line ?? null, is?.ok ?? null, report ?? null);
-  none && DB.query("update works set made = ? where submon = ?").run(at, submon);
+  none && DB.query("update works set made = ?, branch = ? where submon = ?").run(at, branch ?? null, submon);
   return over ? "over" : none ? "first" : "again";
 }
 

@@ -171,7 +171,7 @@ const WAIT = z.object({
   mark    : MARK.optional(),
   asks    : z.string().min(1).max(500).optional(),
   since   : z.number().optional(),
-  note    : TEXT.optional(),
+  note    : z.string().max(10000).optional(),
   needs   : LINE.optional(),
   about   : LINE.optional(),
   open    : z.string().min(1).max(40).optional(),
@@ -180,18 +180,31 @@ const WAIT = z.object({
   path    : z.string().max(300).regex(PATH, "a path is what follows its page's address, such as /3 or ?all=1").optional(),
   done    : z.string().optional(),
   answered: z.string().optional(),
+  undone  : z.string().optional(),
   check   : z.literal(true).optional(),
   look    : z.object({ name: z.string().min(1).max(40), url: z.string().max(2000).regex(/^(?:https?:\/\/|\/(?![/\\]))[^\s\\]+$/i, "a url is an https:// or http:// address, or a page of the app's, such as /m/…") }).optional(),
 }).refine((w) => w.check === undefined || (w.done !== undefined && w.answered !== undefined && w.options === undefined && w.needs === undefined && w.asks === undefined && w.open === undefined), "a check has done and answered, and no options, needs, asks or open: Monland draws its Done and Not right")
   .refine((w) => w.look === undefined || w.check !== undefined, "look is a check's")
+  .refine((w) => w.undone === undefined || w.check !== undefined, "undone is a check's")
   .refine((w) => w.path !== undefined || (w.options === undefined && w.open === undefined && w.name === undefined), "a wait's options, open and name are for a link to your page: give it a path");
 export type Wait = z.infer<typeof WAIT>;
+
+// at: since when it runs, or when it failed
+const WORK = z.object({
+  key  : KEY,
+  text : z.string().min(1).max(500),
+  mark : MARK.optional(),
+  path : z.string().max(300).regex(PATH, "a path is what follows its page's address, such as /3 or ?all=1"),
+  by   : z.array(z.object({ text: LINE, submon: z.string().optional(), at: z.number(), failed: z.literal(true).optional() })).max(50),
+});
+export type Working = z.infer<typeof WORK>;
 
 export const STATE_MOST = 320 * 2 ** 10;
 const TOLD_MOST = 64 * 2 ** 10;
 const PUT = {
   state : z.json().optional(),
-  waits : z.array(WAIT).max(100).refine((all) => unique(all.map((w) => w.key)), "two waits have one key").optional(),
+  waits : z.array(WAIT).max(200).refine((all) => unique(all.map((w) => w.key)), "two waits have one key").optional(),
+  works : z.array(WORK).max(200).refine((all) => unique(all.map((w) => w.key)), "two works have one key").optional(),
   text  : z.string().max(TOLD_MOST).optional(),
 };
 
@@ -242,7 +255,7 @@ export type Starts = { mon: MonId; by: SubmonId | null; starts: Start[] };
 
 export type Link = { addon: AddonId; key: string; label: string; mark?: string };
 
-export type LinkedRun = { submon: SubmonId; key: string; run: number; at: number; status: "running" | "done" | "failed" | "stopped"; result?: string; why?: string };
+export type LinkedRun = { submon: SubmonId; key: string; run: number; at: number; status: "running" | "done" | "failed" | "stopped"; branch?: string; result?: string; why?: string };
 
 // data: the addon's own folder; old: the rows of the table it adopts, once,
 // and again when an earlier Monland changed one; folders: where the calling mon's files

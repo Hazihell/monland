@@ -49,7 +49,7 @@ test.concurrent.each(SCREENS)("on %s answers are marked on their questions, take
   await mon_lists(k, { action: "add", items: [PHOTO] }, nova);
   const page = await open(k, "/waiting", as);
   const [refund, days, photo] = [item(page, /^Refund/), item(page, /^How many/), item(page, /^What does/)];
-  const on = () => page.getByRole("button", { pressed: true }).allTextContents();
+  const on = () => page.getByRole("article").getByRole("button", { pressed: true }).allTextContents();
 
   await photo.waitFor();
   const before = await tops(page);
@@ -141,7 +141,7 @@ test.concurrent.each(SCREENS)("on %s a question changed or withdrawn once it was
   await days.getByText("Monland changed the question. You had marked: 3 days").waitFor();
   await photo.getByText("No longer asked. You had marked: Photos are coming soon").waitFor();
   await says(page, "1 answer");
-  expect(await page.getByRole("button", { pressed: true }).allTextContents()).toEqual(["Card", ""]);
+  expect(await page.getByRole("article").getByRole("button", { pressed: true }).allTextContents()).toEqual(["Card", ""]);
 
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin: k.url });
   await photo.getByRole("button", { name: "Copy" }).click();
@@ -252,7 +252,7 @@ test.concurrent("what one device sent shows on the other, whose own mark of the 
   await item(two, /^How many/).getByText(/^Sent \d\d:\d\d: 3 days$/).waitFor();
   await says(two, "1 answer");
   await bar(two).getByRole("button", { name: "Send" }).click();
-  await until("the one page has it", async () => (await one.getByRole("button", { pressed: true }).allTextContents()).join() === "Card,7 days");
+  await until("the one page has it", async () => (await one.getByRole("article").getByRole("button", { pressed: true }).allTextContents()).join() === "Card,7 days");
   await until("the mon told of the change", async () => (await told(k)).map((text) => text.split("\n").at(-1)).join() === "3 days,7 days");
   await k.kill();
 });
@@ -359,6 +359,8 @@ test.concurrent.each(SCREENS)("on %s what is to check from two mons is counted a
 
   await page.goto(k.url + "/waiting");
   const [heron, ghost, crane, stork] = ["heron", "ghost", "crane", "stork"].map((bird) => item(page, new RegExp("^The " + bird)));
+  const filter = (name: string) => page.getByRole("group", { name: "Show" }).getByRole("button", { name: new RegExp("^" + name) }).click();
+  await filter("To check");
   await heron.getByText("The map in winter.").waitFor();
   expect(await heron.getByRole("link", { name: "Open the map" }).getAttribute("href")).toBe("https://example.com/map");
   await crane.getByRole("button", { name: "Done", exact: true }).scrollIntoViewIfNeeded();
@@ -380,8 +382,10 @@ test.concurrent.each(SCREENS)("on %s what is to check from two mons is counted a
   await page.keyboard.type("No one there");
   await stork.getByRole("button", { name: "Not right" }).click();
   await page.keyboard.type("Too small");
+  await filter("Needs you");
   await answer(page, "Card").click();
   await says(page, "4 answers");
+  await filter("To check");
   await page.reload();
   await says(page, "4 answers");
   expect(await heron.getByRole("textbox").inputValue()).toBe("It is a bittern");
@@ -389,7 +393,7 @@ test.concurrent.each(SCREENS)("on %s what is to check from two mons is counted a
   await bar(page).getByRole("button", { name: "Send" }).click();
   await ghost.getByText("Not sent. The lake is closed.").waitFor();
   await says(page, "1 answer not sent");
-  await until("the others sent", async () => await page.getByText(/^Sent \d\d:\d\d$/).count() === 3);
+  await until("the others sent", async () => await page.getByText(/^Sent \d\d:\d\d$/).count() === 2);
   const link = (of: string, n: number, bird: string) => "> [The " + bird + "](/m/" + of + "/sightings/" + n + "): The " + bird + " is on the map\n\nNot right\n";
   expect([await told(k), await told(k, nova)]).toEqual([[link(k.mon, 1, "heron") + "It is a bittern\n\n> [Todo 1](/m/" + k.mon + "/todo#1): Refund to the card, or as credit?\n> Yes or no?\n\nCard"], [link(nova, 2, "stork") + "Too small"]]);
 

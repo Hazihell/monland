@@ -1,4 +1,4 @@
-import type { Item, Shown } from "./item.ts";
+import { closed_why, type Item, type Shown } from "./item.ts";
 import type { Report } from "./work.ts";
 
 type Found = { place: string; text: string };
@@ -52,8 +52,15 @@ export function terms_of(search: string): string[] {
 const sentences = (place: string, text: string): Found[] => text.split(/(?<=[.!?])\s+|\n+/).filter((t) => t.trim() !== "").map((t) => ({ place, text: t.trim() }));
 
 function places(item: Omit<Shown, "state">, reports: Report[]): Found[] {
-  const { note = "", spec, files = [], links = [], topic } = item;
+  const { note = "", spec, files = [], links = [], topic, check: { changed = "", where = "", look, untested = "" } = {}, said = [], closed } = item;
+  const nothing = closed_why(closed);
   return [
+    ...sentences("What changed", changed),
+    ...sentences("Not tested", untested),
+    ...sentences("Where to look", where),
+    ...(look === undefined ? [] : [{ place: "Where to look", text: look.name }]),
+    ...said.flatMap(({ why }) => sentences("You said", why)),
+    ...(nothing === undefined ? [] : [{ place: "Nothing to check", text: nothing }]),
     ...(topic === null ? [] : [{ place: "Topic", text: topic }]),
     ...(spec?.lines ?? []).map((l) => ({ place: "Spec, line " + l.n, text: l.text })),
     ...(spec?.lines ?? []).flatMap((l) => sentences("Result of line " + l.n, l.result?.proof ?? "")),
@@ -64,8 +71,8 @@ function places(item: Omit<Shown, "state">, reports: Report[]): Found[] {
   ];
 }
 
-export function words_of(item: Omit<Item, "stage">, reports: Report[]): string {
-  return folded([item.text, ...places(item, reports).map((p) => p.text)].join("\n"));
+export function words_of({ stage, ...item }: Item, reports: Report[]): string {
+  return folded([item.text, ...places({ ...item, ...(stage.state === "done" ? { closed: stage.closed } : {}) }, reports).map((p) => p.text)].join("\n"));
 }
 
 // where the words a title lacks are
