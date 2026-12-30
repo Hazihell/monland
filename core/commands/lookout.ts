@@ -61,7 +61,7 @@ const CRON_FILE = "/etc/crontab";
 const CRON_DIR = "/etc/cron.d";
 const CRON_SCRIPTS = ["hourly", "daily", "weekly", "monthly"].map((every) => "/etc/cron." + every);
 const CRON_NAME = fs.existsSync("/etc/debian_version") ? /^[\w-]+$/ : /^[^.#].*(?<!~|\.rpm(save|orig|new))$/;
-const OWNERS = [["dpkg-query", "-S"], ["rpm", "-qf"], ["pacman", "-Qo"]];
+const OWNERS = [["dpkg-query", "-S"], ["rpm", "-qf", "--qf", "[%{FILENAMES}\n]"], ["pacman", "-Qo"]];
 
 export namespace Lookout {
 
@@ -364,7 +364,7 @@ async function units(scope: Scope, is_theirs: Theirs): Promise<Found[]> {
   const got = await said(["env", "TZ=UTC", "systemctl", "--" + scope, "show", "-p", ASKED, "--", ...names]);
   const own = tried(() => fs.readFileSync("/proc/self/cgroup", "utf8")) ?? "";
   const running = got.out.split("\n\n").map(unit_of).filter((u) => runs(u) && !own.includes("/" + u.Id) && !COMPUTERS_FILE.test(u.FragmentPath) && !words(u.Names).some(not_outside) && (!u.Id.endsWith(".scope") || of_a_command(u)));
-  const packaged = await Promise.all(running.map((u) => a_packages(u.FragmentPath)));
+  const packaged = await a_packages(running.map((u) => u.FragmentPath));
   const all = running.filter((_, i) => !packaged[i]);
   const triggers = (u: Unit) => words(u.TriggeredBy).filter((name) => files.has(name));
   const alone = all.filter((u) => !triggers(u).some((name) => (theirs(name) && !is_theirs.changed(file(u.Id))) || all.some((t) => t.Id === name)));
@@ -498,10 +498,12 @@ function without(line: string, text: string): string | null {
 async function cron_files(): Promise<Found[]> {
   const names = (tried(() => fs.readdirSync(CRON_DIR)) ?? []).filter((name) => CRON_NAME.test(name));
   const files = [CRON_FILE, ...names.map((name) => path.join(CRON_DIR, name))];
-  return (await Promise.all(files.map(async (file) => {
+  const read = files.flatMap((file) => {
     const rows = cron_lines(tried(() => fs.readFileSync(file, "latin1")) ?? "", file + " ", (line) => stop_in_file(file, line));
-    return rows.length > 0 && await a_packages(file) ? rows.map((row) => ({ ...row, installed: 0 })) : rows;
-  }))).flat();
+    return rows.length > 0 ? [{ file, rows }] : [];
+  });
+  const packaged = await a_packages(read.map(({ file }) => file));
+  return read.flatMap(({ rows }, i) => (packaged[i] ? rows.map((row) => ({ ...row, installed: 0 })) : rows));
 }
 
 async function cron_scripts(): Promise<Found[]> {
@@ -510,7 +512,7 @@ async function cron_scripts(): Promise<Found[]> {
     const stat = tried(() => fs.statSync(file));
     return stat?.isFile() === true && (stat.mode & 0o111) !== 0 ? [{ file, installed: stat.ctimeMs }] : [];
   });
-  const packaged = await Promise.all(run.map(({ file }) => a_packages(file)));
+  const packaged = await a_packages(run.map(({ file }) => file));
   return run.filter((_, i) => !packaged[i]).map(({ file, installed }) => ({ id: "cron " + file + " " + hash_of([file]), kind: "cron", name: file, since: null, installed, stop: () => roots_done(["chmod", "a-x", file]) }));
 }
 
@@ -523,17 +525,21 @@ const PACKAGED = new Set<string>();
 
 // (a package's files have whole seconds, one edited since doesn't; only a yes
 // is kept, as a package manager at work may not answer)
-async function a_packages(file: string): Promise<boolean> {
-  const real = tried(() => fs.realpathSync(file));
-  const stat = tried(() => fs.statSync(file));
-  if (real === null || stat === null || stat.mtimeMs % 1000 !== 0) {
-    return false;
+async function a_packages(files: string[]): Promise<boolean[]> {
+  const kept = files.map((file) => {
+    const real = tried(() => fs.realpathSync(file));
+    const stat = tried(() => fs.statSync(file));
+    return real === null || stat === null || stat.mtimeMs % 1000 !== 0 ? null : { real, key: real + " " + stat.ctimeMs };
+  });
+  const unknown = kept.filter((f) => f !== null).filter((f) => !PACKAGED.has(f.key));
+  if (unknown.length > 0) {
+    const got = await Promise.all(OWNERS.map((owner) => said([...owner, ...unknown.map((f) => f.real)])));
+    const lines = got.flatMap(({ out }) => out.split("\n"));
+    // (dpkg: "package: file", rpm: the package's files, pacman: "file is owned by package")
+    const owned = (file: string) => lines.some((line) => line === file || line.endsWith(": " + file) || line.startsWith(file + " is owned by "));
+    unknown.filter((f) => owned(f.real)).forEach((f) => PACKAGED.add(f.key));
   }
-  const key = real + " " + stat.ctimeMs;
-  if (!PACKAGED.has(key) && (await Promise.all(OWNERS.map((owner) => said([...owner, real])))).some((got) => got.ok)) {
-    PACKAGED.add(key);
-  }
-  return PACKAGED.has(key);
+  return kept.map((f) => f !== null && PACKAGED.has(f.key));
 }
 
 async function stop_in_file(file: string, line: string): Promise<string | null> {
