@@ -736,6 +736,7 @@ test.concurrent("words typed to an ask that its mon words anew or takes back go 
   await left.first().getByRole("button", { name: "Remove" }).click();
   await left.waitFor({ state: "detached" });
   await page.reload();
+  await page.getByRole("button", { name: /^Spec / }).click();
   await page.getByText("It costs 9 euro.").waitFor();
   expect(await left.count()).toBe(0);
   await k.kill();
@@ -767,11 +768,11 @@ test.concurrent("words sent once are not there to send again: with the answer lo
     await route.continue();
   });
   await page.goto(k.url + "/m/" + k.mon + "/todo");
-  await page.getByRole("link", { name: "Read and answer" }).click();
+  await page.getByText("Sign in", { exact: true }).click();
   await writes("And in dollars?");
   await presses(page, button("Send"));
   await page.goBack();
-  await page.getByRole("link", { name: "Read and answer" }).click();
+  await page.getByText("Sign in", { exact: true }).click();
   await words.waitFor();
   expect(await words.isEditable()).toBe(false);
   expect(await button("Yes, change it").isEnabled()).toBe(false);
@@ -1035,6 +1036,7 @@ test.concurrent("a todo item is typed on where the caret was as the window gets 
   const cross = async (width: number) => {
     await page.setViewportSize({ width, height: 900 });
     await until("the editor in its place", async () => ((await under()) <= 8) === width < 640);
+    await sheet.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
     await until("its focus", async () => await sheet.evaluate((el) => el.querySelector("input:focus, textarea:focus") !== null));
   };
 
