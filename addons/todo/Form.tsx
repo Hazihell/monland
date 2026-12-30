@@ -225,14 +225,12 @@ const has_spec = (i: Shown) => i.spec !== undefined || i.less?.stand != null;
 // user typed of it
 export function EditForm({ piece: { monland, path }, id, item, gone, send }: { piece: Piece; id: number; item: Shown | undefined; gone: boolean; send: Send }): ReactNode {
   const draft = useDraft(monland.mon.id, id, item === undefined ? NOTHING : words_of(item));
-  const { now, was, begun, set, latest } = draft;
+  const { now, was, begun, unanswered, set, latest } = draft;
   const [since, setSince] = useState<Meanwhile>({});
   const [saves, setSaves] = useState(false);
-  // each may have been taken all the same
-  const unanswered = useRef<Words[]>([]);
   const here = useHere();
   const topics = useTopics(monland, true);
-  const wrote = rewritten(was, now);
+  const wrote = rewritten(was, now, unanswered);
   const leave = () => {
     still();
     gone ? monland.go("", { back: true }) : monland.go(item_path(id, path), { replace: true });
@@ -242,7 +240,7 @@ export function EditForm({ piece: { monland, path }, id, item, gone, send }: { p
     leave();
   };
   const { adds, add } = useAdd(draft, send, leave);
-  const type = (next: Words) => set(gone ? { now: next, was: NOTHING } : !saves && is_same(next, was) ? null : { now: next, was });
+  const type = (next: Words) => set(gone ? { now: next, was: NOTHING, unanswered: [] } : !saves && unanswered.length === 0 && is_same(next, was) ? null : { now: next, was });
   const save = async () => {
     if (saves || item === undefined || Object.keys(since).length > 0) {
       return;
@@ -252,8 +250,9 @@ export function EditForm({ piece: { monland, path }, id, item, gone, send }: { p
       return;
     }
     setSaves(true);
+    set({ now, was, unanswered: [...unanswered, now] });
     try {
-      const said: unknown = JSON.parse(await monland.call("write", { id, was, now, unanswered: unanswered.current }));
+      const said: unknown = JSON.parse(await monland.call("write", { id, was, now, unanswered }));
       const got = said as { meanwhile: Meanwhile } | Saved;
       const next = latest();
       if ("meanwhile" in got) {
@@ -262,13 +261,9 @@ export function EditForm({ piece: { monland, path }, id, item, gone, send }: { p
         set(null);
         here() && leave();
       } else if (next.begun === begun) {
-        set(typed_over(now, next, got));
-      }
-      if ("stands" in got) {
-        unanswered.current = [];
+        set({ ...typed_over(now, next, got), unanswered: next.unanswered.slice(unanswered.length + 1) });
       }
     } catch (err) {
-      unanswered.current.push(now);
       monland.note(why(err));
     }
     setSaves(false);

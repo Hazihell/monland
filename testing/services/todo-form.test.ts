@@ -110,3 +110,16 @@ test("a save whose answer is lost hides nothing its mon changed: of an old quest
     await p.kill();
   }
 });
+
+test("an old question's title from its mon stands against the user's, also after a save of only its topic whose answer was lost", async () => {
+  const dir = folder();
+  const long = "Refund mails go out in Dutch only, also to guests who booked in English. Send them in the language of the booking?";
+  await Bun.write(dir + "/mon-ann.json", JSON.stringify({ mon: "ann", next: 2, items: [{ id: 1, text: long, topic: null, state: "waiting", since: 5 }], took: null }));
+  const p = await new Program(dir).start([mon("ann")]);
+  const was = { text: "", note: long, topic: "" };
+  const now = { ...was, topic: "Mails" };
+  await p.call("write", { id: 1, was, now });
+  await p.call("list", { action: "update", items: [{ id: 1, text: "Refunds in the guest's language" }] });
+  expect(json(await p.call("write", { id: 1, was, now: { ...now, text: "Refund mails" }, unanswered: [now] }))).toMatchObject({ meanwhile: { text: "Refunds in the guest's language" } });
+  await p.kill();
+});

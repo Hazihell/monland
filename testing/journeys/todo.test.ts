@@ -1177,10 +1177,11 @@ test.concurrent("what the owner types on in a submon's step, or in the line that
   await page.getByText("Write all the notes", { exact: true }).first().waitFor({ state: "attached" });
   await rests(page);
   expect([await text.inputValue(), await topic.inputValue()]).toEqual(["Write all the notes by ten", "Work"]);
+  await text.fill("Write the notes");
   await save.tap();
   await goes();
   await text.waitFor({ state: "detached" });
-  await page.getByRole("button", { name: "Edit: Write all the notes by ten" }).waitFor();
+  await page.getByRole("button", { name: "Edit: Write the notes" }).waitFor();
 
   const line = page.getByRole("textbox", { name: "Add a task" });
   await line.fill("Send them");

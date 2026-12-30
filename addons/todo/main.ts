@@ -149,8 +149,12 @@ function about_list(call: Call, stored: By["stored"]): CalledOut {
       const { id, was: from, now, unanswered = [] } = call.input as { id: number; was: Words; now: Words; unanswered?: Words[] };
       const item = named(was.items, id);
       const stands = ({ items }: List) => words_of(told([named(items, id)])[0]);
-      const whole = ({ text, ...rest }: Words) => stands(with_change({ action: "update", items: [{ id, ...rest, ...(text.trim() === "" ? {} : { text }) }] }, "user"));
-      const changes = rewritten(from, now);
+      const whole = ({ text, ...rest }: Words): Words => {
+        const no_title = text.trim() === "";
+        const left = stands(with_change({ action: "update", items: [{ id, ...rest, ...(no_title ? {} : { text }) }] }, "user"));
+        return no_title ? { ...left, text } : left;
+      };
+      const changes = rewritten(from, now, unanswered);
       // a long title from before stands in the details: the two are written as one
       const as_one = !is_title(item.text) && (changes.text !== undefined || changes.note !== undefined);
       const wrote = as_one ? { ...changes, note: now.note } : changes;

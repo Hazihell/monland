@@ -35,9 +35,9 @@ export function typed_over(sent: Words, next: { was: Words; now: Words }, { stan
 
 const tidy = ({ text, note, topic }: Words): Words => ({ text: one_line(text), note: note.trim(), topic: one_line(topic) });
 
-export function rewritten(was: Words, now: Words): Meanwhile {
-  const [before, after] = [tidy(was), tidy(now)];
-  return Object.fromEntries(FIELDS.filter((f) => before[f] !== after[f]).map((f) => [f, after[f]]));
+export function rewritten(was: Words, now: Words, unanswered: Words[] = []): Meanwhile {
+  const [after, ...before] = [now, was, ...unanswered].map(tidy);
+  return Object.fromEntries(FIELDS.filter((f) => before.some((b) => b[f] !== after[f])).map((f) => [f, after[f]]));
 }
 
 // what stands there now of the fields the user rewrote, where that is neither

@@ -576,27 +576,40 @@ test.concurrent("what the owner types on during a slow save that gives an old qu
   await k.kill();
 });
 
-test.concurrent("a save whose answer is lost is the owner's own once they save again, as it was or typed on", async () => {
+test.concurrent("a save whose answer never came, the page loaded again, is the owner's own once they save again, with other words or those from before it", async () => {
   const k = await Monland.up();
   await mon_lists(k, { action: "add", items: [{ text: "Refund mails", note: "In two languages." }] });
   const page = await open(k, "/m/" + k.mon + "/todo/1/edit", 390);
-  let lost = 0;
+  const goes: Array<"taken" | "not sent"> = [];
+  let taken = 0;
   await page.route("**/api/addons/todo/call", async (route) => {
-    if (get(route.request().postDataJSON(), "name") === "write" && lost < 2) {
-      await route.fetch();
-      lost += 1;
+    const what = get(route.request().postDataJSON(), "name") === "write" ? goes.shift() : undefined;
+    if (what === undefined) {
+      return route.fallback();
+    }
+    if (what === "not sent") {
       return route.abort();
     }
-    await route.fallback();
+    await route.fetch();
+    taken += 1;
   });
-  for (const [n, note] of ["In three languages.", "In four languages."].entries()) {
+  const saves = async (note: string, what?: "taken" | "not sent") => {
+    const before = taken;
+    what !== undefined && goes.push(what);
     await field(page, "Details").fill(note);
     await presses(page, button(page, "Save"));
-    await until("its answer lost", () => lost === n + 1);
-  }
-  await field(page, "Details").fill("In five languages.");
-  await presses(page, button(page, "Save"));
-  await page.getByRole("heading", { name: "Refund mails #1", level: 1 }).waitFor();
+    await (what === "taken" ? until("it is taken", () => taken > before) : what === undefined ? page.getByRole("heading", { name: "Refund mails #1", level: 1 }).waitFor() : page.getByText("Can't reach the server.").first().waitFor());
+    await page.reload();
+  };
+  await saves("In three languages.", "taken");
+  await saves("In four languages.", "not sent");
+  await saves("In five languages.");
+  expect(await last(k)).toMatchObject({ note: "In five languages." });
+
+  await presses(page, button(page, "Edit the text"));
+  await saves("In six languages.", "taken");
+  expect(await last(k)).toMatchObject({ note: "In six languages." });
+  await saves("In five languages.");
   expect(await last(k)).toMatchObject({ note: "In five languages." });
   await k.kill();
 });
