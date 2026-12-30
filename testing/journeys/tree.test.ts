@@ -4,7 +4,7 @@ import { parse, rec } from "../../lib/json.ts";
 import type { MonRow, SubmonRow } from "../../protocol/app.ts";
 import { ENDED_ASK, type EndedRow, type OutsideRow, type Reading, type RunningPage, type RunningRow } from "../../protocol/command.ts";
 import { mon_id, submon_id } from "../ids.ts";
-import { dead_once_there, look, rests } from "../press.ts";
+import { dead_once_there, drawn, look, rests } from "../press.ts";
 import { Monland, until } from "../rig.ts";
 
 let browser: Browser;
@@ -148,7 +148,7 @@ async function dead_once_above(page: Page, upper: string, lower: string): Promis
   const got = await page.evaluateHandle((names) => {
     const { promise, resolve } = Promise.withResolvers<boolean>();
     const watch = new MutationObserver(() => {
-      const [up, low] = names.map((name) => [...document.querySelectorAll("a")].find((a) => a.textContent.startsWith(name)));
+      const [up, low] = names.map((name) => [...document.querySelectorAll("a, .scroll button")].find((el) => el.textContent.startsWith(name)));
       if (up !== undefined && low !== undefined && up.getBoundingClientRect().top < low.getBoundingClientRect().top) {
         watch.disconnect();
         resolve(getComputedStyle(up).pointerEvents === "none");
@@ -213,9 +213,9 @@ for (const [size, as] of [["phone", PHONE], ["wide screen", DESK]] as const) {
     w.page = { ...w.page, running: [...w.page.running, { ...w.page.running[0], id: "Late one", name: "Late one", use: { cpu: 0.02, memory: GB } }] };
     const ctx = await context(k, as);
     await ctx.addInitScript(() => {
-      const [now, later] = [performance.now.bind(performance), { ms: 0 }];
-      performance.now = () => now() + later.ms;
-      addEventListener("later", () => (later.ms += 60e3));
+      const [now, ahead] = [performance.now.bind(performance), { ms: 0 }];
+      performance.now = () => now() + ahead.ms;
+      addEventListener("clock", (ev) => ev instanceof CustomEvent && (ahead.ms = Number(ev.detail) - now()));
     });
     const list = "/m/" + k.mon + (as === PHONE ? "/running" : "");
     const page = await open(k, ctx, w, list);
@@ -235,28 +235,29 @@ for (const [size, as] of [["phone", PHONE], ["wide screen", DESK]] as const) {
     await until("the new order", async () => (await standing(page)).join() === second.join());
 
     const away = async () => {
+      const at = await page.evaluate(() => performance.now());
       await link(page, "mails").click();
       await page.getByLabel("Back to what runs").waitFor();
+      return at;
     };
-    const back = async () => {
+    const back = async (at: number) => {
+      await page.evaluate((detail) => dispatchEvent(new CustomEvent("clock", { detail })), at);
       await page.goBack();
       await link(page, "mails").waitFor();
     };
     use_cpu(w, { mails: 0.01, booking: 0.05, checkout: 0.1 });
     await link(page, "mails 6 min ·1% CPU").waitFor();
     await until("presses taken again", async () => await link(page, "mails").evaluate((el) => getComputedStyle(el).pointerEvents !== "none"));
-    await away();
+    const left = await away();
     use_cpu(w, { booking: 0.4, "Full check": 0.4 });
-    await back();
+    await back(left + 1e3);
     const third = ["checkout", "booking", "mails", "Late one", "Full check"];
     await link(page, "booking 40 min ·40% CPU").waitFor();
     expect(await standing(page)).toEqual(third);
     await told(w);
     expect(await standing(page)).toEqual(third);
 
-    await away();
-    await page.evaluate(() => dispatchEvent(new Event("later")));
-    await back();
+    await back(await away() + 60e3);
     const fourth = ["booking", "checkout", "mails", "Full check", "Late one"];
     await until("the new order", async () => (await standing(page)).join() === fourth.join());
     await k.kill();
@@ -542,21 +543,47 @@ test.concurrent("a submon that failed stands under its closed mon as the page op
   await k.kill();
 }, 60000);
 
-test.concurrent("a mon that a team kept from before lacks stands by what it uses once the server's own team is there", async () => {
-  const k = await Monland.up();
-  const w = world(k);
-  use_cpu(w, { nova: 0.95 });
+// This PC as a page opens that has the team only from the browser's copy, mons, until link is over
+async function open_before_link(k: Monland, w: World, mons: World["mons"], link: (page: Page) => Promise<void>): Promise<Page> {
   const ctx = await context(k, PHONE);
-  const before = await open(k, ctx, { ...w, mons: w.mons.slice(0, 1) }, "/pc");
+  const before = await open(k, ctx, { ...w, mons }, "/pc");
   await before.waitForFunction(() => localStorage.getItem("monland.team")?.includes("booking"));
   await before.close();
   await ctx.addInitScript(() => {
     const find = document.getElementById.bind(document);
     document.getElementById = (id) => (id === "opening" ? null : find(id));
+    localStorage.setItem("monland.folds", JSON.stringify({ "long gone": "open" }));
   });
-  const page = await open(k, ctx, w, "/pc", (at) => button(at, "Atlas").waitFor());
-  await button(page, "Nova").waitFor();
+  const page = await open(k, ctx, w, "/pc", link);
+  await page.waitForFunction(() => localStorage.getItem("monland.folds") === "{}");
+  await drawn(page);
+  return page;
+}
+
+test.concurrent("a mon that a team kept from before lacks stands by what it uses once the server's own team is there, and presses rest as it comes", async () => {
+  const k = await Monland.up();
+  const w = world(k);
+  use_cpu(w, { nova: 0.95 });
+  let dead = () => Promise.resolve(false);
+  const page = await open_before_link(k, w, w.mons.slice(0, 1), async (at) => {
+    await button(at, "Atlas").waitFor();
+    dead = await dead_once_above(at, "Nova", "Atlas");
+  });
   expect(await standing(page)).toEqual(["Nova", "Atlas"]);
+  expect(await dead()).toBe(true);
+  await page.close();
+  await k.kill();
+}, 60000);
+
+test.concurrent("a server's own team that brings nothing new moves nothing, whatever the figures are by then", async () => {
+  const k = await Monland.up();
+  const w = world(k);
+  const page = await open_before_link(k, w, w.mons, async (at) => {
+    await button(at, "Atlas").waitFor();
+    use_cpu(w, { nova: 0.95 });
+    await button(at, "Nova Import 95% CPU").waitFor();
+  });
+  expect(await standing(page)).toEqual(["Atlas", "Nova"]);
   await page.close();
   await k.kill();
 }, 60000);

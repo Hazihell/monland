@@ -24,9 +24,11 @@ const ids = (team: MonRow[]) => team.map((m) => m.id);
 function next(was: Held, page: Page, its: Pick<Held, "arrival" | "sure" | "rows" | "team">, now: number): Held {
   const came = was.arrival !== its.arrival || !was.sure;
   const same_visit = was.arrival === null || was.arrival === its.arrival;
-  const same_team = was.sure || !its.sure;
-  const order = same_visit && same_team && was.page !== null && page.at - was.page.at < KEEPS_ORDER ? was.look.order : [];
-  const look = looked(came ? { ...NOTHING, order } : was.look, its.team, its.rows, page, now);
+  const order = same_visit && was.page !== null && page.at - was.page.at < KEEPS_ORDER ? was.look.order : [];
+  const as_it_was = looked(came ? { ...NOTHING, order } : was.look, its.team, its.rows, page, now);
+  // what the server's team has over the kept copy was there all along
+  const lacked = !was.sure && [...as_it_was.mons, ...as_it_was.submons.map((w) => w.id)].some((id) => !order.includes(id));
+  const look = lacked ? looked(NOTHING, its.team, its.rows, page, now) : as_it_was;
   return {
     ...its,
     page,
