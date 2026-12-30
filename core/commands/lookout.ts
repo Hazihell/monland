@@ -6,7 +6,7 @@ import { read_json, write_whole } from "../write/write.ts";
 import { DATA_DIR, environment, MON_MARK, REFUSING_DIR, stop_refusing } from "../../lib/env.ts";
 import { err_why } from "../../lib/err.ts";
 import { quoted } from "../../lib/shell.ts";
-import { cgroup_dir, cgroup_pids, COMMAND_MARK, mark_of } from "../../lib/proc.ts";
+import { cgroup_dir, cgroup_pids, COMMAND_MARK, mark_of, running_pids, words_of } from "../../lib/proc.ts";
 import type { Outside, OutsideAsk, OutsideSaid } from "../../protocol/command.ts";
 
 const WIN = process.platform === "win32";
@@ -15,18 +15,19 @@ const READS: Record<string, string> = {
   "systemd-run" : "for a; do case $a in -h|--help|--version) reads=1;; --user|--system) ;; *) break;; esac; done",
   crontab       : "while getopts :u:T:x:lreinscVh o; do case $o in l|r|T|V|h|n) reads=1;; c) [ $# -gt 1 ] || reads=1;; esac; done",
   at            : "while getopts :q:f:u:t:o:lrdcbmMkvVh o; do case $o in l|r|d|c|V|h) reads=1;; esac; done",
+  batch         : "case $1 in -V) reads=1;; esac",
 };
 
 const INSTEAD = "Run the command itself instead, as a normal shell command: one that takes long becomes a background job, goes on while Monland restarts, and tells you its end. To start it at a set time or again and again, use a timer of Monland's schedule tool (without that tool, ask your mon for one).";
 
 const FILE = path.join(DATA_DIR, "outside.json");
 
-const KEPT = z.object({ first_look: z.number(), mine: z.array(z.string()), roots: z.boolean() });
+const KEPT = z.object({ first_look: z.number(), mine: z.array(z.string()), roots: z.boolean(), units: z.record(z.string(), z.string()).optional() });
 type Kept = z.infer<typeof KEPT>;
 
-type Found = Outside & { installed: number | null; stop: () => Promise<string | null> };
+type Found = Outside & { installed: number | null; file?: UnitFile; stop: () => Promise<string | null> };
 
-type Theirs = (id: string, installed: number | null) => boolean;
+type Theirs = (id: string, installed: number | null, file?: UnitFile) => boolean;
 
 const GONE = "It no longer runs.";
 
@@ -39,8 +40,9 @@ const KILLED = 500;
 
 const MONLANDS = /^monland-((serve|device|tailscale)\.service$|(hold|cmd)-)/;
 // (a unit named after a container is Podman's check of its health)
-const COMPUTERS = /^(app-.*@|dbus-|session-.*\.scope$|snap\.|(libpod|podman|crun|buildah)-.*\.scope$|[0-9a-f]{64})/;
-const COMPUTERS_DIR = /\/generator|^\/run\/systemd\/(system|user)/;
+const COMPUTERS = /^(app-.*@|dbus-|netplan-|session-.*\.scope$|snap\.|(libpod|podman|crun|buildah)-.*\.scope$|[0-9a-f]{64})/;
+const COMPUTERS_DIR = /\/generator/;
+const TILL_RESTART = "/run/systemd/";
 const COMPUTERS_FILE = /^\/(usr\/(?!local\/)|lib\/|nix\/|snap\/|dev\/null$)/;
 
 const UNIT_FILE = /^[\w:.\\@-]+\.(service|timer|scope|path|socket)$/;
@@ -51,6 +53,7 @@ const READ_AGAIN = 10e3;
 
 const CRON_FILE = "/etc/crontab";
 const CRON_DIR = "/etc/cron.d";
+const CRON_SCRIPTS = ["hourly", "daily", "weekly", "monthly"].map((every) => "/etc/cron." + every);
 const CRON_NAME = fs.existsSync("/etc/debian_version") ? /^[\w-]+$/ : /^[^.#].*(?<!~|\.rpm(save|orig|new))$/;
 const OWNERS = [["dpkg-query", "-S"], ["rpm", "-qf"], ["pacman", "-Qo"]];
 
@@ -66,12 +69,21 @@ export namespace Lookout {
   async function first_look(): Promise<void> {
     if (read_json(FILE, KEPT) === null) {
       const at = Date.now();
-      const [all, roots, ...files] = await Promise.all([look(() => false), roots_crontab(), unit_ids("user"), unit_ids("system")]);
-      fs.existsSync(FILE) || write({ first_look: at, mine: [...new Set([...all.map((f) => f.id), ...files.flat()])], roots: roots !== null });
+      const [all, roots, files] = await Promise.all([look(() => false), roots_crontab(), unit_files()]);
+      fs.existsSync(FILE) || write({ first_look: at, mine: [...new Set([...all.map((f) => f.id), ...files.map((f) => f.id)])], roots: roots !== null, units: texts(files) });
+    }
+    if (read_json(FILE, KEPT)?.units === undefined) {
+      const [files, scripts] = await Promise.all([unit_files(), cron_scripts()]);
+      const kept = read_json(FILE, KEPT);
+      if (kept !== null && kept.units === undefined) {
+        const unseen = [...files.filter((f) => f.file.startsWith(TILL_RESTART)), ...scripts, ...roots_containers()];
+        write({ ...kept, mine: [...new Set([...kept.mine, ...unseen.map((f) => f.id)])], units: texts(files) });
+      }
     }
   }
 
   async function outside(): Promise<Found[]> {
+    await first_look();
     if (read_json(FILE, KEPT)?.roots === false) {
       const roots = await roots_crontab();
       const kept = read_json(FILE, KEPT);
@@ -85,7 +97,7 @@ export namespace Lookout {
   export async function answer(ask: OutsideAsk): Promise<OutsideSaid> {
     let why: string | null = null;
     try {
-      why = ask.$ === "stop" ? await stop(ask.id) : ask.$ === "mine" ? mine(ask.id) : null;
+      why = ask.$ === "stop" ? await stop(ask.id) : ask.$ === "mine" ? await mine(ask.id) : null;
     } catch (err) {
       why = err_why(err);
     }
@@ -113,17 +125,27 @@ export namespace Lookout {
     return its === undefined ? GONE : await its.stop();
   }
 
-  function mine(id: string): null {
+  async function mine(id: string): Promise<null> {
+    const files = await unit_files();
     const kept = read_json(FILE, KEPT) ?? { first_look: Date.now(), mine: [], roots: false };
+    const [scope, name = ""] = id.split(" ");
+    const its = files.filter((f) => f.scope === scope && [name, template_of(name)].includes(f.name));
     known = known.filter((f) => f.id !== id);
-    write({ ...kept, mine: [...new Set([...kept.mine, id])] });
+    write({ ...kept, mine: [...new Set([...kept.mine, id])], units: { ...kept.units, ...texts(its) } });
     return null;
   }
 
   function theirs(): Theirs {
     const kept = read_json(FILE, KEPT);
     const ids = new Set(kept?.mine);
-    return (id, installed) => kept === null || ids.has(id) || (installed !== null && installed < kept.first_look);
+    return (id, installed, file) => {
+      const text = file === undefined ? undefined : kept?.units?.[file.key];
+      return kept === null || ((text === undefined || text === file?.text) && (ids.has(id) || (installed !== null && installed < kept.first_look)));
+    };
+  }
+
+  function texts(files: UnitFile[]): Record<string, string> {
+    return Object.fromEntries(files.map((f) => [f.key, f.text]));
   }
 
   function write(kept: Kept): void {
@@ -131,9 +153,9 @@ export namespace Lookout {
   }
 
   async function look(is_theirs: Theirs): Promise<Found[]> {
-    const all = await Promise.all([units("user", is_theirs), units("system", is_theirs), own_crontab(), roots_crontab(), cron_files(), at_jobs(), containers()]);
-    const by_id = new Map(all.flatMap((rows) => rows ?? []).map((f) => [f.id, f]));
-    return [...by_id.values()].filter((f) => !is_theirs(f.id, f.installed)).sort((a, b) => (a.since ?? 0) - (b.since ?? 0));
+    const all = await Promise.all([units("user", is_theirs), units("system", is_theirs), own_crontab(), roots_crontab(), cron_files(), cron_scripts(), at_jobs(), containers()]);
+    const by_id = new Map([...all, roots_containers()].flatMap((rows) => rows ?? []).map((f) => [f.id, f]));
+    return [...by_id.values()].filter((f) => !is_theirs(f.id, f.installed, f.file)).sort((a, b) => (a.since ?? 0) - (b.since ?? 0));
   }
 
 }
@@ -277,14 +299,31 @@ async function unit_dirs(scope: Scope): Promise<string[]> {
   return dirs;
 }
 
-function unit_files(dir: string): Array<[string, number]> {
-  const names = tried(() => fs.readdirSync(dir)) ?? [];
-  return names.filter((name) => UNIT_FILE.test(name) && !not_outside(name)).flatMap((name): Array<[string, number]> => {
-    const file = path.join(dir, name);
-    const at = tried(() => COMPUTERS_FILE.test(fs.realpathSync(file)) ? null : fs.lstatSync(file).ctimeMs);
-    return at === null ? [] : [[name, at]];
-  });
+type UnitFile = { id: string; key: string; scope: Scope; name: string; file: string; at: number; text: string };
+
+async function unit_files(scopes: Scope[] = ["user", "system"]): Promise<UnitFile[]> {
+  return (await Promise.all(scopes.map(async (scope) => {
+    const dirs = await unit_dirs(scope);
+    const all = dirs.flatMap((dir) => (tried(() => fs.readdirSync(dir)) ?? []).filter((name) => UNIT_FILE.test(name) && !not_outside(name)).flatMap((name): UnitFile[] => {
+      const file = path.join(dir, name);
+      const at = tried(() => COMPUTERS_FILE.test(fs.realpathSync(file)) ? null : fs.lstatSync(file).ctimeMs);
+      return at === null ? [] : [{ id: unit_id(scope, name, at), key: scope + " " + name, scope, name, file, at, text: text_of_unit(file, dirs) }];
+    }));
+    // (the first folder's is the one that counts)
+    return [...new Map(all.reverse().map((f) => [f.name, f])).values()];
+  }))).flat();
 }
+
+function text_of_unit(file: string, dirs: string[]): string {
+  const added = dirs.map((dir) => path.join(dir, path.basename(file) + ".d")).flatMap((dir) => (tried(() => fs.readdirSync(dir)) ?? []).filter((name) => name.endsWith(".conf")).sort().map((name) => path.join(dir, name)));
+  return hash_of([file, ...added]);
+}
+
+function hash_of(files: string[]): string {
+  return Bun.hash(files.map((file) => tried(() => fs.readFileSync(file, "latin1")) ?? tried(() => String(fs.statSync(file).ctimeMs)) ?? "").join("\0")).toString(36);
+}
+
+const template_of = (name: string) => name.replace(/@.*\./, "@.");
 
 function not_outside(name: string): boolean {
   return MONLANDS.test(name) || COMPUTERS.test(name);
@@ -303,16 +342,12 @@ function unit_id(scope: Scope, name: string, at: number | null): string {
   return scope + " " + name + (/^run-u\d+\./.test(name) ? " " + at : "");
 }
 
-// (also of those that don't run: a file edited later has a new time)
-async function unit_ids(scope: Scope): Promise<string[]> {
-  return (await unit_dirs(scope)).flatMap(unit_files).map(([name, at]) => unit_id(scope, name, at));
-}
-
 async function units(scope: Scope, is_theirs: Theirs): Promise<Found[]> {
-  const files = new Map((await unit_dirs(scope)).flatMap(unit_files));
-  const installed = (name: string) => files.get(name) ?? files.get(name.replace(/@.*\./, "@.")) ?? null;
+  const files = new Map((await unit_files([scope])).map((f) => [f.name, f]));
+  const file = (name: string) => files.get(name) ?? files.get(template_of(name));
+  const installed = (name: string) => file(name)?.at ?? null;
   const id = (name: string) => unit_id(scope, name, installed(name));
-  const theirs = (name: string) => is_theirs(id(name), installed(name));
+  const theirs = (name: string) => is_theirs(id(name), installed(name), file(name));
   const names = [...files.keys()].filter((name) => !theirs(name)).map((name) => name.replace("@.", "@*."));
   if (names.length === 0) {
     return [];
@@ -330,6 +365,7 @@ async function units(scope: Scope, is_theirs: Theirs): Promise<Found[]> {
     name      : u.Id,
     since     : Date.parse(u.InactiveExitTimestamp.replace(/^\w+ /, "")) || null,
     installed : installed(u.Id),
+    file      : file(u.Id),
     stop      : () => stop_unit(scope, u, all.filter((x) => words(x.TriggeredBy).join() === u.Id).map((x) => x.Id)),
   }));
 }
@@ -461,6 +497,21 @@ async function cron_files(): Promise<Found[]> {
   }))).flat();
 }
 
+async function cron_scripts(): Promise<Found[]> {
+  const files = CRON_SCRIPTS.flatMap((dir) => (tried(() => fs.readdirSync(dir)) ?? []).filter((name) => CRON_NAME.test(name)).map((name) => path.join(dir, name)));
+  const run = files.flatMap((file) => {
+    const stat = tried(() => fs.statSync(file));
+    return stat?.isFile() === true && (stat.mode & 0o111) !== 0 ? [{ file, installed: stat.ctimeMs }] : [];
+  });
+  const packaged = await Promise.all(run.map(({ file }) => a_packages(file)));
+  return run.filter((_, i) => !packaged[i]).map(({ file, installed }) => ({ id: "cron " + file + " " + hash_of([file]), kind: "cron", name: file, since: null, installed, stop: () => roots_done(["chmod", "a-x", file]) }));
+}
+
+async function roots_done(cmd: string[]): Promise<string | null> {
+  const why = await done([...as_root(), ...cmd]);
+  return why === null ? null : why + " It is the whole computer's: in a terminal, sudo " + cmd.join(" ");
+}
+
 const PACKAGED = new Set<string>();
 
 // (a package's files have whole seconds, one edited since doesn't; only a yes
@@ -515,6 +566,21 @@ async function containers(): Promise<Found[]> {
   const [docker, podman] = await Promise.all((["docker", "podman"] as const).map(containers_of));
   // (docker may be podman by another name)
   return [...docker, ...podman.filter(({ container }) => !docker.some((d) => d.container === container))].map(({ found }) => found);
+}
+
+// (podman lists a user only their own. Each of root's has a conmon beside it, whose words all may read)
+function roots_containers(): Found[] {
+  if (process.getuid?.() === 0) {
+    return [];
+  }
+  return running_pids().flatMap((pid): Found[] => {
+    const all = words_of(pid);
+    const after = (flag: string) => all[all.indexOf(flag, 1) + 1];
+    if (path.basename(all.at(0) ?? "") !== "conmon" || !all.includes("-c") || !all.includes("-n") || !all.some((word) => word.includes("/libpod/")) || tried(() => fs.statSync("/proc/" + pid).uid) !== 0) {
+      return [];
+    }
+    return [{ id: "root's podman " + after("-n"), kind: "container", name: after("-n"), since: null, installed: null, stop: () => roots_done(["podman", "stop", after("-c")]) }];
+  });
 }
 
 async function containers_of(program: "docker" | "podman"): Promise<Array<{ container: string; found: Found }>> {
