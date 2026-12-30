@@ -4,7 +4,7 @@ import * as path from "node:path";
 import { chromium, type Browser, type Locator, type Page } from "playwright-core";
 import { drawn } from "../press.ts";
 import { chat, fake, gate, ROOT, said, SUB, tag, Monland, repo, until, waiting } from "../rig.ts";
-import { hold_frames, off_end, path_of } from "../scroll.ts";
+import { hold_frames, hold_timers, off_end, path_of } from "../scroll.ts";
 import { replies } from "../reply.ts";
 import { mon_lists } from "../todo.ts";
 
@@ -944,26 +944,33 @@ test.concurrent("a reader the chat's end comes to isn't taken to it if it was on
 
   const went = await path_of(view);
   await from(800);
+  let goes_on = await hold_timers(page);
   await page.setViewportSize({ width: 412, height: 860 });
   await until("met", async () => await off() === 0);
   await page.setViewportSize({ width: 412, height: 800 });
+  await until("the end away again", async () => await off() > 0);
+  await goes_on();
   await Bun.sleep(500);
   expect(await off(), await went()).toBeGreaterThan(30);
 
   await from(600);
+  goes_on = await hold_timers(page);
   await page.setViewportSize({ width: 412, height: 900 });
   await until("met", async () => await off() === 0);
   await page.mouse.wheel(0, -40);
   await until("a little up again", async () => await off() === 40);
+  await goes_on();
   await Bun.sleep(500);
   expect(await off(), await went()).toBe(40);
 
   await from(600);
+  goes_on = await hold_timers(page);
   await page.setViewportSize({ width: 412, height: 900 });
   await until("met", async () => await off() === 0);
   await drawn(page);
   // as a fling goes on once the finger is off
   await view.evaluate((el) => el.scrollBy(0, -300));
+  await goes_on();
   await Bun.sleep(500);
   expect(await off(), await went()).toBe(300);
   await k.kill();

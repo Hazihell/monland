@@ -44,3 +44,17 @@ export async function hold_frames(page: Page): Promise<() => Promise<void>> {
   });
   return () => held.evaluate(({ go }) => go());
 }
+
+// for a step that must be done before a wait of the page's is over, however slow the computer is
+export async function hold_timers(page: Page): Promise<() => Promise<void>> {
+  const held = await page.evaluateHandle(() => {
+    const timer = window.setTimeout.bind(window);
+    const kept: Array<() => void> = [];
+    window.setTimeout = ((then: () => void, ms?: number) => -kept.push(() => timer(then, ms))) as typeof window.setTimeout;
+    return { go: () => {
+      window.setTimeout = timer;
+      kept.forEach((start) => start());
+    } };
+  });
+  return () => held.evaluate(({ go }) => go());
+}
