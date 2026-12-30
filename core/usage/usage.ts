@@ -1,7 +1,6 @@
 // What each mon and submon uses of the computer now: its units' processes,
 // and the commands it had the device run, which carry whose they are in
-// their environment (MON_MARK, SUBMON_MARK), as all they start does unless
-// it was cleared: then what started it tells, or the unit it is left in.
+// their environment (MON_MARK, SUBMON_MARK), or in that of what started them.
 // Measured only when asked, between this look and the one before; a command
 // that ended between two is known by what its device says it took.
 
@@ -114,8 +113,8 @@ function look(proc: string, workers: Worker[]): Look {
   }
   const owner = owner_among(workers);
   const known = new Map<number, Id | null>();
-  // one with an id in a namespace below too is a copy in a container
-  const own = (pid: number) => OWN.test(text(proc, pid, "cmdline") ?? "") && !/^NSpid:\t\d+\t/m.test(text(proc, pid, "status") ?? "");
+  const in_a_container = (pid: number) => /^NSpid:\t\d+\t/m.test(text(proc, pid, "status") ?? "");
+  const own = (pid: number) => OWN.test(text(proc, pid, "cmdline") ?? "") && !in_a_container(pid);
   // one that no mark of its own names is its parent's
   const whose = (pid: number): Id | null => {
     const [its, before] = [procs.get(pid), known.get(pid)];
@@ -130,7 +129,7 @@ function look(proc: string, workers: Worker[]): Look {
   procs.forEach((its, pid) => {
     its.whose = whose(pid);
   });
-  own_left(proc, procs, owner);
+  claim_left_in_units(proc, procs, owner);
   procs.forEach((its, pid) => {
     const status = its.whose === null ? "" : text(proc, pid, "status") ?? "";
     its.memory = status_memory(status);
@@ -143,8 +142,7 @@ function look(proc: string, workers: Worker[]): Look {
 
 type Owner = (its: { mon?: string; submon?: string; unit?: string }) => Id | null;
 
-// what a command left behind has its keeper beside it, in the same unit
-function own_left(proc: string, procs: Map<number, Proc>, owner: Owner): void {
+function claim_left_in_units(proc: string, procs: Map<number, Proc>, owner: Owner): void {
   for (const [keeper, { whose }] of procs) {
     const dir = whose === MONLAND ? KEEPS.exec(text(proc, keeper, "cmdline") ?? "")?.[1] : undefined;
     if (dir === undefined) {
