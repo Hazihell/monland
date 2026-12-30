@@ -1,0 +1,162 @@
+@font-face {
+  font-family: "Bricolage Grotesque";
+  font-weight: 400 800;
+  font-stretch: 100%;
+  font-display: swap;
+  src: url("./fonts/BricolageGrotesque-400-800.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Hanken Grotesk";
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("./fonts/HankenGrotesk-400-700.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Geist Mono";
+  font-weight: 400 600;
+  font-display: swap;
+  src: url("./fonts/GeistMono-400-600.woff2") format("woff2");
+}
+
+/* The palette is neutral but for one color, --act, which the owner picks: colors.ts sets it, with
+   the ink that reads on it. Every tinted surface is mixed from it here. */
+:root {
+  --line: 43.25rem;
+  color-scheme: light dark;
+  --act: #6e56f8;
+  --on-act: #fff;
+  --ground: light-dark(#f4f3ef, #08080a);
+  --ink: light-dark(#16161a, #f3f3f1);
+  --mid: light-dark(#5a5a61, #a3a3a0);
+  --dim: light-dark(#6c6c73, #85858c);
+  --glass: light-dark(#ffffffa6, #ffffff12);
+  --raise: light-dark(#0000000f, #ffffff1a);
+  --edge: light-dark(#0000001a, #ffffff1c);
+  --solid: light-dark(#fffffff5, #131317f7);
+  --ok: light-dark(#12754a, #4cc38a);
+  --bad: light-dark(#bf3328, #f0766a);
+  --act-ink: light-dark(color-mix(in oklab, var(--act) 70%, #000), color-mix(in oklab, var(--act) 45%, #fff));
+  --lamp: light-dark(color-mix(in oklab, var(--act) 38%, transparent), color-mix(in oklab, var(--act) 78%, transparent));
+  /* where every page's top controls start: a little below the top, or below a status bar drawn
+     over the page in an installed app */
+  --head-top: calc(env(safe-area-inset-top) + 0.75rem);
+  --shade: light-dark(#18183a47, #000);
+  --list: 22rem;
+  @media (min-width: 90rem) {
+    --list: 24rem;
+  }
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+@layer base {
+  html, body, #app {
+    height: 100%;
+  }
+  html {
+    overscroll-behavior: none;
+  }
+  body {
+    background: var(--ground);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    font-size: var(--text-base);
+    line-height: var(--text-base--line-height);
+    caret-color: var(--act);
+    -webkit-tap-highlight-color: transparent;
+    scrollbar-color: var(--edge) transparent;
+    scrollbar-width: thin;
+  }
+  ::selection {
+    background: color-mix(in oklab, var(--act) 45%, transparent);
+  }
+  :focus-visible {
+    outline: 2px solid var(--act-ink);
+    outline-offset: 2px;
+  }
+  button, summary, a, label {
+    cursor: pointer;
+  }
+  button:disabled {
+    cursor: default;
+    opacity: 0.45;
+  }
+  h1, h2, h3 {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+}
+
+@layer components {
+  /* the ground's light: three soft lamps in the accent, which move as the page changes */
+  .aurora {
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    overflow: clip;
+    pointer-events: none;
+  }
+  .aurora i {
+    position: absolute;
+    border-radius: 50%;
+    background: radial-gradient(closest-side, var(--lamp), color-mix(in oklab, var(--lamp) 62%, transparent) 42%, transparent);
+    opacity: var(--o);
+    transition: transform 900ms var(--ease-out), opacity 900ms var(--ease-out);
+  }
+  .aurora i:nth-child(1) {
+    --o: 0.78;
+    top: -17rem;
+    left: -6rem;
+    width: clamp(38rem, 64vw, 60rem);
+    height: 30rem;
+  }
+  .aurora i:nth-child(2) {
+    --o: 0.2;
+    top: 38%;
+    right: -14rem;
+    width: 26rem;
+    height: 24rem;
+  }
+  .aurora i:nth-child(3) {
+    --o: 0.3;
+    bottom: -13rem;
+    left: -14rem;
+    width: 30rem;
+    height: 24rem;
+  }
+  .aurora[data-at="team"] i:nth-child(1) {
+    transform: translateX(42vw);
+  }
+  .aurora[data-at="team"] i:nth-child(2) {
+    transform: translate(-50vw, -4rem);
+  }
+  .aurora[data-at="running"] i:nth-child(1) {
+    --o: 0.4;
+    transform: translate(20vw, -3rem);
+  }
+  .aurora[data-at="running"] i:nth-child(3) {
+    --o: 0.45;
+    transform: translate(30vw, -2rem);
+  }
+  /* a chat keeps its top clear: the lamp that lights the top fades away, so no tint sits
+     behind the face */
+  .aurora[data-at="chat"] i:nth-child(1) {
+    --o: 0;
+  }
+  .aurora[data-at="memory"] i:nth-child(1) {
+    --o: 0.34;
+    transform: translateX(-8rem);
+  }
+  .aurora[data-at="memory"] i:nth-child(2) {
+    --o: 0.34;
+    transform: translateY(-9rem);
+  }
+}

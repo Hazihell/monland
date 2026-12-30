@@ -1,0 +1,3 @@
+export function hash(token: string): string {
+  return new Bun.CryptoHasher("sha256").update(token).digest("hex");
+}

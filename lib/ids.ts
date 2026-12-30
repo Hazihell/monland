@@ -22,6 +22,6 @@ export function short_id(length: number): string {
   return crypto.randomUUID().slice(0, length);
 }
 
-export function random_token(): string {
-  return Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64url");
+export function random_token(bytes = 32): string {
+  return Buffer.from(crypto.getRandomValues(new Uint8Array(bytes))).toString("base64url");
 }

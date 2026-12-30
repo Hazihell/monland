@@ -1,6 +1,7 @@
 import * as os from "node:os";
 import * as path from "node:path";
 import { z } from "zod";
+import { CALL_MARK, COMMAND_MARK, UNIT_MARK } from "./proc.ts";
 
 // key: the setting's name in config.json, or its variable's; the message
 // never holds the value of one that may be a secret
@@ -53,6 +54,9 @@ function variables(): z.infer<typeof VARIABLES> {
 // starts: its mon, and the submon if one had it run
 export const MON_MARK = "MONLAND_MON";
 export const SUBMON_MARK = "MONLAND_SUBMON";
+
+// a submon's own shell has only some of the last three, by system and program
+export const MON_MARKS = [MON_MARK, SUBMON_MARK, COMMAND_MARK, UNIT_MARK, CALL_MARK];
 
 export const DATA_NAMED = ENV.MONLAND_DIR ?? "~/.monland";
 

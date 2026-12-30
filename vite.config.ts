@@ -3,7 +3,7 @@ import * as zlib from "node:zlib";
 import babel from "@rolldown/plugin-babel";
 import tailwind from "@tailwindcss/vite";
 import react, { reactCompilerPreset } from "@vitejs/plugin-react";
-import { defineConfig, type Plugin, type ProxyOptions } from "vite";
+import { build, defineConfig, type InlineConfig, type Plugin, type ProxyOptions } from "vite";
 
 // the page talks to a Monland server: MONLAND_SERVER names the one a dev or preview
 // run passes its calls to
@@ -16,6 +16,18 @@ const DIST = "ui/dist";
 // the server builds the classes of an addon's piece from these (core/addons/pieces.ts)
 const TOKENS = ["node_modules/tw-animate-css/dist/tw-animate.css", "node_modules/shadcn/dist/tailwind.css", "ui/src/kit/theme.css", "ui/src/tokens.css"];
 
+// a build of its own, so it shares no file with the app: the service worker
+// keeps the app's. Its script is loaded as a classic one, not a module
+const DOOR: InlineConfig = {
+  configFile : false,
+  root       : "ui",
+  base       : "/auth/",
+  publicDir  : false,
+  logLevel   : "warn",
+  plugins    : [tailwind()],
+  build      : { outDir: "dist/auth", assetsDir: "", assetsInlineLimit: 0, cssCodeSplit: true, rollupOptions: { input: ["ui/src/door.ts", "ui/src/door.css"], output: { format: "es", entryFileNames: "[name]-[hash].js" } } },
+};
+
 // the build's files as core/http/files.ts imports them, each a file Bun compiles
 // into the program: dist/files.ts, a map from the path a browser asks to
 // the file. Each script and style also comes brotli'd at its best (NAME.br),
@@ -24,9 +36,9 @@ function files(): Plugin {
   return {
     name: "monland-files",
     apply: "build",
-    closeBundle() {
-      for (const name of fs.readdirSync(DIST + "/assets").filter((name) => /\.(js|css)$/.test(name))) {
-        const file = DIST + "/assets/" + name;
+    async closeBundle() {
+      await build(DOOR);
+      for (const file of ["/assets/", "/auth/"].flatMap((folder) => fs.readdirSync(DIST + folder).map((name) => DIST + folder + name)).filter((file) => /\.(js|css)$/.test(file))) {
         fs.writeFileSync(file + ".br", zlib.brotliCompressSync(fs.readFileSync(file), { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 11 } }));
       }
       const names = fs.readdirSync(DIST, { recursive: true, encoding: "utf8" }).filter((name) => !["files.ts", "tokens.css"].includes(name) && fs.statSync(DIST + "/" + name).isFile()).map((name) => name.replaceAll("\\", "/")).sort();

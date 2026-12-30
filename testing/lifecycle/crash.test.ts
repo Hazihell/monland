@@ -1,5 +1,5 @@
 import { afterAll, expect, test } from "bun:test";
-import { down, fake, gate, kill, model, shell, Monland, procs, repo, said, tag, until, VIAS, waiting } from "../rig.ts";
+import { down, fake, gate, kill, model, shell, Monland, procs, repo, said, tag, until, VIAS, waiting, waiting_pids } from "../rig.ts";
 
 const GONE = "its holder ended before the run did";
 
@@ -19,8 +19,10 @@ test.concurrent("a holder killed more often than it's tried again fails the run 
   let last: number | null = null;
   for (let n = 0; n < KILLS; n++) {
     const holder = await until("a holder at work", () => waiting(t) && s.holder() !== last && s.holder());
+    const commands = waiting_pids(t);
     kill(holder);
-    await until("the killed holder gone", () => s.holder() !== holder && !waiting(t));
+    // by process: the next try starts the same command again
+    await until("the killed holder and its command gone", () => !procs().some((p) => p.pid === holder || commands.includes(p.pid)));
     last = holder;
   }
 

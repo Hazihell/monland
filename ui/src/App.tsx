@@ -9,7 +9,7 @@ import { Blank } from "./Blank.tsx";
 import { Avatar, Face, look_of } from "./Avatar.tsx";
 import { Composer } from "./Composer.tsx";
 import { Hint } from "./Hint.tsx";
-import { Badge, Button, buttonVariants, DropdownMenu, DropdownMenuTrigger, Empty, EmptyDescription, EmptyMedia, Input, Spinner, Toaster, toast, TooltipProvider } from "./kit/kit.ts";
+import { Badge, Button, buttonVariants, DropdownMenu, DropdownMenuTrigger, Empty, EmptyDescription, EmptyMedia, Spinner, Toaster, toast, TooltipProvider } from "./kit/kit.ts";
 import { useMedia } from "./media.ts";
 import { faded, intro_end, MOODS, mood_of, noted, show, useMonland, welcomed } from "./monland.ts";
 import { Back, steps_of, turn, TURNS, useBack, useEdgeBack, useStep } from "./Back.tsx";
@@ -39,19 +39,6 @@ const FACE = 76;
 // the intro's two scenes, then its fade
 const INTRO = 3050;
 const FADE = 600;
-
-function SignIn(): ReactNode {
-  return (
-    <form className="m-auto flex w-full max-w-sm flex-col items-start gap-3 p-6" method="post" action="/auth">
-      <div className="-ml-2.75"><Face picture="logo" id="" size={104} /></div>
-      <h1 className="text-4xl font-extrabold tracking-tight">Sign in</h1>
-      <p className="text-mid text-pretty">This Monland server is private. Run{"\u00a0"}<code className="font-mono text-[0.84em] whitespace-nowrap">monland serve login</code> on the computer it runs on, and type the code it prints here.</p>
-      <input type="hidden" name="to" value={location.pathname} />
-      <Input className="h-12 rounded-4xl px-4 font-mono text-xl tracking-[0.3em] placeholder:font-sans placeholder:text-base placeholder:tracking-normal" name="code" inputMode="numeric" autoComplete="one-time-code" autoFocus aria-label="Sign-in code" placeholder="6-digit code" />
-      <Button type="submit" size="lg" className="h-12 w-full">Sign in</Button>
-    </form>
-  );
-}
 
 function Wait(): ReactNode {
   return <div className="relative flex-1"><Spinner className="absolute inset-x-0 top-[calc(var(--head-top)+6.75rem)] mx-auto text-muted-foreground" /></div>;
@@ -199,7 +186,7 @@ function Shell(): ReactNode {
   const tucked = !split || listed ? "" : " tucked" + (at === chat.id ? " headed" : "") + (at === home.id || at === chat.id || at === waiting.id || at === settings.id ? "" : " backed");
   const [aurora, setAurora] = useState<HTMLElement | null>(null);
   useLamps(aurora);
-  if (signed === "unknown") {
+  if (!signed) {
     return null;
   }
   // clipped: a page moved past the edge would make the screen scrollable, and
@@ -208,7 +195,7 @@ function Shell(): ReactNode {
     <TooltipProvider delay={HINT_DELAY}>
       <div className={"relative isolate h-full overflow-clip" + (split ? " split" : "") + tucked + (offline ? " offline" : "")}>
         <div ref={setAurora} className="aurora"><i /><i /><i /></div>
-        {signed === "in" ? <>{split ? <aside id="mons" className={cn("fixed inset-y-0 left-0 z-2 w-(--list) border-r border-border transition-[translate,visibility] duration-240 ease-out", !listed && "invisible -translate-x-full")} inert={!listed}><Mons side /></aside> : null}<Outlet />{split ? <Tuck shown={listed} /> : null}</> : <div className="flex h-full"><SignIn /></div>}
+        {split ? <aside id="mons" className={cn("fixed inset-y-0 left-0 z-2 w-(--list) border-r border-border transition-[translate,visibility] duration-240 ease-out", !listed && "invisible -translate-x-full")} inert={!listed}><Mons side /></aside> : null}<Outlet />{split ? <Tuck shown={listed} /> : null}
         <Viewer />
         <Intro />
       </div>

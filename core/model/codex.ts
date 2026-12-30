@@ -35,6 +35,7 @@ import { Reach } from "./reach.ts";
 import { Prompts } from "../team/team.ts";
 import { MCP_PREFIX, MCP, Wire, type Ev } from "../../protocol/hold.ts";
 import { ENV, environment } from "../../lib/env.ts";
+import { CALL_MARK } from "../../lib/proc.ts";
 import { read_json } from "../write/write.ts";
 import type { Listed, Model } from "../../lib/pick.ts";
 import { Listing } from "./listing.ts";
@@ -103,8 +104,6 @@ const NOTICE = z.discriminatedUnion("method", [
 ]).catch({ method: "other" });
 
 type Notice = z.infer<typeof NOTICE>;
-
-const CALL_MARK = "CODEX_TOOL_CALL_ID";
 
 const RECORD = z.record(z.string(), z.unknown()).catch({});
 

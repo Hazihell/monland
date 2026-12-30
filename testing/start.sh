@@ -44,13 +44,15 @@ up serve.log "^monland: serving"
 mkdir -p $R/box/.config/monland $R/box/work
 [ -f $R/box/.config/monland/device.json ] || echo '{ "name": "box", "work": "/rig/box/work" }' > $R/box/.config/monland/device.json
 HOME=$R/box MONLAND_DIR=$R/box/.monland setsid monland device $B > $R/logs/device.log 2>&1 &
-up device.log "type this code\|^monland device"
-if grep -q "type this code" $R/logs/device.log; then
+up device.log "auth?t=\|^monland device"
+if grep -q "auth?t=" $R/logs/device.log; then
   code=$(monland serve login | grep -o '[0-9]\{6\}' | head -1)
   curl -s -o /dev/null -c $R/jar --data-urlencode "code=$code" $B/auth
-  dt=$(grep -o 'auth?t=[^ ]*' $R/logs/device.log | cut -d= -f2)
-  code=$(grep -o 'type this code: [0-9]*' $R/logs/device.log | grep -o '[0-9]*$')
-  curl -s -o /dev/null -b $R/jar --data-urlencode "t=$dt" --data-urlencode "code=$code" $B/auth
+  owner() { curl -s -b $R/jar -H "sec-fetch-mode: navigate" -H "sec-fetch-dest: document" "$@"; }
+  page=$(owner "$B$(grep -o '/auth?t=[^ ]*' $R/logs/device.log)")
+  field() { grep -o "name=\"$1\" value=\"[^\"]*" <<< "$page" | cut -d'"' -f4; }
+  code=$(grep -o '^  [0-9]\{3\} [0-9]\{3\}$' $R/logs/device.log | tr -d ' ')
+  owner -o /dev/null --data-urlencode "request=$(field request)" --data-urlencode "key=$(field key)" --data-urlencode "pick=$code" $B/auth
   up device.log "^monland device"
 fi
 
