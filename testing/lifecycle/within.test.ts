@@ -4,7 +4,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { process_name } from "../../lib/proc.ts";
 import { END, RECORD, type CommandPage, type EndedPage, type RunningPage } from "../../protocol/command.ts";
-import { chat, down, fake, gate, last_before_submon_commands, Monland, procs, repo, ROOT, tag, until, waiting, type Submon } from "../rig.ts";
+import { chat, down, fake, gate, last_before_submon_commands, Monland, ON_ITS_TASK, procs, repo, ROOT, tag, until, waiting, type Submon } from "../rig.ts";
 
 afterAll(down);
 
@@ -374,7 +374,7 @@ for (const [whose, restarted] of [["a submon's own", "server"], ["a mon's on a d
 test.concurrent("a lead stopped while a command of its submon can't be ended, whose keeper went with the submon, stays stopped, and their mon is told once what still runs", async () => {
   const k = await Monland.up();
   const t = tag();
-  await fake.next(t + ": lead", { what: "tool", calls: [["submon", { action: "start", tasks: [{ task: t + ": work", name: "worker", model: "haiku-7.1", memory: false }] }], ["Bash", { command: gate("lead-" + t) }]] });
+  await fake.next(t + ": lead", { what: "tool", calls: [["submon", { action: "start", tasks: [{ todo: ON_ITS_TASK, task: t + ": work", name: "worker", model: "haiku-7.1", memory: false }] }], ["Bash", { command: gate("lead-" + t) }]] });
   await fake.next(t + ": work", { what: "tool", calls: [["Bash", { command: gate(t) }]] });
   const [lead] = await k.submons({ task: t + ": lead", name: "lead", lead: true, memory: false });
   await until("both at work", () => waiting(t) && waiting("lead-" + t));
