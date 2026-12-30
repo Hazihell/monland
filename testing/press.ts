@@ -8,6 +8,36 @@ export async function rests(page: Page): Promise<void> {
   await page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => setTimeout(ok, 650))));
 }
 
+// until the app takes a press on this, in an addon's page: it has looked at it
+// where it now is, as it looks at every control there again and again, and for
+// longer than a double press found it no other. On a slow page that is long
+// after it is drawn
+export async function takes_press(what: Locator): Promise<void> {
+  await what.scrollIntoViewIfNeeded();
+  const taken = await what.evaluate((el) => new Promise<boolean>((done) => {
+    const look = document.elementFromPoint.bind(document);
+    const stands = (at: Element | null) => JSON.stringify([el.getBoundingClientRect(), el.getAttribute("data-press"), at !== null && (el.contains(at) || at.contains(el))]);
+    let seen = { as: "", from: 0 };
+    document.elementFromPoint = (x, y) => {
+      const at = look(x, y);
+      const { left, right, top, bottom } = el.getBoundingClientRect();
+      if (x >= left && x <= right && y >= top && y <= bottom && stands(at) !== seen.as) {
+        seen = { as: stands(at), from: performance.now() };
+      }
+      return at;
+    };
+    const wait = setInterval(() => {
+      const taken = seen.as === stands(el) && performance.now() - seen.from > 650;
+      if (taken || !el.isConnected) {
+        clearInterval(wait);
+        document.elementFromPoint = look;
+        done(taken);
+      }
+    }, 50);
+  }));
+  taken || await takes_press(what);
+}
+
 // clicks what is at this spot, ms after the page's next click, or after its
 // message goes or reads this. The page times it: a busy computer can't make it
 // later than a pause of the app's
