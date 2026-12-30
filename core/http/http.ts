@@ -95,6 +95,7 @@ export function serve(port: number, tools: Tools, routes: Route[], links: Links)
   });
   setInterval(() => {
     const kept = Owner.kept();
+    Owner.use_open(new Set([...socks].map((sock) => sock.data.login)));
     socks.forEach((sock) => {
       if (kept.has(sock.data.login)) {
         sock.send(TICK);
@@ -134,6 +135,10 @@ async function http(req: Request, server: Bun.Server<Sock["data"]>, tools: Tools
   }
   if ((req.method !== "GET" || p === "/ws") && other_page(req)) {
     return new Response("not from another page", { status: 403 });
+  }
+  // another's could answer pages with headers of its choice, and so hold a window of /auth
+  if (req.headers.has("service-worker") && p !== "/sw.js") {
+    return new Response("not a service worker", { status: 403 });
   }
   try {
     const own = await Owner.http(req);

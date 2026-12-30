@@ -1,0 +1,130 @@
+@import "tailwindcss" source(none);
+@import "./kit/theme.css";
+@import "./tokens.css";
+@import "./ground.css";
+
+@layer components {
+  body {
+    @apply flex;
+  }
+  main {
+    @apply m-auto grid w-full max-w-sm p-6;
+  }
+  .body, .side {
+    @apply flex min-w-0 flex-col items-start gap-3;
+  }
+  .side {
+    @apply mt-3;
+  }
+  nav {
+    @apply mt-3;
+  }
+  .logo {
+    @apply -ml-2.75 size-26;
+  }
+  h1 {
+    @apply text-4xl font-extrabold tracking-tight wrap-anywhere;
+  }
+  h2 {
+    @apply mt-2 text-lg/6 font-bold;
+  }
+  p {
+    @apply text-pretty text-mid;
+  }
+  .small {
+    @apply text-sm;
+  }
+  .tap {
+    @apply font-semibold text-foreground;
+  }
+  .err {
+    @apply text-destructive;
+  }
+  .address {
+    @apply inline-block max-w-full font-semibold wrap-anywhere text-foreground;
+  }
+  code {
+    @apply font-mono text-[0.84em] whitespace-nowrap;
+  }
+  .long {
+    @apply wrap-anywhere whitespace-normal;
+  }
+  .code {
+    @apply font-mono text-5xl/none font-semibold tracking-tight tabular-nums;
+  }
+  form {
+    @apply contents;
+  }
+  input {
+    @apply h-12 w-full rounded-4xl border border-border bg-input/50 px-4 py-1 font-mono text-xl tracking-[0.3em] outline-none placeholder:font-sans placeholder:text-base placeholder:tracking-normal placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/30;
+  }
+  button, .button {
+    @apply flex h-12 w-full items-center justify-center rounded-4xl border border-transparent bg-primary bg-clip-padding px-4 text-base font-medium text-primary-foreground outline-none hover:bg-primary/80 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/30 active:translate-y-px;
+  }
+  .plain {
+    @apply border-border bg-background text-foreground hover:bg-raise dark:bg-input/30 dark:hover:bg-input/50;
+  }
+  .digits {
+    @apply font-mono text-xl;
+  }
+  [hidden] {
+    display: none;
+  }
+  .way {
+    @apply inline-flex min-h-11 items-center gap-1 text-base font-medium text-act-ink;
+    svg {
+      @apply size-4;
+    }
+  }
+  .who {
+    @apply flex w-full items-center gap-3 rounded-3xl border border-border bg-popover px-4 py-3;
+    svg {
+      @apply size-7 shrink-0 text-act-ink;
+    }
+    div {
+      @apply min-w-0;
+    }
+    b {
+      @apply block text-lg/6 font-semibold wrap-anywhere;
+    }
+    span {
+      @apply text-sm text-muted-foreground;
+    }
+  }
+  .warn {
+    @apply flex w-full items-start gap-2.5 rounded-2xl border border-destructive/50 bg-popover px-4 py-3 text-sm text-destructive;
+    svg {
+      @apply size-5 shrink-0;
+    }
+  }
+  /* black on white in the dark too, so cameras read it */
+  .square {
+    @apply w-56 rounded-3xl border border-border bg-white p-2;
+    svg {
+      @apply block size-full;
+    }
+  }
+  @variant md {
+    .wide {
+      @apply max-w-3xl grid-cols-[minmax(0,1fr)_18rem] grid-rows-[1fr_auto_auto_1fr] gap-x-16;
+      .body {
+        @apply row-start-2;
+      }
+      nav {
+        @apply col-start-1 row-start-3;
+      }
+      .side {
+        @apply col-start-2 row-span-4 row-start-1 mt-0 self-center;
+      }
+      .square {
+        @apply w-full;
+      }
+      .by {
+        @apply order-1;
+      }
+      .narrow {
+        @apply hidden;
+      }
+    }
+  }
+}

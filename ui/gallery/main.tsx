@@ -1,7 +1,8 @@
 import { StrictMode, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { Toaster, ToggleGroup, ToggleGroupItem, TooltipProvider } from "../src/kit/kit.ts";
-import { ACCENTS, prefs_set, usePrefs, type Theme } from "../src/prefs.ts";
+import { ACCENTS, type Theme } from "../src/colors.ts";
+import { prefs_set, usePrefs } from "../src/prefs.ts";
 import { Chat } from "./Chat.tsx";
 import { Controls } from "./Controls.tsx";
 import { Overlays } from "./Overlays.tsx";

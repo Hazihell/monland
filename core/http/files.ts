@@ -38,22 +38,28 @@ const COMMAND_PAGE = /^\/pc\/[^/]+$/;
 const PREVIEW = /^\/preview\/[\w-]+$/;
 
 // vite names these by what is in them, so one never changes
-const NAMED_BY_HASH = "/assets/";
+const APP_FILES = "/assets/";
+const NAMED_BY_HASH = [APP_FILES, "/auth/"];
 // asked again each time, and answered "the same" while the build is
 const ASKED_AGAIN = [PAGE, SW, file_path(UI["/manifest.webmanifest"])];
 // what a page needs to open with no network: the service worker keeps them
-const SHELL      = ["/", ...Object.keys(UI).filter((name) => name.startsWith(NAMED_BY_HASH) && !name.endsWith(".br")), "/mark.svg", "/manifest.webmanifest", "/icon-192.png"];
+// (none of /auth/: any script in the app can replace what is kept)
+const SHELL      = ["/", ...Object.keys(UI).filter((name) => name.startsWith(APP_FILES) && !name.endsWith(".br")), "/mark.svg", "/manifest.webmanifest", "/icon-192.png"];
 export const BUILD = Bun.hash(Buffer.concat(Object.keys(UI).sort().map((name) => fs.readFileSync(file_path(UI[name]))))).toString(36);
 const INDEX      = fs.readFileSync(PAGE, "utf8").replace("<html ", `<html data-build="${BUILD}" `);
 const WORKER     = fs.readFileSync(SW, "utf8").replace("{build}", BUILD).replace("{shell}", SHELL.join(" "));
 const STAMPED_WITH_BUILD = new Map([[SW, WORKER]]);
 // the scripts and styles, as a browser that takes gzip gets them; one that
 // takes brotli gets the build's NAME.br
-const ZIPPED     = new Map(Object.keys(UI).filter((name) => name.startsWith(NAMED_BY_HASH) && /\.(js|css)$/.test(name)).map((name) => [name, Bun.gzipSync(fs.readFileSync(file_path(UI[name])))]));
+const ZIPPED     = new Map(Object.keys(UI).filter((name) => named_by_hash(name) && /\.(js|css)$/.test(name)).map((name) => [name, Bun.gzipSync(fs.readFileSync(file_path(UI[name])))]));
 // a page made at each ask, with its chat's first messages, brotli'd fast
 const PAGE_BROTLI = { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 5 } };
 
 let held = 0;
+
+function named_by_hash(name: string): boolean {
+  return NAMED_BY_HASH.some((folder) => name.startsWith(folder));
+}
 
 // whether a browser takes a coding: named in its accept-encoding, and not
 // with q=0
@@ -94,7 +100,7 @@ export function file(pathname: string, req: Request, opening: (mon: string | nul
   if (file === undefined) {
     return new Response("not found", { status: 404 });
   }
-  if (pathname.startsWith(NAMED_BY_HASH)) {
+  if (named_by_hash(pathname)) {
     const headers = { "cache-control": "public, max-age=31536000, immutable", vary: "accept-encoding" };
     const brotli = WEB[pathname + ".br"];
     if (brotli !== undefined && takes(req, "br")) {

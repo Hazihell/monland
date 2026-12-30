@@ -185,6 +185,10 @@ class Line {
   }
 }
 
+function field(page: string, name: string): string {
+  return new RegExp('name="' + name + '" value="([^"]+)"').exec(page)?.[1] ?? "";
+}
+
 function ip(...args: string[]): void {
   Bun.spawnSync(["ip", ...args], { stderr: "ignore" });
 }
@@ -286,14 +290,43 @@ export class Monland {
     await Promise.all(this.opened.splice(0).map((ctx) => ctx.close()));
   }
 
-  async login(): Promise<void> {
+  code(): string {
     const out = Bun.spawnSync([...this.program, "serve", "login"], { env: this.env() }).stdout.toString();
-    const code = /\b(\d{6})\b/.exec(out)?.[1] ?? "";
+    return /\b(\d{6})\b/.exec(out)?.[1] ?? out;
+  }
+
+  async login(): Promise<void> {
+    const code = this.code();
     const res = await fetch(this.url + "/auth", { method: "POST", body: new URLSearchParams({ code }), redirect: "manual" });
     this.cookie = res.headers.getSetCookie().map((c) => c.split(";")[0]).find((c) => c.startsWith("monland=")) ?? "";
     if (this.cookie === "") {
-      throw new Error("sign-in failed: " + res.status + " " + out);
+      throw new Error("sign-in failed: " + res.status + " " + code);
     }
+  }
+
+  // a computer asks to be let in: its request, the code it shows, and its key
+  async asks(what = "the device attic-pc"): Promise<{ t: string; code: string; key: string }> {
+    const key = crypto.randomUUID().repeat(2);
+    const res = await fetch(this.url + "/api/login", { method: "POST", body: JSON.stringify({ key, what }) });
+    const { ticket, code } = z.object({ ticket: z.string(), code: z.string() }).parse(await res.json());
+    return { t: ticket, code, key };
+  }
+
+  async let_in(t: string, code: string): Promise<void> {
+    await this.answer(await (await fetch(this.url + "/auth?t=" + t, { headers: this.person() })).text(), code);
+  }
+
+  async let_in_typed(code: string): Promise<void> {
+    const add = await (await fetch(this.url + "/auth", { headers: this.person() })).text();
+    await this.answer(await (await fetch(this.url + "/auth", { method: "POST", headers: this.person(), body: new URLSearchParams({ key: field(add, "key"), code }) })).text(), code);
+  }
+
+  private async answer(question: string, pick: string): Promise<void> {
+    await fetch(this.url + "/auth", { method: "POST", headers: this.person(), body: new URLSearchParams({ request: field(question, "request"), key: field(question, "key"), pick }) });
+  }
+
+  private person(): Record<string, string> {
+    return { cookie: this.cookie, "sec-fetch-mode": "navigate", "sec-fetch-dest": "document" };
   }
 
   async api(method: string, p: string, body?: unknown): Promise<{ status: number; json: Json }> {
@@ -376,8 +409,8 @@ export class Monland {
         out += chunk;
       }
     })();
-    const [, t, code] = await until("its sign-in", () => /auth\?t=(\S+)[\s\S]*type this code: (\d+)/.exec(out));
-    await fetch(this.url + "/auth", { method: "POST", headers: { cookie: this.cookie }, body: new URLSearchParams({ t, code }), redirect: "manual" });
+    const [, t, a, b] = await until("its sign-in", () => /auth\?t=(\S+)\s+(\d{3}) (\d{3})/.exec(out));
+    await this.let_in(t, a + b);
     await until("the server using " + name, () => d.used());
     return d;
   }
@@ -395,7 +428,7 @@ export class Monland {
     return d;
   }
 
-  private async turn_report(said_with: string): Promise<string> {
+  async turn_report(said_with: string): Promise<string> {
     const asked = async (what: Promise<unknown>) => JSON.stringify(await Promise.race([what.catch(String), Bun.sleep(3000).then(() => "no answer in 3 s")]));
     const [said, turn, calls] = await Promise.all([
       asked(chat(this).then((all) => all.slice(all.findIndex((m) => m.text.includes(said_with))))),
@@ -527,6 +560,10 @@ export function older(): string {
   return OLDER;
 }
 
+export function last_before_requests(): string {
+  return checkout(git(ROOT, "log", "--reverse", "--format=%H", "--diff-filter=A", "--", "core/auth/requests.ts").split("\n")[0] + "^");
+}
+
 let UNLISTED: string | null = null;
 export function last_before_submon_commands(): string {
   UNLISTED ??= checkout(git(ROOT, "log", "--reverse", "--format=%H", "--diff-filter=A", "--", "core/commands/within.ts").split("\n")[0] + "^");
@@ -648,7 +685,11 @@ export function gate(name: string): string {
 
 // whether a gate()'s command runs
 export function waiting(name: string): boolean {
-  return running(new RegExp("until \\[ -f " + name + " \\]")).length > 0;
+  return waiting_pids(name).length > 0;
+}
+
+export function waiting_pids(name: string): number[] {
+  return running(new RegExp("until \\[ -f " + name + " \\]"));
 }
 
 // every process running (the suite has a process namespace of its own)

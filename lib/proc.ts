@@ -9,6 +9,8 @@ export const UNIT_MARK = "MONLAND_HOLD";
 
 export const COMMAND_MARK = "MONLAND_COMMAND";
 
+export const CALL_MARK = "CODEX_TOOL_CALL_ID";
+
 const PF_EXITING = 0x4;
 
 export const BOOT = read("/proc/sys/kernel/random/boot_id")?.trim() ?? "";
