@@ -70,6 +70,12 @@ export namespace Disk {
     return synced();
   }
 
+  // what the database took so far kept through a power cut: with synchronous
+  // normal its log waits for the disk only at a checkpoint
+  export function committed(): Promise<void> {
+    return wrote(DATA_DIR + "/monland.db-wal");
+  }
+
   export function synced(): Promise<void> {
     if (DIRTY.size === 0) {
       return RUN ?? Promise.resolve();

@@ -471,6 +471,14 @@ export namespace Submon {
     return s === null ? [] : kept(opened(), { id: key, mon: s.mon, submon: id, text });
   }
 
+  export function lost(id: string, whose: { mon: MonId; name: string } | null, text: string): Effect[] {
+    return kept(opened(), { id: "lost " + id, mon: whose?.mon ?? Team.first().id, submon: null, text: delivery_text("submon", whose?.name ?? id, "lost: " + text) });
+  }
+
+  export function known(): Set<string> {
+    return new Set(opened().query("select id from submons").all().map((x) => z.object({ id: z.string() }).parse(x).id));
+  }
+
   export function mark_told(id: SubmonId, keys: string[]): void {
     const s = get(id);
     const db = opened();

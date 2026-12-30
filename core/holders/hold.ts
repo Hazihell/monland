@@ -34,7 +34,7 @@ const SHAPES: z.ZodType<ToolShape[]> = z.array(z.object({ name: z.string(), info
 // what one holder starts with: the launch its provider's driver runs and its
 // first message, or a mon turn; Monland's tools it's offered, the socket
 // it listens on
-const BEGIN = z.object({ tools: SHAPES }).and(z.union([z.object({ launch: LAUNCH, message: z.string() }), z.object({ turn: TURN })]));
+const BEGIN = z.object({ tools: SHAPES, seq: z.number().optional() }).and(z.union([z.object({ launch: LAUNCH, message: z.string() }), z.object({ turn: TURN })]));
 export type Begin = z.infer<typeof BEGIN>;
 const STARTED = BEGIN.and(z.object({ sock: z.string() }));
 export type Start = z.infer<typeof STARTED>;
@@ -320,7 +320,7 @@ export namespace Hold {
       fs.writeSync(log, "\n");
     }
     const first: Item[] = "launch" in start ? [{ id: "", text: start.message, from: "", imgs: [] }] : [];
-    const h: Holding = { out: Wire.outbox(told(dir).at(-1)?.seq ?? 0), calls: new Map(), says: new Set(), box: { queue: first, wake: () => {}, shut: false }, conn: null, emit: () => {}, unsent: [], turn: "turn" in start ? { stop: () => {}, wake: () => {} } : null, context: "launch" in start ? start.launch.context.run.map((b) => b.text).join("") : "" };
+    const h: Holding = { out: Wire.outbox(Math.max(told(dir).at(-1)?.seq ?? 0, start.seq ?? 0)), calls: new Map(), says: new Set(), box: { queue: first, wake: () => {}, shut: false }, conn: null, emit: () => {}, unsent: [], turn: "turn" in start ? { stop: () => {}, wake: () => {} } : null, context: "launch" in start ? start.launch.context.run.map((b) => b.text).join("") : "" };
     h.emit = (ev) => {
       if (TAKEN.has(ev.k)) {
         Setup.taken(dir);
