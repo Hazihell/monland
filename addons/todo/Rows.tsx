@@ -48,10 +48,6 @@ function runs(items: Shown[]): Shown[][] {
   return out;
 }
 
-export function paged(i: Shown): boolean {
-  return i.spec !== undefined || i.files !== undefined || i.less !== undefined;
-}
-
 export function said(i: Shown): { path: string; label: string; name: string } {
   return { path: "#" + i.id, label: i.text, name: "Todo " + i.id };
 }
@@ -95,7 +91,7 @@ const LIT = "color-mix(in oklab, var(--act) 18%, transparent)";
 
 type Whose = { monland: Monland; send: Send; submon: boolean; list: string };
 
-function Row({ monland, send, submon, list, item, on, over, edit, topic, met }: Whose & { item: Shown; on: boolean; over: boolean; edit: () => void; topic: boolean; met?: () => void }): ReactNode {
+function Row({ monland, send, submon, list, item, on, over, open, topic, met }: Whose & { item: Shown; on: boolean; over: boolean; open: () => void; topic: boolean; met?: () => void }): ReactNode {
   const done = item.state === "done";
   const stand = item.less === undefined ? item.spec === undefined ? null : spec_stand(item.spec, done) : item.less.stand;
   const row = useRef<HTMLDivElement>(null);
@@ -109,10 +105,10 @@ function Row({ monland, send, submon, list, item, on, over, edit, topic, met }: 
   return (
     <div ref={row} data-slot="item" aria-current={on || undefined} className={cn("mx-1.5 flex flex-wrap items-start rounded-2xl border border-transparent ps-2.5 pe-4 text-base transition-colors duration-100 in-[.panel]:text-sm hover:bg-muted", on && "bg-muted")}>
       <Tick item={item} send={send} />
-      <div className={cn("relative block min-w-0 flex-1 cursor-pointer py-2.5 ps-1.5 text-pretty wrap-anywhere", TEXT[item.state])} onClick={(ev) => ev.target instanceof Element && ev.target.closest("a, [role=button]") === null && edit()}>
+      <div className={cn("relative block min-w-0 flex-1 cursor-pointer py-2.5 ps-1.5 text-pretty wrap-anywhere", TEXT[item.state])} onClick={(ev) => ev.target instanceof Element && ev.target.closest("a, [role=button]") === null && open()}>
         <span className={done || over ? "line-through decoration-muted-foreground/70" : undefined}><monland.Markdown line text={item.text} /></span>
         {topic && item.topic !== null ? <p className="text-left text-xs font-normal text-muted-foreground">{item.topic}</p> : null}
-        <Button variant="ghost" className="pointer-events-none absolute inset-y-1 start-0 -end-1.5 h-auto rounded-xl" aria-label={(paged(item) ? "Open: " : "Edit: ") + item.text} />
+        <Button variant="ghost" className="pointer-events-none absolute inset-y-1 start-0 -end-1.5 h-auto rounded-xl" aria-label={(submon ? "Edit: " : "Open: ") + item.text} />
       </div>
       {submon ? null : <ToChat monland={monland} item={item} variant="ghost" className="my-0.5 ms-1.5" />}
       {submon || stand === null ? null : <div className="basis-full ps-12.5 pb-2.5"><Stands monland={monland} to={item_path(item.id, list)} {...stand} /></div>}
@@ -182,13 +178,13 @@ export const Rows = memo(function Rows({ monland, items, send, submon = false, n
     if (!here.has(i.id)) {
       return;
     }
-    if (!submon && paged(i)) {
+    if (!submon) {
       return monland.go(item_path(i.id, from));
     }
     setDraft(draft_of(i));
     setEditing(true);
   };
-  const row = (i: Shown, topic: boolean) => <Row key={i.id} monland={monland} send={send} submon={submon} list={from} item={i} on={on === i.id} over={over(i)} edit={() => open(i)} topic={topic} met={i.id === named ? met : undefined} />;
+  const row = (i: Shown, topic: boolean) => <Row key={i.id} monland={monland} send={send} submon={submon} list={from} item={i} on={on === i.id} over={over(i)} open={() => open(i)} topic={topic} met={i.id === named ? met : undefined} />;
   return (
     <>
       {needs ? null : <Add send={send} />}
@@ -209,7 +205,7 @@ export const Rows = memo(function Rows({ monland, items, send, submon = false, n
         </Collapsible.Root>
       )}
       {needs || past === undefined || past === 0 ? null : <HistoryRow monland={monland} many={past} />}
-      <Edit open={editing} draft={draft} set={setDraft} item={here.get(draft.id)} send={removes} close={() => setEditing(false)} />
+      {submon ? <Edit open={editing} draft={draft} set={setDraft} item={here.get(draft.id)} send={removes} close={() => setEditing(false)} /> : null}
     </>
   );
 });
