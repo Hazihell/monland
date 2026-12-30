@@ -4,12 +4,13 @@ import { before, near_minute } from "./dates.ts";
 import { draft_of, Edit, NO_DRAFT } from "./Edit.tsx";
 import { history_drop } from "./History.tsx";
 import { Icon, ICONS } from "./icons.tsx";
-import { spec_stand, spec_waits, type File as ItemFile, type Shown } from "./item.ts";
+import { spec_stand, spec_waits, type Ask, type File as ItemFile, type Shown } from "./item.ts";
 import { Blank, Button, Hint, No } from "./kit.tsx";
 import { said, Tick, ToChat } from "./Rows.tsx";
 import { useOpened, useOpening, type Piece } from "./shared.ts";
 import { SpecPart, type Say } from "./SpecPart.tsx";
 import { details_after } from "./title.ts";
+import { useGone } from "./typed.ts";
 import { Fold, LinkRow, WorkPart } from "./WorkPart.tsx";
 
 type At = { piece: Piece; id: number };
@@ -63,6 +64,7 @@ function File({ file, view }: { file: ItemFile; view: Piece["monland"]["view"] }
 }
 
 const TOP = "todo-top";
+const NO_ASKS: Ask[] = [];
 
 function standing({ state, since, closed }: Shown, mon: string): { is: string; since: string } | null {
   if (state === "done" && closed !== undefined) {
@@ -82,6 +84,8 @@ export function ItemPage({ piece, id }: At): ReactNode {
   if (asks && !asked) {
     setAsked(true);
   }
+  const key = monland.mon.id + "/" + id;
+  const left = useGone(key, item?.spec?.$ === "approved" ? item.spec.asks : NO_ASKS).length > 0;
   const say: Say = (answer) => monland.call("answer", { item: id, ...answer }).then(() => true, () => false);
   if (shown === undefined) {
     return gone ? <Blank>This task is gone.</Blank> : null;
@@ -90,7 +94,7 @@ export function ItemPage({ piece, id }: At): ReactNode {
   const note = details_after(shown.ask, item?.note);
   const over = shown.state === "done";
   const work = item?.work ?? [];
-  const spec = item?.spec === undefined || read === null ? null : <SpecPart monland={monland} item={monland.mon.id + "/" + id} spec={item.spec} say={say} over={over} bare={!asks} read={read} setRead={(what) => set({ read: what })} />;
+  const spec = item?.spec === undefined || read === null ? null : <SpecPart monland={monland} item={key} spec={item.spec} say={say} over={over} bare={!asks} read={read} setRead={(what) => set({ read: what })} />;
   return (
     <>
       <div id={TOP} className="-ms-3 -mt-1 flex scroll-mt-20 items-start">
@@ -107,7 +111,7 @@ export function ItemPage({ piece, id }: At): ReactNode {
       {asks ? spec : null}
       {work.length === 0 || over ? null : <WorkPart monland={monland} work={work} over={false} />}
       <div className="mt-6 divide-y divide-border border-y border-border empty:hidden">
-        {asks || item?.spec === undefined || spec === null ? null : <Fold name="Spec" end={spec_stand(item.spec, over).says} open={asked}>{spec}</Fold>}
+        {asks || item?.spec === undefined || spec === null ? null : <Fold name="Spec" end={spec_stand(item.spec, over).says} open={asked || left}>{spec}</Fold>}
         {work.length === 0 || !over ? null : <WorkPart monland={monland} work={work} over />}
         {item?.links?.map((l) => <LinkRow key={l.url} monland={monland} {...l} />)}
       </div>
