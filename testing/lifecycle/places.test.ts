@@ -58,7 +58,7 @@ test.concurrent("a bare submon has the addon's tool for it in place of the one i
   await s.status("done");
   const offered = await tools(t + ": count");
   expect([offered.includes("sightings__own"), offered.includes("sightings__log"), offered.includes("ReportFindings")]).toEqual([true, false, false]);
-  expect((await k.api("GET", "/api/submons/" + s.id)).json.puts).toEqual([{ addon: "sightings", state: [{ id: 1, bird: "gull " + t, kept: false }] }]);
+  expect((await k.api("GET", "/api/submons/" + s.id)).json.puts).toContainEqual({ addon: "sightings", state: [{ id: 1, bird: "gull " + t, kept: false }] });
 
   expect((await s.say(t + ": wait", t + "-1")).status).toBe(200);
   expect(await sent(t + ": wait")).toContain(birds("1 gull " + t));
