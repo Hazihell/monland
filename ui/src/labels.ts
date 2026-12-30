@@ -9,8 +9,9 @@ type Named = { piece: Piece; mon: string; path: string };
 
 type Label = { label: string; mark?: string };
 
-// links: how many are drawn; at: when it was last asked, 0 for one to ask
-type Path = { links: number; at: number };
+// links: how many are drawn; at: when it was last asked, 0 for one to ask; one
+// that was asked before is asked again only as it is drawn
+type Path = { links: number; at: number; before: boolean };
 
 type Pages = { piece: Piece; mon: string; paths: Map<string, Path>; timer?: ReturnType<typeof setTimeout> };
 
@@ -29,7 +30,7 @@ const same = (a: Label | undefined, b: Label | undefined) => a?.label === b?.lab
 function ask_soon(pages: Pages): void {
   pages.timer ??= setTimeout(() => {
     pages.timer = undefined;
-    const old = [...pages.paths].filter(([, p]) => (p.links > 0 || p.at === 0) && Date.now() - p.at > FRESH_MS).map(([path]) => path);
+    const old = [...pages.paths].filter(([, p]) => (p.links > 0 || !p.before) && Date.now() - p.at > FRESH_MS).map(([path]) => path);
     for (let k = 0; k < old.length; k += MOST) {
       void ask(pages, old.slice(k, k + MOST));
     }
@@ -39,7 +40,7 @@ function ask_soon(pages: Pages): void {
 async function ask({ piece, mon, paths }: Pages, these: string[]): Promise<void> {
   these.forEach((path) => {
     const p = paths.get(path);
-    p !== undefined && (p.at = Date.now());
+    p !== undefined && Object.assign(p, { at: Date.now(), before: true });
   });
   const got = await api("/api/addons/:id/call", { id: piece.addon, init: posting({ mon, name: piece.labels, input: { paths: these } }) });
   if (!got.ok) {
@@ -67,7 +68,7 @@ useMonland.subscribe((now, was) => {
   }
   for (const pages of PAGES.values()) {
     if (pages.mon === now.mon && state_in(now, pages.piece.addon) !== state_in(was, pages.piece.addon)) {
-      pages.paths.forEach((p) => { p.links > 0 && (p.at = 0); });
+      pages.paths.forEach((p) => { p.at = 0; });
       ask_soon(pages);
     }
   }
@@ -88,7 +89,7 @@ export function label_soon({ piece, mon, path }: Named): void {
   }
   const pages = pages_of(piece, mon);
   if (!pages.paths.has(path)) {
-    pages.paths.set(path, { links: 0, at: 0 });
+    pages.paths.set(path, { links: 0, at: 0, before: false });
     ask_soon(pages);
   }
 }
@@ -101,7 +102,7 @@ export function useLabel(at: Named | null): Label | undefined {
       return undefined;
     }
     const pages = pages_of(piece, mon);
-    const p = pages.paths.get(path) ?? { links: 0, at: 0 };
+    const p = pages.paths.get(path) ?? { links: 0, at: 0, before: false };
     pages.paths.set(path, p);
     p.links++;
     ask_soon(pages);

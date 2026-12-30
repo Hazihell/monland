@@ -551,7 +551,7 @@ test("a question from before that got its title keeps its words through a change
   expect((await again.put("ann"))?.state?.items).toMatchObject([{ text: "Refunds shown twice", note: LONG + "\n\nSeen by Bo." }]);
 });
 
-test("what the version before changes of an item with a question comes over with the question, or without it once it asks something else, and as details once it no longer waits", async () => {
+test("what the version before changes of an item with a question comes over with the question, or with it among the details once those are written anew, and as details once it no longer waits", async () => {
   const dir = folder();
   const p = await new Program(dir).start([mon("ann")]);
   await p.call("list", { action: "add", items: [1, 2].map((n) => ({ text: "Boat " + n, state: "waiting", need: "Buy it?", note: "Blue." })) });
@@ -562,7 +562,7 @@ test("what the version before changes of an item with a question comes over with
   const { state, waits = [] } = await (await new Program(dir).start([mon("ann")])).put("ann") ?? {};
   const [still, answered] = state?.items ?? [];
   expect(still).toMatchObject({ state: "waiting", topic: "sea", ask: "Buy it?" });
-  expect(waits.map((w) => [w.asks, w.note])).toEqual([["Buy it?", "Blue."], [undefined, "Which colour should it have?"]]);
+  expect(waits.map((w) => [w.asks, w.note])).toEqual([["Buy it?", "Blue."], [undefined, "Which colour should it have?\n\nBuy it?"]]);
   expect(answered).toMatchObject({ state: "open", note: "Buy it?\n\nBlue." });
 });
 

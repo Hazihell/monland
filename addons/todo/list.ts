@@ -27,6 +27,7 @@ const FILES = 12;
 const FILE = 80;
 const LABEL = 60;
 
+const TOO_LONG = "An item is one line of at most " + LONGEST + " characters: shorten it, or split it.";
 const STATE_MOST = 240 * 2 ** 10;
 
 const HEAD = "Your todo list's open, doing and waiting items, as id|state|title, done ones left out (the tool TOOL changes it):";
@@ -43,7 +44,7 @@ function fields(x: GivenItem, by: By): Fields {
   const options = x.options === null ? [] : x.options?.map(one_line);
   const files = x.files === null ? [] : x.files?.map((f) => ({ name: one_line(f.name), url: f.url }));
   refuse(text === "" && "An item needs its text.");
-  refuse(text !== undefined && text.length > LONGEST && (needs_title(by) ? NO_TITLE : "An item is one line of at most " + LONGEST + " characters: shorten it, or split it."));
+  refuse(text !== undefined && text.length > LONGEST && (needs_title(by) ? NO_TITLE : TOO_LONG));
   refuse(topic !== undefined && topic.length > TOPIC && "A topic has at most " + TOPIC + " characters.");
   refuse(note !== undefined && note.length > NOTE && "A note has at most " + NOTE + " characters.");
   refuse(ask !== undefined && ask.length > LONGEST && "need is one line of at most " + LONGEST + " characters: the rest goes in the details (note).");
@@ -61,7 +62,8 @@ function staged({ stage, needs }: Item, to: State | undefined, { who, now }: By)
     return { stage, needs };
   }
   if (to === "waiting") {
-    return { stage: stage.state === "done" || stage.state === "check" ? OPEN : stage, needs: needs ?? { since: now } };
+    // after the user's Done it is asked afresh
+    return { stage: stage.state === "done" || stage.state === "check" ? OPEN : stage, needs: stage.state === "done" ? { since: now } : needs ?? { since: now } };
   }
   // the user can take back their Done, and is asked again then
   if (to === "done") {
@@ -73,7 +75,9 @@ function staged({ stage, needs }: Item, to: State | undefined, { who, now }: By)
 // a long text typed over what the list shows of the one before
 function typed_over(was: Item, text: string): string {
   const shown = headed(was).text ?? "";
-  return text + was.text.slice(shown.length);
+  const whole = text + was.text.slice(shown.length);
+  refuse(whole.length > LONGEST && TOO_LONG);
+  return whole;
 }
 
 const repeated = (was: string, text: string) => text === was || (!is_title(text) && text === first_sentence(was));
@@ -93,7 +97,7 @@ function kept(was: Item, { state, options, ask: asked, ...given }: Fields, x: Gi
   const note = gets_title ? details(was.text, noted) : noted ?? "";
   const ask = asked ?? needs?.ask ?? (gets_title ? was.text : "");
   const picks = options ?? needs?.options ?? [];
-  refuse(by.who === "mon" && was.needs === undefined && needs !== undefined && ask === "" && is_title(rest.text) && (spec === undefined || spec_waits(spec) === null) && "Say what you need from the user, in need: one line, shown under the title.");
+  refuse(by.who === "mon" && was.needs !== needs && needs !== undefined && ask === "" && is_title(rest.text) && (spec === undefined || spec_waits(spec) === null) && "Say what you need from the user, in need: one line, shown under the title.");
   return {
     ...rest, stage: reopened ? OPEN : stage,
     ...(needs === undefined ? {} : { needs: { since: needs.since, ...(ask === "" ? {} : { ask }), ...(picks.length === 0 ? {} : { options: picks }) } }),

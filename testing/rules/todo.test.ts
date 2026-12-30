@@ -224,6 +224,22 @@ test("the user's long text mended is the text they mended, with what the list di
   expect(item("t6")).toMatchObject({ text: "Ask Ana about the invoices", note: mended + rest });
 });
 
+test("the user's long text mended past 500 characters with what the list didn't show of it is refused", () => {
+  const first = "Ask Ana about the invoices of the hotel in Lisbon that she said she would send me before the end of the month.";
+  store("t9", { text: first + " She has them all in a box, says Bo.".repeat(10) });
+  expect(() => change("t9", { action: "update", items: [{ id: 1, text: first.replace("month.", "month, and about those of the hotel in Porto too.") }] }, "user")).toThrow("at most 500 characters");
+});
+
+test("a question asked after the user ticked the one before done is a new one, with none of its answers", () => {
+  store("t10", { text: "Refund page", needs: { since: 1, ask: "Deploy it?", options: ["Yes", "No"] } });
+  change("t10", { action: "update", items: [{ id: 1, state: "done" }] }, "user");
+  refused("t10", { action: "update", items: [{ id: 1, state: "waiting" }] });
+  calls("t10", { action: "update", items: [{ id: 1, state: "waiting", need: "Which colour?" }] });
+  expect(item("t10")).toMatchObject({ state: "waiting", ask: "Which colour?" });
+  expect(item("t10")?.options).toBeUndefined();
+  expect(item("t10")?.since).toBeGreaterThan(1);
+});
+
 test("a question the user ticked done waits on them again, with its answers, once they take that back; one its mon closed doesn't", () => {
   setSystemTime(5);
   calls("t7", { action: "add", items: [1, 2].map((n) => ({ text: "Refund page " + n, state: "waiting", need: "Which bank pays?", options: ["Ours", "Theirs"] })) });

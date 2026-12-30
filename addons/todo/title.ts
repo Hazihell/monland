@@ -20,7 +20,7 @@ export function details_after(ask: string | undefined, note: string | undefined)
 
 const ENDS = /(?<=[.!?…]["'”’)\]]*)\s+(?=[\p{Lu}\p{N}"'“‘(["*`~#])/gu;
 const SHORT_FORM = /(?:^|[\s(])(?:\p{L}|e\.g|i\.e|etc|vs|no|nr|dr|mr|mrs|ms|st|approx|ca|cf|ex|obs|sra?|dra?)\.$/iu;
-const BEFORE_A_NUMBER = /(?:^|[\s(])(?:fig|p|pp|jan|feb|fev|mar|apr|abr|may|mai|jun|jul|aug|ago|sept?|set|oct|out|nov|dec|dez)\.$/iu;
+const BEFORE_A_NUMBER = /(?:^|[\s(])(?:fig|art|p|pp|jan|feb|fev|mar|apr|abr|may|mai|jun|jul|aug|ago|sept?|set|oct|out|nov|dec|dez)\.$/iu;
 const COUNTED = /^\S{1,3}[.)]$/;
 
 // not one where a link, code or bold text would be cut in two

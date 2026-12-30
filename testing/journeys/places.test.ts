@@ -610,6 +610,12 @@ test.concurrent.each(SCREENS)("on %s a link to a task says its number and its ti
   expect(await inside(page)).toBe(true);
   await mon_lists(k, { action: "update", items: [{ id: 2, text: "Room two" }] });
   await name("#2 Room two").waitFor();
+  await name("#30 Room 30").click();
+  await page.waitForURL("**/todo**");
+  await mon_lists(k, { action: "update", items: [{ id: 30, text: "Room thirty" }] });
+  await page.getByText("Room thirty").first().waitFor();
+  await page.goBack();
+  await name("#30 Room thirty").waitFor();
   await k.api("POST", "/api/addons/todo", { do: "off" });
   await name("todo 2").waitFor();
   await k.kill();
