@@ -12,7 +12,7 @@ export type Result = { is: "done" | "missing" | "different"; proof: string; pict
 export type Line = { n: number; text: string; part?: number; result?: Result };
 
 // n null: a line to add; now null: one to take out
-export type Ask = { id: string; since: number; why: string } & ({ n: number; now: string | null } | { n: null; now: string; part?: number });
+export type Ask = { id: string; since: number; why: string; alone?: { words: string; at: number } } & ({ n: number; now: string | null } | { n: null; now: string; part?: number });
 
 // was null: a line added; now null: one taken out
 export type Change = { at: number; n: number; part?: number; was: string | null; now: string | null };
