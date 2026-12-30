@@ -11,7 +11,7 @@ import type { ScriptToken } from "../../protocol/app.ts";
 import { Disk } from "../disk/disk.ts";
 import { type DeviceName, type LoginHash, type MonId, random_token, short_id, type TokenId } from "../../lib/ids.ts";
 import { DAY } from "../../lib/time.ts";
-import { Owner } from "./owner.ts";
+import { hash } from "./hash.ts";
 
 type Token = ScriptToken;
 
@@ -54,7 +54,7 @@ export namespace Token {
     db.query("delete from tokens where kind = 'run' and made < ?").run(now - RUN_MOST);
     const secret = PREFIX + random_token();
     const token: Token = { id: short_id(8) as TokenId, mon, name, kind, made: now, used: 0 };
-    db.query("insert into tokens (id, hash, mon, name, kind, made, device, login) values (?, ?, ?, ?, ?, ?, ?, ?)").run(token.id, Owner.hash(secret), mon, name, kind, now, on?.device ?? "", on?.login ?? "");
+    db.query("insert into tokens (id, hash, mon, name, kind, made, device, login) values (?, ?, ?, ?, ?, ?, ?, ?)").run(token.id, hash(secret), mon, name, kind, now, on?.device ?? "", on?.login ?? "");
     return { token, secret };
   }
 
@@ -95,7 +95,7 @@ export namespace Token {
       return null;
     }
     const db = opened();
-    const row = db.query("select * from tokens where hash = ?").get(Owner.hash(secret));
+    const row = db.query("select * from tokens where hash = ?").get(hash(secret));
     if (row === null) {
       return null;
     }

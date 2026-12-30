@@ -3,7 +3,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { z } from "zod";
 import * as config from "../core/config/config.ts";
-import { environment } from "../lib/env.ts";
+import { environment, MON_MARKS } from "../lib/env.ts";
 import { err_why } from "../lib/err.ts";
 import { until } from "../lib/wait.ts";
 
@@ -108,7 +108,7 @@ export async function smoke(bin: string): Promise<void> {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "monland-smoke-"));
   const site = "http://127.0.0.1:" + (await free_port());
   const pick = "claude-sub:latest-" + MODEL + ":low:slow";
-  const env = { ...environment(), MONLAND_DIR: tmp, MONLAND_SERVICE: "serve", MONLAND_VENDORS: "claude-sub", MONLAND_DEFAULT_MODEL: pick, MONLAND_SUMMARY_MODEL: pick, MONLAND_CLAUDE: config.section("programs").claude };
+  const env = { ...environment(), ...Object.fromEntries(MON_MARKS.map((name) => [name, undefined])), MONLAND_DIR: tmp, MONLAND_SERVICE: "serve", MONLAND_VENDORS: "claude-sub", MONLAND_DEFAULT_MODEL: pick, MONLAND_SUMMARY_MODEL: pick, MONLAND_CLAUDE: config.section("programs").claude };
   const server = Bun.spawn([bin, "serve", site.replace(/.*:/, "")], { env, stdout: Bun.file(tmp + "/out.log"), stderr: Bun.file(tmp + "/out.log") });
   try {
     await wait_for("server", UP, async () => (await fetch(site)).ok);

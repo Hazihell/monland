@@ -789,9 +789,9 @@ test.concurrent.each(SCREENS)("on %s signing out deletes every draft of the brow
   const stopped = other.waitForEvent("requestfailed", (r) => r.url().includes("/api/media"));
 
   await signs_out(page);
-  await page.getByRole("textbox", { name: /code/i }).waitFor();
+  await page.waitForURL(/\/auth\b/);
   await stopped;
-  await other.getByRole("textbox", { name: /code/i }).waitFor();
+  await other.waitForURL(/\/auth\b/);
   expect([await stored(page), await stored(other)]).toEqual([[], []]);
   await signs_in(k, page);
   for (const [at, mon, name] of [[page, k.mon, "Monland"], [other, heron, "Heron"], [page, heron, "Heron"]] as const) {
@@ -809,7 +809,7 @@ test.concurrent("a draft of a tab that was asleep during a sign-out doesn't come
   await type(field, "half a thought");
   const asleep = await page.evaluate(() => Object.fromEntries(Object.entries(sessionStorage).map(([key, what]) => [key, String(what)])));
   await signs_out(page);
-  await page.getByRole("textbox", { name: /code/i }).waitFor();
+  await page.waitForURL(/\/auth\b/);
   await signs_in(k, page);
   const woken = await page.context().newPage();
   await left_in_tab(k, woken, asleep);
@@ -841,7 +841,7 @@ test.concurrent("a draft stays when a sign-out doesn't go through, and when the 
 
   await page.context().clearCookies();
   await page.reload();
-  await page.getByRole("textbox", { name: /code/i }).waitFor();
+  await page.waitForURL(/\/auth\b/);
   await signs_in(k, page);
   await whole();
   await k.kill();

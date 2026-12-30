@@ -1,40 +1,18 @@
 import { Database } from "bun:sqlite";
-import * as crypto from "node:crypto";
+import * as os from "node:os";
 import { z } from "zod";
 import { Disk } from "../disk/disk.ts";
+import { MON_MARKS, variable } from "../../lib/env.ts";
 import { get, text_of } from "../../lib/json.ts";
 import { Push } from "../push/push.ts";
 import { type LoginHash, random_token } from "../../lib/ids.ts";
 import { DAY, minute_utc } from "../../lib/time.ts";
 import type { Answer, Api } from "../../protocol/app.ts";
-import { LOOP } from "../../lib/mark.ts";
-import files from "../../ui/dist/files.ts";
-
-// the app's own style sheet, as vite named it
-const STYLE = Object.keys(files).find((name) => name.endsWith(".css")) ?? "";
-
-const LOGO = `<svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="25" fill="#6e56f8"/><path d="${LOOP}" transform="translate(13.6 13.6) scale(0.575)" fill="none" stroke="#fff" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
-
-// a browser's sign-in, on the app's page and the server's own
-const SIGN_IN = "This Monland server is private. Run&nbsp;<code>monland serve login</code> on the computer it runs on, and type the code it prints here.";
-
-// to: the path of this server the browser goes to once signed in
-function sign_in_form(to: string): string {
-  const value = to.replace(/[&<>"]/g, (c) => "&#" + c.charCodeAt(0) + ";");
-  return `<form method="post" action="/auth"><input type="hidden" name="to" value="${value}"><input name="code" inputmode="numeric" autocomplete="one-time-code" autofocus aria-label="Sign-in code" placeholder="6-digit code"><button type="submit">Sign in</button></form>`;
-}
-
-// a device's sign-in (login: the hash of its key), or the browser
-// sign-in code of `monland serve login` (tries: its wrong ones so far),
-// stored with no login
-type Ticket = { $: "device"; login: LoginHash; what: string } | { $: "code"; tries: number };
-
-const TICKET = z.union([
-  z.object({ login: z.string().brand<"LoginHash">(), what: z.string() }).transform((t): Ticket => ({ $: "device", ...t })),
-  z.object({ login: z.null(), tries: z.number() }).transform(({ tries }): Ticket => ({ $: "code", tries })),
-]);
-
-const TICKET_ROW = z.object({ hash: z.string(), data: Disk.json(TICKET) });
+import { Agent } from "./agent.ts";
+import { BROWSER, Facts, FACTS_SCHEMA } from "./facts.ts";
+import { hash } from "./hash.ts";
+import { Pages } from "./pages.ts";
+import { type Ask, Requests } from "./requests.ts";
 
 const LOGIN_ROW = z.object({ hash: z.string().brand<"LoginHash">(), what: z.string(), at: z.number() });
 
@@ -46,17 +24,30 @@ const COOKIE = "monland";
 
 const OLD_COOKIE = "monhive";
 
-const KEEP = "; Path=/; HttpOnly; SameSite=Lax; Max-Age=31536000";
+// not COOKIE: another Monland on this host, at another port, may have that
+const WAIT_COOKIE = "monland_wait";
+
+const KEEP = "; Path=/; HttpOnly; SameSite=Lax; Max-Age=";
+const YEAR = 365 * DAY;
 
 const ACTS = 7 * DAY;
 
-const LINK  = 15 * 60 * 1000;
-const WAIT  = 5 * 60 * 1000;
-const PENDING_LINKS = 100;
+const WAIT = 5 * 60 * 1000;
 
-// a sign-in code's ticket is kept as the hash of this and the code
-const LOGIN = "login ";
-const TRIES = 5;
+const HOST = /^[\w.:[\]-]{1,255}$/;
+
+const ADD_KEYS = new Map<string, { login: LoginHash; until: number }>();
+const ADD_LIFE = 60 * 60 * 1000;
+const ADD_KEYS_MOST = 1000;
+
+// against the app's own pages too, as an addon's script runs in them: they get
+// no frame of an /auth page, no hold of its window and no copy from the cache
+const WALL = {
+  "content-security-policy": "default-src 'none'; style-src 'self'; font-src 'self'; script-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+  "cross-origin-opener-policy": "same-origin",
+  "cache-control": "no-store",
+  "x-content-type-options": "nosniff",
+};
 
 const WEB_PUSHES = 32;
 
@@ -67,10 +58,13 @@ create table if not exists web_pushes (endpoint text primary key, p256dh text no
 create trigger if not exists web_pushes_go after delete on logins begin delete from web_pushes where login = old.hash; end;
 create table if not exists acts     (id text primary key, ans text not null, at integer not null);
 create index if not exists acts_big on acts (at) where ans <> '{}';
-`;
+` + FACTS_SCHEMA;
 
 let MADE = false;
-const WAITS = new Map<LoginHash, () => void>();
+
+// by sec-fetch-*, which no script can set. bare: browsers send none to a plain
+// http address, but for the computer itself
+type Came = "by_person" | "bare" | "by_script";
 
 export namespace Owner {
 
@@ -78,13 +72,11 @@ export namespace Owner {
     const db = Disk.open();
     if (!MADE) {
       db.run(SCHEMA);
+      Facts.fill(db);
+      Requests.drop_older(db);
       MADE = true;
     }
     return db;
-  }
-
-  export function hash(token: string): string {
-    return new Bun.CryptoHasher("sha256").update(token).digest("hex");
   }
 
   function login_hash(key: string): LoginHash {
@@ -95,9 +87,12 @@ export namespace Owner {
     return login_hash(token(req));
   }
 
+  function bearer(req: Request): string {
+    return (req.headers.get("authorization") ?? "").replace(/^Bearer /, "");
+  }
+
   function token(req: Request): string {
-    const auth = (req.headers.get("authorization") ?? "").replace(/^Bearer /, "");
-    return auth || (token_to_rename(req) ?? cookie_of(req, COOKIE));
+    return bearer(req) || (token_to_rename(req) ?? cookie_of(req, COOKIE));
   }
 
   function cookie_of(req: Request, name: string): string {
@@ -117,14 +112,19 @@ export namespace Owner {
   export function cookie_renamed(req: Request, res: Response): Response {
     const old = token_to_rename(req);
     if (old !== null) {
-      res.headers.append("set-cookie", COOKIE + "=" + encodeURIComponent(old) + cookie(req));
-      res.headers.append("set-cookie", OLD_COOKIE + "=; Path=/; Max-Age=0");
+      res.headers.append("set-cookie", cookie(req, COOKIE, old));
+      res.headers.append("set-cookie", cookie_gone(OLD_COOKIE));
     }
     return res;
   }
 
+  function what_of(token: string): string | null {
+    const row = open().query("select * from logins where hash = ?").get(hash(token));
+    return row === null ? null : Disk.row("logins", LOGIN_ROW, row).what;
+  }
+
   function known(token: string): boolean {
-    return open().query("select 1 from logins where hash = ?").get(hash(token)) !== null;
+    return what_of(token) !== null;
   }
 
   export function is(req: Request): boolean {
@@ -134,29 +134,7 @@ export namespace Owner {
   // a browser's login: only one lets a login in, makes tokens or changes a
   // submon, not a device, whose sign-in a mon may read on its computer
   export function browser(req: Request): boolean {
-    return open().query("select 1 from logins where hash = ? and what = 'a browser'").get(login_of(req)) !== null;
-  }
-
-  function ticket_of(login: LoginHash, what: string): string {
-    const db = open();
-    const token = random_token();
-    db.query("delete from tickets where expires < ?").run(Date.now());
-    db.query("insert into tickets values (?, ?, ?)").run(hash(token), JSON.stringify({ login, what }), Date.now() + LINK);
-    return token;
-  }
-
-  function ticket_read(token: string, use: boolean): Ticket | null {
-    const sql = use ? "delete from tickets where hash = ? and expires >= ? returning *" : "select * from tickets where hash = ? and expires >= ?";
-    const row = open().query(sql).get(hash(token), Date.now());
-    return row === null ? null : read_ticket(row).data;
-  }
-
-  function read_ticket(x: unknown): z.infer<typeof TICKET_ROW> {
-    return Disk.row("tickets", TICKET_ROW, x);
-  }
-
-  function code(login: LoginHash): string {
-    return (parseInt(login.slice(0, 8), 16) % 1e6).toString().padStart(6, "0");
+    return what_of(token(req)) === BROWSER;
   }
 
   function read_logins(): Array<z.infer<typeof LOGIN_ROW>> {
@@ -170,6 +148,9 @@ export namespace Owner {
   export async function logins(revoke?: string): Promise<void> {
     const db = open();
     const rows = read_logins();
+    if (revoke !== undefined) {
+      by_owner();
+    }
     if (revoke === "--all") {
       db.query("delete from logins").run();
       return console.log("Signed out " + rows.length + " login" + (rows.length === 1 ? "" : "s") + ": every browser and device signs in again.");
@@ -184,28 +165,36 @@ export namespace Owner {
     }
     const { Client } = await import("../devices/devices.ts");
     const mine = new Map(Disk.readable([null], Client.read).map((conf) => [login_hash(conf.token ?? ""), "this computer's device"]));
-    const kind = (what: string) => (what.startsWith("the device ") ? "device" : what === "a browser" ? "browser" : "-");
+    const kind = (what: string) => (what.startsWith("the device ") ? "device" : what === BROWSER ? "browser" : "-");
     const when = (at: number) => (at > 0 ? minute_utc(at) : "(not kept then)");
-    rows.forEach((r, i) => console.log(String(i + 1).padStart(3) + ". " + kind(r.what).padEnd(9) + (r.what || "-").padEnd(32) + " signed in " + when(r.at) + (mine.has(r.hash) ? "  (" + mine.get(r.hash) + ")" : "")));
-    console.log(rows.length === 0 ? "No logins." : "Last use isn't tracked. `monland serve logins revoke <n>` signs one out; `--all`, all.");
+    const about = new Map(Facts.all(db).map((f) => [f.login, f]));
+    rows.forEach((r, i) => {
+      const { name = "", what = "", used = 0 } = about.get(r.hash) ?? {};
+      console.log(String(i + 1).padStart(3) + ". " + kind(r.what).padEnd(9) + (name || what || r.what || "-").padEnd(32) + " signed in " + when(r.at) + ", " + (used > 0 ? "last used " + minute_utc(used) : "not used yet") + (mine.has(r.hash) ? "  (" + mine.get(r.hash) + ")" : ""));
+    });
+    console.log(rows.length === 0 ? "No logins." : "`monland serve logins revoke <n>` signs one out; `--all`, all.");
   }
 
-  // one code at a time: a new one replaces the one before, in one write
-  // that another `monland serve login` waits for
+  // no wall: a mon's command runs as the owner, so one set on it gets past this
+  function by_owner(): void {
+    if (MON_MARKS.some((name) => variable(name) !== undefined)) {
+      throw new Error("a mon's command can't sign a browser in or out: run this in a terminal of your own.");
+    }
+  }
+
   export function cli(): void {
-    const db = open();
-    const code = String(crypto.randomInt(0, 1e6)).padStart(6, "0");
-    db.transaction(() => {
-      db.query("delete from tickets where expires < ? or data ->> 'login' is null").run(Date.now());
-      db.query("insert into tickets values (?, ?, ?)").run(hash(LOGIN + code), JSON.stringify({ login: null, what: "", tries: 0 }), Date.now() + LINK);
-    }).immediate();
-    console.log("Sign-in code: " + code + "\n\nType it on this server's sign-in page, at whatever address you open it, within 15 minutes. It works once.");
+    by_owner();
+    console.log("Sign-in code: " + Requests.terminal_new(open()) + "\n\nType it on this server's sign-in page, at whatever address you open it, within 15 minutes. It works once.");
   }
 
   // Secure when the request came over https (or a proxy says it did), as
   // Safari drops a Secure cookie that an http page (127.0.0.1) sets
-  function cookie(req: Request): string {
-    return KEEP + (https(req) ? "; Secure" : "");
+  function cookie(req: Request, name: string, value: string, ms = YEAR): string {
+    return name + "=" + encodeURIComponent(value) + KEEP + ms / 1000 + (https(req) ? "; Secure" : "");
+  }
+
+  function cookie_gone(name: string): string {
+    return name + "=; Path=/; Max-Age=0";
   }
 
   function https(req: Request): boolean {
@@ -224,57 +213,85 @@ export namespace Owner {
     return row === null ? null : Disk.row("acts", ACT_ROW, row).ans;
   }
 
+  // a proxy may not say that it was asked over https; sec-fetch-* then does
+  function address(req: Request): string {
+    const host = req.headers.get("host") ?? "";
+    return (https(req) || (req.headers.has("sec-fetch-dest") && !Facts.loopback(host)) ? "https://" : "http://") + host;
+  }
+
+  function came(req: Request): Came {
+    const [mode, dest] = [req.headers.get("sec-fetch-mode"), req.headers.get("sec-fetch-dest")];
+    return mode === null && dest === null ? "bare" : mode === "navigate" && dest === "document" ? "by_person" : "by_script";
+  }
+
+  // a mon can make it look otherwise, so a yes only adds a warning and a no
+  // says nothing
+  function here(req: Request): boolean {
+    const from = req.headers.get("x-forwarded-for")?.split(",").at(-1)?.trim();
+    return from === undefined ? Facts.loopback(req.headers.get("host") ?? "") : Object.values(os.networkInterfaces()).flat().some((net) => net?.address === from);
+  }
+
+  export function use_open(logins: Set<LoginHash>): void {
+    logins.forEach((login) => Facts.use(open(), login, null));
+  }
+
+  function let_in(ticket: string, login: LoginHash, is_browser: boolean, what: string, by: string): boolean {
+    const db = open();
+    const took = db.transaction(() => {
+      if (!Requests.use_up(db, ticket)) {
+        return false;
+      }
+      db.query("insert or ignore into logins values (?, ?, ?)").run(login, is_browser ? BROWSER : what, Date.now());
+      Facts.add(db, login, is_browser ? what : "", by);
+      return true;
+    }).immediate();
+    if (took) {
+      Requests.wake(login, true);
+    }
+    return took;
+  }
+
   export async function http(req: Request): Promise<Response | null> {
     const db = open();
     const url = new URL(req.url);
-    const owner = is(req);
+    const as = what_of(token(req));
+    const owner = as !== null;
+    if (owner) {
+      Facts.use(db, login_of(req), { address: address(req), what: as === BROWSER ? Agent.what(req) : "" });
+    }
     switch (url.pathname) {
       case "/api/login": {
         const body: unknown = await req.json().catch(() => ({}));
         const key = text_of(get(body, "key"));
-        const pending = db.query("select 1 from tickets where expires >= ? and data ->> 'login' is not null").all(Date.now()).length;
-        if (key.length < 32 || pending >= PENDING_LINKS) {
-          return Response.json({ error: key.length < 32 ? "No key." : "Too many sign-ins waiting: try again in 15 minutes." }, { status: key.length < 32 ? 400 : 429 });
+        if (key.length < 32) {
+          return Response.json({ error: "No key." }, { status: 400 });
         }
-        const login = login_hash(key);
         const given = text_of(get(body, "what"), "a device").replace(/[^\w .,:@()-]/g, "").replace(/ +/g, " ").slice(0, 80).trim();
         const what = given.toLowerCase().replace(/[^a-z]/g, "") === "abrowser" ? "a device" : given;
-        const ticket = ticket_of(login, what);
-        return Response.json({ ticket, code: code(login) });
+        const asked = Requests.ask(db, { login: login_hash(key), kind: "computer", what, host: req.headers.get("host") ?? "", here: here(req) });
+        return asked === null ? Response.json({ error: "Too many sign-ins waiting: try again in 15 minutes." }, { status: 429 }) : Response.json({ ticket: asked.t, code: asked.code });
       }
       case "/auth": {
-        const t = url.searchParams.get("t") ?? "";
-        if (req.method === "POST") {
-          return confirm(req);
-        }
-        if (t === "") {
-          return page_login("", "/");
-        }
-        const link = ticket_read(t, false);
-        if (link?.$ !== "device") {
-          return page("This sign-in link expired", "Start the device again for a new one.");
-        }
-        return browser(req) ? page_confirm(t, link.what, "") : page_login("", url.pathname + url.search, "Sign in this browser first");
+        const res = await auth(req, url);
+        Object.entries(WALL).forEach(([name, value]) => res.headers.set(name, value));
+        return res;
       }
       case "/api/wait": {
         if (owner) {
           return Response.json({ ok: true });
         }
-        const hashed = login_of(req);
-        const waits = db.query("select 1 from tickets where expires >= ? and data ->> 'login' = ?").get(Date.now(), hashed) !== null;
-        if (!waits) {
-          return Response.json({ error: "The sign-in link expired." }, { status: 410 });
+        const key = bearer(req) || cookie_of(req, WAIT_COOKIE);
+        const login = login_hash(key);
+        const asked = Requests.by_login(db, login);
+        const yes = known(key) || (asked === null ? false : await Requests.answer(login, Math.min(WAIT, asked.expires - Date.now()), req.signal));
+        if (yes !== true) {
+          return yes === null ? Response.json({ ok: false }, { status: 408 }) : Response.json({ error: "It wasn't let in, or its code ran out." }, { status: 410 });
         }
-        const signed = await new Promise<boolean>((done) => {
-          const timer = setTimeout(() => done(false), WAIT);
-          WAITS.set(hashed, () => { clearTimeout(timer); done(true); });
-          req.signal.addEventListener("abort", () => { clearTimeout(timer); done(false); });
-        });
-        WAITS.delete(hashed);
-        return Response.json({ ok: signed }, signed ? {} : { status: 408 });
+        const res = Response.json({ ok: true });
+        return bearer(req) === "" ? now_in(req, res, key) : res;
       }
       case "/api/logout": {
-        [token(req), cookie_of(req, OLD_COOKIE)].forEach((t) => db.query("delete from logins where hash = ?").run(login_hash(t)));
+        forget(req);
         return out();
       }
     }
@@ -319,85 +336,158 @@ export namespace Owner {
 
   function out(): Response {
     const res = new Response(null, { status: 204 });
-    [COOKIE, OLD_COOKIE].forEach((name) => res.headers.append("set-cookie", name + "=; Path=/; Max-Age=0"));
+    [COOKIE, OLD_COOKIE, WAIT_COOKIE].forEach((name) => res.headers.append("set-cookie", cookie_gone(name)));
     return res;
   }
 
-  async function confirm(req: Request): Promise<Response> {
+  function forget(req: Request): void {
+    [token(req), cookie_of(req, OLD_COOKIE), cookie_of(req, WAIT_COOKIE)].forEach((key) => open().query("delete from logins where hash = ?").run(login_hash(key)));
+    Requests.refuse(open(), login_hash(cookie_of(req, WAIT_COOKIE)));
+  }
+
+  function now_in(req: Request, res: Response, key: string): Response {
+    res.headers.append("set-cookie", cookie(req, COOKIE, key));
+    res.headers.append("set-cookie", cookie_gone(WAIT_COOKIE));
+    return res;
+  }
+
+  function page(text: string): Response {
+    return new Response(text, { headers: { "content-type": "text/html; charset=utf-8" } });
+  }
+
+  function go(to: string): Response {
+    return new Response(null, { status: 303, headers: { location: to } });
+  }
+
+  async function auth(req: Request, url: URL): Promise<Response> {
+    if (req.method === "POST") {
+      return posted(req);
+    }
+    if (came(req) === "by_script") {
+      return new Response("open this page itself", { status: 403 });
+    }
+    const t = url.searchParams.get("t");
+    if (t !== null) {
+      return may_let_in(req, "/auth?t=" + encodeURIComponent(t)) ?? question(Requests.by_link(open(), t), false);
+    }
+    const to = relative(url.searchParams.get("to") ?? "/");
+    if (!browser(req)) {
+      return sign_in(req, to, url.searchParams.get("way") === "terminal");
+    }
+    return url.searchParams.has("to") ? go(to) : may_let_in(req, "/auth") ?? add(req, null);
+  }
+
+  // the key is made anew each time, as another port of this host can plant one
+  function sign_in(req: Request, to: string, by_terminal: boolean): Response {
+    const db = open();
+    const waited = cookie_of(req, WAIT_COOKIE);
+    if (waited !== "" && known(waited)) {
+      return now_in(req, go(to), waited);
+    }
+    const signed = Facts.browsers(db);
+    const other = Facts.can_let_in(signed);
+    const host = req.headers.get("host") ?? "";
+    const key = random_token();
+    const asks = !by_terminal && other && HOST.test(host);
+    if (asks && waited !== "") {
+      Requests.refuse(db, login_hash(waited));
+    }
+    const asked = !asks ? null : Requests.ask(db, { login: login_hash(key), kind: "browser", what: Agent.what(req), host, here: here(req) });
+    if (asked === null) {
+      return page(Pages.terminal({ to, why: null, other }));
+    }
+    const at = Facts.https(signed);
+    const res = page(Pages.sign_in({ code: asked.code, to, life: asked.life, link: at === null ? null : at + "/auth?t=" + asked.t }));
+    res.headers.append("set-cookie", cookie(req, WAIT_COOKIE, key, DAY));
+    return res;
+  }
+
+  function may_let_in(req: Request, there: string): Response | null {
+    if (!browser(req)) {
+      return page(Pages.not_signed_in(Agent.what(req)));
+    }
+    switch (came(req)) {
+      case "by_person":
+        return null;
+      case "bare":
+        return page(Pages.not_from({ address: address(req), https: Facts.https(Facts.browsers(open())), there }));
+      case "by_script":
+        return new Response("open this page itself", { status: 403 });
+    }
+  }
+
+  function question(r: Ask | null, typed: boolean): Response {
+    if (r === null) {
+      return page(Pages.ran_out());
+    }
+    const db = open();
+    return page(Pages.question(r, { key: Requests.key_new(db, r.id), typed, strange: !Facts.known(Facts.browsers(db), r.host) }));
+  }
+
+  function add(req: Request, why: string | null): Response {
+    const [key, now] = [random_token(), Date.now()];
+    const old = [...ADD_KEYS].filter(([, { until }], k) => until < now || k <= ADD_KEYS.size - ADD_KEYS_MOST);
+    old.forEach(([gone]) => ADD_KEYS.delete(gone));
+    ADD_KEYS.set(hash(key), { login: login_of(req), until: now + ADD_LIFE });
+    return page(Pages.add({ key, https: Facts.https(Facts.browsers(open())), why }));
+  }
+
+  async function posted(req: Request): Promise<Response> {
     const form = await req.formData().catch(() => new FormData());
     const field = (name: string) => {
       const got = form.get(name);
       return typeof got === "string" ? got : "";
     };
-    const t = field("t");
-    const typed = field("code").replace(/\D/g, "");
-    if (t === "") {
-      return login(req, typed, relative(field("to")));
+    const [key, id, code] = [field("key"), field("request"), field("code").replace(/\D/g, "")];
+    if (key === "") {
+      return terminal(req, code, relative(field("to")));
     }
-    const link = ticket_read(t, false);
-    if (link?.$ !== "device" || !browser(req)) {
-      return page("This sign-in link expired", "Start the device again for a new one.");
+    const no = may_let_in(req, "/auth");
+    if (no !== null) {
+      return no;
     }
-    if (typed !== code(link.login)) {
-      return page_confirm(t, link.what, "That code didn't match. Check the code it shows and try again.");
-    }
-    open().query("insert or ignore into logins values (?, ?, ?)").run(link.login, link.what, Date.now());
-    ticket_read(t, true);
-    WAITS.get(link.login)?.();
-    return page("Signed in", "You can close this tab and go back to " + safe(link.what) + ".");
-  }
-
-  // a browser signs in with the code of `monland serve login`: used once, and
-  // gone after TRIES wrong ones; it stays on the address it came in on,
-  // and goes to the path it was going to. A wrong code and no code get one
-  // answer, so a guess learns nothing
-  function login(req: Request, typed: string, to: string): Response {
     const db = open();
-    const row = db.query("select * from tickets where expires >= ? and data ->> 'login' is null and data ->> 'tries' is not null").get(Date.now());
-    const live = row === null ? null : read_ticket(row);
-    const used = live !== null && typed.length === 6 && db.query("delete from tickets where hash = ? and expires >= ? returning 1").get(hash(LOGIN + typed), Date.now()) !== null;
-    if (!used) {
-      const missed = live === null ? null : db.query("update tickets set data = json_set(data, '$.tries', (data ->> 'tries') + 1) where hash = ? returning *").get(live.hash);
-      const ticket = missed === null ? null : read_ticket(missed).data;
-      if (live !== null && ticket?.$ === "code" && ticket.tries >= TRIES) {
-        db.query("delete from tickets where hash = ?").run(live.hash);
-        return page_login(TRIES + " wrong codes: this sign-in code works no more. Run <code>monland serve login</code> again for a new one.", to);
+    if (id === "") {
+      const page_key = ADD_KEYS.get(hash(key));
+      ADD_KEYS.delete(hash(key));
+      if (page_key?.login !== login_of(req) || page_key.until < Date.now()) {
+        return add(req, "This page was open for too long. Type the code again.");
       }
-      return page_login("That code didn't sign in. Check the code <code>monland serve login</code> printed, or run it again for a new one.", to);
+      const r = Requests.by_code(db, code);
+      return r === null ? add(req, "No screen shows that code now. Check it, or wait for its next one.") : question(r, true);
     }
-    [token(req), cookie_of(req, OLD_COOKIE)].forEach((t) => db.query("delete from logins where hash = ?").run(login_hash(t)));
-    const fresh = random_token();
-    db.query("insert into logins values (?, ?, ?)").run(hash(fresh), "a browser", Date.now());
-    return new Response(null, { status: 303, headers: { location: to, "set-cookie": COOKIE + "=" + fresh + cookie(req) } });
+    const r = Requests.by_id(db, id);
+    if (r === null || r.key !== hash(key)) {
+      return question(r, false);
+    }
+    if (field("pick") !== r.code) {
+      Requests.refuse(db, r.login);
+      return page(Pages.not_let_in(r));
+    }
+    return page(let_in(r.id, r.login, r.kind === "browser", r.what, Facts.label(db, login_of(req))) ? Pages.let_in(r) : Pages.ran_out());
   }
 
-  // a path of this server, never another site: else /
+  // a wrong code and no code get one answer, so a guess learns nothing
+  function terminal(req: Request, typed: string, to: string): Response {
+    const db = open();
+    const key = random_token();
+    if (typed.length !== 6 || !let_in(Requests.terminal_id(typed), login_hash(key), true, Agent.what(req), "monland serve login")) {
+      const why = Requests.terminal_missed(db) ? "gone" : "wrong";
+      return page(Pages.terminal({ to, why, other: Facts.can_let_in(Facts.browsers(db)) }));
+    }
+    forget(req);
+    return now_in(req, go(to), key);
+  }
+
+  // a page of this server, never another site: else /
   function relative(to: string): string {
     const base = "http://monland.invalid";
     try {
       const url = new URL(to, base);
-      return to.startsWith("/") && url.origin === base && !url.pathname.startsWith("//") ? url.pathname + url.search : "/";
+      return to.startsWith("/") && url.origin === base && !/^\/(\/|api\/)/.test(url.pathname) ? url.pathname + url.search + url.hash : "/";
     } catch {
       return "/";
     }
-  }
-
-  function page_login(err: string, to: string, title = "Sign in"): Response {
-    return page(title, SIGN_IN, err, sign_in_form(to));
-  }
-
-  function page_confirm(t: string, what: string, err: string): Response {
-    return page("Sign in " + safe(what), "Type the code it shows to let it use this server as you.", err, `<form method="post" action="/auth"><input type="hidden" name="t" value="${safe(t)}"><input name="code" inputmode="numeric" autocomplete="off" autofocus aria-label="code" placeholder="6-digit code"><button type="submit">Confirm</button></form>`);
-  }
-
-  function safe(s: string): string {
-    return s.replace(/[<>&"]/g, "");
-  }
-
-  function page(title: string, text: string, err = "", form = ""): Response {
-    const note = err === "" ? "" : `<p class="err">${err}</p>`;
-    const page = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} · Monland</title><link rel="stylesheet" href="${STYLE}"></head><body class="solo"><div class="aurora" data-at="team"><i></i><i></i><i></i></div><main>${LOGO}<h1>${title}</h1><p>${text}</p>${note}${form}</main></body></html>`;
-    return new Response(page, { headers: { "content-type": "text/html; charset=utf-8" } });
   }
 
 }

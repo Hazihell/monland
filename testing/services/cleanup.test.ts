@@ -94,7 +94,7 @@ test("an idle submon with commits on no remote keeps its worktree, and the user 
 test("an archive request with no body archives a submon whose work is pushed, and refuses one whose work would be lost, as one with force false", async () => {
   const tools = Tools.serve({ note: () => {}, change: () => {}, off: () => [], task_index: () => 0, who: () => "", taken: () => false }, []);
   const key = "k".repeat(43);
-  Owner.open().query("insert into logins values (?, 'a browser', 0)").run(Owner.hash(key));
+  Owner.open().query("insert into logins values (?, 'a browser', 0)").run(new Bun.CryptoHasher("sha256").update(key).digest("hex"));
   const archive = async (s: Submon, body?: string) => {
     const url = "/api/submons/" + s.id + "/archive";
     const req = new Request("http://127.0.0.1:8788" + url, { method: "POST", headers: { authorization: "Bearer " + key }, body });

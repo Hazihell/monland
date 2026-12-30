@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { chromium, type Browser, type Locator, type Page, type Route } from "playwright-core";
+import { chromium, type Browser, type BrowserContextOptions, type Locator, type Page, type Route } from "playwright-core";
 import { get } from "../../lib/json.ts";
 import { click_after, double_press_lasts, drawn, rests, server_held } from "../press.ts";
 import { chat, fake, Monland, said, tag, until } from "../rig.ts";
@@ -16,8 +16,8 @@ afterAll(async () => {
   await browser.close();
 });
 
-async function phone(k: Monland): Promise<Page> {
-  const ctx = await k.context(browser, { viewport: { width: 412, height: 900 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+async function phone(k: Monland, more: BrowserContextOptions = {}): Promise<Page> {
+  const ctx = await k.context(browser, { viewport: { width: 412, height: 900 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, ...more });
   await ctx.addCookies([{ name: "monland", value: k.cookie.slice("monland=".length), url: k.url }]);
   await ctx.addInitScript(() => ["monland.intro", "monland.welcomed"].forEach((key) => localStorage.setItem(key, "1")));
   const page = await ctx.newPage();
@@ -31,6 +31,7 @@ async function presses(page: Page, what: Locator): Promise<void> {
   await what.click();
 }
 
+// for a page with no service worker: one that takes a slow page over as this is set lets its calls past it
 async function called(page: Page, name: string, does: (route: Route) => unknown): Promise<void> {
   await page.route("**/api/addons/todo/call", (route) => (get(route.request().postDataJSON(), "name") === name ? does(route) : route.fallback()));
 }
@@ -554,7 +555,7 @@ test.concurrent("with the server away the app still opens a mon's todo list and 
 async function two_asked(width: number, note = "") {
   const k = await Monland.up();
   await mon_lists(k, { action: "add", items: [{ text: "Sign in", ...(note === "" ? {} : { note }), spec: feature(Array.from({ length: 16 }, (_, n) => "It has part " + n + ".")) }] });
-  const page = await phone(k);
+  const page = await phone(k, { serviceWorkers: "block" });
   await page.setViewportSize({ width, height: 844 });
   await page.goto(k.url + "/m/" + k.mon + "/todo/1");
   await presses(page, page.getByRole("button", { name: "Approve" }));
@@ -726,7 +727,7 @@ test.concurrent("the owner adds an open item of a mon's todo list to its chat, a
 test.concurrent("on a wide screen the owner's tick holds while it is sent though the list changes meanwhile, and the list growing moves nothing under it", async () => {
   const k = await Monland.up();
   await mon_lists(k, { action: "add", items: [{ text: "Write the report" }, { text: "Check the tests" }, { text: "Ship the build" }] });
-  const ctx = await k.context(browser, { viewport: { width: 1280, height: 1000 } });
+  const ctx = await k.context(browser, { viewport: { width: 1280, height: 1000 }, serviceWorkers: "block" });
   await ctx.addCookies([{ name: "monland", value: k.cookie.slice("monland=".length), url: k.url }]);
   await ctx.addInitScript(() => ["monland.intro", "monland.welcomed"].forEach((k) => localStorage.setItem(k, "1")));
   const page = await ctx.newPage();
@@ -764,7 +765,7 @@ test.concurrent("on a wide screen the owner's tick holds while it is sent though
 test.concurrent("a tick answered after the mon's newer list came leaves that list on the screen, ticked", async () => {
   const k = await Monland.up();
   await mon_lists(k, { action: "add", items: [{ text: "Write the report" }, { text: "Check the tests" }] });
-  const page = await phone(k);
+  const page = await phone(k, { serviceWorkers: "block" });
   await page.goto(k.url + "/m/" + k.mon + "/todo");
   let [release, reached] = [() => {}, "it was never asked for"];
   const held = new Promise<void>((r) => (release = r));
@@ -890,7 +891,7 @@ test.concurrent("a todo item is typed on where the caret was as the window gets 
 test.concurrent("a change to a todo item that is refused says why where the owner can read it, over the item still open", async () => {
   const k = await Monland.up();
   await mon_lists(k, { action: "add", items: [{ text: "Write the report" }] });
-  const page = await phone(k);
+  const page = await phone(k, { serviceWorkers: "block" });
   await page.goto(k.url + "/m/" + k.mon + "/todo");
   await called(page, "change", (r) => r.fulfill({ status: 400, json: { error: "The list could not be written." } }));
 

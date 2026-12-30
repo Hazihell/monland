@@ -50,15 +50,15 @@ export async function login(url: string, what: string): Promise<string> {
     fail(text_of(get(out, "error"), "no sign-in from " + url));
   }
   const link = url + "/auth?t=" + ticket;
-  console.log("To sign " + what + " in to " + url + ", open this link in a browser signed in there");
-  console.log("(on the server's computer, `monland serve login` gives a code that signs a browser in):\n\n  " + link + "\n");
-  console.log("and type this code: " + String(get(out, "code")) + "\n");
+  const code = text_of(get(out, "code"));
+  console.log("To let " + what + " in to " + url + ", open this link where you are signed in, and tap this computer's code there:\n\n  " + link + "\n\n  " + code.slice(0, 3) + " " + code.slice(3) + "\n");
+  console.log("Or type the code there in Settings, Add a device. (No browser signed in? `monland serve login` on the server's computer gives a code that signs one in.)\n");
   const wait = { headers: auth(key), timeout: false } as RequestInit;
   while (true) {
     const done = await fetch(url + "/api/wait", wait).catch(() => null);
     const ans: unknown = (await done?.json().catch(() => ({}))) ?? {};
     if (done?.status === 410) {
-      fail("the sign-in link expired: run monland again");
+      fail("it wasn't let in, or its code ran out: run monland again for a new one");
     }
     if (done?.ok && get(ans, "ok")) {
       console.log("Signed in.");
