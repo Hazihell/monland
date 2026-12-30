@@ -862,8 +862,8 @@ function woken(v: View): boolean {
   return Date.now() - v.woke < WOKE;
 }
 
-export function link_send(v: View, msg: Client, done = (a: Answer) => link_note(v, a), said = ""): void {
-  const to = "mon" in msg ? {} : { mon: v.mon };
+export function link_send(v: View, msg: Client, done = (a: Answer) => link_note(v, a), said = "", mon = v.mon): void {
+  const to = "mon" in msg ? {} : { mon };
   v.out.push({ msg: { id: uuid(), ...msg, ...to }, ws: null, done, said });
   v.flush();
 }

@@ -24,10 +24,6 @@ export function AddonIcon({ icon, bold = false, className }: { icon: string | un
   return icon === undefined ? <PuzzlePieceIcon weight={bold ? "bold" : "regular"} className={className} /> : <svg viewBox="0 0 256 256" fill="currentColor" aria-hidden className={cn("size-4", className)} {...(bold ? { stroke: "currentColor", strokeWidth: 8 } : {})}><path d={icon} /></svg>;
 }
 
-export function LinkIcon({ to, className }: { to: string; className?: string }): ReactNode {
-  return <AddonIcon icon={useAt(to)?.piece.icon} className={className} />;
-}
-
 export function To({ to, ...props }: { to: string } & Omit<LinkComponentProps, "to" | "search" | "hash">): ReactNode {
   const { pathname, search, hash } = new URL(to, location.origin);
   const router = useRouter();

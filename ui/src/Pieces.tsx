@@ -20,6 +20,7 @@ import { wanting } from "../../lib/answers.ts";
 import { Asked, useWaiting } from "./Asked.tsx";
 import { Back, is_over, needs_of, type Needs } from "./Back.tsx";
 import { Blank } from "./Blank.tsx";
+import { item_add } from "./draft.ts";
 import { DropdownMenuItem, DropdownMenuSeparator, Item, Separator, Spinner } from "./kit/kit.ts";
 import { Blocks, PROSE } from "./Markdown.tsx";
 import { useKept } from "./kept.ts";
@@ -27,7 +28,6 @@ import { note, useMonland } from "./monland.ts";
 import { useHold } from "./Pages.tsx";
 import { Heading } from "./Panel.tsx";
 import { meant, own, press_taken } from "./press.ts";
-import { ref_add } from "./refs.ts";
 import { Covers } from "./settled.ts";
 import { viewer_open } from "./Viewer.tsx";
 import { Words } from "./Waiting.tsx";
@@ -209,7 +209,7 @@ export function Drawn({ piece, place, mon, path = "", visit, submon, className, 
     }
     void router.navigate({ href: base + checked(to), replace: how.replace === true || how.back === true });
   }, add: ({ path: to, label, name: its, answer }) => {
-    ref_add(mon, { to: page + checked(to), text: label, name: its }, answer);
+    item_add(mon, { to: page + checked(to), text: label, name: its }, answer);
     void router.navigate({ to: "/m/$mon", params: { mon }, search: needs_of });
   }, call: async (what: unknown, input = {}) => {
     const called = String(what);

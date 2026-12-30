@@ -536,19 +536,22 @@ export function waits_changed(mon: string, to: (w: Waiting) => Waiting): void {
   draw(false);
 }
 
-// failed: a message the server refused, for the box to take back
-export function act(a: View.Act, failed?: () => void): void {
-  const said = a.$ === "Send" ? a.text.trim() : "";
+// whether anything of it went. mon: whose chat it is for, the one shown if
+// not given; failed: a message the server refused, for the box to take back
+export function act(a: View.Act, { mon = v.mon, failed }: { mon?: string; failed?: () => unknown } = {}): boolean {
+  const said = a.$ === "Send" && mon === v.mon ? a.text.trim() : "";
   const back = (answer: Answer) => {
     if (answer.error !== undefined) {
       note(answer.error);
       failed?.();
     }
   };
-  for (const out of View.view_act(v, a)) {
-    View.link_send(v, out, a.$ === "Send" ? back : undefined, said);
+  const outs = View.view_act(v, a);
+  for (const out of outs) {
+    View.link_send(v, out, a.$ === "Send" ? back : undefined, said, mon);
   }
   draw();
+  return outs.length > 0;
 }
 
 // what was said in a recording, as the server heard it

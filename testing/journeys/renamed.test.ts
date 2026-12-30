@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { chromium, type Browser } from "playwright-core";
+import { box_text } from "../box.ts";
 import { Monland } from "../rig.ts";
 
 let browser: Browser;
@@ -28,9 +29,9 @@ test("a browser the owner used while the app was Monhive opens signed in, with i
 
   await page.goto(k.url + "/m/" + k.mon);
   expect(await page.getByText("One single chat.").count()).toBe(0);
-  expect(await page.getByRole("textbox", { name: "Message Monland" }).inputValue()).toBe("half a thought");
-  await page.getByRole("button", { name: "Remove Todo 1" }).waitFor();
-  expect(await page.getByText("the pond").count()).toBe(1);
+  expect(await page.getByRole("textbox", { name: "Message Monland" }).inputValue()).toStartWith("half a thought");
+  await page.getByRole("button", { name: "Todo 1: the pond" }).waitFor();
+  expect(await box_text(page.getByRole("textbox", { name: "Message Monland" }))).toBe("half a thought ◆ ");
   expect(await page.evaluate(() => [document.documentElement.dataset.theme, document.documentElement.style.getPropertyValue("--act")])).toEqual(["dark", "#1fa971"]);
   expect((await ctx.cookies()).map((c) => c.name)).toEqual(["monland"]);
   expect(await page.evaluate(() => [localStorage, sessionStorage].flatMap((s) => Object.keys(s)).filter((key) => key.startsWith("monhive")))).toEqual([]);

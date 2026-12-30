@@ -3,6 +3,7 @@ import { Database } from "bun:sqlite";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { chromium, type Browser, type BrowserContextOptions, type Page } from "playwright-core";
+import { box_text } from "../box.ts";
 import { asks_at_starts, example, placed, sightings } from "../addons.ts";
 import { drawn, rests } from "../press.ts";
 import { mon_lists } from "../todo.ts";
@@ -278,10 +279,10 @@ test.concurrent.each(SCREENS)("on %s what an addon puts for the user stands in W
   expect(await inside(page)).toBe(true);
   await heron.getByRole("button", { name: "Add to chat" }).click();
   await page.waitForURL("**/m/" + k.mon);
-  await page.getByRole("textbox", { name: "Message Monland" }).fill("Which heron?");
+  await page.getByRole("textbox", { name: "Message Monland" }).pressSequentially("Which heron?");
   await page.getByRole("button", { name: "Send" }).click();
   const link = "[Sighting 1: Keep the heron?](/m/" + k.mon + "/sightings/1)";
-  await until("the message sent", async () => (await chat(k)).some((m) => m.text === "Which heron?\n\n" + link));
+  await until("the message sent", async () => (await chat(k)).some((m) => m.text === link + " Which heron?"));
 
   await page.goto(k.url + "/waiting");
   const done = heron.getByRole("button", { name: "Done" });
@@ -401,9 +402,11 @@ test.concurrent.each(SCREENS)("on %s a line of an addon's goes from its page to 
   await page.waitForURL("**/m/" + k.mon);
   await page.getByText("The heron").waitFor();
   const box = page.getByRole("textbox", { name: "Message Monland" });
-  await until("the words in the box", async () => await box.inputValue() === "What did it eat?");
-  await page.getByRole("button", { name: "Remove Sighting 1" }).click();
-  await page.getByRole("button", { name: "Remove Sighting 1" }).waitFor({ state: "detached" });
+  await until("the words in the box", async () => await box_text(box) === "◆ What did it eat?");
+  await page.getByRole("button", { name: /^Sighting 1/ }).click();
+  await page.keyboard.press("Backspace");
+  await page.getByRole("button", { name: /^Sighting 1/ }).waitFor({ state: "detached" });
+  expect(await box_text(box)).toBe(" What did it eat?");
   await k.kill();
 });
 
@@ -431,7 +434,7 @@ test.concurrent.each(SCREENS)("on %s what stands over and under an addon's page 
 
   await page.goto(k.url + "/m/" + k.mon + "/sightings/2");
   await page.getByRole("button", { name: "Ask about it" }).click();
-  await page.getByRole("button", { name: "Remove Sighting 2" }).waitFor();
+  await page.getByRole("button", { name: /^Sighting 2/ }).waitFor();
   await page.getByRole("button", { name: "Send" }).click();
   const sent = page.getByRole("region", { name: "Messages" }).getByRole("link", { name: "Sighting 2: The owl" });
   await sent.waitFor();

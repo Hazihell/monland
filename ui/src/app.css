@@ -26,6 +26,13 @@
   src: url("./fonts/GeistMono-400-600.woff2") format("woff2");
 }
 
+/* lib/chip.ts */
+@font-face {
+  font-family: "Chips";
+  src: url("./fonts/Chips.woff2") format("woff2");
+  unicode-range: U+100000-10F9FF;
+}
+
 /* The palette is neutral but for one color, --act, which the owner picks: prefs.ts sets it, with
    the ink that reads on it. Every tinted surface is mixed from it here. */
 :root {

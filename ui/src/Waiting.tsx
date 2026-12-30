@@ -7,12 +7,12 @@ import { Bar } from "./Answers.tsx";
 import { Asked } from "./Asked.tsx";
 import { Face } from "./Avatar.tsx";
 import { Back, needs_of } from "./Back.tsx";
+import { item_add, type Said } from "./draft.ts";
 import { Hint } from "./Hint.tsx";
 import { Button, buttonVariants, Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "./kit/kit.ts";
 import { useKept } from "./kept.ts";
 import { short_links, Spans } from "./Markdown.tsx";
 import { useMonland } from "./monland.ts";
-import { ref_add, type Said } from "./refs.ts";
 
 export function Words({ text }: { text: string }): ReactNode {
   return <Spans x={short_links(Md.md_spans(text))} />;
@@ -21,7 +21,7 @@ export function Words({ text }: { text: string }): ReactNode {
 export function ToChat({ mon, w, say, variant, off }: { mon: string; w: Said; say: string | undefined; variant: "outline"; off: boolean }): ReactNode {
   const navigate = useNavigate();
   const add = () => {
-    ref_add(mon, w, say);
+    item_add(mon, w, say);
     void navigate({ to: "/m/$mon", params: { mon }, search: needs_of });
   };
   return <Hint text="Add to chat"><Button variant={variant} size="icon-lg" className="text-muted-foreground" aria-label="Add to chat" disabled={off} onClick={add}><ChatCircleTextIcon className="size-5" /></Button></Hint>;

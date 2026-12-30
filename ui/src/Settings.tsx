@@ -5,6 +5,7 @@ import { post } from "../../lib/post.ts";
 import { api } from "./api.ts";
 import { Back } from "./Back.tsx";
 import { Addons } from "./Addons.tsx";
+import { drafts_delete } from "./draft.ts";
 import { Choices, Group, GROUPS, OnOff, Row, swatch, SWATCH, Swatches } from "./Form.tsx";
 import { Button, FieldDescription, FieldError, Textarea } from "./kit/kit.ts";
 import { Archived } from "./Mon.tsx";
@@ -99,7 +100,12 @@ export function Settings(): ReactNode {
   const theme = usePrefs((s) => s.theme);
   const out = async () => {
     await push_sub().then((sub) => sub?.unsubscribe()).catch(() => {});
-    await post("/api/logout", {});
+    const done = await post("/api/logout", {});
+    if (done.ok !== true) {
+      note(text_of(done.error));
+      return;
+    }
+    drafts_delete();
     signed_out();
   };
   return (

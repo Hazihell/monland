@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import * as crypto from "node:crypto";
 import { chromium, type Browser, type BrowserContextOptions, type Page } from "playwright-core";
+import { box_text } from "../box.ts";
 import { sightings } from "../addons.ts";
 import { chat, down, fake, Monland, tag, until } from "../rig.ts";
 import { rests } from "../press.ts";
@@ -312,12 +313,12 @@ test.concurrent.each(SCREENS)("on %s a spec, an addon's entry that asks for a ye
   await item(page, /^Keep the heron/).getByRole("link", { name: "Look at it" }).waitFor();
 
   await item(page, /^How many/).getByRole("button", { name: "Add to chat" }).click();
-  await page.getByRole("button", { name: "Remove todo 2" }).waitFor();
-  expect(await box.inputValue()).toBe("Wait with the prices");
+  await page.getByRole("button", { name: /^Todo 2/ }).waitFor();
+  expect(await box_text(box)).toBe("Wait with the prices ◆ ");
   await page.goto(k.url + "/m/" + k.mon + "/sightings/1");
   await page.getByRole("button", { name: "Ask about it" }).click();
-  await page.getByRole("button", { name: "Remove Sighting 1" }).waitFor();
-  expect(await box.inputValue()).toBe("Wait with the prices\nWhat did it eat?");
+  await page.getByRole("button", { name: /^Sighting 1/ }).waitFor();
+  expect(await box_text(box)).toBe("Wait with the prices ◆ ◆ \nWhat did it eat?");
   await k.kill();
 });
 

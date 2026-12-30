@@ -232,12 +232,12 @@ async function x_over_yes(page: Page): Promise<Spot> {
 for (const width of [390, 1440]) {
   for (const pressed of ["twice on the X of a message", "just after a message went by itself"]) {
     test.concurrent("a press " + pressed + " gives no yes to the question under it, at " + width + " px", async () => {
-      const { k, page, press, answers, last, yes_counts } = await four_asked(width, 900);
+      const { k, page, press, answers, last, yes_counts } = await four_asked(width, width < 1000 ? 900 : 700);
       await page.route("**/api/media?*", (route) => route.abort());
       await page.locator("input[type=file]").setInputFiles({ name: "a.txt", mimeType: "text/plain", buffer: Buffer.from("a") });
       await page.getByText("Could not upload").waitFor();
       await page.getByRole("button", { name: "Send" }).click();
-      await page.getByText("A file didn't upload: remove it, then send.").waitFor();
+      await page.getByText("A file didn't upload: retry it or remove it.").waitFor();
       const x = await x_over_yes(page);
       const twice = pressed === "twice on the X of a message";
       const clicked = await click_after(page, x, 250, twice ? "click" : "gone");

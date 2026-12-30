@@ -127,7 +127,7 @@ test.concurrent("beside the chat on a wide screen the todo list shows what waits
   await panel.getByRole("checkbox", { name: "Open: Write the notes" }).waitFor({ state: "detached" });
   expect(await names()).toEqual(["Waiting: Approve the release"]);
   await panel.getByRole("button", { name: "Add to chat" }).click();
-  await page.getByRole("button", { name: "Remove todo 1" }).waitFor();
+  await page.getByRole("button", { name: "Todo 1: Approve the release" }).waitFor();
   expect(await names()).toEqual(["Waiting: Approve the release"]);
   await page.reload();
   await panel.getByRole("checkbox").first().waitFor();
@@ -504,7 +504,7 @@ test.concurrent("a spec written anew while the owner reads it, or taken off and 
   expect(await page.getByRole("button", { name: "Approve" }).count()).toBe(0);
   await page.getByRole("button", { name: "Read it again" }).click();
   await page.getByRole("button", { name: "Ask for a change" }).click();
-  await page.getByRole("button", { name: "Remove todo 1" }).waitFor();
+  await page.getByRole("button", { name: "Todo 1: Sign in" }).waitFor();
   expect(new URL(page.url()).pathname).toBe("/m/" + k.mon);
   await page.goBack();
   await page.getByRole("button", { name: "Approve" }).waitFor();
@@ -714,11 +714,11 @@ test.concurrent("the owner adds an open item of a mon's todo list to its chat, a
   await page.goto(k.url + "/m/" + k.mon + "/todo");
 
   await page.getByRole("button", { name: "Add to chat" }).tap();
-  await page.getByRole("button", { name: "Remove todo 1" }).waitFor();
+  await page.getByRole("button", { name: "Todo 1: Write the release notes" }).waitFor();
   expect(new URL(page.url()).pathname).toBe("/m/" + k.mon);
-  await page.getByRole("textbox", { name: "Message Monland" }).fill(t + ": these first");
+  await page.getByRole("textbox", { name: "Message Monland" }).pressSequentially(t + ": these first");
   await page.getByRole("button", { name: "Send" }).tap();
-  expect(await until("the message kept", async () => (await chat(k)).find((m) => m.text.startsWith(t))?.text)).toBe(t + ": these first\n\n[Todo 1: Write the release notes](/m/" + k.mon + "/todo#1)");
+  expect(await until("the message kept", async () => (await chat(k)).find((m) => m.text.includes(t))?.text)).toBe("[Todo 1: Write the release notes](/m/" + k.mon + "/todo#1) " + t + ": these first");
   expect((await items(k)).map((i) => i.state)).toEqual(["open"]);
   await k.kill();
 });
@@ -968,15 +968,15 @@ test.concurrent("the owner sees every mon's items waiting on them, grouped by mo
   await page.getByText("Tests pass.").waitFor();
 
   await page.getByRole("article").first().getByRole("button", { name: "Add to chat" }).click();
-  await page.getByRole("button", { name: "Remove todo 2" }).waitFor();
+  await page.getByRole("button", { name: "Todo 2: Approve PR 18" }).waitFor();
   expect(new URL(page.url()).pathname).toBe("/m/" + k.mon);
-  await page.getByRole("textbox", { name: "Message Monland" }).fill(t + ": merged");
+  await page.getByRole("textbox", { name: "Message Monland" }).pressSequentially(t + ": merged");
   await page.getByRole("button", { name: "Send" }).click();
   const chip = page.getByRole("link", { name: "Todo 2: Approve PR 18" });
   expect(await chip.getAttribute("href")).toBe("/m/" + k.mon + "/todo#2");
   expect(await chip.getAttribute("target")).toBeNull();
-  expect(await page.getByRole("button", { name: "Remove todo 2" }).count()).toBe(0);
-  expect(await until("the message kept", async () => (await chat(k)).find((m) => m.text.startsWith(t))?.text)).toBe(t + ": merged\n\n[Todo 2: Approve PR 18](/m/" + k.mon + "/todo#2)");
+  expect(await page.getByRole("button", { name: "Todo 2: Approve PR 18" }).count()).toBe(0);
+  expect(await until("the message kept", async () => (await chat(k)).find((m) => m.text.includes(t))?.text)).toBe("[Todo 2: Approve PR 18](/m/" + k.mon + "/todo#2) " + t + ": merged");
   await k.kill();
 });
 
