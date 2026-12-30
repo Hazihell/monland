@@ -63,7 +63,7 @@ function is_spec(x: unknown): boolean {
     && maybe(x.format, (f) => is_loose(f) && is_text(f.id, f.name) && every(f.parts, (p) => is_part(p) && maybe(p.none, is_text) && maybe(p.pictures, is_files)))
     && (x.$ === "asked" ? is_text(x.id) && is_number(x.since)
       : x.$ === "approved" && is_number(x.at)
-        && every(x.asks, (a) => is_text(a.id, a.why) && is_number(a.since) && (a.n === null ? is_text(a.now) : is_number(a.n) && is_text_or_null(a.now)))
+        && every(x.asks, (a) => is_text(a.id, a.why) && is_number(a.since) && maybe(a.alone, (s) => is_loose(s) && is_text(s.words) && is_number(s.at)) && (a.n === null ? is_text(a.now) : is_number(a.n) && is_text_or_null(a.now)))
         && every(x.past, (c) => is_number(c.at, c.n) && is_text_or_null(c.was) && is_text_or_null(c.now)));
 }
 
@@ -111,13 +111,14 @@ function filed({ stage, needs, ...rest }: Item): Filed {
 
 // what the version before changed of an item is in its state, and the stage is
 // as this one left it
-function unfiled({ state, since, ask, options, stage, ...all }: Filed, now: number): Item {
+function unfiled({ state, since, ask, options, stage, ...rest }: Filed, now: number): Item {
   // it wrote other details over the question, which may be an old one by now:
   // it stands among them, no longer as what is asked
-  const lost = ask !== undefined && all.note?.includes(ask) !== true;
+  const lost = ask !== undefined && rest.note?.includes(ask) !== true;
+  const all = lost ? { ...rest, note: details(rest.note ?? ask, ask) } : rest;
   const was = is_stage(stage) ? stage : null;
   switch (state) {
-    case "waiting": return { ...all, ...(lost ? { note: details(all.note ?? ask, ask) } : {}), stage: was?.state === "doing" ? was : { state: "open" }, needs: { since: since ?? now, ...(ask === undefined || lost ? {} : { ask }), ...(options === undefined ? {} : { options }) } };
+    case "waiting": return { ...all, stage: was?.state === "doing" ? was : { state: "open" }, needs: { since: since ?? now, ...(ask === undefined || lost ? {} : { ask }), ...(options === undefined ? {} : { options }) } };
     case "done": return { ...all, stage: was?.state === "done" || was?.state === "check" ? was : { state, closed: { before: now } } };
     default: return { ...all, stage: was?.state === state ? was : { state } };
   }

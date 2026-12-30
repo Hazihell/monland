@@ -86,7 +86,7 @@ export function ItemPage({ piece, id }: At): ReactNode {
   if (asks && !asked) {
     setAsked(true);
   }
-  const say: Say = (what, yes) => monland.call("answer", { item: id, id: what, yes }).then(() => {}, () => {});
+  const say: Say = (answer) => monland.call("answer", { item: id, ...answer }).then(() => true, () => false);
   if (shown === undefined) {
     return gone ? <Blank>This task is gone.</Blank> : null;
   }
@@ -103,7 +103,7 @@ export function ItemPage({ piece, id }: At): ReactNode {
     </>
   );
   const work = item?.work ?? [];
-  const spec = item?.spec === undefined || read === null ? null : <SpecPart monland={monland} spec={item.spec} say={say} over={over} bare={!asks} read={read} setRead={(what) => set({ read: what })} />;
+  const spec = item?.spec === undefined || read === null ? null : <SpecPart monland={monland} item={monland.mon.id + "/" + id} spec={item.spec} say={say} over={over} bare={!asks} read={read} setRead={(what) => set({ read: what })} />;
   return (
     <>
       <div id={TOP} className="-ms-3 -mt-1 flex scroll-mt-20 items-start">

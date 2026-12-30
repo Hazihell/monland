@@ -1,20 +1,22 @@
 import { Collapsible } from "@base-ui/react/collapsible";
 import { Progress } from "@base-ui/react/progress";
 import { cn } from "cn";
-import { useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { day, minute } from "./dates.ts";
 import { Icon, ICONS } from "./icons.tsx";
 import { is_shipped } from "./format.ts";
-import { by_part, spec_count, spec_versions, type Approved, type Ask, type Change, type File, type Filled, type Line, type Result, type Spec, type Version } from "./item.ts";
-import { Button, Sheet, SheetTitle, useRoomy } from "./kit.tsx";
+import { by_part, in_part, spec_count, spec_versions, type Approved, type Ask, type Change, type File, type Filled, type Line, type Result, type Spec, type Version } from "./item.ts";
+import { Button, Sheet, SheetTitle, Textarea, useRoomy } from "./kit.tsx";
 import type { Piece } from "./shared.ts";
+import type { Answer } from "./spec.ts";
+import { send, type_words, useGone, useTyped, type Typed } from "./typed.ts";
 import { words, type Piece as Word } from "./words.ts";
 
 type Monland = Piece["monland"];
 
-export type Say = (id: string, yes: boolean) => Promise<void>;
+export type Say = (answer: Answer) => Promise<boolean>;
 
-type Reading = { read: ReadonlySet<string>; setRead: (id: string) => void };
+type Reading = { item: string; read: ReadonlySet<string>; setRead: (id: string) => void };
 
 const RESULT: Record<Result["is"], { word: string; tone: string; icon: string }> = {
   done      : { word: "Done", tone: "text-success", icon: ICONS.DONE },
@@ -98,14 +100,50 @@ const WANTS: Record<Wants, { asks: string; no: string; yes: string; holds: strin
 
 const wants = (a: Ask): Wants => (a.n === null ? "add" : a.now === null ? "out" : "change");
 
-function Asking({ monland, ask, line, say, read, setRead }: { monland: Monland; ask: Ask; line: Line | undefined; say: Say } & Reading): ReactNode {
-  const [busy, setBusy] = useState(false);
-  const { asks, no, yes, holds } = WANTS[wants(ask)];
-  const { name } = monland.mon;
-  const answer = (on: boolean) => {
-    setBusy(true);
-    void say(ask.id, on).then(() => setBusy(false));
+function Answering({ monland, item, ask, say }: { monland: Monland; item: string; ask: Ask; say: Say }): ReactNode {
+  const [writes, setWrites] = useState(false);
+  const { words, busy } = useTyped(item, ask);
+  const box = useRef<HTMLDivElement>(null);
+  const { no, yes, holds } = WANTS[wants(ask)];
+  const written = words.trim() !== "";
+  const open = writes || words !== "";
+  const type = (now: string) => type_words(item, ask, now) || monland.note("This browser has no room left to keep what you write: send it before you leave.");
+  const answer = (on?: boolean) => {
+    void send(item, { ask, words }, () => say({ id: ask.id, yes: on, ...(written ? { words } : {}) })).then((sent) => sent && setWrites(false));
   };
+  // a phone's keyboard, or one more line typed, leaves the buttons in view
+  useEffect(() => {
+    const show = () => box.current?.matches(":focus-within") === true && box.current.scrollIntoView({ block: "nearest" });
+    show();
+    window.addEventListener("resize", show);
+    return () => window.removeEventListener("resize", show);
+  }, [open, words]);
+  return (
+    <>
+      {ask.alone === undefined ? null : <p className="text-sm font-medium wrap-anywhere text-success">Sent {minute(ask.alone.at)}: <span className="whitespace-pre-line">{ask.alone.words}</span></p>}
+      <div ref={box} className="grid scroll-my-4 gap-3">
+        {open ? (
+          <>
+            <Textarea aria-label="Your words" placeholder="Your words" rows={1} maxLength={4000} className={cn("max-h-48 wrap-anywhere", written && "border-act bg-act/16 dark:bg-act/16")} autoFocus={writes} readOnly={busy} value={words} onChange={(ev) => type(ev.target.value)} />
+            <div className="flex min-h-11 items-center gap-3">
+              <p className="min-w-0 flex-1 text-sm text-pretty text-muted-foreground">Your no or yes sends this too. Send sends only this, and is neither.</p>
+              {written ? <Button variant="outline" className="h-11 px-5 data-disabled:opacity-50" data-press={"send " + ask.id} disabled={busy} focusableWhenDisabled onClick={() => answer()}>Send</Button> : null}
+            </div>
+          </>
+        ) : <Button variant="outline" className="h-11 justify-self-start px-3.5 text-act-ink hover:text-act-ink" onClick={() => setWrites(true)}><Icon d={ICONS.PENCIL} />Write</Button>}
+        <div className="grid grid-cols-2 gap-2">
+          <Button variant="outline" className="h-11 data-disabled:opacity-50" data-press={"no " + ask.id} disabled={busy} focusableWhenDisabled onClick={() => answer(false)}>{no}</Button>
+          <Button className="h-11 data-disabled:opacity-50" data-press={"yes " + ask.id} disabled={busy} focusableWhenDisabled onClick={() => answer(true)}>{yes}</Button>
+        </div>
+      </div>
+      <p className="text-sm text-muted-foreground">{holds}</p>
+    </>
+  );
+}
+
+function Asking({ monland, item, ask, line, say, read, setRead }: { monland: Monland; ask: Ask; line: Line | undefined; say: Say } & Reading): ReactNode {
+  const { asks } = WANTS[wants(ask)];
+  const { name } = monland.mon;
   return (
     <li id={"ask-" + ask.id} className="scroll-mt-9 border-t border-border py-2.5" role="group" aria-label={name + " asks to " + asks + " " + (line === undefined ? "a line" : "line " + line.n)}>
       <div className="flex gap-3">
@@ -117,13 +155,12 @@ function Asking({ monland, ask, line, say, read, setRead }: { monland: Monland; 
         <Wordings was={line?.text ?? null} now={ask.now} names={["Old", "New"]} />
         <p className="text-sm text-pretty wrap-anywhere"><b className="font-semibold">Why.</b> {ask.why}</p>
         {line?.result === undefined ? null : <Proof monland={monland} n={line.n} result={line.result} />}
-        {read.has(ask.id) ? (
-          <div className="grid grid-cols-2 gap-2">
-            <Button variant="outline" className="h-11 data-disabled:opacity-50" data-press={"no " + ask.id} disabled={busy} focusableWhenDisabled onClick={() => answer(false)}>{no}</Button>
-            <Button className="h-11 data-disabled:opacity-50" data-press={"yes " + ask.id} disabled={busy} focusableWhenDisabled onClick={() => answer(true)}>{yes}</Button>
-          </div>
-        ) : <Button className="h-11" data-press={"read " + ask.id} onClick={() => { setRead(ask.id); to_ask(ask.id); }}>Read it</Button>}
-        <p className="text-sm text-muted-foreground">{read.has(ask.id) ? holds : "This came while you had the page open."}</p>
+        {read.has(ask.id) ? <Answering monland={monland} item={item} ask={ask} say={say} /> : (
+          <>
+            <Button className="h-11" data-press={"read " + ask.id} onClick={() => { setRead(ask.id); to_ask(ask.id); }}>Read it</Button>
+            <p className="text-sm text-muted-foreground">This came while you had the page open.</p>
+          </>
+        )}
       </div>
     </li>
   );
@@ -213,14 +250,34 @@ function Versions({ spec }: { spec: Approved }): ReactNode {
   );
 }
 
-function Lines({ monland, lines, asks, say, ...reading }: { monland: Monland; lines: Line[]; asks: Ask[]; say: Say } & Reading): ReactNode {
+function Gone({ monland, item, ask, words }: { monland: Monland; item: string } & Typed): ReactNode {
+  const copy = () => void navigator.clipboard.writeText(words).then(() => monland.note("Copied."), () => monland.note("Could not copy: select it and copy it."));
+  return (
+    <li className="pb-2.5 text-sm sm:ms-9" role="group" aria-label="What you had written">
+      <p className="wrap-anywhere">You had written to an earlier ask: <span className="font-medium whitespace-pre-line">{words}</span></p>
+      <div className="-ms-3 mt-1 flex gap-1">
+        <Button variant="ghost" className="h-11 text-act-ink hover:text-act-ink" onClick={copy}>Copy</Button>
+        <Button variant="ghost" className="h-11 text-muted-foreground" onClick={() => type_words(item, ask, "")}>Remove</Button>
+      </div>
+    </li>
+  );
+}
+
+function Lines({ monland, lines, asks, gone, say, ...reading }: { monland: Monland; lines: Line[]; asks: Ask[]; gone: Typed[]; say: Say } & Reading): ReactNode {
+  const left = (n: number | null) => gone.filter((t) => (lines.some((l) => l.n === t.ask.n) ? t.ask.n : null) === n).map((t) => <Gone key={"gone " + t.ask.id} monland={monland} item={reading.item} {...t} />);
   return (
     <ol className="border-b border-border">
       {lines.map((l) => {
         const ask = asks.find((a) => a.n === l.n);
-        return ask === undefined ? <li key={l.n} className="border-t border-border"><OneLine key={l.result?.at} monland={monland} line={l} /></li> : <Asking key={ask.id} monland={monland} ask={ask} line={l} say={say} {...reading} />;
+        return (
+          <Fragment key={l.n}>
+            {ask === undefined ? <li className="border-t border-border"><OneLine key={l.result?.at} monland={monland} line={l} /></li> : <Asking key={ask.id} monland={monland} ask={ask} line={l} say={say} {...reading} />}
+            {left(l.n)}
+          </Fragment>
+        );
       })}
       {asks.filter((a) => a.n === null).map((a) => <Asking key={a.id} monland={monland} ask={a} line={undefined} say={say} {...reading} />)}
+      {left(null)}
     </ol>
   );
 }
@@ -239,6 +296,8 @@ export function SpecPart({ monland, spec, say, over, bare, ...reading }: { monla
   const { format } = spec;
   const news = by_part(spec, asks.filter((a) => a.n === null));
   const changes = asks.filter((a) => a.n !== null);
+  const part_of = ({ ask }: Typed) => (ask.n === null ? ask.part : spec.lines.find((l) => l.n === ask.n)?.part);
+  const gone = by_part(spec, useGone(reading.item, asks).map((t) => ({ ...t, ...in_part(part_of(t)) })));
   return (
     <>
       {bare || (format !== undefined && spec.$ === "asked") ? null : (
@@ -250,13 +309,13 @@ export function SpecPart({ monland, spec, say, over, bare, ...reading }: { monla
       {spec.$ === "approved" ? <Standing spec={spec} name={monland.mon.name} /> : over ? <p className={cn("text-sm text-muted-foreground", format === undefined ? "mt-1 pb-3" : "mt-2")}>Not approved.</p> : <p className={cn("flex items-center gap-1.5 font-semibold text-act-ink", format === undefined ? "mt-1 pb-3" : "mt-2")}><Icon d={ICONS.HAND} className="size-5" />Waiting for your yes</p>}
       {format === undefined || is_shipped(format.id) ? null : <p className="text-sm text-muted-foreground">Format: {format.name}</p>}
       {by_part(spec, spec.lines).map(({ part, all }, k) => {
-        const lines = <Lines monland={monland} lines={all} asks={[...changes, ...news[k].all]} say={say} {...reading} />;
+        const lines = <Lines monland={monland} lines={all} asks={[...changes, ...news[k].all]} gone={gone[k].all} say={say} {...reading} />;
         return part === null ? <div key={k}>{lines}</div> : (
           <section key={k} className="pt-5" aria-label={part.name}>
             <h3 className={PART}>{part.name}</h3>
             <Pictures monland={monland} part={part} />
             {part.none !== undefined && all.length === 0 ? <p className="pt-1 text-pretty wrap-anywhere text-muted-foreground">Doesn't apply: {part.none}</p> : null}
-            {all.length + news[k].all.length === 0 ? null : <div className="mt-2">{lines}</div>}
+            {all.length + news[k].all.length + gone[k].all.length === 0 ? null : <div className="mt-2">{lines}</div>}
           </section>
         );
       })}
