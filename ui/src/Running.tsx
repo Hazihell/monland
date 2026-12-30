@@ -149,10 +149,13 @@ const ended_only = (beside: Row | undefined, rows: Row[]) => (beside !== undefin
 
 const cut_ids = (arrival: Page | null) => arrival?.cut.map((r) => r.id) ?? [];
 
-function List({ at, seen, children }: { at: string[]; seen: Seen; children: ReactNode }): ReactNode {
+function List({ at, seen, why, children }: { at: string[]; seen: Seen; why: string | null; children: ReactNode }): ReactNode {
   return (
     <div onPointerLeave={(ev) => ev.pointerType === "mouse" && ev.currentTarget.querySelector(":focus-visible:not(input)") === null && seen.let_go(null)}>
-      <Still at={at} by_hand={seen.folds}>{children}</Still>
+      <Still at={[why === null ? "" : "why", ...at]} by_hand={seen.folds}>
+        {why === null ? null : <p className="px-5.5 pb-2 text-muted-foreground" role="status">{why}</p>}
+        {children}
+      </Still>
     </div>
   );
 }
@@ -177,7 +180,7 @@ function TeamList({ page, shows: { runs, seen, open, on, beside } }: { page: Pag
   const orphans = seen.rows.filter((r) => !team.some((m) => m.id === r.mon));
   const left = orphans.filter((row) => !ran(row)).length;
   return (
-    <List seen={seen} at={[...parts.map((p) => p.key), ...groups.flatMap((g) => drawn_of(g, seen)), "", ...(orphans.length === 0 ? [] : ["deleted", ...(fold === "open" ? orphans.map(row_drawn) : [])]), ...outside.map((r) => r.id), "", ...cut_ids(arrival)]}>
+    <List seen={seen} why={runs.why} at={[...parts.map((p) => p.key), ...groups.flatMap((g) => drawn_of(g, seen)), "", ...(orphans.length === 0 ? [] : ["deleted", ...(fold === "open" ? orphans.map(row_drawn) : [])]), ...outside.map((r) => r.id), "", ...cut_ids(arrival)]}>
       <Computer pc={page.pc} parts={parts} />
       {groups.length + orphans.length + outside.length === 0 ? <Idle /> : null}
       {groups.map((group) => <MonNode key={group.id} group={group} drawn={drawn} />)}
@@ -249,9 +252,9 @@ function MonList({ mon, shows: { runs: { page, arrival, rows, why, again }, seen
   const { submons: live, commands } = going(group);
   const idle = !m.busy && live.length + commands.length === 0;
   return (
-    <List seen={seen} at={[...drawn_in(group, seen), "", ...(timers.length > 1 ? ["timers"] : timers.map((t) => t.id)), "", ...cut_ids(arrival)]}>
+    <List seen={seen} why={why} at={[...drawn_in(group, seen), "", ...(timers.length > 1 ? ["timers"] : timers.map((t) => t.id)), "", ...cut_ids(arrival)]}>
       {page?.shares == null ? null : <p className="min-h-8 px-5.5 pb-2 text-muted-foreground tabular-nums">{idle || group.uses === null ? null : m.name + " uses " + uses(group.uses).join(" and ") + " now."}</p>}
-      {group.submons.length + group.commands.length + timers.length === 0 ? <Idle /> : null}
+      {page !== null && group.submons.length + group.commands.length + timers.length === 0 ? <Idle /> : null}
       {group.submons.length + group.commands.length === 0 ? null : <div className="mx-1.5"><Inside group={group} name={m.name} drawn={drawn} /></div>}
       <Timers mon={mon} timers={timers} />
       {page === null ? null : <EndedToday mon={mon} page={page} arrival={arrival} submons={submons} open={open} on={on} beside={ended_only(beside, rows)} />}
@@ -296,7 +299,7 @@ export function Commands({ mon, head }: { mon: string | null; head: ReactNode })
     <section className="page pb-0!">
       <div className="grid min-h-0 flex-1 grid-cols-[27rem_minmax(0,1fr)] grid-rows-[minmax(0,1fr)]">
         <div className="flex min-h-0 flex-col border-r border-border">{head}<div className="scroll">{list}</div></div>
-        <div className="flex min-h-0 min-w-0 flex-col">{on !== undefined ? <Command key={on} id={on} back={null} read={setRead} /> : arrival === null && why === null ? null : <p className="m-auto text-muted-foreground">Choose a command to see its output.</p>}</div>
+        <div className="flex min-h-0 min-w-0 flex-col">{on !== undefined ? <Command key={on} id={on} back={null} read={setRead} /> : arrival === null ? null : <p className="m-auto text-muted-foreground">Choose a command to see its output.</p>}</div>
       </div>
     </section>
   );

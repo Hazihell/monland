@@ -9,14 +9,14 @@ import { post } from "../../lib/post.ts";
 import { clock } from "../../lib/time.ts";
 import type { Row } from "../../lib/tree.ts";
 import type { CommandPage, Part, Passed } from "../../protocol/command.ts";
-import { api, failure } from "./api.ts";
+import { api } from "./api.ts";
 import { Face } from "./Avatar.tsx";
 import { Back } from "./Back.tsx";
 import { Blank } from "./Blank.tsx";
 import { Dots } from "./Dots.tsx";
 import { Button, buttonVariants, Collapsible, CollapsibleContent, CollapsibleTrigger, InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput, InputGroupText, Spinner } from "./kit/kit.ts";
 import { note, useMonland } from "./monland.ts";
-import { ending, ran, usePoll, waiting } from "./running.ts";
+import { ending, ran, unanswered, usePoll, waiting } from "./running.ts";
 import { StopCommand } from "./StopCommand.tsx";
 import { useNow } from "./Submons.tsx";
 
@@ -119,12 +119,15 @@ export function Command({ id, back, read }: { id: string; back: string | null; r
 
   const latest = useRef({ to: undefined as number | undefined, follow, live });
   latest.current = { to: parts.at(-1)?.to, follow, live };
-  const ask = useCallback(async () => {
+  const ask = useCallback(async (hidden?: AbortSignal) => {
     for (;;) {
       const { to, follow: at_end, live: was_live } = latest.current;
-      const got = await api("/api/running/:id", { id, query: to === undefined ? {} : { from: String(to) } });
+      const got = await api("/api/running/:id", { id, query: to === undefined ? {} : { from: String(to) }, init: { signal: hidden } });
+      if (hidden?.aborted === true) {
+        return;
+      }
       if (!got.ok) {
-        setWhy(got.status === 404 ? "This command is no longer kept." : failure(got));
+        setWhy(got.status === 404 ? "This command is no longer kept." : unanswered(got));
         return;
       }
       const { part, ...rest } = got.data;
@@ -143,21 +146,21 @@ export function Command({ id, back, read }: { id: string; back: string | null; r
 
   const from = parts.at(0)?.from ?? 0;
   const earlier = useRef(false);
-  const load = useCallback(async () => {
+  const load = useCallback(async (hidden?: AbortSignal) => {
     if (earlier.current || from === 0) {
       return;
     }
     earlier.current = true;
-    const got = await api("/api/running/:id", { id, query: { before: String(from) } });
+    const got = await api("/api/running/:id", { id, query: { before: String(from) }, init: { signal: hidden } });
     earlier.current = false;
     const part = got.ok ? got.data.part : null;
     if (part !== null && part.to > part.from) {
       setOutput((was) => (was.parts.at(0)?.from === part.to ? { ...was, parts: [part, ...was.parts] } : was));
     }
   }, [id, from]);
-  const search = useCallback(async () => {
+  const search = useCallback(async (hidden: AbortSignal) => {
     if (words !== null && words !== "" && held(parts) < SEARCHED) {
-      await load();
+      await load(hidden);
     }
   }, [words, parts, load]);
   usePoll(search, null);

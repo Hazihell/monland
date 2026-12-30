@@ -4,31 +4,32 @@ import { DAY, midnight, next_midnight } from "../../lib/time.ts";
 import { submon_live, type Row } from "../../lib/tree.ts";
 import type { SubmonRow } from "../../protocol/app.ts";
 import type { EndedAsk, EndedPage, EndedRow, Reading, RunningPage } from "../../protocol/command.ts";
-import { api, failure, type Got } from "./api.ts";
+import { api, type Failed, failure, type Got } from "./api.ts";
 import { useMonland } from "./monland.ts";
 
-const EVERY = 2000;
+export const EVERY = 2000;
 
-export function usePoll(ask: () => Promise<void>, every: number | null, nudge?: unknown): void {
+export function usePoll(ask: (hidden: AbortSignal) => Promise<void>, every: number | null, nudge?: unknown): void {
   useEffect(() => {
-    let [over, asking, due] = [false, false, false];
+    let over = false;
+    let hiding = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const go = async () => {
-      clearTimeout(timer);
-      due = asking;
-      if (over || asking || document.visibilityState !== "visible") {
+      if (document.visibilityState !== "visible") {
         return;
       }
-      asking = true;
-      await ask();
-      asking = false;
-      if (due) {
-        void go();
-      } else if (!over && every !== null) {
+      const hidden = hiding.signal;
+      await ask(hidden);
+      if (!over && !hidden.aborted && every !== null) {
         timer = setTimeout(() => void go(), every);
       }
     };
-    const again = () => void go();
+    const again = () => {
+      clearTimeout(timer);
+      hiding.abort();
+      hiding = new AbortController();
+      void go();
+    };
     again();
     document.addEventListener("visibilitychange", again);
     return () => {
@@ -42,12 +43,16 @@ export function usePoll(ask: () => Promise<void>, every: number | null, nudge?: 
 const useReading = create<{ now: Reading | null }>(() => ({ now: null }));
 let asked = -Infinity;
 
-async function read_computer(): Promise<void> {
+async function read_computer(hidden: AbortSignal): Promise<void> {
   if (performance.now() - asked < EVERY / 2) {
     return;
   }
   asked = performance.now();
-  const got = await api("/api/computer");
+  const got = await api("/api/computer", { init: { signal: hidden } });
+  if (hidden.aborted) {
+    asked = -Infinity;
+    return;
+  }
   useReading.setState({ now: got.ok ? got.data : null });
 }
 
@@ -75,8 +80,12 @@ export function waiting(row: Row): boolean {
   return !ran(row) && row.waits === true;
 }
 
-export async function ended(ask: EndedAsk): Promise<Got<EndedPage>> {
-  return await api("/api/ended", { query: { ask: JSON.stringify(ask) } });
+export async function ended(ask: EndedAsk, signal?: AbortSignal): Promise<Got<EndedPage>> {
+  return await api("/api/ended", { query: { ask: JSON.stringify(ask) }, init: { signal } });
+}
+
+export function unanswered(got: Failed): string {
+  return failure(got) + (got.status === null ? " Trying again…" : "");
 }
 
 export type Page = RunningPage & { midnight: number; at: number };
@@ -108,7 +117,7 @@ function useDay(): number {
   return day;
 }
 
-export type Runs = Held & { again: () => Promise<void>; let_go: (over: (row: Row) => boolean) => void };
+export type Runs = Held & { again: (hidden?: AbortSignal) => Promise<void>; let_go: (over: (row: Row) => boolean) => void };
 
 export function useRunning(mon: string | null, only?: SubmonRow[]): Runs {
   const key = mon ?? "";
@@ -128,11 +137,14 @@ export function useRunning(mon: string | null, only?: SubmonRow[]): Runs {
     document.addEventListener("visibilitychange", left);
     return () => document.removeEventListener("visibilitychange", left);
   }, []);
-  const again = useCallback(async () => {
+  const again = useCallback(async (hidden?: AbortSignal) => {
     const [{ visit }, since, ask] = [latest.current, midnight(), ++latest.current.asks];
-    const got = await api("/api/running", { query: { since: String(since), ...(mon === null ? {} : { mon }) } });
+    const got = await api("/api/running", { query: { since: String(since), ...(mon === null ? {} : { mon }) }, init: { signal: hidden } });
+    if (hidden?.aborted === true || ask < latest.current.told) {
+      return;
+    }
     if (!got.ok) {
-      setHeld((was) => ({ ...was, why: failure(got) }));
+      setHeld((was) => ({ ...was, why: unanswered(got) }));
       return;
     }
     const page = { ...got.data, midnight: since, at: performance.now() };
@@ -161,6 +173,6 @@ export function useRunning(mon: string | null, only?: SubmonRow[]): Runs {
   const day = useDay();
   const measured = held.page?.shares?.mons.flatMap((m) => m.submons.map((s) => s.submon)) ?? [];
   const at_work = mon === null || (only === undefined ? works !== IDLE : only.some((w) => w.status === "running" || measured.includes(w.id) || held.rows.some((row) => !ran(row) && row.submon === w.id)));
-  usePoll(again, at_work || unsure ? EVERY : null, works + " " + day);
+  usePoll(again, at_work || unsure || held.why !== null ? EVERY : null, works + " " + day);
   return { ...held, again, let_go };
 }

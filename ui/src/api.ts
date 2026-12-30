@@ -3,14 +3,18 @@ import { get, str } from "../../lib/json.ts";
 
 type Ask = { query?: Record<string, string>; init?: RequestInit };
 
-type Failed = { ok: false; status: number | null; error: string | null; refused: string | null };
+export type Failed = { ok: false; status: number | null; error: string | null; refused: string | null };
+
+const LONGEST_WAIT = 15e3;
 
 export type Got<T> = { ok: true; data: T } | Failed;
 
 export async function api<R extends keyof Api>(route: R, ...[ask]: R extends `${string}:id${string}` ? [Ask & { id: string }] : [Ask?]): Promise<Got<Api[R]>> {
   const { id = "", query = {}, init }: Ask & { id?: string } = ask ?? {};
   const q = new URLSearchParams(query).toString();
-  const res = await fetch(route.replace(":id", encodeURIComponent(id)) + (q === "" ? "" : "?" + q), init).catch(() => null);
+  const reads = init?.method === undefined || init.method === "GET";
+  const signal = AbortSignal.any([init?.signal, reads ? AbortSignal.timeout(LONGEST_WAIT) : null].filter((s) => s != null));
+  const res = await fetch(route.replace(":id", encodeURIComponent(id)) + (q === "" ? "" : "?" + q), { ...init, signal }).catch(() => null);
   const data: unknown = await res?.json().catch(() => undefined);
   if (res?.ok === true && data !== undefined) {
     return { ok: true, data: data as Api[R] };
