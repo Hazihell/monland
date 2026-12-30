@@ -289,6 +289,10 @@ export type TreeCard = { h: string; t: string; k?: string };
 
 export type TreeMeta = { count: number; has: string[]; parts: Part[]; view: TreeCard[] };
 
+// name: what the owner calls it, or ""; at, used: 0 when not known; unknown:
+// signed in before its kind was kept
+export type ListedLogin = { id: string; kind: "browser" | "computer" | "unknown"; name: string; what: string; at: number; let_in_by: string; used: number; address: string | null; mine: boolean; open: boolean };
+
 export type Api = {
   "/api/me"              : { ok: true };
   "/api/mons"            : MonsPage;
@@ -314,6 +318,7 @@ export type Api = {
   "/api/previews/:id/call": { text: string };
   "/api/pins"            : Pin[];
   "/api/tokens"          : ListedToken[];
+  "/api/logins"          : ListedLogin[];
   "/api/signins"         : SignInLine[];
   "/api/settings"        : SettingsPage;
   "/api/models"          : ModelsPage;

@@ -37,6 +37,10 @@ export function day_said_utc(at: number | string): string {
   return new Date(at).getUTCDate() + " " + new Date(at).toLocaleDateString("en-US", { month: "short", year: "numeric", timeZone: "UTC" });
 }
 
+export function short_day_said(at: number, now = Date.now()): string {
+  return new Date(at).getFullYear() === new Date(now).getFullYear() ? new Date(at).toLocaleDateString(undefined, { day: "numeric", month: "short" }) : day_said(at);
+}
+
 export function moment_said(at: number): string {
   return new Date(at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 }

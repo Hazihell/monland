@@ -72,10 +72,6 @@ function spaced(code: string): string {
   return code.slice(0, 3) + " " + code.slice(3);
 }
 
-function name_of(r: Ask): string {
-  return r.what.replace(/^the device /, "");
-}
-
 function asked(at: number): string {
   const minutes = Math.floor((Date.now() - at) / 60e3);
   return "Asked " + (minutes < 1 ? "just now" : minutes === 1 ? "1 minute ago" : minutes + " minutes ago");
@@ -117,7 +113,7 @@ export namespace Pages {
     const pick = (value: string, text: string, look = "") => html`<button type="button" class="${look}" data-pick="${value}">${text}</button>`;
     return page({
       title: !browser ? "Let this computer in?" : typed ? "Let this one in?" : "Let this browser in?",
-      body: html`<div class="who">${!browser ? TERMINAL : Agent.handheld(r.what) ? PHONE : DESKTOP}<div><b>${name_of(r)}</b><span>${asked(r.at)}</span></div></div>${
+      body: html`<div class="who">${!browser ? TERMINAL : Agent.handheld(r.what) ? PHONE : DESKTOP}<div><b>${Agent.called(r.what)}</b><span>${asked(r.at)}</span></div></div>${
         browser && r.here ? warn("It is on the computer Monland runs on. Your mons have a browser there too, and once theirs is in, it can let others in. Go on only if you opened this page yourself.") : NONE}${
         browser ? html`<p>Its address bar must say <b class="address">${r.host}</b></p>` : html`<p>Your mons will run commands on it. It can't let others in.</p>`}${
         browser && strange ? warn("You have never used Monland at this address. If you don't know it, someone may be trying to get in.") : NONE}<form method="post" action="/auth" id="question"><input type="hidden" name="request" value="${r.id}"><input type="hidden" name="key" value="${key}"><input type="hidden" name="pick" value="">${
@@ -129,14 +125,15 @@ export namespace Pages {
   export function let_in(r: Ask): string {
     return page({
       title: "It's in",
-      body: html`<p>${name_of(r)} is signed in now. ${r.kind === "browser" ? "Its page opens by itself." : "Its terminal goes on by itself."}</p>${button("/", "Back to Monland")}`,
+      body: html`<p>${Agent.called(r.what)} is signed in now. ${r.kind === "browser" ? "Its page opens by itself." : "Its terminal goes on by itself."}</p>${button("/", "Back to Monland")}`,
+      way: link("/settings", "See all that is signed in"),
     });
   }
 
   export function not_let_in(r: Ask): string {
     return page({
       title: "It's not in",
-      body: html`<p>${name_of(r)} was not let in, and its code is over. ${r.kind === "browser" ? "Its screen shows a new one by itself." : "In its terminal, run the command again for a new one."}</p>${button("/auth", "Add a device")}`,
+      body: html`<p>${Agent.called(r.what)} was not let in, and its code is over. ${r.kind === "browser" ? "Its screen shows a new one by itself." : "In its terminal, run the command again for a new one."}</p>${button("/auth", "Add a device")}`,
       way: BACK,
     });
   }

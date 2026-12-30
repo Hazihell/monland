@@ -290,6 +290,19 @@ test.concurrent("a mon's timers show from the copy a browser kept of its chat, a
   await k.kill();
 });
 
+test.concurrent("an item named in a message not sent yet is still named there once the app is opened again, also as a version whose list was the app's own kept it", async () => {
+  const k = await Monland.up();
+  const page = await phone(k, true);
+  await page.goto(k.url + "/mark.svg");
+  await page.evaluate((mon) => sessionStorage.setItem("monland.refs." + mon, JSON.stringify([{ id: 1, label: "the pond" }])), k.mon);
+  await page.goto(k.url + "/m/" + k.mon);
+  await page.getByRole("button", { name: "Remove Todo 1" }).waitFor();
+  await page.reload();
+  await page.getByRole("button", { name: "Remove Todo 1" }).waitFor();
+  expect(await page.getByText("the pond").count()).toBe(1);
+  await k.kill();
+});
+
 test.concurrent("on a phone the mon's menu opens over a note that is up, its first places in reach", async () => {
   const k = await Monland.up();
   const page = await phone(k, true);
