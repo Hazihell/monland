@@ -16,26 +16,34 @@ const has_spec = (i: Shown | undefined) => i?.spec !== undefined || i?.less?.sta
 export function Edit({ open, draft, set, items, send, close, removed }: { open: boolean; draft: Draft; set: (d: Draft) => void; items: Shown[]; send: Send; close: () => void; removed?: () => void }): ReactNode {
   const box = useRef<HTMLTextAreaElement>(null);
   const last = useRef<HTMLInputElement | HTMLTextAreaElement>(null);
+  const opened = useRef(0);
   const id = useId();
   const roomy = useRoomy();
   const item = items.find((i) => i.id === draft.id);
+  const closer = () => {
+    const its = opened.current;
+    return () => { its === opened.current && close(); };
+  };
   const save = async () => {
     if (draft.text.trim() === "") {
       return;
     }
+    const done = closer();
     const same = item !== undefined && draft.text.trim() === item.text && draft.topic.trim() === (item.topic ?? "");
     if (same || (await send({ action: "update", items: [{ id: draft.id, text: draft.text, topic: draft.topic }] }))) {
-      close();
+      done();
     }
   };
   const remove = async () => {
+    const done = closer();
     if (await send({ action: "remove", ids: [draft.id] })) {
-      close();
+      done();
       removed?.();
     }
   };
   useEffect(() => {
     if (!open) {
+      opened.current += 1;
       last.current = null;
     }
   }, [open]);
