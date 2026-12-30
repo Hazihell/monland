@@ -628,6 +628,58 @@ for (const width of [390, 1440]) {
   });
 }
 
+for (const width of [390, 640]) {
+  test.concurrent("a second press on Save in a todo item's box, as it goes, or once a slow save is done, or one as Escape has just closed it gives no yes to the change asked for under it, at " + width + " px", async () => {
+    const { k, page, yes, at, press, scroll, sent } = await two_asked(width, "A long note. ".repeat(width < 1000 ? 40 : 150));
+    const pencil = page.getByRole("button", { name: "Edit the text" });
+    const save = page.getByRole("button", { name: "Save" });
+    const box = page.getByRole("dialog", { name: "Edit the task" });
+    await pencil.click();
+    await save.click({ trial: true });
+    const spot = await at(save);
+    await page.keyboard.press("Escape");
+    await box.waitFor({ state: "detached" });
+    await yes.first().waitFor();
+    await scroll((await at(yes.first())).y - spot.y);
+    const opens = async () => {
+      await pencil.click();
+      await save.click({ trial: true });
+      await rests(page);
+      return await double_press_lasts(page);
+    };
+    const gives_none = async (over: () => Promise<void>) => {
+      await box.waitFor({ state: "detached" });
+      expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest("button")?.textContent, spot)).toBe("Yes, change it");
+      await press(spot.x, spot.y);
+      await page.getByText("What you pressed had only just come there").waitFor();
+      await over();
+      expect(sent()).toBe(0);
+    };
+
+    const quick = await opens();
+    await press(spot.x, spot.y);
+    await press(spot.x, spot.y);
+    await gives_none(quick);
+
+    await called(page, "change", async (route) => {
+      await Bun.sleep(1000);
+      await route.continue();
+    });
+    const slow = await opens();
+    await page.getByRole("textbox", { name: "Its topic" }).fill("Shop");
+    await press(spot.x, spot.y);
+    await gives_none(slow);
+
+    const escaped = await opens();
+    await page.keyboard.press("Escape");
+    await gives_none(escaped);
+
+    await press(spot.x, spot.y);
+    await until("a yes that counts", () => sent() === 1);
+    await k.kill();
+  });
+}
+
 test.concurrent("a change to a line swapped for another while the owner is at its buttons takes their yes only once they read it", async () => {
   const k = await Monland.up();
   const page = await phone(k);
