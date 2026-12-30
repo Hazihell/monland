@@ -395,6 +395,7 @@
       "head",
       "lead",
       "foot",
+      "beside",
       "panel",
       "submon",
       "card",
@@ -485,6 +486,48 @@
           },
           "required": [
             "id"
+          ]
+        },
+        "rerun": true
+      },
+      {
+        "name": "history",
+        "info": "The done tasks that have each word of search, the newest first, those closed before one if after names it. seen: tasks to tell of besides, done or not.",
+        "input": {
+          "type": "object",
+          "properties": {
+            "search": {
+              "type": "string"
+            },
+            "most": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "after": {
+              "type": "object",
+              "properties": {
+                "at": {
+                  "type": "integer"
+                },
+                "id": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "at",
+                "id"
+              ]
+            },
+            "seen": {
+              "type": "array",
+              "items": {
+                "type": "integer"
+              }
+            }
+          },
+          "required": [
+            "search",
+            "most"
           ]
         },
         "rerun": true

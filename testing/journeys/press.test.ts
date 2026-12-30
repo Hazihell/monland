@@ -663,7 +663,7 @@ test.concurrent.each<[string, string, (page: Page) => Promise<void>, "Enter" | n
   }, "Enter", "two"],
   ["Tab to it from a field of Monland's own", "Note", async (page) => {
     await page.getByRole("link", { name: "Example", exact: true }).evaluate((el) => { el.tabIndex = -1; });
-    await page.getByPlaceholder("Add an item").click();
+    await page.getByPlaceholder("Add a task").click();
     await page.keyboard.press("Tab");
   }, "Enter", "two"],
   ["Tab in a dialog, on its only button", "dialog", (page) => page.keyboard.press("Tab"), "Enter", "the dialog"],

@@ -386,3 +386,42 @@ test.concurrent("a piece can open no address but a mon's chat and a submon's pag
   await there;
   await k.kill();
 });
+
+const LISTED = `import { useState } from "react";
+type Of = { monland: { go: (path: string) => void }; path: string; open?: string };
+const of = (path: string) => (path.startsWith("/apart") ? null : path.startsWith("/broken") ? JSON.parse("no") : path.startsWith("/") ? "" : path);
+export { of as beside };
+const List = ({ monland, open }: Of) => {
+  const [count, setCount] = useState(0);
+  return <><button onClick={() => setCount(count + 1)}>Seen {count}</button>{["/1", "/2", "/apart", "/broken"].map((to) => <button key={to} aria-current={open === to} onClick={() => monland.go(to)}>Bird {to}</button>)}</>;
+};
+export const Page = (all: Of) => (all.path === "" ? <List {...all} /> : <p>Page {all.path}</p>);
+`;
+
+test.concurrent("a list an addon says a page is of stays beside it on a wide screen as it was, each page in the place of the one before, and a page of none, or one its addon can't tell of, stands alone", async () => {
+  const k = await Monland.up();
+  expect(await k.api("POST", "/api/addons", { url: placed("lake", LISTED, ["page", "beside"]) })).toMatchObject({ status: 200 });
+  const at = "/m/" + k.mon + "/addon/lake";
+  const page = await open(k, at, DESK);
+  await page.getByText("Choose one to see it here.").waitFor();
+  await page.getByRole("button", { name: "Seen 0" }).click();
+  await page.getByRole("button", { name: "Bird /1" }).click();
+  await page.getByText("Page /1").waitFor();
+  await page.getByRole("button", { name: "Bird /2" }).click();
+  await page.getByText("Page /2").waitFor();
+  await page.getByRole("button", { name: "Seen 1" }).waitFor();
+  expect(await page.locator("button[aria-current=true]").textContent()).toBe("Bird /2");
+  for (const alone of ["/apart", "/broken"]) {
+    await page.getByRole("button", { name: "Bird " + alone }).click();
+    await page.getByText("Page " + alone).waitFor();
+    expect(await page.getByRole("button", { name: /^Bird/ }).count()).toBe(0);
+    await page.goBack();
+    await page.getByText("Page /2").waitFor();
+  }
+
+  const small = await open(k, at, PHONE);
+  await small.getByRole("button", { name: "Bird /1" }).tap();
+  await small.getByText("Page /1").waitFor();
+  expect(await small.getByRole("button", { name: /^Bird/ }).count()).toBe(0);
+  await k.kill();
+});

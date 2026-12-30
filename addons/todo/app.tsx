@@ -2,14 +2,17 @@ import { Collapsible } from "@base-ui/react/collapsible";
 import { Toggle } from "@base-ui/react/toggle";
 import { ToggleGroup } from "@base-ui/react/toggle-group";
 import { useCallback, useLayoutEffect, useState, type ReactNode } from "react";
+import { History } from "./History.tsx";
 import { Icon, ICONS } from "./icons.tsx";
 import { ItemFoot, ItemHead, ItemPage } from "./ItemPage.tsx";
 import type { Shown } from "./item.ts";
 import { Badge, Blank, Dots, useSettled } from "./kit.tsx";
+import { is_history, item_of, item_path, needs_in } from "./lists.ts";
 import { Rows } from "./Rows.tsx";
-import { item_of, useTodo, type Piece } from "./shared.ts";
+import { done_in, useTodo, type Piece } from "./shared.ts";
 
 export { SpecCard as Card } from "./Card.tsx";
+export { list_of as beside } from "./lists.ts";
 export { Settings, SettingsFoot, SettingsHead } from "./Settings.tsx";
 
 const paged = (i: Shown) => i.spec !== undefined || i.files !== undefined || i.less !== undefined;
@@ -35,12 +38,12 @@ const hash_of = (path: string) => /#(.*)$/.exec(path)?.[1] ?? "";
 
 const TOGGLE = "touch-target inline-flex h-9 min-w-9 shrink-0 items-center justify-center gap-1 rounded-3xl bg-transparent px-3 text-sm font-medium whitespace-nowrap text-muted-foreground transition-colors outline-none hover:bg-muted hover:text-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/30 aria-pressed:bg-muted aria-pressed:text-foreground";
 
-// beside: in the panel by the chat, where what waits from elsewhere has its
-// place in the chat already
-function List({ beside, ...piece }: Piece & { beside: boolean }): ReactNode {
-  const { monland, path, waits, visit = { no: 0, back: false, fresh: true } } = piece;
+// panel: by the chat, where what waits from elsewhere has its place in the
+// chat already
+function List({ panel, ...piece }: Piece & { panel: boolean }): ReactNode {
+  const { monland, state, path, waits, open, visit = { no: 0, back: false, fresh: true } } = piece;
   const [items, send] = useTodo(piece);
-  const needs = /[?&]needs=1(?=$|[&#])/.test(path);
+  const needs = needs_in(path);
   const [named, setNamed] = useState<Named>(() => ({ no: visit.no, id: visit.back ? "" : hash_of(path), met: false, back: false }));
   if (named.no !== visit.no) {
     setNamed({ no: visit.no, id: hash_of(path), met: false, back: visit.back });
@@ -50,12 +53,14 @@ function List({ beside, ...piece }: Piece & { beside: boolean }): ReactNode {
   const [arrived] = useState(named.id !== "");
   const met = useCallback(() => setNamed((was) => ({ ...was, met: true })), []);
   const lit = items.find((i) => String(i.id) === named.id);
-  const leaves = lit !== undefined && paged(lit) && !named.back;
+  // one the list doesn't have was done long ago, or is gone: its page says so
+  const apart = lit === undefined ? visit.fresh && /^\d+$/.test(named.id) : paged(lit) || lit.state === "done";
+  const leaves = apart && !named.back && hash_of(path) === named.id;
   useLayoutEffect(() => {
     if (leaves) {
-      monland.go("/" + named.id, { replace: true });
+      monland.go(item_path(Number(named.id), path), { replace: true });
     }
-  }, [leaves, monland, named.id]);
+  }, [leaves, monland, named.id, path]);
   if (leaves) {
     return null;
   }
@@ -75,9 +80,9 @@ function List({ beside, ...piece }: Piece & { beside: boolean }): ReactNode {
         <Toggle value="all" className={TOGGLE}>All</Toggle>
         <Toggle value="needs" className={TOGGLE}>Needs you<Badge>{waits}</Badge></Toggle>
       </ToggleGroup>
-      {needs || !beside ? <div className="px-5.5 pt-1 pb-3 empty:hidden"><monland.Waits /></div> : null}
+      {needs || !panel ? <div className="px-5.5 pt-1 pb-3 empty:hidden"><monland.Waits /></div> : null}
       <div onClickCapture={stay} onFocusCapture={stay} className={(needs && !settled) || ((arrived || named.no > 1) && !landed) ? "pointer-events-none" : undefined}>
-        <Rows key={needs ? "needs" : "all"} monland={monland} items={items} send={send} needs={needs} named={named.met ? undefined : lit?.id} met={met} />
+        <Rows key={needs ? "needs" : "all"} monland={monland} items={items} send={send} needs={needs} list={path} on={open === undefined ? null : item_of(open)} past={done_in(state)} named={named.met ? undefined : lit?.id} met={met} />
       </div>
       {needs && waits === 0 ? <Blank>Nothing waits on you.</Blank> : null}
     </>
@@ -89,16 +94,19 @@ export function Page(piece: Piece): ReactNode {
   if (id !== null) {
     return <ItemPage piece={piece} id={id} />;
   }
+  if (is_history(piece.path)) {
+    return <History piece={piece} />;
+  }
   return piece.path.startsWith("/") ? <Blank>There is no such page here.</Blank> : (
     <div className="-mx-5.5 -mt-1">
-      <List {...piece} beside={false} />
+      <List {...piece} panel={false} />
     </div>
   );
 }
 
 export function Head(piece: Piece): ReactNode {
   const id = item_of(piece.path);
-  return id === null ? <h1>Todo</h1> : <ItemHead piece={piece} id={id} />;
+  return id === null ? <h1>{is_history(piece.path) ? "History" : "Todo"}</h1> : <ItemHead piece={piece} id={id} />;
 }
 
 export function Lead({ monland, path }: Piece): ReactNode {
@@ -111,7 +119,7 @@ export function Foot(piece: Piece): ReactNode {
 }
 
 export function Panel(piece: Piece): ReactNode {
-  return <List key={piece.monland.mon.id} {...piece} beside />;
+  return <List key={piece.monland.mon.id} {...piece} panel />;
 }
 
 export function Submon(piece: Piece): ReactNode {
