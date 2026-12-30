@@ -5,9 +5,11 @@ import type { Piece } from "../../protocol/addon.ts";
 import { api, posting } from "./api.ts";
 import { useMonland } from "./monland.ts";
 
+type Named = { piece: Piece; mon: string; path: string };
+
 type Label = { label: string; mark?: string };
 
-// links: how many are drawn; at: when it was last asked
+// links: how many are drawn; at: when it was last asked, 0 for one to ask
 type Path = { links: number; at: number };
 
 type Pages = { piece: Piece; mon: string; paths: Map<string, Path>; timer?: ReturnType<typeof setTimeout> };
@@ -27,7 +29,7 @@ const same = (a: Label | undefined, b: Label | undefined) => a?.label === b?.lab
 function ask_soon(pages: Pages): void {
   pages.timer ??= setTimeout(() => {
     pages.timer = undefined;
-    const old = [...pages.paths].filter(([, p]) => p.links > 0 && Date.now() - p.at > FRESH_MS).map(([path]) => path);
+    const old = [...pages.paths].filter(([, p]) => (p.links > 0 || p.at === 0) && Date.now() - p.at > FRESH_MS).map(([path]) => path);
     for (let k = 0; k < old.length; k += MOST) {
       void ask(pages, old.slice(k, k + MOST));
     }
@@ -56,30 +58,51 @@ async function ask({ piece, mon, paths }: Pages, these: string[]): Promise<void>
 const state_in = ({ puts }: ReturnType<typeof useMonland.getState>, addon: string) => puts.find((p) => p.addon === addon)?.state;
 
 useMonland.subscribe((now, was) => {
-  if (now.puts === was.puts) {
+  // what the server first tells is known to a label just asked for
+  if (now.greeted && !was.greeted) {
+    PAGES.forEach(ask_soon);
+  }
+  if (now.puts === was.puts || !was.greeted) {
     return;
   }
   for (const pages of PAGES.values()) {
     if (pages.mon === now.mon && state_in(now, pages.piece.addon) !== state_in(was, pages.piece.addon)) {
-      pages.paths.forEach((p) => { p.at = 0; });
+      pages.paths.forEach((p) => { p.links > 0 && (p.at = 0); });
       ask_soon(pages);
     }
   }
 });
 
-export function useLabel(at: { piece: Piece; mon: string; path: string } | null): Label | undefined {
+function pages_of(piece: Piece, mon: string): Pages {
+  const name = page_of(piece, mon);
+  const pages = PAGES.get(name) ?? { piece, mon, paths: new Map<string, Path>() };
+  PAGES.set(name, pages);
+  pages.piece = piece;
+  return pages;
+}
+
+// before its link is drawn
+export function label_soon({ piece, mon, path }: Named): void {
+  if (piece.labels === undefined) {
+    return;
+  }
+  const pages = pages_of(piece, mon);
+  if (!pages.paths.has(path)) {
+    pages.paths.set(path, { links: 0, at: 0 });
+    ask_soon(pages);
+  }
+}
+
+export function useLabel(at: Named | null): Label | undefined {
   const piece = at?.piece.labels === undefined ? undefined : at.piece;
   const { mon = "", path = "" } = at ?? {};
   useEffect(() => {
     if (piece === undefined) {
       return undefined;
     }
-    const name = page_of(piece, mon);
-    const pages = PAGES.get(name) ?? { piece, mon, paths: new Map<string, Path>() };
-    PAGES.set(name, pages);
+    const pages = pages_of(piece, mon);
     const p = pages.paths.get(path) ?? { links: 0, at: 0 };
     pages.paths.set(path, p);
-    pages.piece = piece;
     p.links++;
     ask_soon(pages);
     return () => {

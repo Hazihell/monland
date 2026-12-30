@@ -63,7 +63,17 @@ function staged({ stage, needs }: Item, to: State | undefined, { who, now }: By)
   if (to === "waiting") {
     return { stage: stage.state === "done" || stage.state === "check" ? OPEN : stage, needs: needs ?? { since: now } };
   }
-  return { stage: to === stage.state ? stage : to === "open" ? OPEN : to === "done" ? { state: to, closed: { by: who, at: now } } : { state: to, since: now } };
+  // the user can take back their Done, and is asked again then
+  if (to === "done") {
+    return { stage: stage.state === "done" ? stage : { state: to, closed: { by: who, at: now } }, needs: stage.state === "done" || who === "user" ? needs : undefined };
+  }
+  return { stage: to === stage.state ? stage : to === "open" ? OPEN : { state: to, since: now }, needs: stage.state === "done" && who === "user" ? needs : undefined };
+}
+
+// a long text typed over what the list shows of the one before
+function typed_over(was: Item, text: string): string {
+  const shown = headed(was).text ?? "";
+  return text + was.text.slice(shown.length);
 }
 
 const repeated = (was: string, text: string) => text === was || (!is_title(text) && text === first_sentence(was));
@@ -76,8 +86,10 @@ function kept(was: Item, { state, options, ask: asked, ...given }: Fields, x: Gi
   refuse(needs === undefined && asked !== undefined && asked !== "" && "need is for a waiting item.");
   const reopened = stage.state === "done" && spec !== undefined && spec !== was.spec && spec_waits(spec) !== null;
   // its long text goes whole into the details, and is still what is asked
-  const gets_title = given.text !== undefined && !is_title(was.text) && by.steps !== true;
-  const { note: noted, files = [], spec: _, needs: __, ...rest } = { ...was, ...given };
+  const over = is_title(was.text) || by.steps === true ? undefined : given.text;
+  const gets_title = over !== undefined && is_title(over);
+  const text = over === undefined || gets_title ? given.text ?? was.text : typed_over(was, over);
+  const { note: noted, files = [], spec: _, needs: __, ...rest } = { ...was, ...given, text };
   const note = gets_title ? details(was.text, noted) : noted ?? "";
   const ask = asked ?? needs?.ask ?? (gets_title ? was.text : "");
   const picks = options ?? needs?.options ?? [];
@@ -152,7 +164,7 @@ export function changed(list: List, { action, items: given = [], id, to, ids = [
 }
 
 function approved({ needs, ...item }: Item): Item {
-  return { ...item, ...(item.stage.state === "done" ? { stage: OPEN } : {}), ...(needs?.options === undefined ? {} : { needs }) };
+  return { ...item, ...(item.stage.state === "done" ? { stage: OPEN } : {}), ...(item.stage.state === "done" || (needs?.options === undefined && needs?.ask === undefined) ? {} : { needs }) };
 }
 
 // the user's alone: no tool calls it
@@ -166,15 +178,25 @@ export function answered(list: List, mon: string, { item: id, ...given }: Answer
   return { list: { ...list, items: list.items.map((i) => (i !== item ? i : item.spec?.$ === "asked" ? approved(after) : after)) }, told };
 }
 
+function plain(text: string): string {
+  return text.replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/(?:\b(?:https?:\/\/|www\.)|(?<!\S)\/media\/)\S*/g, "").replace(/[[\]\\`]|\*\*|~~|(?<!\w)[*_]|[*_](?!\w)/g, "").replace(/\s+/g, " ").replace(/[\s:,;]+$/, "").trim();
+}
+
+// on a link, where neither markdown nor a whole question fits
+export function name_of({ text }: Item): string {
+  const title = is_title(text) ? text : first_sentence(text);
+  return plain(title) || title;
+}
+
 function linked(mon: string, { id, text }: Pick<Item, "id" | "text">, at: "#" | "/" = "#"): string {
-  const plain = text.replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/(?:\b(?:https?:\/\/|www\.)|(?<!\S)\/media\/)\S*/g, "").replace(/[[\]\\`]|\*\*|~~|(?<!\w)[*_]|[*_](?!\w)/g, "").replace(/\s+/g, " ").replace(/[\s:,;]+$/, "").trim();
-  const label = plain.length > LABEL ? plain.slice(0, LABEL - 1).trimEnd() + "…" : plain;
+  const all = plain(text);
+  const label = all.length > LABEL ? all.slice(0, LABEL - 1).trimEnd() + "…" : all;
   return "[Todo " + id + (label === "" ? "" : ": " + label) + "](/m/" + mon + "/todo" + at + id + ")";
 }
 
 // a question still without a title is read whole in its place
-function headed({ text, note, needs }: Item): Partial<Pick<Shown, "text" | "note" | "untitled">> {
-  return is_title(text) ? {} : needs !== undefined && needs.ask === undefined ? { text, untitled: true } : { text: first_sentence(text), note: details(text, note), untitled: true };
+function headed({ text, note, needs, stage }: Item): Partial<Pick<Shown, "text" | "note" | "untitled">> {
+  return is_title(text) ? {} : needs !== undefined && needs.ask === undefined && stage.state !== "done" ? { text, untitled: true } : { text: first_sentence(text), note: details(text, note), untitled: true };
 }
 
 export function told(items: Item[], steps = false): Shown[] {

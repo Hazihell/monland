@@ -6,7 +6,7 @@ import { flushSync } from "react-dom";
 import { MON_ID } from "../../lib/ids.ts";
 import type { Piece } from "../../protocol/addon.ts";
 import { Badge } from "./kit/kit.ts";
-import { useLabel } from "./labels.ts";
+import { label_soon, useLabel } from "./labels.ts";
 import { useMonland } from "./monland.ts";
 import { Drawn, is_loaded, load, page_at } from "./Pieces.tsx";
 
@@ -14,11 +14,27 @@ const MON_PAGE = new RegExp("^/m/(" + MON_ID + ")(/[^?#]+)([?#].*)?$");
 
 type At = { piece: Piece; mon: string; path: string };
 
-export function useAt(to: string): At | null {
-  const pieces = useMonland((s) => s.pieces);
+function at_of(pieces: Piece[], to: string): At | null {
   const [, mon, rest, more = ""] = MON_PAGE.exec(to) ?? [];
   const at = mon === undefined ? null : page_at(pieces, mon, "/m/" + mon + rest);
   return at === null ? null : { piece: at.piece, mon, path: at.rest + more };
+}
+
+export function useAt(to: string): At | null {
+  return at_of(useMonland((s) => s.pieces), to);
+}
+
+const IN_TEXT = /\]\((\/m\/[^\s)]+)\)/g;
+
+// asked as the messages come, so that a name is there before its link is
+export function useNamed(texts: string[]): void {
+  const pieces = useMonland((s) => s.pieces);
+  useEffect(() => {
+    texts.flatMap((text) => [...text.matchAll(IN_TEXT)]).forEach(([, to]) => {
+      const at = at_of(pieces, to);
+      at !== null && label_soon(at);
+    });
+  }, [pieces, texts]);
 }
 
 export function AddonIcon({ icon, bold = false, className }: { icon: string | undefined; bold?: boolean; className?: string }): ReactNode {
@@ -43,12 +59,22 @@ export function AddonLink({ to, away, children }: { to: string; away: ReactNode;
   const at = useAt(to);
   const held = useContext(LinksHeld);
   const now = useLabel(at);
-  // a name that comes late would move what the user reads
+  const chip = useRef<HTMLAnchorElement>(null);
+  // a name that comes late would move what the user reads: it waits till its
+  // message is out of their sight
   const [shown, setShown] = useState(now);
   if (now !== shown && !held) {
     setShown(now);
   }
-  return at === null ? away : <Badge variant="secondary" className="h-auto max-w-full shrink py-1 align-middle no-underline" render={<To to={to} />}><AddonIcon icon={at.piece.icon} className="shrink-0" /><span className="min-w-0 text-start whitespace-normal wrap-anywhere">{shown === undefined ? children : <>{shown.mark === undefined ? null : <span className="font-normal text-muted-foreground tabular-nums">{shown.mark} </span>}{shown.label}</>}</span></Badge>;
+  useEffect(() => {
+    if (now === shown || chip.current === null) {
+      return undefined;
+    }
+    const sight = new IntersectionObserver(([{ isIntersecting }]) => isIntersecting || setShown(now));
+    sight.observe(chip.current.closest("[data-slot=message]") ?? chip.current);
+    return () => sight.disconnect();
+  }, [now, shown]);
+  return at === null ? away : <Badge ref={chip} variant="secondary" className="h-auto max-w-full shrink py-1 align-middle no-underline" render={<To to={to} />}><AddonIcon icon={at.piece.icon} className="shrink-0" /><span className="min-w-0 text-start whitespace-normal wrap-anywhere">{shown === undefined ? children : <>{shown.mark === undefined ? null : <span className="font-normal text-muted-foreground tabular-nums">{shown.mark} </span>}{shown.label}</>}</span></Badge>;
 }
 
 export const LinkCards = createContext(false);

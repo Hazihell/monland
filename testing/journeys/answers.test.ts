@@ -456,3 +456,15 @@ test.concurrent("a long name of what to look at stays inside its check on a narr
   expect(over).toBeLessThanOrEqual((card?.x ?? 0) + (card?.width ?? 0));
   await k.kill();
 });
+
+test.concurrent("an answer sent to a question stays on it as its mon gives the item a title", async () => {
+  const k = await Monland.up();
+  await mon_lists(k, { action: "add", items: [{ text: "Refunds", state: "waiting", need: "Back to the card, or as credit?", options: ["Card", "Credit"] }] });
+  const page = await open(k, "/waiting", SCREENS[0][1]);
+  await item(page, /^Refunds/).getByRole("button", { name: "Card" }).click();
+  await bar(page).getByRole("button", { name: "Send" }).click();
+  await page.getByText(/^Sent \d\d:\d\d$/).waitFor();
+  await mon_lists(k, { action: "update", items: [{ id: 1, text: "Refunds for a cancelled stay" }] });
+  await item(page, /^Refunds for a cancelled stay/).getByText(/^Sent \d\d:\d\d$/).waitFor();
+  await k.kill();
+});

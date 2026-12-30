@@ -9,7 +9,13 @@ test("what the app asks first on a new database is kept", () => {
 });
 
 test("a question's stamp is the same whatever the order of what it is made of, or when it came, and another for other words", () => {
-  const stamp = Waits.stamp({ since: 1, note: "It is done.", text: "Archive it?" } as { since: number });
-  expect(Waits.stamp({ text: "Archive it?", since: 2, note: "It is done." } as { since: number })).toBe(stamp);
-  expect(Waits.stamp({ text: "Archive it?", since: 1, note: "It isn't done." } as { since: number })).not.toBe(stamp);
+  const stamp = Waits.stamp({ since: 1, note: "It is done.", text: "Archive it?" });
+  expect(Waits.stamp({ text: "Archive it?", since: 2, note: "It is done." })).toBe(stamp);
+  expect(Waits.stamp({ text: "Archive it?", since: 1, note: "It isn't done." })).not.toBe(stamp);
+});
+
+test("a question's stamp stays as the item it is about gets another title, so an answer to it stays good", () => {
+  const stamp = Waits.stamp({ since: 1, text: "Refunds are shown twice. Merge the fix before Friday?", options: ["Yes", "No"] });
+  expect(Waits.stamp({ since: 1, text: "Merge the refund fix", asks: "Refunds are shown twice. Merge the fix before Friday?", options: ["Yes", "No"] })).toBe(stamp);
+  expect(Waits.stamp({ since: 1, text: "Merge the refund fix", asks: "Merge the fix on Monday?", options: ["Yes", "No"] })).not.toBe(stamp);
 });

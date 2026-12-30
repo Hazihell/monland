@@ -538,16 +538,31 @@ test("long texts from before keep every word over the move, back to the version 
   expect((await again.put("ann"))?.state?.items[1]).toMatchObject({ text: "Refunds shown twice", ask: "Merge it?", note: LONG + "\n\nSeen by Bo." });
 });
 
-test("what the version before changes of an item with a question comes over with the question, or as details once it no longer waits", async () => {
+test("a question from before that got its title keeps its words through a change in the version before and its answer", async () => {
+  const dir = folder();
+  before_it(dir, [{ id: 1, text: LONG, state: "waiting", topic: null, since: 7, note: "Seen by Bo." }], 2);
+  const p = await new Program(dir).start([mon("ann")]);
+  await p.call("list", { action: "update", items: [{ id: 1, text: "Refunds shown twice" }] });
+  await p.kill();
+  before_it(dir, read(dir, "mon-ann.json").items.map((i) => ({ ...i, topic: "money" })), 2);
+  const again = await new Program(dir).start([mon("ann")]);
+  expect((await again.put("ann"))?.waits).toMatchObject([{ text: "Refunds shown twice", asks: LONG, note: "Seen by Bo." }]);
+  await again.call("list", { action: "update", items: [{ id: 1, state: "doing" }] });
+  expect((await again.put("ann"))?.state?.items).toMatchObject([{ text: "Refunds shown twice", note: LONG + "\n\nSeen by Bo." }]);
+});
+
+test("what the version before changes of an item with a question comes over with the question, or without it once it asks something else, and as details once it no longer waits", async () => {
   const dir = folder();
   const p = await new Program(dir).start([mon("ann")]);
   await p.call("list", { action: "add", items: [1, 2].map((n) => ({ text: "Boat " + n, state: "waiting", need: "Buy it?", note: "Blue." })) });
   await p.kill();
   const [one, two] = FILE.parse(JSON.parse(fs.readFileSync(path.join(dir, "mon-ann.json"), "utf8"))).items;
   const { since: _, options: __, ...rest } = two;
-  before_it(dir, [{ ...one, topic: "sea" }, { ...rest, state: "open" }], 3);
-  const [still, answered] = (await (await new Program(dir).start([mon("ann")])).put("ann"))?.state?.items ?? [];
-  expect(still).toMatchObject({ state: "waiting", topic: "sea", ask: "Buy it?", note: "Blue." });
+  before_it(dir, [{ ...one, topic: "sea" }, { ...rest, state: "open" }, { ...one, id: 3, note: "Which colour should it have?" }], 4);
+  const { state, waits = [] } = await (await new Program(dir).start([mon("ann")])).put("ann") ?? {};
+  const [still, answered] = state?.items ?? [];
+  expect(still).toMatchObject({ state: "waiting", topic: "sea", ask: "Buy it?" });
+  expect(waits.map((w) => [w.asks, w.note])).toEqual([["Buy it?", "Blue."], [undefined, "Which colour should it have?"]]);
   expect(answered).toMatchObject({ state: "open", note: "Buy it?\n\nBlue." });
 });
 
@@ -556,7 +571,7 @@ test("a done task is found by its number, with or without the sign, and a link t
   await p.call("list", { action: "add", items: Array.from({ length: 12 }, (_, k) => ({ text: "Task " + (k === 2 ? "number 12" : "of the day"), state: "done" })) });
   expect((await history(p, "#12")).tasks.map((t) => t.id)).toEqual([12]);
   expect((await history(p, "12")).tasks.map((t) => t.id)).toEqual([12, 3]);
-  await p.call("list", { action: "update", items: [{ id: 3, text: "Renamed" }] });
-  const { text } = await p.call("labels", { paths: ["#3", "/12?needs=1", "/99", "", "/history"] });
-  expect(JSON.parse(text)).toEqual({ "#3": { label: "Renamed", mark: "#3" }, "/12?needs=1": { label: "Task of the day", mark: "#12" } });
+  await p.call("list", { action: "update", items: [{ id: 3, text: "Ask **Ana** for `the list`, see [PR 12](https://example.com/12)" }, { id: 4, text: "https://example.com/a" }] });
+  const { text } = await p.call("labels", { paths: ["#3", "#4", "/12?needs=1", "/99", "", "/history"] });
+  expect(JSON.parse(text)).toEqual({ "#3": { label: "Ask Ana for the list, see PR 12", mark: "#3" }, "#4": { label: "https://example.com/a", mark: "#4" }, "/12?needs=1": { label: "Task of the day", mark: "#12" } });
 });

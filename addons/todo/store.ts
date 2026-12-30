@@ -4,7 +4,7 @@ import { FRESH, type Setup } from "./format.ts";
 import { words_of } from "./history.ts";
 import type { Item, Stage } from "./item.ts";
 import { MOST, type List } from "./list.ts";
-import { details, details_after } from "./title.ts";
+import { details } from "./title.ts";
 
 export type Whose = { mon: string; submon?: string };
 
@@ -106,14 +106,13 @@ function filed({ stage, needs, ...rest }: Item): Filed {
 // what the version before changed of an item is in its state, and the stage is
 // as this one left it
 function unfiled({ state, since, ask, options, stage, ...all }: Filed, now: number): Item {
-  const { note: noted, ...more } = all;
-  const note = state === "waiting" ? details_after(ask, noted) : noted;
-  const rest = { ...more, ...(note === undefined ? {} : { note }) };
+  // one that wrote other details asks something else by now
+  const asks = ask !== undefined && all.note?.includes(ask) === true ? { ask } : {};
   const was = is_stage(stage) ? stage : null;
   switch (state) {
-    case "waiting": return { ...rest, stage: was?.state === "doing" ? was : { state: "open" }, needs: { since: since ?? now, ...(ask === undefined ? {} : { ask }), ...(options === undefined ? {} : { options }) } };
-    case "done": return { ...rest, stage: was?.state === "done" || was?.state === "check" ? was : { state, closed: { before: now } } };
-    default: return { ...rest, stage: was?.state === state ? was : { state } };
+    case "waiting": return { ...all, stage: was?.state === "doing" ? was : { state: "open" }, needs: { since: since ?? now, ...asks, ...(options === undefined ? {} : { options }) } };
+    case "done": return { ...all, stage: was?.state === "done" || was?.state === "check" ? was : { state, closed: { before: now } } };
+    default: return { ...all, stage: was?.state === state ? was : { state } };
   }
 }
 

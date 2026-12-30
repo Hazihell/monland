@@ -2,7 +2,7 @@ import { Checkbox } from "@base-ui/react/checkbox";
 import { Collapsible } from "@base-ui/react/collapsible";
 import { cn } from "cn";
 import { memo, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { draft_of, Edit, type Draft } from "./Edit.tsx";
+import { draft_of, Edit, NO_DRAFT } from "./Edit.tsx";
 import { Icon, ICONS } from "./icons.tsx";
 import { spec_stand, type Shown, type Stand, type State } from "./item.ts";
 import { Badge, Blank, Button, button, Hint, No } from "./kit.tsx";
@@ -49,7 +49,7 @@ function runs(items: Shown[]): Shown[][] {
 }
 
 export function paged(i: Shown): boolean {
-  return i.spec !== undefined || i.files !== undefined || i.less !== undefined;
+  return i.spec !== undefined || i.files !== undefined || i.note !== undefined || i.less !== undefined;
 }
 
 export function said(i: Shown): { path: string; label: string; name: string } {
@@ -163,7 +163,7 @@ export const Rows = memo(function Rows({ monland, items, send, submon = false, n
   const [shown, setShown] = useState(() => laid(mine));
   const [seen, setSeen] = useState({ items, by: new Map(items.map((i) => [i.id, i])) });
   const [dropped, setDropped] = useState<number[]>([]);
-  const [draft, setDraft] = useState<Draft>({ id: 0, text: "", topic: "" });
+  const [draft, setDraft] = useState(NO_DRAFT);
   const [editing, setEditing] = useState(false);
   const known = new Set([...shown.list, ...shown.fold]);
   const fresh = mine.filter((i) => !known.has(i.id) && (submon || i.state !== "done"));

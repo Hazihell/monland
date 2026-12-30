@@ -3,7 +3,7 @@ import { brought_back, changed as reformed, dropped, format_said, formats_of, fo
 import { refuse } from "./line.ts";
 import { found_in, terms_of } from "./history.ts";
 import type { Shown } from "./item.ts";
-import { answered, changed, item_said, list_said, named, next_said, state_of, text_of, told, waits_of, type Args, type By, type GivenItem } from "./list.ts";
+import { answered, changed, item_said, list_said, name_of, named, next_said, state_of, text_of, told, waits_of, type Args, type By, type GivenItem } from "./list.ts";
 import type { Answer } from "./spec.ts";
 import { linked_item } from "./lists.ts";
 import { adopt, done_last, done_many, id_of, is_readable, load, read, save, set_up, setup, submons_kept, sweep, type Kept, type Whose } from "./store.ts";
@@ -98,7 +98,7 @@ function about_list(call: Call, stored: By["stored"]): CalledOut {
     }
     case "labels": {
       const { paths } = call.input as { paths: string[] };
-      return said(JSON.stringify(Object.fromEntries(told(was.items).flatMap((i) => paths.filter((p) => linked_item(p) === i.id).map((p) => [p, { label: i.text, mark: "#" + i.id }])))));
+      return said(JSON.stringify(Object.fromEntries(was.items.flatMap((i) => paths.filter((p) => linked_item(p) === i.id).map((p) => [p, { label: name_of(i), mark: "#" + i.id }])))));
     }
     case "answer": {
       const archived = MONS.find((m) => m.id === call.mon && m.archived);

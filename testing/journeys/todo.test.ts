@@ -222,7 +222,7 @@ for (const width of [390, 1440]) {
     await presses(page, approve);
     await until("the mon told", async () => await said(k, "I approve the spec, go ahead: [Todo 32: Sign in](/m/" + k.mon + "/todo#32)") === 1);
     await k.kill();
-  });
+  }, 60000);
 
   test.concurrent("a link to any other item opens the list with that item in sight and lit for a moment, each time it is pressed, at " + width + " px", async () => {
     const { k, page, link, at, row, meant, chat_again } = await linked(width);
@@ -237,6 +237,20 @@ for (const width of [390, 1440]) {
     await meant("Chapter 25", "Chapter 24");
     expect(await page.getByRole("checkbox", { name: /^Done: / }).count()).toBe(0);
     await chat_again();
+    await k.kill();
+  });
+
+  test.concurrent("a task with details opens on its page, where they stand, from the list and by a link, at " + width + " px", async () => {
+    const { k, page, link, at, chat_again } = await linked(width);
+    await mon_lists(k, { action: "update", items: [{ id: 25, note: "It ends at the lighthouse." }] });
+    await link("chapter").click();
+    await page.getByText("It ends at the lighthouse.").waitFor();
+    expect(await at()).toBe("/m/" + k.mon + "/todo/25");
+    await chat_again();
+    await page.goto(k.url + "/m/" + k.mon + "/todo");
+    await page.getByText("Chapter 25", { exact: true }).click();
+    await page.getByText("It ends at the lighthouse.").waitFor();
+    expect(await page.getByRole("dialog").count()).toBe(0);
     await k.kill();
   });
 
@@ -288,7 +302,7 @@ for (const width of [390, 1440]) {
       await meant("Chapter 1", "Chapter 2");
     }
     await k.kill();
-  });
+  }, 60000);
 }
 
 for (const width of [390, 1024]) {

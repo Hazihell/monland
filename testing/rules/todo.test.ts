@@ -181,15 +181,18 @@ test("a mon that sets an item waiting says what it needs, on a line of its own t
 });
 
 test("a long text from before stands as its first sentence, whole in the details over the note it had, and the mon is told which lack a title", () => {
-  store("t2", { text: LONG, note: "Seen by Bo." }, { text: "Dig" }, { text: "See e.g. v2. Then [a. Better way](https://example.com) of 80 characters and more, all in one sentence." });
+  store("t2", { text: LONG, note: "Seen by Bo." }, { text: "Dig" }, { text: "See fig. 3 of v2, due Dec. 5. Then [a. Better way](https://example.com) of 80 characters and more, all in one sentence." });
   expect(item("t2")).toMatchObject({ text: "Refunds are shown twice on the card of a guest who paid by link.", note: LONG + "\n\nSeen by Bo." });
-  expect(item("t2", 3)?.text).toBe("See e.g. v2.");
+  expect(item("t2", 3)?.text).toBe("See fig. 3 of v2, due Dec. 5.");
   expect(block("t2")).toEndWith("Write each its title (text, at most 80 characters): 1, 3.");
 });
 
 test("a question from before is shown whole till it is answered, and none of its words go", () => {
   store("t3", { text: LONG, note: "Seen by Bo.", needs: { since: 5, options: ["Yes"] } });
   expect(item("t3")).toMatchObject({ state: "waiting", text: LONG, note: "Seen by Bo." });
+  change("t3", { action: "update", items: [{ id: 1, state: "done" }] }, "user");
+  expect(item("t3")).toMatchObject({ state: "done", text: "Refunds are shown twice on the card of a guest who paid by link.", note: LONG + "\n\nSeen by Bo." });
+  change("t3", { action: "update", items: [{ id: 1, state: "open" }] }, "user");
   calls("t3", { action: "update", items: [{ id: 1, text: "Refunds shown twice" }] });
   expect(item("t3")).toMatchObject({ state: "waiting", text: "Refunds shown twice", ask: LONG, options: ["Yes"], note: LONG + "\n\nSeen by Bo." });
   calls("t3", { action: "update", items: [{ id: 1, state: "done" }] });
@@ -209,6 +212,28 @@ test("an item without a title yet takes any other change, its long text or first
 test("a long text of the user's own is kept, for the mon to give it its title", () => {
   change("t5", { action: "add", items: [{ text: LONG }] }, "user");
   expect(item("t5")).toMatchObject({ text: "Refunds are shown twice on the card of a guest who paid by link.", note: LONG, untitled: true });
+});
+
+test("the user's long text mended is the text they mended, with what the list didn't show of it, and a short one is its title", () => {
+  const [first, rest] = ["Ask Ana about teh invoices of the hotel in Lisbon that she said she would send me before the end of the month.", " She has them all."];
+  const mended = first.replace("teh", "the");
+  change("t6", { action: "add", items: [{ text: first + rest }] }, "user");
+  change("t6", { action: "update", items: [{ id: 1, text: mended }] }, "user");
+  expect(item("t6")).toMatchObject({ text: mended, note: mended + rest, untitled: true });
+  change("t6", { action: "update", items: [{ id: 1, text: "Ask Ana about the invoices" }] }, "user");
+  expect(item("t6")).toMatchObject({ text: "Ask Ana about the invoices", note: mended + rest });
+});
+
+test("a question the user ticked done waits on them again, with its answers, once they take that back; one its mon closed doesn't", () => {
+  setSystemTime(5);
+  calls("t7", { action: "add", items: [1, 2].map((n) => ({ text: "Refund page " + n, state: "waiting", need: "Which bank pays?", options: ["Ours", "Theirs"] })) });
+  change("t7", { action: "update", items: [{ id: 1, state: "done" }] }, "user");
+  calls("t7", { action: "update", items: [{ id: 2, state: "done" }] });
+  expect(items("t7").map((i) => i.state)).toEqual(["done", "done"]);
+  setSystemTime(9);
+  change("t7", { action: "update", items: [{ id: 1, state: "open" }, { id: 2, state: "open" }] }, "user");
+  expect(items("t7")).toEqual([{ id: 1, text: "Refund page 1", topic: null, state: "waiting", since: 5, ask: "Which bank pays?", options: ["Ours", "Theirs"] }, { id: 2, text: "Refund page 2", topic: null, state: "open" }]);
+  setSystemTime();
 });
 
 type Approved = Extract<NonNullable<Shown["spec"]>, { $: "approved" }>;
@@ -260,12 +285,12 @@ test("a new spec waits for the user: its item is told as waiting till their yes,
 });
 
 test("an item its mon set waiting for the yes stops waiting with it, one with a question of its own waits on, and one ticked meanwhile is open again", () => {
-  calls("p2", { action: "add", items: [{ text: "Sign in", state: "waiting", need: "Yes or no?", spec: feature(LINES) }, { text: "Which name?", state: "waiting", need: "Yes or no?", options: ["Ann", "Bo"], spec: feature(LINES) }, { text: "Sign out", spec: feature(LINES) }] });
+  calls("p2", { action: "add", items: [{ text: "Sign in", state: "waiting", spec: feature(LINES) }, { text: "Refund page", state: "waiting", need: "Which bank pays the refunds?", spec: feature(LINES) }, { text: "Sign out", spec: feature(LINES) }] });
   calls("p2", { action: "update", items: [{ id: 3, state: "done" }] });
   [1, 2, 3].forEach((id) => says("p2", waits("p2", id), true, id));
   expect(item("p2", 1)?.state).toBe("open");
   expect(item("p2", 1)).not.toHaveProperty("since");
-  expect(item("p2", 2)).toMatchObject({ state: "waiting", options: ["Ann", "Bo"] });
+  expect(item("p2", 2)).toMatchObject({ state: "waiting", ask: "Which bank pays the refunds?" });
   expect(item("p2", 3)?.state).toBe("open");
 });
 

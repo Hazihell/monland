@@ -30,7 +30,9 @@ function all(): Row[] {
 
 export namespace Waits {
 
-  export function stamp({ since: _, mark: __, ...words }: { since: number; mark?: string; note?: string }): string {
+  // of what it asks: another title over the same question leaves the answer good
+  export function stamp({ since: _, mark: __, asks, ...rest }: { since: number; mark?: string; text: string; asks?: string; note?: string; options?: string[] }): string {
+    const words = { ...rest, text: asks ?? rest.text };
     const keys = new Set<string>();
     JSON.stringify(words, (key, x: unknown) => {
       keys.add(key);

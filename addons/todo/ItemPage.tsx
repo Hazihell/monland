@@ -1,7 +1,7 @@
 import { cn } from "cn";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { before, near_minute } from "./dates.ts";
-import { draft_of, Edit } from "./Edit.tsx";
+import { draft_of, Edit, NO_DRAFT } from "./Edit.tsx";
 import { history_drop } from "./History.tsx";
 import { Icon, ICONS } from "./icons.tsx";
 import type { File as ItemFile, Shown } from "./item.ts";
@@ -102,7 +102,7 @@ export function ItemPage({ piece, id }: At): ReactNode {
 export function ItemHead({ piece, id }: At): ReactNode {
   const { monland } = piece;
   const { shown, send, editing, set } = useOpened(piece, id);
-  const [draft, setDraft] = useState({ id, text: "", topic: "" });
+  const [draft, setDraft] = useState(NO_DRAFT);
   return (
     <>
       <span className="flex-1" />

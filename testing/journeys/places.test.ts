@@ -646,3 +646,28 @@ test.concurrent("what the user reads further up stays where it is as the names o
   }));
   await k.kill();
 }, 60000);
+
+test.concurrent.each(SCREENS)("on %s a link the user scrolls up to has its task's name as it comes into sight", async (_, as) => {
+  const k = await Monland.up();
+  await mon_lists(k, { action: "add", items: Array.from({ length: 8 }, (_, n) => ({ text: "Room " + (n + 1) + " gets its new lamp" })) });
+  for (let n = 1; n <= 8; n++) {
+    const t = tag();
+    await fake.next(t, { what: "reply", text: "Part " + n + ": [" + n + "](/m/" + k.mon + "/todo#" + n + ")\n\n" + "The heron stands in the reeds and waits for the tide. ".repeat(20) });
+    await k.tell(t);
+    await until("part " + n, async () => (await since(k, t)).some((m) => m.kind === "reply"));
+  }
+  const page = await open(k, "/m/" + k.mon, as);
+  const parts = page.getByRole("region", { name: "Messages" }).getByText(/^Part \d+/);
+  await parts.last().waitFor();
+  const seen = new Map<string, string>();
+  await page.locator("[data-slot=message-scroller-viewport]").hover();
+  await until("part 1 seen", async () => {
+    await page.mouse.wheel(0, -250);
+    await drawn(page);
+    const now = await parts.evaluateAll((all) => all.filter((el) => el.getBoundingClientRect().bottom > 0).map((el) => el.textContent));
+    now.forEach((text) => seen.set(/\d+/.exec(text)?.[0] ?? "", text));
+    return seen.has("1");
+  });
+  expect(Object.fromEntries(seen)).toEqual(Object.fromEntries(Array.from({ length: 8 }, (_, n) => [n + 1, "Part " + (n + 1) + ": #" + (n + 1) + " Room " + (n + 1) + " gets its new lamp"])));
+  await k.kill();
+}, 60000);
