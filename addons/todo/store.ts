@@ -343,10 +343,10 @@ export function works(mon: string, tasks: number[]): Map<number, Work[]> {
     if (last === undefined) {
       continue;
     }
-    const { status, line, ok, report, at } = last;
+    const { status, line, ok, report, at, began } = last;
     const says = report === null ? undefined : begins(report);
     out.set(task, [...out.get(task) ?? [], {
-      submon, name, role, status, from: made, since: at, spent: all.reduce((sum, r) => sum + r.spent, 0),
+      submon, name, role, status, from: made, ...(began === made ? {} : { again: began }), since: at, spent: all.reduce((sum, r) => sum + r.spent, 0),
       ...(lead === null ? {} : { under: lead }), ...(line === null || status === "running" ? {} : { line, ok: ok === 1 }), ...(says === undefined ? {} : { says }),
     }]);
   }

@@ -97,6 +97,7 @@ test("who a task's row tells of: those at work, else the one that failed last, u
   expect(names(work("a", "done", 2), work("b", "failed", 3))).toEqual(["b"]);
   expect(names(work("a", "failed", 2), work("b", "done", 3))).toEqual(["a"]);
   expect(names(work("a", "failed", 2), work("b", "done", 5, 3))).toEqual([]);
+  expect(names(work("a", "failed", 2), { ...work("b", "done", 5), again: 3 })).toEqual([]);
   expect(names(work("a", "failed", 2), work("b", "failed", 4))).toEqual(["b"]);
   expect(names()).toEqual([]);
 });

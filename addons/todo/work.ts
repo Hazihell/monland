@@ -1,10 +1,10 @@
 import type { Item } from "./item.ts";
 import { first_sentence } from "./title.ts";
 
-// spent: in ms, by its runs that are over; since: when the latest run began, or
+// again: when its latest run began, if it had others; spent: in ms, by its runs that are over; since: when the latest run began, or
 // ended; line: its result in its own words, ok whether that is good; says: the
 // step it is at, or how its report begins
-export type Work = { submon: string; name: string; role: string; under?: string; status: "running" | "done" | "failed" | "stopped"; from: number; since: number; spent: number; line?: string; ok?: boolean; says?: string };
+export type Work = { submon: string; name: string; role: string; under?: string; status: "running" | "done" | "failed" | "stopped"; from: number; again?: number; since: number; spent: number; line?: string; ok?: boolean; says?: string };
 
 export type Report = Pick<Work, "role" | "line"> & { report?: string };
 
@@ -23,7 +23,7 @@ export const is_running = (w: Work): boolean => w.status === "running";
 // failed last, with none started since
 export function at_work(work: Work[]): Work[] {
   const now = work.filter(is_running);
-  const failed = work.filter((w) => w.status === "failed" && !work.some((x) => x.from > w.since)).sort((a, b) => b.since - a.since);
+  const failed = work.filter((w) => w.status === "failed" && !work.some((x) => (x.again ?? x.from) > w.since)).sort((a, b) => b.since - a.since);
   return now.length > 0 ? now : failed.slice(0, 1);
 }
 

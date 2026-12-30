@@ -64,7 +64,7 @@ test("a run that goes on after it failed counts only the time it worked, and one
   p.tell(ran("a", { status: "running", at: 60000 }));
   p.tell(ran("a", { status: "done", at: 61000, result: "It works." }));
   p.tell(ran("a", { run: 2, status: "running", at: 90000 }));
-  expect(await task(p, 1)).toMatchObject({ work: [{ submon: "a", status: "running", from: 1000, since: 90000, spent: 3000 }, { submon: "b" }] });
+  expect(await task(p, 1)).toMatchObject({ work: [{ submon: "a", status: "running", from: 1000, again: 90000, since: 90000, spent: 3000 }, { submon: "b" }] });
 });
 
 test("a submon's own result stands in the place of Done until it is started again, and its step shows while it runs", async () => {
