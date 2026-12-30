@@ -375,10 +375,22 @@ export function storage_put(key: string, text: string): boolean {
 
 // signing out: its link ends before the answer comes
 let LEAVING = false;
+// Sign out was pressed: its answer may be lost after the server did it
+let PRESSED = false;
+
+const STAYS = ["monland.look", "monland.notify", INTRO];
+
+// nothing of the session stays in this browser
+function forget(): void {
+  [localStorage, sessionStorage].forEach((kept) => Object.keys(kept).filter((k) => k.startsWith("monland.") && !STAYS.includes(k)).forEach((k) => kept.removeItem(k)));
+}
 
 function sign_in(): void {
   if (LEAVING) {
     return;
+  }
+  if (PRESSED) {
+    forget();
   }
   [SIGNED, TEAM, ...Object.keys(localStorage).filter((k) => k.startsWith(COPY) || k.startsWith(MARKS))].forEach((k) => localStorage.removeItem(k));
   location.replace("/auth?to=" + encodeURIComponent(location.pathname + location.search + location.hash));
@@ -574,16 +586,16 @@ export function import_flow(): void {
   View.link_send(v, { $: "go", on: Boolean(v.importing?.why) }, (out) => out.error !== undefined && note(out.error));
 }
 
-// nothing of the session stays in this browser
 export async function sign_out(): Promise<void> {
   LEAVING = true;
+  PRESSED = true;
   const got = await post("/api/logout", {});
   if (got.ok !== true) {
     LEAVING = false;
     note(text_of(got.error));
     return;
   }
-  Object.keys(localStorage).filter((k) => k.startsWith("monland.") && k !== "monland.look" && k !== "monland.notify" && k !== INTRO).forEach((k) => localStorage.removeItem(k));
+  forget();
   await push_sub().then((sub) => sub?.unsubscribe()).catch(() => {});
   location.assign("/");
 }

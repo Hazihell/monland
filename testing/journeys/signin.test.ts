@@ -513,19 +513,24 @@ test.concurrent("signing this one out while the server is away says why and leav
   await k.kill();
 });
 
-test.concurrent("signing this one out keeps no draft in it, however late the answer comes", async () => {
+test.concurrent.each(["comes late", "is lost"])("signing this one out keeps nothing typed in it, also when the answer %s", async (answer) => {
   const k = await Monland.up();
   const { page } = await seat(k, { ...PC, serviceWorkers: "block" }, k.url);
-  await page.evaluate((mon) => localStorage.setItem("monland.draft." + mon, "a draft"), k.mon);
+  await page.goto(k.url + "/m/" + k.mon);
+  await page.getByRole("textbox", { name: /^Message / }).fill("a draft");
+  await page.evaluate(() => localStorage.setItem("monland.todo.words.1", "words for a task"));
+  const typed = () => page.evaluate(() => [localStorage, sessionStorage].flatMap((kept) => Object.keys(kept).filter((key) => /^monland\.(draft|todo)/.test(key))));
+  expect(await typed()).toEqual(["monland.todo.words.1", "monland.draft." + k.mon]);
+  await page.goto(k.url + "/settings");
   await page.route("**/api/logout", async (route) => {
     const res = await route.fetch();
     await Bun.sleep(1000);
-    await route.fulfill({ response: res });
+    await (answer === "is lost" ? route.abort() : route.fulfill({ response: res }));
   });
   await row(page, /this one/).click();
   await page.getByRole("button", { name: "Sign it out" }).click();
   await heading(page, "Sign in");
-  expect(await page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith("monland.draft")))).toEqual([]);
+  expect(await typed()).toEqual([]);
   await k.kill();
 });
 
