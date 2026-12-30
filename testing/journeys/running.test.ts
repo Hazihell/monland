@@ -95,10 +95,13 @@ for (const [size, as] of [["phone", PHONE], ["wide screen", DESK]] as const) {
     await fake.next(t + ": go", { what: "tool", calls: [["shell", { device: "box", command: gate(t), name: "Tests " + t, when: "room", timeout: 1 }], ["shell", { device: "box", command: gate(u), name: "Server " + u, stays: true, timeout: 1 }], ["shell", { device: "box", command: gate(v), name: "Never " + v, when: "room", timeout: 1 }]] });
     await k.tell(t + ": go");
     const page = await open(k, as, "/pc");
-    const link = (name: string) => page.getByRole("link", { name });
+    const link = (name: string, at = page) => at.getByRole("link", { name });
     await page.getByRole("button", { name: /^Monland \d command/ }).click({ timeout: 20000 });
     await until("both rows", async () => await link("Tests " + t).count() === 1 && await link("Server " + u).count() === 1, 15000);
-    const names = () => page.getByRole("link", { name: /^(Tests|Server) / }).allInnerTexts().then((all) => all.map((x) => x.split("\n")[0]));
+    const list = await page.context().newPage();
+    await list.goto(k.url + "/pc");
+    await until("both rows in a list that stays open", async () => await link("Tests " + t, list).count() === 1 && await link("Server " + u, list).count() === 1, 15000);
+    const names = () => list.getByRole("link", { name: /^(Tests|Server) / }).allInnerTexts().then((all) => all.map((x) => x.split("\n")[0]));
     const order = await names();
     expect(words(await link("Tests " + t).innerText())).toBe("Tests " + t + " waits for room");
     expect(words(await link("Server " + u).innerText())).toMatch(/ \d+ s ·stays on( ·[^·]+% CPU ·[^·]+ GB)? No output yet$/);
@@ -114,9 +117,9 @@ for (const [size, as] of [["phone", PHONE], ["wide screen", DESK]] as const) {
     await story.getByText("Waited for room").waitFor();
     expect(await page.getByRole("button", { name: "Start now" }).count()).toBe(0);
 
-    await page.goto(k.url + "/pc");
-    await until("its row at work", async () => / \d+ s ·/.test(words(await link("Tests " + t).innerText())));
+    await until("its row at work", async () => / \d+ s ·/.test(words(await link("Tests " + t, list).innerText())));
     expect(await names()).toEqual(order);
+    await page.goto(k.url + "/pc");
     await page.getByRole("button", { name: "Stop Never " + v }).click();
     await page.getByRole("alertdialog").getByRole("button", { name: "Stop", exact: true }).click();
     await until("its stop in the row", async () => words(await link("Never " + v).innerText()).includes("You stopped it"));
