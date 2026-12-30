@@ -2,7 +2,7 @@ import { CaretRightIcon, HourglassIcon, StopIcon, TerminalWindowIcon } from "@ph
 import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
 import { type ReactNode, type RefObject, useLayoutEffect, useRef } from "react";
-import { lasted, n_of, uses } from "../../lib/figures.ts";
+import { lasted, lasted_about, n_of, uses } from "../../lib/figures.ts";
 import { clock } from "../../lib/time.ts";
 import { going, going_and_waiting_said, going_said, type Group, inside, type MonGroup, type Row, type SubmonGroup, submon_live, submon_troubled, type Trouble, trouble_said } from "../../lib/tree.ts";
 import type { SubmonRow } from "../../protocol/app.ts";
@@ -41,7 +41,7 @@ function CommandRow({ row, now, who, inset = false, open, on, hot = [], again }:
   const place = row.device === "" ? null : "on " + row.device;
   const parts = over
     ? [end === null ? null : <span className={end.bad ? RED : undefined}>{end.said}</span>, who, clock(row.at, now), place, row.waits === true ? "never started" : row.how.$ === "cut" ? null : "took " + lasted(row.at - row.since)]
-    : [who, waiting(row) ? "waits for room" : lasted(now - row.since), row.stays === true && !waiting(row) ? "stays on" : null, row.port === undefined ? null : "port " + row.port, ...figures_said(row.use, hot), row.away === true ? row.device + " is offline" : place];
+    : [who, waiting(row) ? "waits for room" : (row.stays === true ? lasted_about : lasted)(now - row.since), ...figures_said(row.use, hot), row.port !== undefined ? "port " + row.port : row.stays === true && !waiting(row) ? "stays on" : null, row.away === true ? row.device + " is offline" : place];
   const box = useSteady(over);
   return (
     <div ref={box} className={cn("flex items-start gap-2 rounded-2xl", inset ? "px-2" : "px-4", row.id === on && "bg-muted")}>

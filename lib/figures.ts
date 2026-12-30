@@ -40,6 +40,10 @@ export function uses({ cpu, memory }: Uses): string[] {
   return [cpu_said(cpu), memory_said(memory)];
 }
 
+export function lasted_about(ms: number): string {
+  return lasted(ms).split(" ").slice(0, 2).join(" ");
+}
+
 export function lasted(ms: number): string {
   const s = Math.max(0, Math.floor(ms / 1000));
   const [big, small, unit, rest] = s >= DAY ? [Math.floor(s / DAY), Math.floor(s % DAY / HOUR), "d", "h"] : [Math.floor(s / HOUR), Math.floor(s % HOUR / MIN), "h", "min"];

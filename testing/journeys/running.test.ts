@@ -104,7 +104,7 @@ for (const [size, as] of [["phone", PHONE], ["wide screen", DESK]] as const) {
     const names = () => list.getByRole("link", { name: /^(Tests|Server) / }).allInnerTexts().then((all) => all.map((x) => x.split("\n")[0]));
     const order = await names();
     expect(words(await link("Tests " + t).innerText())).toBe("Tests " + t + " waits for room");
-    expect(words(await link("Server " + u).innerText())).toMatch(/ \d+ s ·stays on( ·[^·]+% CPU ·[^·]+ GB)? No output yet$/);
+    expect(words(await link("Server " + u).innerText())).toMatch(/ \d+ s( ·[^·]+% CPU ·[^·]+ GB)? ·stays on No output yet$/);
 
     await link("Tests " + t).click();
     const story = page.getByRole("list", { name: "What happened to it" });

@@ -526,6 +526,20 @@ test.concurrent("a mon whose own program used the most keeps its rows while some
   await k.kill();
 }, 60000);
 
+test.concurrent("a server's row fits a phone in one line with its port last, and says that it stays on only without a port", async () => {
+  const k = await Monland.up();
+  const w = world(k);
+  const server: RunningRow = { ...w.page.running[0], since: Date.now() - 185 * MIN, stays: true, use: { cpu: 0.012, memory: 0.3 * GB } };
+  w.page = { ...w.page, running: [{ ...server, id: "Preview", name: "Preview", port: 5173 }, { ...server, id: "Worker", name: "Worker" }] };
+  const page = await open(k, await context(k, PHONE), w, "/m/" + k.mon + "/running");
+  const facts = [link(page, "Preview").getByText("port 5173"), link(page, "Worker").getByText("stays on")].map((at) => at.locator("xpath=ancestor::span[contains(@class, 'block')][1]"));
+  expect(await Promise.all(facts.map(words))).toEqual(["3 h ·1% CPU ·0.3 GB ·port 5173", "3 h ·1% CPU ·0.3 GB ·stays on"]);
+  for (const at of facts) {
+    expect((await at.boundingBox())?.height).toBeLessThan(30);
+  }
+  await k.kill();
+}, 60000);
+
 test.concurrent("a submon's closed line has the name of the one command it runs, also beside one that ended meanwhile, and its latest words once it runs none; words that open nothing lead to its page", async () => {
   const k = await Monland.up();
   const w = world(k);
