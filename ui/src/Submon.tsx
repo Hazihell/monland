@@ -372,8 +372,7 @@ export function SubmonPage({ mon, id }: { mon: string; id: string }): ReactNode 
         {d === null || d.branch === "" ? null : <p><bdi className="block truncate font-mono text-xs leading-5.5">{d.branch}</bdi></p>}
       </div>
       {row === undefined ? null : <Kin mon={mon} row={row} submons={submons} timers={d?.timers ?? []} now={now} />}
-      {d === null || d.archived ? null : <SubmonParts mon={mon} submon={id} puts={d.puts} />}
-      {row === undefined || d === null ? null : <SubmonUse w={row} runs={runs} />}
+      {d === null || d.archived ? null : <SubmonParts mon={mon} submon={id} puts={d.puts}>{row === undefined ? null : <SubmonUse w={row} runs={runs} />}</SubmonParts>}
       {d === null ? null : <SubmonLinks mon={mon} links={d.links} archived={d.archived} />}
       <div ref={scroll} className="scroll min-h-26 pb-3" onScroll={scrolled}>
         <div>

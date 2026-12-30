@@ -614,21 +614,27 @@ for (const [size, as] of [["phone", PHONE], ["wide screen", DESK]] as const) {
     const its_tests = { ...tests, ...own, use: { cpu: 0.146, memory: 1.52 * GB } };
     let its = NOT_YET;
     const asks: EndedAsk[] = [];
-    const page = await open(k, as, "/m/" + k.mon + "/s/" + s.id, async (p) => (its = await listed(p, {
-      shares: { cpu: 0.4, memory: 8 * GB, mons: [{ mon, cpu: 0.3, memory: 4 * GB, submons: [{ submon: own.submon, cpu: 0.172, memory: 2.14 * GB }] }], monland: { cpu: 0.05, memory: GB }, others: { cpu: 0.05, memory: 3 * GB } },
-      running: [far, its_tests, { ...check, use: { cpu: 0.05, memory: GB } }],
-      counts: [{ mon, submon: own.submon, submon_name: "worker", n: 152, cut: 0, last: Date.now() }, { mon, n: 9, cut: 0, last: Date.now() }],
-    }, (ask) => {
-      asks.push(ask);
-      return { rows: Array.from({ length: 30 }, (_, i) => ended({ ...its_tests, id: "old" + i, name: "Lint " + (i + 1) }, { $: "exit", code: 0 })), more: true };
-    })));
+    const page = await open(k, as, "/m/" + k.mon + "/s/" + s.id, async (p) => {
+      await p.route("**/piece/**", async (route) => {
+        await Bun.sleep(1500);
+        await route.continue();
+      });
+      its = await listed(p, {
+        shares: { cpu: 0.4, memory: 8 * GB, mons: [{ mon, cpu: 0.3, memory: 4 * GB, submons: [{ submon: own.submon, cpu: 0.172, memory: 2.14 * GB }] }], monland: { cpu: 0.05, memory: GB }, others: { cpu: 0.05, memory: 3 * GB } },
+        running: [far, its_tests, { ...check, use: { cpu: 0.05, memory: GB } }],
+        counts: [{ mon, submon: own.submon, submon_name: "worker", n: 152, cut: 0, last: Date.now() }, { mon, n: 9, cut: 0, last: Date.now() }],
+      }, (ask) => {
+        asks.push(ask);
+        return { rows: Array.from({ length: 30 }, (_, i) => ended({ ...its_tests, id: "old" + i, name: "Lint " + (i + 1) }, { $: "exit", code: 0 })), more: true };
+      });
+    });
     const line = page.getByRole("region", { name: "What it runs" });
     const top = line.getByRole("button", { name: "2 commands · 17% CPU · 2.1 GB" });
+    const steps = page.getByRole("button", { name: /^Keep the day/ });
     await top.waitFor();
+    expect(await steps.isVisible()).toBe(true);
     expect(await top.getAttribute("aria-expanded")).toBe("false");
     expect(await line.getByRole("link").count()).toBe(0);
-    const steps = page.getByRole("button", { name: /^Keep the day/ });
-    await steps.waitFor();
     expect((await top.boundingBox())?.y).toBeGreaterThan((await steps.boundingBox())?.y ?? Infinity);
 
     await top.click();
