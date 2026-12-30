@@ -14,6 +14,7 @@ const ROW = z.object({ mon: z.string(), key: z.string(), since: z.number(), kept
 type Row = z.infer<typeof ROW>;
 
 export const NOTE = 2000;
+const SHORT = 80;
 
 const AT = /^\/api\/mons\/[^/]+\/waits$/;
 
@@ -30,9 +31,10 @@ function all(): Row[] {
 
 export namespace Waits {
 
-  // of what it asks: another title over the same question leaves the answer good
+  // of what it asks. A short question needs its title to be understood; a long
+  // one stands alone, so its answer stays good under another title
   export function stamp({ since: _, mark: __, asks, ...rest }: { since: number; mark?: string; text: string; asks?: string; note?: string; options?: string[] }): string {
-    const words = { ...rest, text: asks ?? rest.text };
+    const words = asks === undefined || asks.length <= SHORT ? { ...rest, asks } : { ...rest, text: asks };
     const keys = new Set<string>();
     JSON.stringify(words, (key, x: unknown) => {
       keys.add(key);

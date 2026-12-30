@@ -457,9 +457,9 @@ test.concurrent("a long name of what to look at stays inside its check on a narr
   await k.kill();
 });
 
-test.concurrent("an answer sent to a question stays on it as its mon gives the item a title", async () => {
+test.concurrent("an answer sent to a question that says all by itself stays on it as its mon gives the item another title", async () => {
   const k = await Monland.up();
-  await mon_lists(k, { action: "add", items: [{ text: "Refunds", state: "waiting", need: "Back to the card, or as credit?", options: ["Card", "Credit"] }] });
+  await mon_lists(k, { action: "add", items: [{ text: "Refunds", state: "waiting", need: "Does a refund for a cancelled stay go back to the card it was paid with, or to the guest as credit?", options: ["Card", "Credit"] }] });
   const page = await open(k, "/waiting", SCREENS[0][1]);
   await item(page, /^Refunds/).getByRole("button", { name: "Card" }).click();
   await bar(page).getByRole("button", { name: "Send" }).click();

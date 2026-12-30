@@ -14,8 +14,10 @@ test("a question's stamp is the same whatever the order of what it is made of, o
   expect(Waits.stamp({ text: "Archive it?", since: 1, note: "It isn't done." })).not.toBe(stamp);
 });
 
-test("a question's stamp stays as the item it is about gets another title, so an answer to it stays good", () => {
-  const stamp = Waits.stamp({ since: 1, text: "Refunds are shown twice. Merge the fix before Friday?", options: ["Yes", "No"] });
-  expect(Waits.stamp({ since: 1, text: "Merge the refund fix", asks: "Refunds are shown twice. Merge the fix before Friday?", options: ["Yes", "No"] })).toBe(stamp);
-  expect(Waits.stamp({ since: 1, text: "Merge the refund fix", asks: "Merge the fix on Monday?", options: ["Yes", "No"] })).not.toBe(stamp);
+test("a question long enough to stand alone keeps its stamp under another title, so an answer to it stays good; a short one asks something else then", () => {
+  const long = "Refunds are shown twice on the bill since the last update. Merge the fix for it before Friday?";
+  const stamp = Waits.stamp({ since: 1, text: long, options: ["Yes", "No"] });
+  expect(Waits.stamp({ since: 1, text: "Merge the refund fix", asks: long, options: ["Yes", "No"] })).toBe(stamp);
+  expect(Waits.stamp({ since: 1, text: "Merge the refund fix", asks: long.replace("Friday", "Monday"), options: ["Yes", "No"] })).not.toBe(stamp);
+  expect(Waits.stamp({ since: 1, text: "Merge the refund fix", asks: "Yes or no?" })).not.toBe(Waits.stamp({ since: 1, text: "Take the shop down", asks: "Yes or no?" }));
 });
