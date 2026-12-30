@@ -5,6 +5,7 @@ import { words_of } from "./history.ts";
 import type { Item, Stage } from "./item.ts";
 import { MOST, type List } from "./list.ts";
 import { details } from "./title.ts";
+import type { Topic } from "./topics.ts";
 import { begins, type Report, type Work } from "./work.ts";
 
 export type Whose = { mon: string; submon?: string };
@@ -70,7 +71,7 @@ function is_spec(x: unknown): boolean {
 const is_check = (x: unknown): boolean => is_loose(x) && [x.changed, x.where, x.untested].every((t) => maybe(t, is_text)) && maybe(x.look, (l) => is_files([l])) && maybe(x.pictures, is_files);
 const is_said = (x: unknown): boolean => every(x, (s) => is_text(s.why) && is_number(s.at) && maybe(s.request, is_text));
 
-const is_base = (x: Loose): boolean => is_number(x.id) && is_text(x.text) && is_text_or_null(x.topic) && maybe(x.note, is_text) && maybe(x.files, is_files) && maybe(x.links, is_files) && maybe(x.spec, is_spec) && maybe(x.check, is_check) && maybe(x.said, is_said);
+const is_base = (x: Loose): boolean => is_number(x.id) && is_text(x.text) && is_text_or_null(x.topic) && maybe(x.note, is_text) && maybe(x.files, is_files) && maybe(x.links, is_files) && maybe(x.spec, is_spec) && maybe(x.check, is_check) && maybe(x.said, is_said) && maybe(x.topic_at, is_number) && maybe(x.unheard, (u) => Array.isArray(u) && is_text(...(u as unknown[])));
 const is_options = (x: unknown): boolean => Array.isArray(x) && x.every((o: unknown) => is_text(o));
 
 function is_stage(x: unknown): x is Stage {
@@ -333,6 +334,12 @@ export function done_many(whose: Whose): number {
 
 export function done_last(whose: Whose, most: number, terms: string[] = [], after = { at: Number.MAX_SAFE_INTEGER, id: 0 }): Item[] {
   return rows("closed is not null and (closed, id) < (?4, ?5) and not exists (select 1 from json_each(?2) where instr('#' || tasks.id || char(10) || words, value) = 0) order by closed desc, id desc limit ?3", id_of(whose), JSON.stringify(terms), most, after.at, after.id);
+}
+
+// of all a mon's tasks, the last used first
+export function topics(mon: string): Topic[] {
+  return DB.query<{ name: string; past: number }, [string]>("select json_extract(body, '$.topic') as name, min(closed is not null) as past from tasks where list = ? and name is not null group by name order by max(coalesce(json_extract(body, '$.topic_at'), 0)) desc, max(id) desc").all(mon)
+    .map(({ name, past }) => ({ name, ...(past === 1 ? { past: true } : {}) }));
 }
 
 type On = { mon: string; task: number; role: string };

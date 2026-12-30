@@ -55,8 +55,9 @@ type Needs = { since: number; ask?: string; options?: string[] };
 
 // needs stands beside the stage, which is still there after the answer
 // check: it went through To check, so only the user closes it; said: each time
-// they found it not right
-export type Item = { id: number; text: string; topic: string | null; stage: Stage; needs?: Needs; note?: string; files?: File[]; links?: File[]; spec?: Spec; check?: Check; said?: Said[] };
+// they found it not right; topic_at: when it got its topic; unheard: what the
+// user wrote of it that its mon hasn't read
+export type Item = { id: number; text: string; topic: string | null; stage: Stage; needs?: Needs; note?: string; files?: File[]; links?: File[]; spec?: Spec; check?: Check; said?: Said[]; topic_at?: number; unheard?: Array<"text" | "note"> };
 
 export type Stand = { says: string; asks: "line" | "change" | null; unapproved?: true };
 

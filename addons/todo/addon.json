@@ -565,6 +565,9 @@
                   },
                   "topic": {
                     "type": "string"
+                  },
+                  "note": {
+                    "type": "string"
                   }
                 }
               }
@@ -580,6 +583,69 @@
             "action"
           ]
         }
+      },
+      {
+        "name": "write",
+        "info": "The user's edit of a task's title, details and topic, over what was there as they began; what its mon changed since comes back instead.",
+        "input": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "integer"
+            },
+            "was": {
+              "type": "object",
+              "properties": {
+                "text": {
+                  "type": "string"
+                },
+                "note": {
+                  "type": "string"
+                },
+                "topic": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "text",
+                "note",
+                "topic"
+              ]
+            },
+            "now": {
+              "type": "object",
+              "properties": {
+                "text": {
+                  "type": "string"
+                },
+                "note": {
+                  "type": "string"
+                },
+                "topic": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "text",
+                "note",
+                "topic"
+              ]
+            }
+          },
+          "required": [
+            "id",
+            "was",
+            "now"
+          ]
+        }
+      },
+      {
+        "name": "topics",
+        "info": "The topics of the tasks, the last used first.",
+        "input": {
+          "type": "object"
+        },
+        "rerun": true
       },
       {
         "name": "done",

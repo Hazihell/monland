@@ -3,6 +3,7 @@ import { READS, asked_ids, closed_why, spec_count, spec_stand, spec_waits, type 
 import { one_line, refuse } from "./line.ts";
 import { spec_answered, spec_changed, spec_told, type Answer, type Given, type Means } from "./spec.ts";
 import { details, details_after, first_sentence, is_title, NO_TITLE } from "./title.ts";
+import { spelled } from "./topics.ts";
 import { at_work, is_running, type Work } from "./work.ts";
 
 // items: of a mon's done ones, only those a call is about. next: the id the
@@ -17,8 +18,9 @@ export type GivenItem = Given & { id?: number; text?: string; state?: State; top
 export type Args = { action: "show" | "add" | "update" | "move" | "remove"; items?: GivenItem[]; id?: number; to?: number; ids?: number[] };
 
 // steps: the list is a submon's, of lines without details; coded: whether a
-// submon changed code for an item
-export type By = Means & { who: "mon" | "user"; steps?: boolean; coded?: (id: number) => boolean };
+// submon changed code for an item; topics: those the list has, also in its
+// history, the last used first
+export type By = Means & { who: "mon" | "user"; steps?: boolean; coded?: (id: number) => boolean; topics?: string[] };
 
 export const MOST = 100;
 const LONGEST = 500;
@@ -33,24 +35,22 @@ const URL_MOST = 2000;
 const LABEL = 60;
 const WHY = 200;
 
-const TOO_LONG = "An item is one line of at most " + LONGEST + " characters: shorten it, or split it.";
 const STATE_MOST = 240 * 2 ** 10;
 
 const HEAD = "Your todo list, as id|state|title, done ones left out (the tool TOOL changes it):";
 const UNTITLED = "No title yet, so their first sentence stands here and their long text in their details, where it stays. Write each its title (text, at most 80 characters): ";
 
-// the user's own long text is kept, for the mon to give it its title
-const needs_title = ({ who, steps }: By) => who === "mon" && steps !== true;
+const long_title = ({ who }: By) => (who === "mon" ? NO_TITLE : "A title has at most 80 characters: the rest goes in Details.");
 
-function fields(x: GivenItem, by: By): Fields {
+function fields(x: GivenItem, by: By, given: GivenItem[]): Fields {
   const text = x.text === undefined ? undefined : one_line(x.text);
   const note = x.note === null ? "" : x.note?.trim();
-  const topic = x.topic === undefined ? undefined : one_line(x.topic);
+  const topic = x.topic === undefined ? undefined : spelled(x.topic, [...by.topics ?? [], ...given.flatMap((g) => g.topic ?? [])].map(one_line));
   const ask = x.need === null ? "" : x.need === undefined ? undefined : one_line(x.need);
   const options = x.options === null ? [] : x.options?.map(one_line);
   const files = x.files === null ? [] : x.files?.map((f) => ({ name: one_line(f.name), url: f.url }));
   refuse(text === "" && "An item needs its text.");
-  refuse(text !== undefined && text.length > LONGEST && (needs_title(by) ? NO_TITLE : TOO_LONG));
+  refuse(text !== undefined && text.length > LONGEST && (by.steps !== true ? long_title(by) : "An item is one line of at most " + LONGEST + " characters: shorten it, or split it."));
   refuse(topic !== undefined && topic.length > TOPIC && "A topic has at most " + TOPIC + " characters.");
   refuse(note !== undefined && note.length > NOTE && "A note has at most " + NOTE + " characters.");
   refuse(ask !== undefined && ask.length > LONGEST && "need is one line of at most " + LONGEST + " characters: the rest goes in the details (note).");
@@ -101,36 +101,30 @@ function staged({ stage, needs }: Item, to: State | undefined, why: string | und
   return { stage: who === "user" && is_checked(stage) ? { state: "check", since: stage.closed.since } : to === "open" ? OPEN : { state: to, since: now }, needs: stage.state === "done" ? kept : undefined };
 }
 
-// a long text typed over what the list shows of the one before
-function typed_over(was: Item, text: string): string {
-  const shown = headed(was).text ?? "";
-  const whole = text + was.text.slice(shown.length);
-  refuse(whole.length > LONGEST && TOO_LONG);
-  return whole;
-}
+const UNHEARD = ["text", "note"] as const;
 
 const repeated = (was: string, text: string) => text === was || (!is_title(text) && text === first_sentence(was));
 
 function kept(was: Item, { state, options, ask: asked, why, ...given }: Fields, x: GivenItem, by: By): Item {
-  refuse(needs_title(by) && given.text !== undefined && !is_title(given.text) && NO_TITLE);
+  refuse(by.steps !== true && given.text !== undefined && !is_title(given.text) && long_title(by));
   const spec = spec_changed(was.spec, x, by);
-  needs_title(by) && refused(was, state, { check: given.check, why }, by);
+  by.who === "mon" && by.steps !== true && refused(was, state, { check: given.check, why }, by);
   const { stage, needs } = staged(was, state, why, by);
   refuse(needs === undefined && options !== undefined && options.length > 0 && "Options are for a waiting item.");
   refuse(needs === undefined && asked !== undefined && asked !== "" && "need is for a waiting item.");
   const reopened = stage.state === "done" && spec !== undefined && spec !== was.spec && spec_waits(spec) !== null;
   refuse(reopened && by.who === "mon" && is_users(stage) && reopens(was.id));
   // its long text goes whole into the details, and is still what is asked
-  const over = is_title(was.text) || by.steps === true ? undefined : given.text;
-  const gets_title = over !== undefined && is_title(over);
-  const text = over === undefined || gets_title ? given.text ?? was.text : typed_over(was, over);
-  const { note: noted, files = [], links = [], spec: _, needs: __, ...rest } = { ...was, ...given, text };
-  const note = gets_title ? details(was.text, noted) : noted ?? "";
+  const gets_title = given.text !== undefined && !is_title(was.text) && by.steps !== true;
+  const { note: noted, files = [], links = [], spec: _, needs: __, unheard: ___, topic_at: ____, ...rest } = { ...was, ...given };
+  const note = gets_title && (by.who === "mon" || given.note === undefined) ? details(was.text, noted) : noted ?? "";
   const ask = asked ?? needs?.ask ?? (gets_title ? was.text : "");
   const picks = options ?? needs?.options ?? [];
   refuse(by.who === "mon" && was.needs !== needs && needs !== undefined && ask === "" && is_title(rest.text) && (spec === undefined || spec_waits(spec) === null) && "Say what you need from the user, in need: one line, shown under the title.");
+  const unheard = by.steps === true ? [] : UNHEARD.filter((f) => (given[f] === undefined || given[f] === (was[f] ?? "") ? was.unheard?.includes(f) : by.who === "user"));
+  const topic_at = rest.topic === null || by.steps === true ? undefined : given.topic === undefined ? was.topic_at : by.now;
   return {
-    ...rest, stage: reopened ? OPEN : stage,
+    ...rest, stage: reopened ? OPEN : stage, ...(unheard.length === 0 ? {} : { unheard }), ...(topic_at === undefined ? {} : { topic_at }),
     ...(needs === undefined ? {} : { needs: { since: needs.since, ...(ask === "" ? {} : { ask }), ...(picks.length === 0 ? {} : { options: picks }) } }),
     ...(note === "" ? {} : { note }), ...(files.length === 0 ? {} : { files }), ...(links.length === 0 ? {} : { links }), ...(spec === undefined ? {} : { spec }),
   };
@@ -142,7 +136,7 @@ export function added({ items, next }: List, given: GivenItem[], by: By): List {
   refuse(given.length === 0 && "add takes items, each with its text.");
   refuse(items.filter((i) => i.stage.state !== "check").length + given.length > MOST && "The list keeps at most " + MOST + " items: finish or remove some first.");
   const made = given.map((x, k) => {
-    const f = fields(x, by);
+    const f = fields(x, by, given);
     if (f.text === undefined) {
       throw new Error("An item needs its text.");
     }
@@ -155,9 +149,10 @@ function updated(items: Item[], given: GivenItem[], by: By): Item[] {
   refuse(given.length === 0 && "update takes items, each with its id and the fields that change.");
   return given.reduce((so_far, x) => {
     const was = named(so_far, x.id);
-    const { text, ...rest } = fields(x, by);
-    const given: Fields = text === undefined || repeated(was.text, text) ? rest : { ...rest, text };
-    const item = kept(was, given, x, by);
+    const { text, ...rest } = fields(x, by, given);
+    // the user's title and details of a long text come together
+    const same = text === undefined || (by.who === "user" && rest.note !== undefined ? text === was.text : repeated(was.text, text));
+    const item = kept(was, same ? rest : { ...rest, text }, x, by);
     // the yes is to the item as the user read it, its text, note and files too
     const reread = by.who === "mon" && item.spec?.$ === "asked" && about(item) !== about(was);
     return so_far.map((i) => (i !== was ? i : reread && item.spec !== undefined ? { ...item, spec: { ...item.spec, id: crypto.randomUUID() } } : item));
@@ -181,6 +176,19 @@ function removed(items: Item[], ids: number[], { who, coded = () => false }: By)
   const left = items.filter((i) => !ids.includes(i.id));
   refuse(left.length === items.length && "No item " + (ids.join(", ") || "named: ids lists them") + ".");
   return left;
+}
+
+// what the user wrote that its mon is about to write over, unread
+export function unheard(items: Item[], given: GivenItem[]): string | null {
+  const said = given.flatMap((x) => {
+    const item = items.find((i) => i.id === x.id);
+    return UNHEARD.filter((f) => item?.unheard?.includes(f) === true && x[f] !== undefined && x[f] !== item[f]).map((f) => "The user wrote the " + (f === "text" ? "title" : "details") + " of " + item?.id + ", and you haven't read it yet:\n" + (item?.[f] ?? ""));
+  });
+  return said.length === 0 ? null : said.join("\n\n") + "\n\nNothing was changed. Send it again if it should still change, with their words in it.";
+}
+
+export function heard(items: Item[], ids: number[]): Item[] {
+  return items.map(({ unheard: was, ...i }) => (was === undefined || ids.includes(i.id) ? i : { ...i, unheard: was }));
 }
 
 export function named<I extends { id: number }>(items: I[], id: number | undefined): I {
@@ -251,7 +259,7 @@ export const title_of = (item: Item): string => headed(item).text ?? item.text;
 // works: who works on a mon's tasks; a submon's own steps have none
 export function told(items: Item[], { steps = false, works }: { steps?: boolean; works?: Map<number, Work[]> } = {}): Shown[] {
   return items.map((item) => {
-    const { stage, needs, ...own } = item;
+    const { stage, needs, topic_at: _, unheard: __, ...own } = item;
     const work = works?.get(item.id) ?? (stage.state === "doing" && works !== undefined ? [] : undefined);
     const rest = { ...own, ...(steps ? {} : headed(item)), ...(work === undefined ? {} : { work }) };
     const since = stage.state === "done" ? null : needs?.since ?? (rest.spec === undefined ? null : spec_waits(rest.spec));

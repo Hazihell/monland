@@ -1,9 +1,14 @@
-const OF_ITEM = /^\/(\d+)\/?(?=$|[?#])/;
+const OF_ITEM = /^\/(\d+)(?:\/edit)?\/?(?=$|[?#])/;
+const OF_EDIT = /^\/\d+\/edit\/?(?=$|[?#])/;
 const OF_HISTORY = /^\/history\/?(?=$|[?#])/;
 
 export function item_of(path: string): number | null {
   const [, id] = OF_ITEM.exec(path) ?? [];
   return id === undefined ? null : Number(id);
+}
+
+export function is_edit(path: string): boolean {
+  return OF_EDIT.test(path);
 }
 
 // of a link, which may name the item in the list too: "#5"
@@ -38,8 +43,9 @@ export function history_path(search: string): string {
 }
 
 // an item's page, which says which list it was opened from
-export function item_path(id: number, list: string): string {
-  return "/" + id + (is_history(list) ? "?history=" + (raw(list, "q") ?? "") : list_path(only_in(list)));
+export function item_path(id: number, from: string, edit = false): string {
+  const list = list_of(from) ?? "";
+  return "/" + id + (edit ? "/edit" : "") + (is_history(list) ? "?history=" + (raw(list, "q") ?? "") : list_path(only_in(list)));
 }
 
 export function list_of(path: string): string | null {

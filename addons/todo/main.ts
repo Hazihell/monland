@@ -4,11 +4,13 @@ import { one_line, refuse } from "./line.ts";
 import { found_in, terms_of } from "./history.ts";
 import { is_checked, not_right } from "./check.ts";
 import type { Item, Shown } from "./item.ts";
-import { answered, changed, item_said, list_said, name_of, named, next_said, not_right_said, state_of, text_of, title_of, told, waits_of, works_of, type Args, type By, type GivenItem, type List } from "./list.ts";
+import { answered, changed, heard, item_said, list_said, name_of, named, next_said, not_right_said, state_of, text_of, title_of, told, unheard, waits_of, works_of, type Args, type By, type GivenItem, type List } from "./list.ts";
 import type { Answer } from "./spec.ts";
 import { linked_item } from "./lists.ts";
 import { brief, label_of, taken, working, type Taken, type Wanted } from "./starts.ts";
-import { adopt, done_last, done_many, id_of, in_one, is_coded, is_readable, last_run, load, put_result, put_run, put_work, read, reports, reword, save, set_up, setup, submons_kept, sweep, task_of, team_of, works, type Kept, type Whose } from "./store.ts";
+import { adopt, done_last, done_many, id_of, in_one, is_coded, is_readable, last_run, load, put_result, put_run, put_work, read, reports, reword, save, set_up, setup, submons_kept, sweep, task_of, team_of, topics, works, type Kept, type Whose } from "./store.ts";
+import { is_title } from "./title.ts";
+import { meanwhile, rewritten, words_of, type Words } from "./written.ts";
 import { is_running, step_of } from "./work.ts";
 
 type Call = Extract<ToAddon, { $: "call" }>;
@@ -86,6 +88,7 @@ function set(now: Setup): void {
 }
 
 const basics = ({ id, text, state, topic }: GivenItem): GivenItem => ({ id, text, state, topic });
+const written = ({ text, note, topic }: GivenItem): GivenItem => ({ text, note, topic });
 
 function called(call: Call, stored: By["stored"]): CalledOut {
   return about_formats(call) ?? about_list(call, stored);
@@ -108,7 +111,7 @@ function about_list(call: Call, stored: By["stored"]): CalledOut {
     task_of(submon) !== null && step_of(was.items) !== step_of(now.items) && show({ mon });
   };
   const kept_as = (args: Args, who: By["who"]): Kept => {
-    const now = { ...was, ...changed(was, args, { who, steps, now: Date.now(), stored, coded: (id) => is_coded(mon, id), when: setup().when, formats: formats_of(setup(), call.mon) }) };
+    const now = { ...was, ...changed(was, args, { who, steps, now: Date.now(), stored, coded: (id) => is_coded(mon, id), topics: steps ? [] : topics(mon).map((t) => t.name), when: setup().when, formats: formats_of(setup(), call.mon) }) };
     if (args.action !== "show") {
       keep(now);
     }
@@ -125,14 +128,34 @@ function about_list(call: Call, stored: By["stored"]): CalledOut {
       const args = call.input as Args & { result?: Result };
       const given = call.tool === "steps" ? { ...args, items: args.items?.map(basics) } : args;
       submon !== undefined && args.result !== undefined && result(mon, submon, args.result);
+      const unread = steps || args.action !== "update" ? null : unheard(was.items, args.items ?? []);
+      if (unread !== null) {
+        keep({ ...was, items: heard(was.items, args.items?.flatMap((i) => i.id ?? []) ?? []) });
+        return { text: unread, fail: true };
+      }
+      args.action === "show" && args.id !== undefined && was.items.some((i) => i.id === args.id && i.unheard !== undefined) && keep({ ...was, items: heard(was.items, [args.id]) });
       const items = told_of(whose, kept_as(given, "mon").items);
       return said(args.action === "show" && args.id !== undefined ? item_said(named(items, args.id)) : list_said(items, args.action === "show") + history_said(whose, args) + next_said(call.mon, told(was.items, { steps }), items));
     }
     case "change": {
       const args = call.input as Args;
-      kept_as({ ...args, items: args.items?.map(basics) }, "user");
+      kept_as({ ...args, items: args.items?.map(args.action === "add" && !steps ? written : basics) }, "user");
       return said("");
     }
+    case "write": {
+      const { id, was: from, now } = call.input as { id: number; was: Words; now: Words };
+      const wrote = rewritten(from, now);
+      const item = named(was.items, id);
+      const since = meanwhile(from, wrote, words_of(told([item])[0]));
+      if (Object.keys(since).length > 0) {
+        return said(JSON.stringify({ meanwhile: since }));
+      }
+      const whole = !is_title(item.text) && (wrote.text !== undefined || wrote.note !== undefined) ? { text: now.text, note: now.note } : {};
+      kept_as({ action: "update", items: [{ id, ...wrote, ...whole }] }, "user");
+      return said("{}");
+    }
+    case "topics":
+      return said(JSON.stringify(topics(mon)));
     case "done": {
       const now = waits_of(told(was.items)).find((w) => w.key === call.input.key);
       refuse((now?.text !== call.input.text || now?.note !== call.input.note || now?.asks !== call.input.asks) && "This changed as you pressed Done, so nothing was done: read it again.");
@@ -257,7 +280,7 @@ function ids_in({ tool, input }: Call): number[] {
   if (tool === "labels") {
     return (input as { paths: string[] }).paths.flatMap((path) => linked_item(path) ?? []);
   }
-  if (tool === "whole" || tool === "answer" || JUDGED.has(tool)) {
+  if (tool === "whole" || tool === "write" || tool === "answer" || JUDGED.has(tool)) {
     return [Number(input.id ?? input.item ?? input.key)];
   }
   if (tool === "history") {

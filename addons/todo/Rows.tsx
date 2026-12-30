@@ -4,11 +4,13 @@ import { cn } from "cn";
 import { memo, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { near_since } from "./dates.ts";
 import { draft_of, Edit, NO_DRAFT } from "./Edit.tsx";
+import { AddForm } from "./Form.tsx";
 import { Icon, ICONS } from "./icons.tsx";
 import { spec_stand, type Shown, type State } from "./item.ts";
 import { Badge, Blank, Button, Hint, No } from "./kit.tsx";
 import { item_path, type Only } from "./lists.ts";
 import type { Piece, Send } from "./shared.ts";
+import { same_topic } from "./topics.ts";
 import { WorkLine } from "./WorkPart.tsx";
 
 type Monland = Piece["monland"];
@@ -32,7 +34,7 @@ type Laid = { list: number[]; fold: number[] };
 function laid(items: Shown[]): Laid {
   const open = items.filter((i) => i.state !== "done");
   return {
-    list: [...new Set(items.map((i) => i.topic))].flatMap((t) => open.filter((i) => i.topic === t).map((i) => i.id)),
+    list: items.map((i) => i.topic).filter((t, k, all) => all.findIndex((o) => same_topic(o, t)) === k).flatMap((t) => open.filter((i) => same_topic(i.topic, t)).map((i) => i.id)),
     fold: items.filter((i) => i.state === "done").map((i) => i.id),
   };
 }
@@ -41,7 +43,7 @@ function runs(items: Shown[]): Shown[][] {
   const out: Shown[][] = [];
   for (const i of items) {
     const last = out.at(-1);
-    if (last !== undefined && last[0].topic === i.topic) {
+    if (last !== undefined && same_topic(last[0].topic, i.topic)) {
       last.push(i);
     } else {
       out.push([i]);
@@ -197,7 +199,7 @@ export const Rows = memo(function Rows({ monland, items, send, submon = false, o
   const row = (i: Shown, topic: boolean) => <Row key={i.id} monland={monland} send={send} submon={submon} item={i} on={on === i.id} over={over(i)} open={() => open(i)} topic={topic} met={i.id === named ? met : undefined} />;
   return (
     <>
-      {only !== null ? null : <Add send={send} />}
+      {only !== null ? null : submon ? <Add send={send} /> : <AddForm monland={monland} send={send} />}
       {list.length > 0 || only !== null ? null : <Blank>{fold.length === 0 && (past ?? 0) === 0 ? "Nothing on it yet." : "All done."}</Blank>}
       {runs(list).map((run) => (
         <div key={run[0].id} role="group" aria-label={run[0].topic ?? "No topic"}>
@@ -215,7 +217,7 @@ export const Rows = memo(function Rows({ monland, items, send, submon = false, o
         </Collapsible.Root>
       )}
       {only !== null || past === undefined || past === 0 ? null : <HistoryRow monland={monland} many={past} />}
-      {submon ? <Edit open={editing} draft={draft} set={setDraft} item={here.get(draft.id)} send={removes} close={() => setEditing(false)} /> : null}
+      {submon ? <Edit open={editing} draft={draft} set={setDraft} send={removes} close={() => setEditing(false)} /> : null}
     </>
   );
 });

@@ -209,27 +209,6 @@ test("an item without a title yet takes any other change, its long text or first
   expect(item("t4")).toMatchObject({ text: "Refunds shown twice", note: LONG + "\n\nNew details." });
 });
 
-test("a long text of the user's own is kept, for the mon to give it its title", () => {
-  change("t5", { action: "add", items: [{ text: LONG }] }, "user");
-  expect(item("t5")).toMatchObject({ text: "Refunds are shown twice on the card of a guest who paid by link.", note: LONG, untitled: true });
-});
-
-test("the user's long text mended is the text they mended, with what the list didn't show of it, and a short one is its title", () => {
-  const [first, rest] = ["Ask Ana about teh invoices of the hotel in Lisbon that she said she would send me before the end of the month.", " She has them all."];
-  const mended = first.replace("teh", "the");
-  change("t6", { action: "add", items: [{ text: first + rest }] }, "user");
-  change("t6", { action: "update", items: [{ id: 1, text: mended }] }, "user");
-  expect(item("t6")).toMatchObject({ text: mended, note: mended + rest, untitled: true });
-  change("t6", { action: "update", items: [{ id: 1, text: "Ask Ana about the invoices" }] }, "user");
-  expect(item("t6")).toMatchObject({ text: "Ask Ana about the invoices", note: mended + rest });
-});
-
-test("the user's long text mended past 500 characters with what the list didn't show of it is refused", () => {
-  const first = "Ask Ana about the invoices of the hotel in Lisbon that she said she would send me before the end of the month.";
-  store("t9", { text: first + " She has them all in a box, says Bo.".repeat(10) });
-  expect(() => change("t9", { action: "update", items: [{ id: 1, text: first.replace("month.", "month, and about those of the hotel in Porto too.") }] }, "user")).toThrow("at most 500 characters");
-});
-
 test("a question asked after the user ticked the one before done is a new one, with none of its answers", () => {
   store("t10", { text: "Refund page", needs: { since: 1, ask: "Deploy it?", options: ["Yes", "No"] } });
   change("t10", { action: "update", items: [{ id: 1, state: "done" }] }, "user");
