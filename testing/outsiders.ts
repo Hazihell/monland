@@ -3,13 +3,13 @@ import * as os from "node:os";
 import * as path from "node:path";
 
 type Scope = "--user" | "--system";
-type Unit = { scope?: Scope; state?: string; enabled?: boolean; by?: string; link?: string; text?: string; id?: string; drop_in?: string };
+type Unit = { scope?: Scope; state?: string; enabled?: boolean; by?: string; link?: string; text?: string; id?: string; drop_in?: string; dir?: string };
 
 const FAKES = {
   systemctl: `
 cd "$HERE/$1"; shift
 case "$1 $3" in
-  "show UnitPath") echo "\\"$PWD/config\\" \\"$PWD/run/systemd/generator\\"" ;;
+  "show UnitPath") echo "\\"$PWD/config\\" \\"$PWD/run/systemd/generator\\" /run/systemd/system" ;;
   show*) shift 4
     for name; do [ -f "up/$name" ] && cat "up/$name" && echo; done ;;
   stop*) shift; for name; do rm -f "up/$name"; done ;;
@@ -36,9 +36,10 @@ case "$*" in
 esac
 [ "$1" != -n ] || { export ROOTS=roots; shift; }
 exec "$@"`,
+  batch: "",
   "dpkg-query": `
 [ ! -f "$HERE/broken" ] || exit 2
-case "$2" in /etc/cron.d/a-package|*/packaged.service) ;; *) exit 1 ;; esac`,
+case "$2" in /etc/cron.d/a-package|/etc/cron.hourly/a-package|*/packaged.service) ;; *) exit 1 ;; esac`,
   podman: `
 [ "$1" != ps ] || cat "$HERE/pods"`,
   docker: `
@@ -63,8 +64,8 @@ export class Outsiders {
     }
   }
 
-  unit(name: string, { scope = "--user", state = "running", enabled = false, by = "", link, text = "", id = name, drop_in }: Unit = {}): void {
-    const file = path.join(this.dir, scope, "config", name);
+  unit(name: string, { scope = "--user", state = "running", enabled = false, by = "", link, text = "", id = name, drop_in, dir = path.join(this.dir, scope, "config") }: Unit = {}): void {
+    const file = path.join(dir, name);
     if (!fs.existsSync(file) && !fs.lstatSync(file, { throwIfNoEntry: false })) {
       link === undefined ? fs.writeFileSync(file, text) : fs.symlinkSync(link, file);
     }

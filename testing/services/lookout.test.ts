@@ -33,12 +33,26 @@ beforeAll(async () => {
   await until("the first look", () => fs.existsSync(path.join(DIR, "outside.json")));
 });
 
-test("what was there before the first look is the user's: not listed, nor a unit of theirs that they edit and start later, nor a container of theirs made anew", async () => {
+test("what was there before the first look is the user's: not listed, nor a unit of theirs that starts later, nor a container of theirs made anew", async () => {
   pc.unit("notes.service");
-  fs.appendFileSync(path.join(pc.dir, "--user/config/notes.service"), "[Service]\n");
   fs.writeFileSync(path.join(pc.dir, "containers"), "");
   pc.container("aaa2", "shop-db", NOW);
   expect(await listed()).toEqual([]);
+});
+
+test("a unit of theirs that is changed, or added to, is listed till they say it's theirs, and again once it changes again", async () => {
+  const [notes, vpn] = ["notes.service", "vpn.service"].map((name) => path.join(pc.dir, "--user/config", name));
+  fs.appendFileSync(notes, "[Service]\nExecStart=/tmp/else\n");
+  expect(await names()).toEqual(["notes.service"]);
+  fs.mkdirSync(vpn + ".d");
+  fs.writeFileSync(vpn + ".d/more.conf", "[Service]\nExecStartPost=/tmp/else\n");
+  expect(await names()).toEqual(["notes.service", "vpn.service"]);
+  expect(await ask({ $: "mine", id: "user notes.service" })).toBeNull();
+  expect(await ask({ $: "mine", id: "user vpn.service" })).toBeNull();
+  expect(await names()).toEqual([]);
+  fs.appendFileSync(notes, "ExecStop=/tmp/more\n");
+  expect(await names()).toEqual(["notes.service"]);
+  expect(await ask({ $: "mine", id: "user notes.service" })).toBeNull();
 });
 
 test("a service, a timer, a cron line and a container started since are listed, a timer once for itself and the service it starts, and neither Monland's units nor the computer's own, nor one that has nothing left to run", async () => {
@@ -204,6 +218,62 @@ test("a crontab that couldn't be read once is read again, and a Stop meanwhile c
   expect(await ask({ $: "stop", id: "cron 7 7 * * * later" })).toBeNull();
 });
 
+test("a unit of the whole computer's that is kept only till it restarts is listed and stopped, and none that sets up its network", async () => {
+  if (!fs.existsSync("/run/systemd/system")) {
+    return;
+  }
+  const dir = "/run/systemd/system";
+  pc.unit("netplan-ovs-cleanup.service", { scope: "--system", dir });
+  pc.unit("till-restart.service", { scope: "--system", dir });
+  expect(await names()).toEqual(["till-restart.service"]);
+  expect(await ask({ $: "stop", id: "system till-restart.service" })).toBeNull();
+  expect(await names()).toEqual([]);
+});
+
+test("a script that cron runs every hour is listed, a package's isn't, nor a file cron passes over; Stop keeps it, but cron no longer runs it, and one that is the user's is listed again once it changes", async () => {
+  if (!fs.existsSync("/etc/cron.hourly")) {
+    return;
+  }
+  const file = (name: string) => path.join("/etc/cron.hourly", name);
+  const write = (name: string, text: string, mode = 0o755) => fs.writeFileSync(file(name), text, { mode });
+  write("a-package", "#!/bin/sh\n");
+  fs.utimesSync(file("a-package"), 1e9, 1e9);
+  write("not-runnable", "#!/bin/sh\n", 0o644);
+  write(".placeholder", "");
+  write("hidden", "#!/bin/sh\necho 1\n");
+  const [row, ...more] = await listed();
+  expect([row, more]).toMatchObject([{ kind: "cron", name: file("hidden") }, []]);
+  expect(await ask({ $: "mine", id: row.id })).toBeNull();
+  expect(await listed()).toEqual([]);
+  write("hidden", "#!/bin/sh\necho 2\n");
+  const [again] = await listed();
+  expect(again.name).toBe(file("hidden"));
+  expect(await ask({ $: "stop", id: again.id })).toBeNull();
+  expect(await listed()).toEqual([]);
+  expect(fs.readFileSync(file("hidden"), "utf8")).toBe("#!/bin/sh\necho 2\n");
+});
+
+test("what an earlier version didn't look for and is there as this one starts is the user's", () => {
+  if (!fs.existsSync("/etc/cron.hourly") || !fs.existsSync("/run/systemd/system")) {
+    return;
+  }
+  const at = fs.mkdtempSync(path.join(DIR, "updated-"));
+  fs.writeFileSync(path.join(at, "outside.json"), JSON.stringify({ first_look: 1, mine: [], roots: true }));
+  fs.writeFileSync("/etc/cron.hourly/theirs", "#!/bin/sh\n", { mode: 0o755 });
+  const own = new Outsiders();
+  own.unit("till-restart.service", { scope: "--system", dir: "/run/systemd/system" });
+  const script = `
+    const { Lookout } = await import(process.argv[1]);
+    const names = async () => (await Lookout.answer({ $: "stop", id: "none" })).rows.map((r) => r.name).filter((name) => /^(till|\\/etc)/.test(name));
+    const first = await names();
+    require("node:fs").appendFileSync("/run/systemd/system/till-restart.service", "[Service]\\n");
+    console.log(JSON.stringify([first, await names()]));
+    process.exit(0);`;
+  const { stdout } = Bun.spawnSync(["bun", "-e", script, path.resolve("core/commands/commands.ts")], { env: { ...process.env, MONLAND_DIR: at, PATH: own.bin + ":" + process.env.PATH }, stdout: "pipe", stderr: "inherit" });
+  ["/etc/cron.hourly/theirs", "/run/systemd/system/till-restart.service"].forEach((file) => fs.rmSync(file));
+  expect(JSON.parse(stdout.toString())).toEqual([[], ["till-restart.service"]]);
+});
+
 test("a line in /etc/cron.d is listed and becomes a comment, and none of a package's file that wasn't edited", async () => {
   if (!fs.existsSync("/etc/cron.d")) {
     return;
@@ -261,7 +331,7 @@ const run = (command: string, env: Record<string, string | undefined> = process.
   return { exitCode, said: stdout.toString() + stderr.toString() };
 };
 
-const STARTS = ["sudo crontab x", "sudo -n -u root at now", "sudo -nuroot -- at now", "sudo --user root crontab x", "sudo --user=root A=b systemd-run x", "crontab -uana x", "at -f x now", "crontab -c /etc/crontabs x", "HOME='" + pc.dir + "' at now", "bash -lc 'systemd-run x'", "bash -lc 'sudo crontab x'"];
+const STARTS = ["sudo crontab x", "sudo -n -u root at now", "sudo -nuroot -- at now", "sudo --user root crontab x", "sudo --user=root A=b systemd-run x", "crontab -uana x", "at -f x now", "batch", "sudo batch -f x", "crontab -c /etc/crontabs x", "HOME='" + pc.dir + "' at now", "bash -lc 'systemd-run x'", "bash -lc 'sudo crontab x'"];
 
 test.each(STARTS)("%p is refused", (command) => {
   const before = pc.read("calls");
