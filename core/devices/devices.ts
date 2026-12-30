@@ -11,8 +11,8 @@ import { err_code, err_why } from "../../lib/err.ts";
 import { get, parse } from "../../lib/json.ts";
 import * as Service from "../service/service.ts";
 import { Commands, Lookout } from "../commands/commands.ts";
-import { type At, type Command, type End, OUTSIDE_ASK, type OutsideAsk } from "../../protocol/command.ts";
-import type { DeviceName } from "../../lib/ids.ts";
+import { type At, type By, type Command, type End, OUTSIDE_ASK, type OutsideAsk } from "../../protocol/command.ts";
+import type { DeviceName, SubmonId } from "../../lib/ids.ts";
 import { install_cmd } from "../../lib/version.ts";
 import { DATA_DIR, from_home } from "../../lib/env.ts";
 export { Client };
@@ -109,7 +109,7 @@ export async function run(given: string | undefined): Promise<void> {
       if (c.state.$ !== "ended" || outs.has(told_as(c, c.state))) {
         continue;
       }
-      if (stopped_in_call.delete(c.id)) {
+      if (stopped_in_call.delete(c.id) && c.state.unstopped === undefined) {
         Commands.told(c.id);
       } else {
         put({ $: "done", id: told_as(c, c.state), ...end_of(c, c.state) });
@@ -190,6 +190,8 @@ export async function run(given: string | undefined): Promise<void> {
           }, REFUSED);
         } else if (msg.id.startsWith(ENDED)) {
           Commands.told(msg.id.slice(ENDED.length));
+        } else if (msg.id.startsWith(UNSTOPPED)) {
+          Commands.told(msg.id.slice(UNSTOPPED.length));
         } else if (msg.id.startsWith(CUT)) {
           Commands.told(msg.id.split(" ")[1]);
         } else if (msg.id.startsWith(BEGAN)) {
@@ -260,13 +262,11 @@ export async function run(given: string | undefined): Promise<void> {
         put({ $: "ran", id: "ran " + c.id, ran });
       }
       if (stopped === "owner") {
-        put({ $: "done", id: left_id(c.id), mon: c.mon, submon: c.submon, text: DeviceTools.left_stopped(c), ok: true });
+        put({ $: "done", id: left_id(c.id), mon: c.mon, submon: c.submon, text: DeviceTools.left_stopped(c, stopped), ok: true });
       }
     },
     unstopped : (c, by, names) => {
-      if (by === "owner") {
-        put({ $: "done", id: "unstopped " + c.id, mon: c.mon, submon: c.submon, text: DeviceTools.left_stopped(c, names), ok: true });
-      }
+      put({ $: "done", id: UNSTOPPED + c.id, mon: c.mon, submon: told_to(c, by), text: DeviceTools.left_stopped(c, by, names), ok: true });
     },
     again     : (c) => DeviceTools.started_with(c),
   });
@@ -288,6 +288,8 @@ const ENDED = "end ";
 const BEGAN = "began ";
 const HOLDS = "holds ";
 const CUT = "cut ";
+// (none of Running.told_keys: also told where a submon was stopped with its commands)
+const UNSTOPPED = "unstopped ";
 
 export function end_id(request: string): string {
   return ENDED + request;
@@ -298,17 +300,22 @@ export function left_id(request: string): string {
 }
 
 // one that starts again after a cut has more than one end, each told once
-function told_as({ id, stays }: Command, { how, since }: End): string {
-  return stays === true && how.$ === "cut" ? CUT + id + " " + since : end_id(id);
+function told_as({ id, stays }: Command, { how, since, unstopped }: End): string {
+  return unstopped !== undefined ? UNSTOPPED + id : stays === true && how.$ === "cut" ? CUT + id + " " + since : end_id(id);
 }
 
 export function ends(told: string, request: string): boolean {
-  return told === end_id(request) || told.startsWith(CUT + request + " ");
+  return told === end_id(request) || told === UNSTOPPED + request || told.startsWith(CUT + request + " ");
 }
 
 function end_of(c: Command, end: End): JobEnd {
   const { text, ok } = DeviceTools.report(c, end);
-  return { mon: c.mon, text, tag: c.tag, ok, cut: end.how.$ !== "exit", submon: c.submon };
+  return { mon: c.mon, text, tag: c.tag, ok, cut: end.how.$ !== "exit", submon: end.unstopped !== undefined && end.how.$ === "stopped" ? told_to(c, end.how.by) : c.submon };
+}
+
+// (a mon that stops its submon's commands hears itself what goes on)
+function told_to({ submon }: Command, by: By): SubmonId | undefined {
+  return by === "mon" ? undefined : submon;
 }
 
 function run_request(id: string, request: unknown, server: Server, signal: AbortSignal): Promise<Out> {

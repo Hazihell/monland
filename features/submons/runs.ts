@@ -681,6 +681,14 @@ export namespace Submons {
     return true;
   }
 
+  // what a Stop couldn't end of its commands, to it, or to whoever started it
+  // where that one did it or it can't take it
+  export function unstopped(id: SubmonId, by: StoppedBy, message: { key: string; text: string }): void {
+    if (by === "mon" || !report(id, message)) {
+      after(id, Submon.report(id, message, Submon.get(id)?.lead ?? null));
+    }
+  }
+
   // whether a device's job the submon started for its latest task runs,
   // or one a submon of its started for the submon's
   function jobs(id: SubmonId): boolean {

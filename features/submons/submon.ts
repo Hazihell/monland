@@ -464,11 +464,11 @@ export namespace Submon {
     return row === null ? 0 : MESSAGES_ROW.parse(row).messages;
   }
 
-  // the report of a device's job it started, kept to deliver to it (key:
-  // what makes it kept once)
-  export function report(id: SubmonId, { key, text }: { key: string; text: string }): Effect[] {
+  // the report of a device's job it started, kept to deliver to it or, where
+  // to is null, its mon (key: what makes it kept once)
+  export function report(id: SubmonId, { key, text }: { key: string; text: string }, to: SubmonId | null = id): Effect[] {
     const s = get(id);
-    return s === null ? [] : kept(opened(), { id: key, mon: s.mon, submon: id, text });
+    return s === null ? [] : kept(opened(), { id: key, mon: s.mon, submon: to, text });
   }
 
   export function lost(id: string, whose: { mon: MonId; name: string } | null, text: string): Effect[] {

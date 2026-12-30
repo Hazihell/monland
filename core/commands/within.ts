@@ -38,9 +38,9 @@ export function folder_of(id: string): string {
   return /^[\w-]{1,64}$/.test(id) ? id : Bun.hash(id).toString(36);
 }
 
-export function stopped_by(by: By, unstopped: string[] = []): string {
+export function stopped_by(by: By, unstopped: string[] = [], took = ""): string {
   const left = unstopped.filter(process_runs).map((name) => parseInt(name, 10)).map((pid) => path.basename(words_of(pid).at(0) ?? "a program") + " (pid " + pid + ")");
-  return "stopped by " + (by === "owner" ? "the user" : "its mon") + (left.length === 0 ? "" : ", but not all of it: " + left.join(", ") + " couldn't be ended and still runs");
+  return "stopped by " + (by === "owner" ? "the user" : "its mon") + took + (left.length === 0 ? "" : ", but not all of it: " + left.join(", ") + " couldn't be ended and still runs");
 }
 
 function watched({ top, ...whose }: Whose, call: Call, its: Run): Watched {

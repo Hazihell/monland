@@ -20,7 +20,9 @@ import type { Use } from "../../protocol/addon.ts";
 import type { Answer, Api } from "../../protocol/app.ts";
 import { type At, type By, type Command, type CommandPage, ENDED_ASK, type EndedRow, type Going, type Opened, type OutsideAsk, type OutsideRow, type OutsideSaid, type Passed, type Ran, type RunningRow } from "../../protocol/command.ts";
 
-type Hooks = { tools: Tools; meter: Meter; submon: (id: SubmonId) => string | undefined; tell: (id: SubmonId, message: { key: string; text: string }) => void; recounted: () => void };
+type Message = { key: string; text: string };
+
+type Hooks = { tools: Tools; meter: Meter; submon: (id: SubmonId) => string | undefined; tell: (id: SubmonId, message: Message) => void; unstopped: (id: SubmonId, by: By, message: Message) => void; recounted: () => void };
 
 type Listed = { row: RunningRow; command: string; cwd: string; most?: number };
 
@@ -52,8 +54,8 @@ export namespace Running {
       changed   : ends_kept,
       ended     : () => {},
       unstopped : (c, by, names) => {
-        if (c.submon !== undefined && by === "owner") {
-          tell_stopped(c.submon, "unstopped " + c.id, c, names);
+        if (c.submon !== undefined) {
+          on?.unstopped(c.submon, by, { key: "unstopped " + c.id, text: stopped_text(c, by, names) });
         }
       },
     });
@@ -182,15 +184,15 @@ export namespace Running {
       if (ran !== null && state.$ === "ended") {
         ended(ran, "");
         if (c.submon !== undefined && state.how.$ === "stopped" && state.how.by === "owner" && state.said !== true) {
-          tell_stopped(c.submon, told_keys(c.id)[0], c);
+          on?.tell(c.submon, { key: told_keys(c.id)[0], text: stopped_text(c, "owner") });
         }
         Commands.told(c.id);
       }
     }
   }
 
-  function tell_stopped(submon: SubmonId, key: string, { id, command }: Pick<Command, "id" | "command">, unstopped?: string[]): void {
-    on?.tell(submon, { key, text: delivery_text("job", Bun.hash(id).toString(36), "your command was " + stopped_by("owner", unstopped) + ": " + command) });
+  function stopped_text({ id, command }: Pick<Command, "id" | "command">, by: By, unstopped?: string[]): string {
+    return delivery_text("job", Bun.hash(id).toString(36), "this command was " + stopped_by(by, unstopped) + ": " + command);
   }
 
   async function going(): Promise<Listed[]> {
