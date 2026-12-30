@@ -27,7 +27,7 @@ export type Waiting = { since: number } & (
   | { $: "ask"; ask: Ask }
   | { $: "card"; addon: AddonId; key: string; title: string }
   | { $: "own"; key: string; text: string; noted: boolean; stamp: string; to: string; options?: string[]; say?: string; sent?: Sent }
-  | ({ $: "put"; addon: AddonId; by: string | null; noted: boolean; stamp: string; to?: string; sent?: Sent } & Pick<Waits, "key" | "text" | "needs" | "about" | "open" | "name" | "options" | "done" | "check" | "look" | "note">)
+  | ({ $: "put"; addon: AddonId; by: string | null; noted: boolean; stamp: string; to?: string; sent?: Sent } & Pick<Waits, "key" | "text" | "mark" | "asks" | "needs" | "about" | "open" | "name" | "options" | "done" | "check" | "look" | "note">)
 );
 
 export type Reply = { pick?: string; words?: string };
@@ -289,6 +289,10 @@ export type TreeCard = { h: string; t: string; k?: string };
 
 export type TreeMeta = { count: number; has: string[]; parts: Part[]; view: TreeCard[] };
 
+// name: what the owner calls it, or ""; at, used: 0 when not known; unknown:
+// signed in before its kind was kept
+export type ListedLogin = { id: string; kind: "browser" | "computer" | "unknown"; name: string; what: string; at: number; let_in_by: string; used: number; address: string | null; mine: boolean; open: boolean };
+
 export type Api = {
   "/api/me"              : { ok: true };
   "/api/mons"            : MonsPage;
@@ -314,6 +318,7 @@ export type Api = {
   "/api/previews/:id/call": { text: string };
   "/api/pins"            : Pin[];
   "/api/tokens"          : ListedToken[];
+  "/api/logins"          : ListedLogin[];
   "/api/signins"         : SignInLine[];
   "/api/settings"        : SettingsPage;
   "/api/models"          : ModelsPage;

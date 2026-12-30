@@ -1,11 +1,15 @@
+import { cn } from "cn";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { draft_of, Edit } from "./Edit.tsx";
+import { before, near_minute } from "./dates.ts";
+import { draft_of, Edit, NO_DRAFT } from "./Edit.tsx";
+import { history_drop } from "./History.tsx";
 import { Icon, ICONS } from "./icons.tsx";
-import type { File as ItemFile } from "./item.ts";
-import { Blank, Button, Hint } from "./kit.tsx";
+import type { File as ItemFile, Shown } from "./item.ts";
+import { Blank, Button, Hint, No } from "./kit.tsx";
 import { said, Tick, ToChat } from "./Rows.tsx";
 import { useOpened, useOpening, type Piece } from "./shared.ts";
 import { SpecPart, type Say } from "./SpecPart.tsx";
+import { details_after } from "./title.ts";
 
 type At = { piece: Piece; id: number };
 
@@ -59,30 +63,46 @@ function File({ file, view }: { file: ItemFile; view: Piece["monland"]["view"] }
 
 const TOP = "todo-top";
 
+function standing({ state, since, closed }: Shown, mon: string): { is: string; since: string } | null {
+  if (state === "done" && closed !== undefined) {
+    return { is: "Done", since: "at" in closed ? "by " + (closed.by === "user" ? "you" : mon) + ", " + near_minute(closed.at) : before(closed.before) };
+  }
+  return state === "doing" && since !== undefined ? { is: "Doing", since: "since " + near_minute(since) } : null;
+}
+
 export function ItemPage({ piece, id }: At): ReactNode {
   const { monland } = piece;
   const opened = useOpened(piece, id);
-  const { shown, item, read, send, set } = opened;
+  const { shown, item, gone, read, send, set } = opened;
   useOpening(piece, id, opened);
-  const say: Say = (what, yes) => monland.call("answer", { item: id, id: what, yes }).then(() => {}, () => {});
+  const say: Say = (answer) => monland.call("answer", { item: id, ...answer }).then(() => true, () => false);
   if (shown === undefined) {
-    return <Blank>This item is gone.</Blank>;
+    return gone ? <Blank>This task is gone.</Blank> : null;
   }
+  const stands = standing(shown, monland.mon.name);
+  const note = details_after(shown.ask, item?.note);
   return (
     <>
-      <div id={TOP} className="-ms-3 -mt-1 flex scroll-mt-20 items-start"><Tick item={shown} send={send} /><h1 className="min-w-0 flex-1 pt-1.5 text-2xl/8 font-extrabold tracking-[-0.025em] wrap-anywhere"><monland.Markdown line text={shown.text} /></h1></div>
-      {item?.note === undefined ? null : <div className="mt-1 text-pretty wrap-anywhere"><monland.Markdown text={item.note} /></div>}
+      <div id={TOP} className="-ms-3 -mt-1 flex scroll-mt-20 items-start">
+        <Tick item={shown} send={send} />
+        <div className="min-w-0 flex-1 pt-1.5">
+          <h1 className="text-2xl/8 font-extrabold tracking-[-0.025em] wrap-anywhere"><monland.Markdown line text={shown.text} /><No id={id} /></h1>
+          {shown.ask === undefined ? null : <p className="mt-1 text-pretty wrap-anywhere text-act-ink"><monland.Markdown line text={shown.ask} /></p>}
+          {stands === null ? null : <p className="mt-1 text-sm text-muted-foreground tabular-nums"><b className={cn("font-semibold", shown.state === "doing" ? "text-act-ink" : "text-foreground")}>{stands.is}</b> {stands.since}</p>}
+        </div>
+      </div>
+      {note === undefined ? null : <div className="mt-3.5 text-pretty wrap-anywhere"><monland.Markdown text={note} /></div>}
       {item?.files === undefined ? null : <div className="mt-3.5 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">{item.files.map((f) => <File key={f.url + f.name} file={f} view={monland.view} />)}</div>}
       <div className="mt-3.5 empty:hidden"><monland.Answers wait={String(id)} /></div>
-      {item?.spec === undefined || read === null ? null : <SpecPart monland={monland} spec={item.spec} say={say} over={item.state === "done"} read={read} setRead={(what) => set({ read: what })} />}
+      {item?.spec === undefined || read === null ? null : <SpecPart monland={monland} item={monland.mon.id + "/" + id} spec={item.spec} say={say} over={item.state === "done"} read={read} setRead={(what) => set({ read: what })} />}
     </>
   );
 }
 
 export function ItemHead({ piece, id }: At): ReactNode {
   const { monland } = piece;
-  const { shown, items, send, editing, set } = useOpened(piece, id);
-  const [draft, setDraft] = useState({ id, text: "", topic: "" });
+  const { shown, send, editing, set } = useOpened(piece, id);
+  const [draft, setDraft] = useState(NO_DRAFT);
   return (
     <>
       <span className="flex-1" />
@@ -92,7 +112,7 @@ export function ItemHead({ piece, id }: At): ReactNode {
           <ToChat monland={monland} item={shown} variant="outline" />
         </>
       )}
-      <Edit open={editing} draft={draft} set={setDraft} items={items} send={send} close={() => set({ editing: false })} removed={() => monland.go("", { back: true })} />
+      <Edit open={editing} draft={draft} set={setDraft} item={shown} send={send} close={() => set({ editing: false })} removed={() => { history_drop(id); monland.go("", { back: true }); }} />
     </>
   );
 }

@@ -219,6 +219,6 @@ function replied({ reply: { sent, left, refused } }: Row): Replied {
 function told({ w, given }: { w: Asking; given: Given }): string {
   const name = w.$ === "put" ? w.name ?? "Question" : "Question";
   const link = w.to === undefined ? "" : "[" + name.replace(/[[\]\\`]/g, "").replace(/\s+/g, " ").trim() + "](" + w.to + "): ";
-  const asked = [w.text.replace(/\s+/g, " ").trim(), ...(w.$ === "own" && w.say !== undefined ? w.say.split("\n") : [])];
+  const asked = [w.text.replace(/\s+/g, " ").trim(), ...(w.$ === "own" ? w.say?.split("\n") ?? [] : w.asks === undefined ? [] : [w.asks.replace(/\s+/g, " ").trim()])];
   return "> " + link + asked.join("\n> ") + "\n\n" + answer_said(given, "\n");
 }

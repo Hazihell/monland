@@ -30,7 +30,7 @@ beforeAll(async () => {
   Owner.cli();
   const code = /Sign-in code: (\d{6})/.exec(String(log.mock.calls[0][0]))?.[1] ?? "";
   log.mockRestore();
-  const res = await Owner.http(new Request("http://127.0.0.1:8788/auth", { method: "POST", body: new URLSearchParams({ code, to: "/" }) }));
+  const res = await Owner.http(new Request("http://127.0.0.1:8788/auth", { method: "POST", body: new URLSearchParams({ code, to: "/" }) }), { logins: () => new Set(), tell: () => {}, end: () => {} });
   COOKIE = /^monland=[^;]+/.exec(res?.headers.get("set-cookie") ?? "")?.[0] ?? "";
   for (const id of ["m", "deaf"].map(mon_id)) {
     const mem = Memory.load(DIR + "/mons/" + id, () => ({ system: "", own: "", searches: 0, server: "" }), () => {});

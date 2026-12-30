@@ -4,7 +4,7 @@ import * as path from "node:path";
 import { chromium, type Browser, type Locator, type Page } from "playwright-core";
 import { drawn } from "../press.ts";
 import { chat, fake, gate, ROOT, said, SUB, tag, Monland, repo, until, waiting } from "../rig.ts";
-import { hold_frames, off_end, path_of } from "../scroll.ts";
+import { hold_frames, hold_timers, off_end, path_of } from "../scroll.ts";
 import { replies } from "../reply.ts";
 import { mon_lists } from "../todo.ts";
 
@@ -290,6 +290,20 @@ test.concurrent("a mon's timers show from the copy a browser kept of its chat, a
   await k.kill();
 });
 
+test.concurrent("an item named in a message not sent yet is still named there once the app is opened again, also as a version whose list was the app's own kept it", async () => {
+  const k = await Monland.up();
+  const page = await phone(k, true);
+  await page.goto(k.url + "/mark.svg");
+  await page.evaluate((mon) => sessionStorage.setItem("monland.refs." + mon, JSON.stringify([{ id: 1, label: "the pond" }])), k.mon);
+  await page.goto(k.url + "/m/" + k.mon);
+  const named = page.getByRole("button", { name: "Todo 1: the pond" });
+  await named.waitFor();
+  await page.reload();
+  await named.waitFor();
+  expect(await named.count()).toBe(1);
+  await k.kill();
+});
+
 test.concurrent("on a phone the mon's menu opens over a note that is up, its first places in reach", async () => {
   const k = await Monland.up();
   const page = await phone(k, true);
@@ -415,7 +429,7 @@ test.concurrent("down the list of mons, on a phone and beside a chat, what waits
   const mon_add = async (name: string) => ((await k.api("POST", "/api/mons", { name, about: "Keeps the garden plans, the seed orders and the watering rota in order.", prompt: "You are " + name + "." })).json as { mon: { id: string } }).mon.id;
   const [alder, birch] = [await mon_add("Alder"), await mon_add("Birch")];
   for (const mon of [k.mon, alder]) {
-    await mon_lists(k, { action: "add", items: [{ text: "Approve the release", state: "waiting" }] }, mon);
+    await mon_lists(k, { action: "add", items: [{ text: "Approve the release", state: "waiting", need: "Yes or no?" }] }, mon);
   }
   const unread = async (mon: string) => ((await k.api("GET", "/api/mons")).json as { mons: Array<{ id: string; unread: number }> }).mons.find((a) => a.id === mon)?.unread;
   const phone_page = await phone(k, true);
@@ -931,26 +945,33 @@ test.concurrent("a reader the chat's end comes to isn't taken to it if it was on
 
   const went = await path_of(view);
   await from(800);
+  let goes_on = await hold_timers(page);
   await page.setViewportSize({ width: 412, height: 860 });
   await until("met", async () => await off() === 0);
   await page.setViewportSize({ width: 412, height: 800 });
+  await until("the end away again", async () => await off() > 0);
+  await goes_on();
   await Bun.sleep(500);
   expect(await off(), await went()).toBeGreaterThan(30);
 
   await from(600);
+  goes_on = await hold_timers(page);
   await page.setViewportSize({ width: 412, height: 900 });
   await until("met", async () => await off() === 0);
   await page.mouse.wheel(0, -40);
   await until("a little up again", async () => await off() === 40);
+  await goes_on();
   await Bun.sleep(500);
   expect(await off(), await went()).toBe(40);
 
   await from(600);
+  goes_on = await hold_timers(page);
   await page.setViewportSize({ width: 412, height: 900 });
   await until("met", async () => await off() === 0);
   await drawn(page);
   // as a fling goes on once the finger is off
   await view.evaluate((el) => el.scrollBy(0, -300));
+  await goes_on();
   await Bun.sleep(500);
   expect(await off(), await went()).toBe(300);
   await k.kill();

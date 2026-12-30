@@ -37,11 +37,11 @@ const item = (page: Page, name: RegExp) => page.getByRole("article", { name });
 const answer = (page: Page, name: string) => page.getByRole("group", { name: "Answers", exact: true }).getByRole("button", { name, exact: true });
 const bar = (page: Page) => page.getByRole("region", { name: "Answers to send" });
 const says = (page: Page, text: string) => bar(page).getByText(text, { exact: true }).waitFor();
-const tops = (page: Page) => page.getByRole("article").evaluateAll((all) => all.map((el) => Math.round(el.getBoundingClientRect().top)));
+const tops = (page: Page) => page.getByRole("article").evaluateAll((all) => all.map((el) => Math.round(el.getBoundingClientRect().top + (el.closest(".scroll")?.scrollTop ?? 0))));
 
-const REFUND = { text: "Refund to the card, or as credit?", state: "waiting", options: ["Card", "Credit"] };
-const DAYS = { text: "How many days before can a guest cancel?", state: "waiting", options: ["3 days", "7 days"] };
-const PHOTO = { text: "What does a room without a photo say?", state: "waiting" };
+const REFUND = { text: "Refund to the card, or as credit?", state: "waiting", need: "Yes or no?", options: ["Card", "Credit"] };
+const DAYS = { text: "How many days before can a guest cancel?", state: "waiting", need: "Yes or no?", options: ["3 days", "7 days"] };
+const PHOTO = { text: "What does a room without a photo say?", state: "waiting", need: "Yes or no?" };
 
 test.concurrent.each(SCREENS)("on %s answers are marked on their questions, taken back, changed and written, are still there after a reload, and go with one Send as one message for each mon, no card moving", async (_, as) => {
   const k = await Monland.up();
@@ -82,14 +82,14 @@ test.concurrent.each(SCREENS)("on %s answers are marked on their questions, take
   expect(await tops(page)).toEqual(written);
   expect(await on()).toEqual(["Card", "3 days"]);
   const list = "/m/" + k.mon + "/todo#";
-  expect(await told(k)).toEqual(["> [Todo 1](" + list + "1): Refund to the card, or as credit?\n\nCard\n\n> [Todo 2](" + list + "2): How many days before can a guest cancel?\n\n3 days\nbut 7 in August"]);
-  expect(await told(k, nova)).toEqual(["> [Todo 1](/m/" + nova + "/todo#1): What does a room without a photo say?\n\nPhotos are coming soon"]);
+  expect(await told(k)).toEqual(["> [Todo 1](" + list + "1): Refund to the card, or as credit?\n> Yes or no?\n\nCard\n\n> [Todo 2](" + list + "2): How many days before can a guest cancel?\n> Yes or no?\n\n3 days\nbut 7 in August"]);
+  expect(await told(k, nova)).toEqual(["> [Todo 1](/m/" + nova + "/todo#1): What does a room without a photo say?\n> Yes or no?\n\nPhotos are coming soon"]);
 
   await refund.getByRole("button", { name: "Credit" }).click();
   await refund.getByText(/^Sent \d\d:\d\d: Card$/).waitFor();
   await says(page, "1 answer");
   await bar(page).getByRole("button", { name: "Send" }).click();
-  await until("the change told", async () => (await told(k)).at(-1) === "> [Todo 1](" + list + "1): Refund to the card, or as credit?\n\nCredit");
+  await until("the change told", async () => (await told(k)).at(-1) === "> [Todo 1](" + list + "1): Refund to the card, or as credit?\n> Yes or no?\n\nCredit");
   await mon_lists(k, { action: "update", items: [{ id: 1, state: "doing" }] });
   await until("it struck", () => refund.getByText("Refund").first().evaluate((el) => getComputedStyle(el.closest("p") ?? el).textDecorationLine === "line-through"));
   expect(await tops(page)).toEqual(written);
@@ -392,7 +392,7 @@ test.concurrent.each(SCREENS)("on %s what is to check from two mons is counted a
   await says(page, "1 answer not sent");
   await until("the others sent", async () => await page.getByText(/^Sent \d\d:\d\d$/).count() === 3);
   const link = (of: string, n: number, bird: string) => "> [The " + bird + "](/m/" + of + "/sightings/" + n + "): The " + bird + " is on the map\n\nNot right\n";
-  expect([await told(k), await told(k, nova)]).toEqual([[link(k.mon, 1, "heron") + "It is a bittern\n\n> [Todo 1](/m/" + k.mon + "/todo#1): Refund to the card, or as credit?\n\nCard"], [link(nova, 2, "stork") + "Too small"]]);
+  expect([await told(k), await told(k, nova)]).toEqual([[link(k.mon, 1, "heron") + "It is a bittern\n\n> [Todo 1](/m/" + k.mon + "/todo#1): Refund to the card, or as credit?\n> Yes or no?\n\nCard"], [link(nova, 2, "stork") + "Too small"]]);
 
   await page.goto(k.url + "/");
   await home("Waiting on you 1 to check 0");
@@ -455,5 +455,17 @@ test.concurrent("a long name of what to look at stays inside its check on a narr
   const card = await page.getByRole("article").boundingBox();
   const over = await look.evaluate((el) => Math.max(...[el, ...el.children].map((x) => x.getBoundingClientRect().right)));
   expect(over).toBeLessThanOrEqual((card?.x ?? 0) + (card?.width ?? 0));
+  await k.kill();
+});
+
+test.concurrent("an answer sent to a question that says all by itself stays on it as its mon gives the item another title", async () => {
+  const k = await Monland.up();
+  await mon_lists(k, { action: "add", items: [{ text: "Refunds", state: "waiting", need: "Does a refund for a cancelled stay go back to the card it was paid with, or to the guest as credit?", options: ["Card", "Credit"] }] });
+  const page = await open(k, "/waiting", SCREENS[0][1]);
+  await item(page, /^Refunds/).getByRole("button", { name: "Card" }).click();
+  await bar(page).getByRole("button", { name: "Send" }).click();
+  await page.getByText(/^Sent \d\d:\d\d$/).waitFor();
+  await mon_lists(k, { action: "update", items: [{ id: 1, text: "Refunds for a cancelled stay" }] });
+  await item(page, /^Refunds for a cancelled stay/).getByText(/^Sent \d\d:\d\d$/).waitFor();
   await k.kill();
 });

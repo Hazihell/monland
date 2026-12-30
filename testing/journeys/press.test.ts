@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { chromium, type Browser, type BrowserContextOptions, type Locator, type Page } from "playwright-core";
 import { example } from "../addons.ts";
-import { double_press_lasts, held_moment_goes_on, rests } from "../press.ts";
+import { double_press_lasts, held_moment_goes_on, rests, takes_press } from "../press.ts";
 import { chat, down, fake, Monland, tag, until } from "../rig.ts";
 
 let browser: Browser;
@@ -663,7 +663,7 @@ test.concurrent.each<[string, string, (page: Page) => Promise<void>, "Enter" | n
   }, "Enter", "two"],
   ["Tab to it from a field of Monland's own", "Note", async (page) => {
     await page.getByRole("link", { name: "Example", exact: true }).evaluate((el) => { el.tabIndex = -1; });
-    await page.getByPlaceholder("Add an item").click();
+    await page.getByPlaceholder("Add a task").click();
     await page.keyboard.press("Tab");
   }, "Enter", "two"],
   ["Tab in a dialog, on its only button", "dialog", (page) => page.keyboard.press("Tab"), "Enter", "the dialog"],
@@ -734,10 +734,41 @@ test.concurrent.each<[string, (page: Page, link: Locator) => Promise<void>]>([
   await page.keyboard.press("Enter");
   await opens(page, page.getByRole("link", { name: "Question", exact: true }));
   await page.waitForFunction(() => document.activeElement?.textContent === "Approve");
-  await rests(page);
+  await takes_press(page.getByRole("button", { name: "Approve" }));
   await page.keyboard.press("Enter");
   await until("it is approved", async () => (await approved()).length > 1);
   expect(await approved()).toEqual([t, "Approved Apples"]);
+  await k.kill();
+});
+
+test.concurrent("Enter answers a page the user has had open for a moment, also when it took long to look at what was there before", async () => {
+  const { k, page, approved } = await asks(SCREENS[1][1], "", "Apples");
+  await page.goto(k.url + "/m/" + k.mon);
+  await page.getByLabel("Note").waitFor();
+  await rests(page);
+  const slow = await page.evaluateHandle(() => {
+    const at = document.elementFromPoint.bind(document);
+    const seen = { looks: 0, over: () => { document.elementFromPoint = at; } };
+    document.elementFromPoint = (x, y) => {
+      seen.looks += 1;
+      const end = performance.now() + 40;
+      while (performance.now() < end) { /* busy */ }
+      return at(x, y);
+    };
+    return seen;
+  });
+  await draw(page);
+  await until("a slow look", () => slow.evaluate(({ looks }) => looks >= 30));
+  await slow.evaluate(({ over }) => over());
+  await page.evaluate((to) => {
+    history.pushState(null, "", to);
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  }, "/m/" + k.mon + "/asks/a/focus");
+  await page.waitForFunction(() => document.activeElement?.textContent === "Approve");
+  await rests(page);
+  await page.keyboard.press("Enter");
+  await until("it is approved", async () => (await approved()).length > 0);
+  expect(await approved()).toEqual(["Approved Apples"]);
   await k.kill();
 });
 

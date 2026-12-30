@@ -162,6 +162,36 @@ test.concurrent("a script's notification reaches the owner's browsers through th
   expect(await fake.pushes("/sub-" + t)).toHaveLength(1);
 });
 
+test.concurrent("one more getting in is told by a notification and on the open pages of each browser but the one that said yes, and to no computer", async () => {
+  const k = await Monland.up();
+  const t = tag();
+  const signed = await fetch(k.url + "/auth", { method: "POST", redirect: "manual", body: new URLSearchParams({ code: k.code(), to: "/" }) });
+  const other = signed.headers.getSetCookie().map((c) => c.split(";")[0]).find((c) => c.startsWith("monland=")) ?? "";
+  const box = await k.asks("the device attic-pc");
+  await k.let_in(box.t, box.code);
+  const { sent } = await link(k, "attic-pc", box.key);
+  const ua = crypto.createECDH("prime256v1");
+  ua.generateKeys();
+  const auth = crypto.randomBytes(16);
+  const heard: Record<string, string[]> = { yes: [], other: [] };
+  for (const [name, cookie] of [["yes", k.cookie], ["other", other]]) {
+    const body = JSON.stringify({ endpoint: "https://push.example.net/sub-" + name + t, keys: { p256dh: ua.getPublicKey().toString("base64url"), auth: auth.toString("base64url") } });
+    expect((await fetch(k.url + "/api/webpush", { method: "POST", headers: { cookie }, body })).status).toBe(200);
+    k.link("", { cookie }).onmessage = (m) => heard[name].push(String(m.data));
+    await until("its page's link", () => heard[name].length > 0);
+  }
+
+  const late = await k.asks("the device barn-pc");
+  await k.let_in(late.t, late.code);
+  const text = "barn-pc is signed in now. Not you? Sign it out in Settings.";
+  const note = JSON.stringify({ $: "note", text });
+  await until("the note", () => heard.other.includes(note));
+  const [push] = await until("the push", async () => (await fake.pushes("/sub-other" + t)).at(0) && (await fake.pushes("/sub-other" + t)));
+  expect(JSON.parse(decrypt(Buffer.from(push.body, "base64"), ua, auth))).toEqual({ text, title: "Monland", url: "/settings", tag: "monland-login" });
+  await Bun.sleep(300);
+  expect([heard.yes.includes(note), sent.some((m) => m.$ === "note"), (await fake.pushes("/sub-yes" + t)).length]).toEqual([false, false, 0]);
+});
+
 // a push's body decrypted with its browser's keys (RFC 8291 3.4, RFC 8188 2)
 function decrypt(body: Buffer, ua: crypto.ECDH, auth: Buffer): string {
   const hmac = (key: Buffer, data: Buffer) => crypto.createHmac("sha256", key).update(data).digest();

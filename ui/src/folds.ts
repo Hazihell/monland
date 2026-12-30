@@ -27,6 +27,6 @@ const greeted = useMonland.subscribe(({ greeted: sure, team }) => {
   if (sure) {
     greeted();
     const here = new Set<string>(["ended", "deleted", ...team.flatMap((m) => [m.id, ...(m.submons ?? []).map((w) => w.id)])]);
-    keep(Object.fromEntries(Object.entries(stored()).filter(([name]) => here.has(name.slice(name.lastIndexOf(" ") + 1)))));
+    storage_put(KEY, JSON.stringify(Object.fromEntries(Object.entries(stored()).filter(([name]) => here.has(name.slice(name.lastIndexOf(" ") + 1))))));
   }
 });

@@ -9,6 +9,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { z } from "zod";
+import { Answers } from "../../core/answers/answers.ts";
 import * as config from "../../core/config/config.ts";
 import { Disk } from "../../core/disk/disk.ts";
 import { err_why } from "../../lib/err.ts";
@@ -24,9 +25,13 @@ import { Worktree } from "../../core/workspace/workspace.ts";
 
 type Left = { mon: MonId; key: string; line: string };
 
-const FOLDERS = (n: number) => n + " old scratch folder" + (n === 1 ? "" : "s") + " kept: only a clean worktree whose work is on a remote is removed";
+const FOLDERS = (n: number) => "Clean up " + n + " old scratch folder" + (n === 1 ? "" : "s") + "? Monland can't tell what in " + (n === 1 ? "it" : "them") + " is still needed.";
 
-const OPTIONS = ["Archive", "Keep"];
+const FOLDERS_OPTIONS = ["Delete what isn't needed", "Keep"];
+
+const ARCHIVE = "Archive";
+
+const OPTIONS = [ARCHIVE, "Keep"];
 
 const LINE = 300;
 
@@ -62,6 +67,7 @@ export namespace Cleanup {
 
   export function tick(now: number): void {
     try {
+      Team.all().forEach((m) => answered(m.id));
       for (const r of Submons.sweep(now, config.section("cleanup").archive_days).filter((x) => fresh("submon " + x.submon))) {
         tell(r.mon, ["submon " + r.submon], { ...asked(r), to: "/m/" + r.mon + "/s/" + r.submon }, now);
       }
@@ -72,7 +78,7 @@ export namespace Cleanup {
         for (const mon of new Set(left.map((l) => l.mon))) {
           const told = fitted(left.filter((l) => l.mon === mon));
           const note = told.map((l) => l.line).join("\n");
-          tell(mon, told.map((l) => l.key), { text: FOLDERS(told.length), note, to: "/waiting", say: note }, now);
+          tell(mon, told.map((l) => l.key), { text: FOLDERS(told.length), note, options: FOLDERS_OPTIONS, to: "/waiting", say: note }, now);
         }
         opened().query("insert or replace into cleanup (key, at) values (?, ?)").run(SWEPT, now);
       }
@@ -91,6 +97,11 @@ export namespace Cleanup {
       Waits.put(mon, { key: keys[0], ...item }, now);
       keys.forEach((k) => db.query("insert or ignore into cleanup (key, at) values (?, ?)").run(k, now));
     }).immediate();
+  }
+
+  // an answer has told the mon; Archive waits for the submon to go
+  function answered(mon: MonId): void {
+    Answers.waiting(mon).filter((w) => w.$ === "own").filter((w) => w.sent !== undefined && w.sent.pick !== ARCHIVE).forEach((w) => Waits.done(mon, w.key));
   }
 
   function asked(r: { name: string; submon: SubmonId; why: string }): { text: string; note: string; options: string[] } {

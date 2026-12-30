@@ -1,6 +1,6 @@
 import { expect, setSystemTime, test } from "bun:test";
 import { formats_of, FRESH } from "../../addons/todo/format.ts";
-import type { Item } from "../../addons/todo/item.ts";
+import type { Shown } from "../../addons/todo/item.ts";
 import { answered, changed, item_said, list_said, named, next_said, state_of, text_of, told, type Args, type List } from "../../addons/todo/list.ts";
 import { STATE_MOST } from "../../protocol/addon.ts";
 import { feature } from "../spec.ts";
@@ -9,7 +9,7 @@ type Out = { text: string; fail: boolean };
 
 const LISTS = new Map<string, List>();
 const list = (whose: string): List => LISTS.get(whose) ?? { items: [], next: 1 };
-const items = (whose: string): Item[] => told(list(whose).items);
+const items = (whose: string): Shown[] => told(list(whose).items);
 
 function tried(run: () => string): Out {
   try {
@@ -31,9 +31,9 @@ function calls(whose: string, body: object): Out {
   });
 }
 
-function says(whose: string, id: string, yes: boolean, on = 1): Out {
+function says(whose: string, id: string, yes: boolean | undefined, on = 1, words?: string): Out {
   return tried(() => {
-    const out = answered(list(whose), whose, { item: on, id, yes }, Date.now());
+    const out = answered(list(whose), whose, { item: on, id, yes, words }, Date.now());
     LISTS.set(whose, out.list);
     return out.told;
   });
@@ -44,28 +44,28 @@ const block = (whose: string) => text_of(items(whose), "todo__list");
 const plan = (whose: string) => calls(whose, { action: "add", items: [{ text: "Write the  parser\n" }, { text: "Test it", topic: "parser" }, { text: "Ship it", state: "doing" }] });
 
 test("items added get the next ids, open unless given a state, on one line, and the answer is the whole list", () => {
-  expect(plan("m1")).toEqual({ text: "Your todo list, as id|state|text:\n1|open|Write the parser\n2|open|[parser] Test it\n3|doing|Ship it", fail: false });
+  expect(plan("m1")).toEqual({ text: "Your todo list, as id|state|title:\n1|open|Write the parser\n2|open|[parser] Test it\n3|doing|Ship it", fail: false });
   expect(calls("m1", { action: "add", items: [{ text: "Tell the user" }] }).text).toEndWith("\n4|open|Tell the user");
 });
 
 test("an update changes only the fields given, and a topic of \"\" clears it", () => {
   plan("m2");
-  expect(calls("m2", { action: "update", items: [{ id: 1, state: "done" }, { id: 2, topic: "", text: "Test it well" }] }).text).toBe("Your todo list, as id|state|text:\n1|done|Write the parser\n2|open|Test it well\n3|doing|Ship it");
+  expect(calls("m2", { action: "update", items: [{ id: 1, state: "done" }, { id: 2, topic: "", text: "Test it well" }] }).text).toBe("Your todo list, as id|state|title:\n1|done|Write the parser\n2|open|Test it well\n3|doing|Ship it");
 });
 
 test("move puts an item at a position, 1 the top; remove takes items out, and no later item gets the id of one removed", () => {
   plan("m3");
-  expect(calls("m3", { action: "move", id: 3, to: 1 }).text).toBe("Your todo list, as id|state|text:\n3|doing|Ship it\n1|open|Write the parser\n2|open|[parser] Test it");
-  expect(calls("m3", { action: "remove", ids: [1, 3] }).text).toBe("Your todo list, as id|state|text:\n2|open|[parser] Test it");
+  expect(calls("m3", { action: "move", id: 3, to: 1 }).text).toBe("Your todo list, as id|state|title:\n3|doing|Ship it\n1|open|Write the parser\n2|open|[parser] Test it");
+  expect(calls("m3", { action: "remove", ids: [1, 3] }).text).toBe("Your todo list, as id|state|title:\n2|open|[parser] Test it");
   expect(calls("m3", { action: "add", items: [{ text: "Next" }] }).text).toEndWith("\n4|open|Next");
   expect(calls("m3", { action: "remove", ids: [2, 4] }).text).toBe("Your todo list is empty.");
-  expect(calls("m3", { action: "add", items: [{ text: "Later" }] }).text).toBe("Your todo list, as id|state|text:\n5|open|Later");
+  expect(calls("m3", { action: "add", items: [{ text: "Later" }] }).text).toBe("Your todo list, as id|state|title:\n5|open|Later");
 });
 
 test("show answers the list as it is, changing nothing", () => {
   plan("m8");
   calls("m8", { action: "update", items: [{ id: 2, state: "done" }] });
-  expect(calls("m8", { action: "show" })).toEqual({ text: "Your todo list, as id|state|text:\n1|open|Write the parser\n2|done|[parser] Test it\n3|doing|Ship it", fail: false });
+  expect(calls("m8", { action: "show" })).toEqual({ text: "Your todo list, as id|state|title:\n1|open|Write the parser\n2|done|[parser] Test it\n3|doing|Ship it", fail: false });
   expect(calls("m9", { action: "show" })).toEqual({ text: "Your todo list is empty.", fail: false });
   expect(calls("m8", { action: "add", items: [{ text: "Next" }] }).text).toEndWith("\n4|open|Next");
 });
@@ -74,7 +74,7 @@ test("a change refused says why and changes nothing", () => {
   plan("m4");
   const before = items("m4");
   expect(calls("m4", { action: "add", items: [{ text: "Fine" }, { text: "  " }] })).toEqual({ text: "An item needs its text.", fail: true });
-  expect(calls("m4", { action: "add", items: [{ text: "x".repeat(501) }] })).toEqual({ text: "An item is one line of at most 500 characters: shorten it, or split it.", fail: true });
+  expect(calls("m4", { action: "add", items: [{ text: "x".repeat(81) }] })).toEqual({ text: "A title is one line of at most 80 characters: the rest goes in the details (note), and what you need from the user in need.", fail: true });
   expect(calls("m4", { action: "update", items: Array.from({ length: 101 }, () => ({ id: 1, state: "done" })) })).toEqual({ text: "At most 100 items a call.", fail: true });
   expect(calls("m4", { action: "remove", ids: Array.from({ length: 101 }, () => 1) })).toEqual({ text: "At most 100 items a call.", fail: true });
   expect(calls("m4", { action: "add", items: [{ text: "Fine", topic: "t".repeat(41) }] })).toEqual({ text: "A topic has at most 40 characters.", fail: true });
@@ -85,15 +85,15 @@ test("a change refused says why and changes nothing", () => {
   expect(items("m4")).toEqual(before);
 });
 
-test("a list keeps at most 100 items, each up to 500 characters, whatever their bytes", () => {
-  expect(calls("m5", { action: "add", items: [{ text: "語".repeat(500) }] }).fail).toBe(false);
+test("a list keeps at most 100 items, each with a title of up to 80 characters, whatever their bytes", () => {
+  expect(calls("m5", { action: "add", items: [{ text: "語".repeat(80) }] }).fail).toBe(false);
   calls("m5", { action: "add", items: Array.from({ length: 98 }, (_, k) => ({ text: "Item " + k })) });
-  expect(calls("m5", { action: "add", items: [{ text: "One" }, { text: "Two" }] })).toEqual({ text: "The list keeps at most 100 items: remove done ones first.", fail: true });
+  expect(calls("m5", { action: "add", items: [{ text: "One" }, { text: "Two" }] })).toEqual({ text: "The list keeps at most 100 items: finish or remove some first.", fail: true });
   expect(calls("m5", { action: "add", items: [{ text: "One" }] }).fail).toBe(false);
 });
 
 test("the fullest list there can be still fits what an addon may show", () => {
-  const items = Array.from({ length: 100 }, (_, k): Item => ({ id: k + 1, text: "水".repeat(500), topic: "水".repeat(40), note: "水".repeat(2000), state: "waiting", since: Date.now(), options: Array.from({ length: 4 }, () => "水".repeat(80)) }));
+  const items = Array.from({ length: 100 }, (_, k): Shown => ({ id: k + 1, text: "水".repeat(500), topic: "水".repeat(40), note: "水".repeat(3000), state: "waiting", ask: "水".repeat(500), since: Date.now(), options: Array.from({ length: 4 }, () => "水".repeat(80)) }));
   const state = state_of(items);
   expect(state.items.length).toBe(100);
   expect(Buffer.byteLength(JSON.stringify(state))).toBeLessThan(STATE_MOST);
@@ -102,42 +102,42 @@ test("the fullest list there can be still fits what an addon may show", () => {
 test("the context's block holds the open and doing items, none done, and nothing once none is left", () => {
   plan("m6");
   calls("m6", { action: "update", items: [{ id: 1, state: "done" }] });
-  expect(block("m6")).toBe("Your todo list's open, doing and waiting items, as id|state|text, done ones left out (the tool todo__list changes it):\n2|open|[parser] Test it\n3|doing|Ship it");
+  expect(block("m6")).toBe("Your todo list's open, doing and waiting items, as id|state|title, done ones left out (the tool todo__list changes it):\n2|open|[parser] Test it\n3|doing|Ship it");
   calls("m6", { action: "update", items: [{ id: 2, state: "done" }, { id: 3, state: "done" }] });
   expect(block("m6")).toBe("");
 });
 
 test("an item waiting on the user says since when, from the moment it turned waiting until it stops", () => {
   setSystemTime(new Date("2026-03-01T10:00:00Z"));
-  calls("w1", { action: "add", items: [{ text: "Approve the release", state: "waiting" }, { text: "Pick a name" }] });
+  calls("w1", { action: "add", items: [{ text: "Approve the release", state: "waiting", need: "Yes or no?" }, { text: "Pick a name" }] });
   setSystemTime(new Date("2026-03-01T11:00:00Z"));
-  calls("w1", { action: "update", items: [{ id: 1, text: "Approve the release, v2" }, { id: 2, state: "waiting" }] });
+  calls("w1", { action: "update", items: [{ id: 1, text: "Approve the release, v2" }, { id: 2, state: "waiting", need: "Yes or no?" }] });
   expect(items("w1")).toEqual([
-    { id: 1, text: "Approve the release, v2", state: "waiting", topic: null, since: Date.parse("2026-03-01T10:00:00Z") },
-    { id: 2, text: "Pick a name", state: "waiting", topic: null, since: Date.parse("2026-03-01T11:00:00Z") },
+    { id: 1, text: "Approve the release, v2", state: "waiting", topic: null, ask: "Yes or no?", since: Date.parse("2026-03-01T10:00:00Z") },
+    { id: 2, text: "Pick a name", state: "waiting", topic: null, ask: "Yes or no?", since: Date.parse("2026-03-01T11:00:00Z") },
   ]);
   calls("w1", { action: "update", items: [{ id: 1, state: "open" }] });
   setSystemTime();
   expect(items("w1")[0]).toEqual({ id: 1, text: "Approve the release, v2", state: "open", topic: null });
 });
 
-test("a note is optional, at most 2000 characters, \"\" or null clears it, and only show gives it back, under a waiting item", () => {
-  expect(calls("w2", { action: "add", items: [{ text: "Answer the question", state: "waiting" }] }).fail).toBe(false);
-  expect(calls("w2", { action: "add", items: [{ text: "Too long", state: "waiting", note: "x".repeat(2001) }] })).toEqual({ text: "A note has at most 2000 characters.", fail: true });
-  const added = calls("w2", { action: "add", items: [{ text: "Merge PR 18", state: "waiting", note: "  Tests pass.\n\n- one\n- two\n" }, { text: "Later", note: "Not now." }] });
-  expect(added.text).toBe("Your todo list, as id|state|text:\n1|waiting|Answer the question\n2|waiting|Merge PR 18\n3|open|Later");
-  expect(calls("w2", { action: "add", items: [{ text: "Long", note: "y".repeat(2000) }] }).fail).toBe(false);
-  expect(block("w2")).toBe("Your todo list's open, doing and waiting items, as id|state|text, done ones left out (the tool todo__list changes it):\n1|waiting|Answer the question\n2|waiting|Merge PR 18\n3|open|Later\n4|open|Long");
-  expect(calls("w2", { action: "show" }).text).toBe("Your todo list, as id|state|text:\n1|waiting|Answer the question\n2|waiting|Merge PR 18\n  Tests pass.\n\n  - one\n  - two\n3|open|Later\n4|open|Long");
+test("a note is optional, at most 3000 characters, \"\" or null clears it, and only show gives it back, under a waiting item", () => {
+  expect(calls("w2", { action: "add", items: [{ text: "Answer the question", state: "waiting", need: "Yes or no?" }] }).fail).toBe(false);
+  expect(calls("w2", { action: "add", items: [{ text: "Too long", state: "waiting", need: "Yes or no?", note: "x".repeat(3001) }] })).toEqual({ text: "A note has at most 3000 characters.", fail: true });
+  const added = calls("w2", { action: "add", items: [{ text: "Merge PR 18", state: "waiting", need: "Yes or no?", note: "  Tests pass.\n\n- one\n- two\n" }, { text: "Later", note: "Not now." }] });
+  expect(added.text).toBe("Your todo list, as id|state|title:\n1|waiting|Answer the question (needs: Yes or no?)\n2|waiting|Merge PR 18 (needs: Yes or no?)\n3|open|Later");
+  expect(calls("w2", { action: "add", items: [{ text: "Long", note: "y".repeat(3000) }] }).fail).toBe(false);
+  expect(block("w2")).toBe("Your todo list's open, doing and waiting items, as id|state|title, done ones left out (the tool todo__list changes it):\n1|waiting|Answer the question (needs: Yes or no?)\n2|waiting|Merge PR 18 (needs: Yes or no?)\n3|open|Later\n4|open|Long");
+  expect(calls("w2", { action: "show" }).text).toBe("Your todo list, as id|state|title:\n1|waiting|Answer the question (needs: Yes or no?)\n2|waiting|Merge PR 18 (needs: Yes or no?)\n  Tests pass.\n\n  - one\n  - two\n3|open|Later\n4|open|Long");
   calls("w2", { action: "update", items: [{ id: 2, note: "" }] });
-  expect(calls("w2", { action: "show" }).text).toBe("Your todo list, as id|state|text:\n1|waiting|Answer the question\n2|waiting|Merge PR 18\n3|open|Later\n4|open|Long");
+  expect(calls("w2", { action: "show" }).text).toBe("Your todo list, as id|state|title:\n1|waiting|Answer the question (needs: Yes or no?)\n2|waiting|Merge PR 18 (needs: Yes or no?)\n3|open|Later\n4|open|Long");
   calls("w2", { action: "update", items: [{ id: 2, note: "Tests pass." }] });
   calls("w2", { action: "update", items: [{ id: 2, note: null }] });
-  expect(calls("w2", { action: "show" }).text).toBe("Your todo list, as id|state|text:\n1|waiting|Answer the question\n2|waiting|Merge PR 18\n3|open|Later\n4|open|Long");
+  expect(calls("w2", { action: "show" }).text).toBe("Your todo list, as id|state|title:\n1|waiting|Answer the question (needs: Yes or no?)\n2|waiting|Merge PR 18 (needs: Yes or no?)\n3|open|Later\n4|open|Long");
 });
 
 test("a waiting item takes up to 4 answers of one line, at most 80 characters each, [] or null clears them, and they go once it stops waiting", () => {
-  expect(calls("o1", { action: "add", items: [{ text: "Which database?", state: "waiting", options: ["  Postgres\n", "SQLite", "y".repeat(80)] }, { text: "Ship it" }] }).fail).toBe(false);
+  expect(calls("o1", { action: "add", items: [{ text: "Which database?", state: "waiting", need: "Yes or no?", options: ["  Postgres\n", "SQLite", "y".repeat(80)] }, { text: "Ship it" }] }).fail).toBe(false);
   expect(items("o1")[0]).toMatchObject({ options: ["Postgres", "SQLite", "y".repeat(80)] });
   calls("o1", { action: "update", items: [{ id: 1, options: [] }] });
   expect(items("o1")[0]).not.toHaveProperty("options");
@@ -147,12 +147,12 @@ test("a waiting item takes up to 4 answers of one line, at most 80 characters ea
   calls("o1", { action: "update", items: [{ id: 1, options: ["Postgres"] }] });
   calls("o1", { action: "update", items: [{ id: 1, state: "open" }] });
   expect(items("o1")[0]).toEqual({ id: 1, text: "Which database?", state: "open", topic: null });
-  calls("o1", { action: "update", items: [{ id: 1, state: "waiting" }] });
+  calls("o1", { action: "update", items: [{ id: 1, state: "waiting", need: "Yes or no?" }] });
   expect(items("o1")[0]).not.toHaveProperty("options");
 });
 
 test("answers that break the limits, or for an item that won't be waiting, are refused and change nothing", () => {
-  calls("o2", { action: "add", items: [{ text: "Which database?", state: "waiting", options: ["Postgres"] }, { text: "Ship it" }] });
+  calls("o2", { action: "add", items: [{ text: "Which database?", state: "waiting", need: "Yes or no?", options: ["Postgres"] }, { text: "Ship it" }] });
   const before = items("o2");
   const limits = { text: "options are at most 4 answers, each one line of at most 80 characters.", fail: true };
   expect(calls("o2", { action: "update", items: [{ id: 1, options: ["a", "b", "c", "d", "e"] }] })).toEqual(limits);
@@ -165,7 +165,94 @@ test("answers that break the limits, or for an item that won't be waiting, are r
   expect(items("o2")).toEqual(before);
 });
 
-type Approved = Extract<NonNullable<Item["spec"]>, { $: "approved" }>;
+const LONG = "Refunds are shown twice on the card of a guest who paid by link. Merge [PR 12](https://example.com/pr/12) before Friday? It is small.";
+
+const store = (whose: string, ...all: object[]) => LISTS.set(whose, { items: all.map((x, k) => ({ id: k + 1, topic: null, stage: { state: "open" }, ...x }) as List["items"][number]), next: all.length + 1 });
+
+test("a mon that sets an item waiting says what it needs, on a line of its own that stays till the item stops waiting", () => {
+  calls("t1", { action: "add", items: [{ text: "Refunds shown twice" }] });
+  refused("t1", { action: "update", items: [{ id: 1, state: "waiting" }] });
+  refused("t1", { action: "update", items: [{ id: 1, need: "Merge PR 12?" }] });
+  expect(calls("t1", { action: "update", items: [{ id: 1, state: "waiting", need: " Merge\nPR 12? " }] }).text).toEndWith("\n1|waiting|Refunds shown twice (needs: Merge PR 12?)");
+  calls("t1", { action: "update", items: [{ id: 1, note: "It is small." }] });
+  expect(item("t1")).toMatchObject({ text: "Refunds shown twice", ask: "Merge PR 12?", note: "It is small." });
+  calls("t1", { action: "update", items: [{ id: 1, state: "doing" }] });
+  expect(item("t1")).not.toHaveProperty("ask");
+});
+
+test("a long text from before stands as its first sentence, whole in the details over the note it had, and the mon is told which lack a title", () => {
+  store("t2", { text: LONG, note: "Seen by Bo." }, { text: "Dig" }, { text: "See fig. 3 of v2, due Dec. 5. Then [a. Better way](https://example.com) of 80 characters and more, all in one sentence." });
+  expect(item("t2")).toMatchObject({ text: "Refunds are shown twice on the card of a guest who paid by link.", note: LONG + "\n\nSeen by Bo." });
+  expect(item("t2", 3)?.text).toBe("See fig. 3 of v2, due Dec. 5.");
+  expect(block("t2")).toEndWith("Write each its title (text, at most 80 characters): 1, 3.");
+});
+
+test("a question from before is shown whole till it is answered, and none of its words go", () => {
+  store("t3", { text: LONG, note: "Seen by Bo.", needs: { since: 5, options: ["Yes"] } });
+  expect(item("t3")).toMatchObject({ state: "waiting", text: LONG, note: "Seen by Bo." });
+  change("t3", { action: "update", items: [{ id: 1, state: "done" }] }, "user");
+  expect(item("t3")).toMatchObject({ state: "done", text: "Refunds are shown twice on the card of a guest who paid by link.", note: LONG + "\n\nSeen by Bo." });
+  change("t3", { action: "update", items: [{ id: 1, state: "open" }] }, "user");
+  calls("t3", { action: "update", items: [{ id: 1, text: "Refunds shown twice" }] });
+  expect(item("t3")).toMatchObject({ state: "waiting", text: "Refunds shown twice", ask: LONG, options: ["Yes"], note: LONG + "\n\nSeen by Bo." });
+  calls("t3", { action: "update", items: [{ id: 1, state: "done" }] });
+  expect(item("t3")).toMatchObject({ state: "done", text: "Refunds shown twice", note: LONG + "\n\nSeen by Bo." });
+});
+
+test("an item without a title yet takes any other change, its long text or first sentence said again too, and loses no word to one", () => {
+  store("t4", { text: LONG, note: "n".repeat(2000) }, { text: LONG.replaceAll(".", ","), needs: { since: 5 } });
+  calls("t4", { action: "update", items: [{ id: 1, state: "doing", text: LONG }, { id: 2, state: "open", text: LONG.replaceAll(".", ",") }] });
+  expect(items("t4").map((i) => [i.state, i.note?.length])).toEqual([["doing", LONG.length + 2002], ["open", LONG.length]]);
+  calls("t4", { action: "update", items: [{ id: 1, note: "Shorter." }] });
+  expect(item("t4")?.note).toBe(LONG + "\n\nShorter.");
+  calls("t4", { action: "update", items: [{ id: 1, text: "Refunds shown twice", note: "New details." }] });
+  expect(item("t4")).toMatchObject({ text: "Refunds shown twice", note: LONG + "\n\nNew details." });
+});
+
+test("a long text of the user's own is kept, for the mon to give it its title", () => {
+  change("t5", { action: "add", items: [{ text: LONG }] }, "user");
+  expect(item("t5")).toMatchObject({ text: "Refunds are shown twice on the card of a guest who paid by link.", note: LONG, untitled: true });
+});
+
+test("the user's long text mended is the text they mended, with what the list didn't show of it, and a short one is its title", () => {
+  const [first, rest] = ["Ask Ana about teh invoices of the hotel in Lisbon that she said she would send me before the end of the month.", " She has them all."];
+  const mended = first.replace("teh", "the");
+  change("t6", { action: "add", items: [{ text: first + rest }] }, "user");
+  change("t6", { action: "update", items: [{ id: 1, text: mended }] }, "user");
+  expect(item("t6")).toMatchObject({ text: mended, note: mended + rest, untitled: true });
+  change("t6", { action: "update", items: [{ id: 1, text: "Ask Ana about the invoices" }] }, "user");
+  expect(item("t6")).toMatchObject({ text: "Ask Ana about the invoices", note: mended + rest });
+});
+
+test("the user's long text mended past 500 characters with what the list didn't show of it is refused", () => {
+  const first = "Ask Ana about the invoices of the hotel in Lisbon that she said she would send me before the end of the month.";
+  store("t9", { text: first + " She has them all in a box, says Bo.".repeat(10) });
+  expect(() => change("t9", { action: "update", items: [{ id: 1, text: first.replace("month.", "month, and about those of the hotel in Porto too.") }] }, "user")).toThrow("at most 500 characters");
+});
+
+test("a question asked after the user ticked the one before done is a new one, with none of its answers", () => {
+  store("t10", { text: "Refund page", needs: { since: 1, ask: "Deploy it?", options: ["Yes", "No"] } });
+  change("t10", { action: "update", items: [{ id: 1, state: "done" }] }, "user");
+  refused("t10", { action: "update", items: [{ id: 1, state: "waiting" }] });
+  calls("t10", { action: "update", items: [{ id: 1, state: "waiting", need: "Which colour?" }] });
+  expect(item("t10")).toMatchObject({ state: "waiting", ask: "Which colour?" });
+  expect(item("t10")?.options).toBeUndefined();
+  expect(item("t10")?.since).toBeGreaterThan(1);
+});
+
+test("a question the user ticked done waits on them again, with its answers, once they take that back; one its mon closed doesn't", () => {
+  setSystemTime(5);
+  calls("t7", { action: "add", items: [1, 2].map((n) => ({ text: "Refund page " + n, state: "waiting", need: "Which bank pays?", options: ["Ours", "Theirs"] })) });
+  change("t7", { action: "update", items: [{ id: 1, state: "done" }] }, "user");
+  calls("t7", { action: "update", items: [{ id: 2, state: "done" }] });
+  expect(items("t7").map((i) => i.state)).toEqual(["done", "done"]);
+  setSystemTime(9);
+  change("t7", { action: "update", items: [{ id: 1, state: "open" }, { id: 2, state: "open" }] }, "user");
+  expect(items("t7")).toEqual([{ id: 1, text: "Refund page 1", topic: null, state: "waiting", since: 5, ask: "Which bank pays?", options: ["Ours", "Theirs"] }, { id: 2, text: "Refund page 2", topic: null, state: "open" }]);
+  setSystemTime();
+});
+
+type Approved = Extract<NonNullable<Shown["spec"]>, { $: "approved" }>;
 
 const item = (whose: string, id = 1) => items(whose).find((i) => i.id === id);
 
@@ -204,29 +291,28 @@ const YES = "The user approved this spec, so its lines change only by their yes:
 test("a new spec waits for the user: its item is told as waiting till their yes, then as what it was, and the yes is told as theirs", () => {
   setSystemTime(new Date("2026-03-01T10:00:00Z"));
   const added = calls("p1", { action: "add", items: [{ text: "Sign in on the phone", state: "doing", spec: feature(["Open  fills the screen.\n", LINES[1]], { not: "speed" }) }] });
-  expect(added).toEqual({ text: "Your todo list, as id|state|text:\n1|waiting|Sign in on the phone (spec: 0 of 2 done)", fail: false });
+  expect(added).toEqual({ text: "Your todo list, as id|state|title:\n1|waiting|Sign in on the phone (spec: 0 of 2 done)", fail: false });
   expect(item("p1")).toMatchObject({ state: "waiting", since: Date.parse("2026-03-01T10:00:00Z"), spec: { $: "asked", lines: [{ n: 1, text: LINES[0] }, { n: 2, text: LINES[1] }], not: "speed" } });
 
   const out = says("p1", waits("p1"), true);
   setSystemTime();
   expect(out.text).toBe("I approve the spec, go ahead: [Todo 1: Sign in on the phone](/m/p1/todo#1)");
-  expect(item("p1")).toMatchObject({ id: 1, text: "Sign in on the phone", state: "doing", topic: null, spec: { $: "approved", at: Date.parse("2026-03-01T10:00:00Z"), lines: [{ n: 1, text: LINES[0] }, { n: 2, text: LINES[1] }], not: "speed", asks: [], past: [] } });
-  expect(item("p1")).not.toHaveProperty("since");
+  expect(item("p1")).toMatchObject({ id: 1, text: "Sign in on the phone", state: "doing", since: Date.parse("2026-03-01T10:00:00Z"), topic: null, spec: { $: "approved", at: Date.parse("2026-03-01T10:00:00Z"), lines: [{ n: 1, text: LINES[0] }, { n: 2, text: LINES[1] }], not: "speed", asks: [], past: [] } });
 });
 
 test("an item its mon set waiting for the yes stops waiting with it, one with a question of its own waits on, and one ticked meanwhile is open again", () => {
-  calls("p2", { action: "add", items: [{ text: "Sign in", state: "waiting", spec: feature(LINES) }, { text: "Which name?", state: "waiting", options: ["Ann", "Bo"], spec: feature(LINES) }, { text: "Sign out", spec: feature(LINES) }] });
+  calls("p2", { action: "add", items: [{ text: "Sign in", state: "waiting", spec: feature(LINES) }, { text: "Refund page", state: "waiting", need: "Which bank pays the refunds?", spec: feature(LINES) }, { text: "Sign out", spec: feature(LINES) }] });
   calls("p2", { action: "update", items: [{ id: 3, state: "done" }] });
   [1, 2, 3].forEach((id) => says("p2", waits("p2", id), true, id));
   expect(item("p2", 1)?.state).toBe("open");
   expect(item("p2", 1)).not.toHaveProperty("since");
-  expect(item("p2", 2)).toMatchObject({ state: "waiting", options: ["Ann", "Bo"] });
+  expect(item("p2", 2)).toMatchObject({ state: "waiting", ask: "Which bank pays the refunds?" });
   expect(item("p2", 3)?.state).toBe("open");
 });
 
 test("an answer to a changed line leaves what its item waits on the user for", () => {
   agreed("p4");
-  calls("p4", { action: "update", items: [{ id: 1, state: "waiting", note: "Which name?", asks: [{ line: 1, text: "Open works.", why: "Shorter." }] }] });
+  calls("p4", { action: "update", items: [{ id: 1, state: "waiting", need: "Yes or no?", note: "Which name?", asks: [{ line: 1, text: "Open works.", why: "Shorter." }] }] });
   says("p4", approved("p4").asks[0].id, true);
   expect(item("p4")).toMatchObject({ state: "waiting", note: "Which name?" });
 });
@@ -234,7 +320,7 @@ test("an answer to a changed line leaves what its item waits on the user for", (
 test("the context carries a spec's count and none of its lines, and show with an item's id gives it whole", () => {
   agreed("p3");
   calls("p3", { action: "update", items: [{ id: 1, note: "For the phone.", results: [{ line: 1, result: "done", proof: "It did." }, { line: 2, result: "different", proof: "It closed\nthe chat too." }], asks: [{ line: 3, text: null, why: "Close does it." }, { part: "How it works", text: "Back closes it.", why: "It was left out." }] }] });
-  expect(block("p3")).toBe("Your todo list's open, doing and waiting items, as id|state|text, done ones left out (the tool todo__list changes it):\n1|waiting|Sign in on the phone (spec: 1 of 3 done)");
+  expect(block("p3")).toBe("Your todo list's open, doing and waiting items, as id|state|title, done ones left out (the tool todo__list changes it):\n1|waiting|Sign in on the phone (spec: 1 of 3 done)");
   expect(calls("p3", { action: "show", id: 1 }).text).toBe(`1|waiting|Sign in on the phone (spec: 1 of 3 done)
 For the phone.
 spec, in the format Feature, approved by the user, as line|result|text:
@@ -364,6 +450,77 @@ test("a line is added and taken out only by a yes too, and no later line gets th
   expect(yes([{ line: 3, text: null, why: "Not needed." }])).toEqual([3, "Yes, take line 3 out: [Todo 1: Sign in on the phone](/m/c2/todo#1)"]);
   expect(yes([{ part: "How it works", text: "Back closes it.", why: "Left out." }])).toEqual([2, "Yes, add line 4 to [Todo 1: Sign in on the phone](/m/c2/todo#1): Back closes it."]);
   expect(texts("c2")).toEqual(["1 " + LINES[0], "2 " + LINES[1], "4 Back closes it."]);
+});
+
+const ASKS = [{ line: 1, text: "Open fills the window.", why: "Tablets." }, { line: 3, text: null, why: "Not needed." }, { part: "How it works", text: "Back closes it.", why: "Left out." }];
+
+function asks_three(whose: string): string[] {
+  agreed(whose);
+  calls(whose, { action: "update", items: [{ id: 1, asks: ASKS }] });
+  return approved(whose).asks.map((a) => a.id);
+}
+
+test("what the user writes beside a yes reaches the mon as a note, and the line gets the wording asked for and no more", () => {
+  const [change, out, add] = asks_three("x1");
+  const note = "\nMy note beside the yes, no part of the spec: Tablets first.\nThen phones.";
+  expect(says("x1", change, true, 1, " Tablets first.\nThen phones.\n").text).toBe("Yes, change line 1 of [Todo 1: Sign in on the phone](/m/x1/todo#1) to: Open fills the window." + note);
+  expect(says("x1", out, true, 1, "Tablets first.\nThen phones.").text).toBe("Yes, take line 3 out: [Todo 1: Sign in on the phone](/m/x1/todo#1)" + note);
+  expect(says("x1", add, true, 1, "Tablets first.\nThen phones.").text).toBe("Yes, add line 4 to [Todo 1: Sign in on the phone](/m/x1/todo#1): Back closes it." + note);
+  expect(texts("x1")).toEqual(["1 Open fills the window.", "2 " + LINES[1], "4 Back closes it."]);
+});
+
+test("what the user writes beside a no reaches the mon as the reason, and the lines stay", () => {
+  const [change, out, add] = asks_three("x2");
+  const why = "\nWhy, or what to do instead: Say it shorter.";
+  expect(says("x2", change, false, 1, "Say it shorter.").text).toBe("No, keep line 1 as it is: [Todo 1: Sign in on the phone](/m/x2/todo#1)" + why);
+  expect(says("x2", out, false, 1, "Say it shorter.").text).toBe("No, keep line 3 as it is: [Todo 1: Sign in on the phone](/m/x2/todo#1)" + why);
+  expect(says("x2", add, false, 1, "Say it shorter.").text).toBe("No, don't add this line to [Todo 1: Sign in on the phone](/m/x2/todo#1): Back closes it." + why);
+  expect(texts("x2")).toEqual(LINES.map((l, k) => k + 1 + " " + l));
+  expect(approved("x2").asks).toEqual([]);
+});
+
+test("what the user writes alone answers nothing: the mon is told so, the spec and its asks stay, and a yes, a no or more words can follow", () => {
+  const [change, out, add] = asks_three("x3");
+  const no_yes = "\nThis is neither a yes nor a no: nothing in the spec changes, and your ask still waits for my answer. My words: Does it turn?";
+  setSystemTime(new Date("2026-03-01T10:00:00Z"));
+  expect(says("x3", change, undefined, 1, "Does it turn?\n").text).toBe("About line 1 of [Todo 1: Sign in on the phone](/m/x3/todo#1), which you ask to change to: Open fills the window." + no_yes);
+  expect(says("x3", out, undefined, 1, "Does it turn?").text).toBe("About line 3 of [Todo 1: Sign in on the phone](/m/x3/todo#1), which you ask to take out" + no_yes);
+  expect(says("x3", add, undefined, 1, "Does it turn?").text).toBe("About the line you ask to add to [Todo 1: Sign in on the phone](/m/x3/todo#1): Back closes it." + no_yes);
+  expect(texts("x3")).toEqual(LINES.map((l, k) => k + 1 + " " + l));
+  expect(approved("x3")).toMatchObject({ past: [], asks: [change, out, add].map((id) => ({ id, alone: { words: "Does it turn?", at: Date.parse("2026-03-01T10:00:00Z") } })) });
+  expect(item("x3")?.state).toBe("waiting");
+
+  setSystemTime(new Date("2026-03-01T12:00:00Z"));
+  says("x3", change, undefined, 1, "And on a tablet?");
+  setSystemTime();
+  expect(approved("x3").asks.map((a) => a.alone?.words)).toEqual(["And on a tablet?", "Does it turn?", "Does it turn?"]);
+  expect(approved("x3").asks[0].alone?.at).toBe(Date.parse("2026-03-01T12:00:00Z"));
+  expect(says("x3", change, true).fail).toBe(false);
+  expect(says("x3", out, false).fail).toBe(false);
+  expect(texts("x3")[0]).toBe("1 Open fills the window.");
+});
+
+test("words are refused with nothing in them, over 4000 characters, to an ask asked anew with other wording, and alone to a spec not approved yet", () => {
+  agreed("x4");
+  const ask = (text: string) => {
+    calls("x4", { action: "update", items: [{ id: 1, asks: [{ line: 1, text, why: "Clearer." }] }] });
+    return approved("x4").asks[0].id;
+  };
+  const old = ask("Open fills the window.");
+  expect(says("x4", old, undefined, 1, " \n").text).toBe("Say yes or no, or write something.");
+  expect(says("x4", old, true, 1, "x".repeat(4001)).text).toBe("What you write has at most 4000 characters.");
+  expect(says("x4", old, undefined, 1, "x".repeat(4000)).fail).toBe(false);
+  ask("Open fills the glass.");
+  for (const yes of [true, false, undefined]) {
+    expect(says("x4", old, yes, 1, "Fine.").text).toBe("This change isn't asked for any more.");
+  }
+  expect(texts("x4")[0]).toBe("1 " + LINES[0]);
+  expect(approved("x4").asks).toHaveLength(1);
+  expect(approved("x4").asks[0]).not.toHaveProperty("alone");
+
+  calls("x5", { action: "add", items: [{ text: "Sign in", spec: feature(LINES) }] });
+  expect(says("x5", waits("x5"), undefined, 1, "Fine.").fail).toBe(true);
+  expect(item("x5")?.spec?.$).toBe("asked");
 });
 
 test("a change asked for on an item that is done brings it back, waiting on the user", () => {

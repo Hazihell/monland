@@ -6,6 +6,7 @@ import { chromium, type Browser, type BrowserContextOptions, type Page } from "p
 import { box_text } from "../box.ts";
 import { asks_at_starts, example, placed, sightings } from "../addons.ts";
 import { drawn, rests } from "../press.ts";
+import { get } from "../../lib/json.ts";
 import { mon_lists } from "../todo.ts";
 import { chat, down, fake, Monland, ROOT, since, tag, until } from "../rig.ts";
 
@@ -587,3 +588,95 @@ test.concurrent("what a submon is for shows on its open page once its addon, sil
   await page.getByText("The lake coast").waitFor({ timeout: 70000 });
   await k.kill();
 }, 90000);
+
+test.concurrent.each(SCREENS)("on %s a link to a task says its number and its title as it is now, whatever the mon wrote, asked for once for all of a list, and what the mon wrote once the task is gone or the addon off", async (_, as) => {
+  const k = await Monland.up();
+  const two = String(get(get((await k.api("POST", "/api/mons", { name: "Nova", about: "Boats.", prompt: "You are Nova." })).json, "mon"), "id"));
+  await mon_lists(k, { action: "add", items: Array.from({ length: 30 }, (_, n) => ({ text: "Room " + (n + 1), state: n < 25 ? "done" : "open" })) });
+  await mon_lists(k, { action: "add", items: [{ text: "Paint the boat" }] }, two);
+  const page = await open(k, "/settings", as);
+  const asked: string[] = [];
+  page.on("request", (r) => r.url().endsWith("/addons/todo/call") && r.postData()?.includes('"labels"') === true && asked.push(String(r.postData())));
+  const link = (at: string, text: string, mon = k.mon) => "[" + text + "](/m/" + mon + "/todo" + at + ")";
+  const t = tag();
+  await fake.next(t, { what: "reply", text: "See " + [link("#1", "1"), link("/2", "todo 2"), link("#30", "An old name"), link("#1", "that one", two), link("#99", "Gone"), "#3 as it is"].join(", ") + ".\n\n" + Array.from({ length: 28 }, (_, n) => link("#" + (n + 1), String(n + 1))).join(" ") });
+  await k.tell(t);
+  await until("the reply", async () => (await since(k, t)).some((m) => m.kind === "reply"));
+  await page.goto(k.url + "/m/" + k.mon);
+  const messages = page.getByRole("region", { name: "Messages" });
+  const name = (text: string) => messages.getByRole("link", { name: text, exact: true }).first();
+  for (const text of ["#1 Room 1", "#2 Room 2", "#30 Room 30", "#1 Paint the boat", "#28 Room 28", "Gone"]) {
+    await name(text).waitFor();
+  }
+  await messages.getByText("#3 as it is").waitFor();
+  expect(asked).toHaveLength(2);
+  expect(await inside(page)).toBe(true);
+  await mon_lists(k, { action: "update", items: [{ id: 2, text: "Room two" }] });
+  await name("#2 Room two").waitFor();
+  await name("#30 Room 30").click();
+  await page.waitForURL("**/todo**");
+  await mon_lists(k, { action: "update", items: [{ id: 30, text: "Room thirty" }] });
+  await page.getByText("Room thirty").first().waitFor();
+  await page.goBack();
+  await name("#30 Room thirty").waitFor();
+  await k.api("POST", "/api/addons/todo", { do: "off" });
+  await name("todo 2").waitFor();
+  await k.kill();
+});
+
+test.concurrent("what the user reads further up stays where it is as the names of links come late, and they are there once the user is back at the chat's end", async () => {
+  const k = await Monland.up();
+  await mon_lists(k, { action: "add", items: [{ text: "Guests who paid by link get their refund on the same card" }] });
+  for (let n = 1; n <= 2; n++) {
+    const t = tag();
+    await fake.next(t, { what: "reply", text: Array.from({ length: 12 }, (_, i) => "Day " + n + " " + i + ": see " + ("[1](/m/" + k.mon + "/todo#1) or ").repeat(3) + "the heron stands in the reeds and waits.").join("\n\n") });
+    await k.tell(t);
+    await until("the end of day " + n, async () => (await since(k, t)).some((m) => m.kind === "reply"));
+  }
+  await Promise.all(SCREENS.map(async ([, as]) => {
+    const page = await open(k, "/settings", as);
+    const comes = Promise.withResolvers<null>();
+    await page.route("**/api/addons/todo/call", async (route) => {
+      await comes.promise;
+      await route.continue();
+    });
+    await page.goto(k.url + "/m/" + k.mon);
+    const messages = page.getByRole("region", { name: "Messages" });
+    await messages.getByText("Day 2 11").waitFor();
+    const path = await reads_up_to(page, "Day 1 6");
+    const came = page.waitForResponse("**/api/addons/todo/call");
+    comes.resolve(null);
+    await (await came).finished();
+    await rests(page);
+    await stayed(path);
+
+    await page.getByRole("button", { name: "Latest messages" }).click();
+    await messages.getByRole("link", { name: "#1 Guests who paid by link get their refund on the same card" }).last().waitFor();
+  }));
+  await k.kill();
+}, 60000);
+
+test.concurrent.each(SCREENS)("on %s a link the user scrolls up to has its task's name as it comes into sight", async (_, as) => {
+  const k = await Monland.up();
+  await mon_lists(k, { action: "add", items: Array.from({ length: 8 }, (_, n) => ({ text: "Room " + (n + 1) + " gets its new lamp" })) });
+  for (let n = 1; n <= 8; n++) {
+    const t = tag();
+    await fake.next(t, { what: "reply", text: "Part " + n + ": [" + n + "](/m/" + k.mon + "/todo#" + n + ")\n\n" + "The heron stands in the reeds and waits for the tide. ".repeat(20) });
+    await k.tell(t);
+    await until("part " + n, async () => (await since(k, t)).some((m) => m.kind === "reply"));
+  }
+  const page = await open(k, "/m/" + k.mon, as);
+  const parts = page.getByRole("region", { name: "Messages" }).getByText(/^Part \d+/);
+  await parts.last().waitFor();
+  const seen = new Map<string, string>();
+  await page.locator("[data-slot=message-scroller-viewport]").hover();
+  await until("part 1 seen", async () => {
+    await page.mouse.wheel(0, -250);
+    await drawn(page);
+    const now = await parts.evaluateAll((all) => all.filter((el) => el.getBoundingClientRect().bottom > 0).map((el) => el.textContent));
+    now.forEach((text) => seen.set(/\d+/.exec(text)?.[0] ?? "", text));
+    return seen.has("1");
+  });
+  expect(Object.fromEntries(seen)).toEqual(Object.fromEntries(Array.from({ length: 8 }, (_, n) => [n + 1, "Part " + (n + 1) + ": #" + (n + 1) + " Room " + (n + 1) + " gets its new lamp"])));
+  await k.kill();
+}, 60000);

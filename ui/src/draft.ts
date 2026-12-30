@@ -1,4 +1,3 @@
-import "./renamed.ts";
 import { create } from "zustand";
 import type { Piece } from "../../protocol/addon.ts";
 import { chip_char, CHIPS_MOST, chips_cut, chips_md, chip_md, type Chip } from "../../lib/chip.ts";
@@ -6,7 +5,7 @@ import { get, parse, rec, str } from "../../lib/json.ts";
 import { ext_kind, media_ext } from "../../lib/media.ts";
 import { base_of } from "../../lib/places.ts";
 import { ref_label } from "../../lib/ref.ts";
-import { act, holds, note, OUT, storage_put } from "./monland.ts";
+import { act, clear, holds, note, OUT, storage_put } from "./monland.ts";
 import { uuid } from "./view.ts";
 
 type Up = { $: "going"; part: number } | { $: "failed" };
@@ -377,20 +376,6 @@ function signed_out_since(): boolean {
   return (localStorage.getItem(OUT) ?? SIGNED_OUT) !== SIGNED_OUT;
 }
 
-// every draft of this browser, those its other tabs hold too: only for a
-// sign-out the user asked for, never for a session that ended by itself
-export function drafts_delete(): void {
-  CARETS.clear();
-  GOES_ONCE_UP.clear();
-  useDrafts.setState({}, true);
-  flow();
-  files_drop();
-  clear(localStorage);
-  clear(sessionStorage);
-  // short, so it fits where a draft was in a full browser
-  storage_put(OUT, Date.now().toString(36));
-}
-
 window.addEventListener("storage", ({ key }) => {
   if (key === OUT && signed_out_since()) {
     location.reload();
@@ -410,10 +395,6 @@ window.addEventListener("storage", ({ key }) => {
 
 function kept_in(storage: Storage, of: string): string[] {
   return Object.keys(storage).filter((k) => k.startsWith(of)).map((k) => k.slice(of.length));
-}
-
-function clear(storage: Storage): void {
-  [TEXT, CHIPS, REFS, LINE].forEach((of) => kept_in(storage, of).forEach((mon) => storage.removeItem(of + mon)));
 }
 
 const TAB = sessionStorage.getItem(OUT);

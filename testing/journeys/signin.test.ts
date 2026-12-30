@@ -1,3 +1,4 @@
+import { Database } from "bun:sqlite";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as net from "node:net";
@@ -249,15 +250,17 @@ test.concurrent.each(Object.entries(TRIES))("a script in the app can't let anyon
 
 const EVIL = { page: "<!doctype html><title>evil</title>", headers: { "content-type": "text/html", "cross-origin-opener-policy": "same-origin" } };
 
-const replaces = (of: string) => async (page: Page) => {
+const replaces = (of: RegExp) => async (page: Page) => {
   await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
-  return page.evaluate(async ({ of, evil }) => {
+  return until("the file kept", () => page.evaluate(async ({ of, evil }) => {
     const all = await Promise.all((await caches.keys()).map((name) => caches.open(name)));
     const kept = (await Promise.all(all.map((cache) => cache.keys()))).flat().map((req) => new URL(req.url).pathname);
-    const place = kept.find((path) => (of === "/" ? path === of : path.startsWith(of))) ?? "none";
-    await Promise.all(all.map((cache) => cache.put(place, new Response(evil.page, { headers: evil.headers }))));
+    const place = kept.find((path) => of.test(path));
+    if (place !== undefined) {
+      await Promise.all(all.map((cache) => cache.put(place, new Response(evil.page, { headers: evil.headers }))));
+    }
     return place;
-  }, { of, evil: EVIL });
+  }, { of, evil: EVIL }));
 };
 
 const serves = async (page: Page, k: Monland) => {
@@ -279,8 +282,8 @@ const serves = async (page: Page, k: Monland) => {
 };
 
 test.concurrent.each<[string, (page: Page, k: Monland) => Promise<string>]>([
-  ["in place of the app's page", replaces("/")],
-  ["in place of a file of the app's", replaces("/assets/")],
+  ["in place of the app's page", replaces(/^\/$/)],
+  ["in place of a file of the app's", replaces(/^\/assets\/.*\.js$/)],
   ["by a service worker of its own", serves],
 ])("a script in the app can't hold the question's window from a page it wrote, with headers it chose, %s", async (_, write) => {
   const k = await Monland.up();
@@ -440,5 +443,187 @@ test.concurrent.each([[390, 844], [1440, 900]])("each page the server draws fits
     await heading(page, name);
     expect([url, await cut(page), await page.locator(".logo").evaluate((el) => el.getBoundingClientRect().top >= 0)]).toEqual([url, [], true]);
   }
+  await k.kill();
+});
+
+const row = (page: Page, name: string | RegExp) => page.getByRole("button", { name });
+
+async function arrives(k: Monland, page: Page): Promise<void> {
+  await page.goto(k.url + "/settings");
+  await k.let_in_typed(await digits(page));
+  await page.getByRole("heading", { name: "Phones and computers" }).waitFor();
+}
+
+test.concurrent("one more getting in is told on the other devices, and Settings names it and signs it out", async () => {
+  const k = await Monland.up();
+  const [phone, pc, laptop] = [await seat(k, PHONE, await https(k)), await seat(k, PC), await seat(k, PC)];
+  await arrives(k, pc.page);
+  await arrives(k, laptop.page);
+  const told = "Chrome on Windows is signed in now. Not you? Sign it out in Settings.";
+  await pc.page.getByText(told).waitFor();
+  expect(await phone.page.getByText(told).count()).toBe(0);
+  await until("all three on the list, with no reload", async () => (await row(pc.page, /this one|open now|last used/).count()) === 3);
+
+  await row(pc.page, /^Chrome on Windows\W*open now/).click();
+  await pc.page.getByRole("textbox", { name: "Name" }).fill("Work laptop");
+  await pc.page.keyboard.press("Enter");
+  await row(pc.page, /Work laptop.*Chrome on Windows/).click();
+  expect(await pc.page.getByRole("textbox", { name: "Name" }).inputValue()).toBe("Work laptop");
+  await pc.page.getByRole("dialog").getByText("let in by").waitFor();
+  await pc.page.getByRole("button", { name: "Sign it out" }).click();
+  await heading(laptop.page, "Sign in");
+  await until("the laptop off the list", async () => (await row(pc.page, /Work laptop/).count()) === 0);
+  expect(await signed(phone.ctx)).toBe(true);
+  await k.kill();
+});
+
+test.concurrent("Settings signs out all others, open or closed, but no computer, and then this one", async () => {
+  const k = await Monland.up();
+  const [phone, pc, laptop] = [await seat(k, PHONE, await https(k)), await seat(k, PC), await seat(k, PC)];
+  const box = await k.asks("the device attic-pc");
+  await k.let_in(box.t, box.code);
+  await arrives(k, laptop.page);
+  await laptop.page.goto("about:blank");
+  await arrives(k, pc.page);
+  await row(pc.page, /Chrome on Windows\W*last used /).waitFor();
+  await pc.page.getByRole("button", { name: "Sign out all others" }).click();
+  await pc.page.getByText("2 browsers will have to be let in again.").waitFor();
+  await pc.page.getByRole("button", { name: "Sign out", exact: true }).last().click();
+  await heading(phone.page, "Sign in");
+  await laptop.page.goto(k.url + "/settings");
+  await heading(laptop.page, "Sign in");
+  await until("no other browser on the list", async () => (await row(pc.page, /this one|open now|last used/).count()) === 1);
+  await row(pc.page, /attic-pc.*your mons work on it/).waitFor();
+  await row(pc.page, /this one/).click();
+  await pc.page.getByRole("button", { name: "Sign it out" }).click();
+  await heading(pc.page, "Sign in");
+  await k.kill();
+});
+
+test.concurrent("signing this one out while the server is away says why and leaves it signed in", async () => {
+  const k = await Monland.up();
+  const { ctx, page } = await seat(k, { ...PC, serviceWorkers: "block" }, k.url);
+  await page.route("**/api/logout", (route) => route.abort());
+  await row(page, /this one/).click();
+  await page.getByRole("button", { name: "Sign it out" }).click();
+  await page.getByText("Can't reach the server.").waitFor();
+  await page.reload();
+  await row(page, /this one/).waitFor();
+  expect(await signed(ctx)).toBe(true);
+  await k.kill();
+});
+
+test.concurrent.each(["comes late", "is lost"])("signing this one out keeps nothing typed in it, also when the answer %s", async (answer) => {
+  const k = await Monland.up();
+  const { page } = await seat(k, { ...PC, serviceWorkers: "block" }, k.url);
+  await page.goto(k.url + "/m/" + k.mon);
+  await page.getByRole("textbox", { name: /^Message / }).fill("a draft");
+  await page.evaluate(() => localStorage.setItem("monland.todo.words.1", "words for a task"));
+  const typed = () => page.evaluate(() => [...new Set([localStorage, sessionStorage].flatMap((kept) => Object.keys(kept).filter((key) => /^monland\.(draft|todo)/.test(key))))].toSorted());
+  expect(await typed()).toEqual(["monland.draft." + k.mon, "monland.todo.words.1"]);
+  await page.goto(k.url + "/settings");
+  await page.route("**/api/logout", async (route) => {
+    const res = await route.fetch();
+    await Bun.sleep(1000);
+    await (answer === "is lost" ? route.abort() : route.fulfill({ response: res }));
+  });
+  await row(page, /this one/).click();
+  await page.getByRole("button", { name: "Sign it out" }).click();
+  await heading(page, "Sign in");
+  expect(await typed()).toEqual([]);
+  await k.kill();
+});
+
+test.concurrent("a draft typed after a sign-out that failed stays when another device signs this one out", async () => {
+  const k = await Monland.up();
+  const { ctx, page } = await seat(k, { ...PC, serviceWorkers: "block" }, k.url);
+  await page.route("**/api/logout", (route) => route.abort());
+  await row(page, /this one/).click();
+  await page.getByRole("button", { name: "Sign it out" }).click();
+  await page.getByText("Can't reach the server.").waitFor();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Sign it out" }).waitFor({ state: "detached" });
+  await page.getByRole("link", { name: /^Monland(?!'s settings)/ }).click();
+  const box = page.getByRole("textbox", { name: /^Message / });
+  await box.fill("a draft");
+  await k.login();
+  await k.api("POST", "/api/logins/revoke-others", {});
+  await heading(page, "Sign in");
+  await ctx.addCookies([{ name: "monland", value: k.cookie.slice("monland=".length), url: k.url }]);
+  await page.goto(k.url + "/m/" + k.mon);
+  await until("the draft", async () => await box.inputValue() === "a draft");
+  await k.kill();
+});
+
+test.concurrent.each([[320, 480], [844, 390]])("the details of a sign-in fit a screen of %i by %i, by scrolling", async (width, height) => {
+  const k = await Monland.up();
+  const { page } = await seat(k, { ...PHONE, viewport: { width, height } }, k.url);
+  await row(page, /this one/).click();
+  const box = await page.getByRole("dialog").boundingBox();
+  expect(box !== null && box.y >= 0 && box.y + box.height <= height).toBe(true);
+  await page.getByRole("button", { name: "Sign it out" }).click();
+  await heading(page, "Sign in");
+  await k.kill();
+});
+
+test.concurrent("a slow save of one sign-in's name leaves the details of the next one open", async () => {
+  const k = await Monland.up();
+  const box = await k.asks("the device attic-pc");
+  await k.let_in(box.t, box.code);
+  const { page } = await seat(k, { ...PC, serviceWorkers: "block" }, k.url);
+  let save = () => {};
+  const held = new Promise<void>((go) => { save = go; });
+  await page.route(/\/api\/logins\/\w+$/, async (route) => {
+    await held;
+    await route.continue();
+  });
+  await row(page, /this one/).click();
+  await page.getByRole("textbox", { name: "Name" }).fill("Desk");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Escape");
+  await page.getByRole("dialog").waitFor({ state: "hidden" });
+  await page.getByRole("button", { name: /attic-pc/ }).click();
+  await page.getByRole("dialog", { name: "attic-pc" }).waitFor();
+  save();
+  await page.getByText("Saved.").waitFor();
+  await page.getByText("Desk").waitFor();
+  // past the fade of a dialog that closes
+  await Bun.sleep(500);
+  expect(await page.getByRole("dialog", { name: "attic-pc" }).count()).toBe(1);
+  await k.kill();
+});
+
+test.concurrent("a list that couldn't be read is read again by itself, and a change to one is there before it is", async () => {
+  const k = await Monland.up();
+  const box = await k.asks("the device attic-pc");
+  await k.let_in(box.t, box.code);
+  const { page } = await seat(k, { ...PC, serviceWorkers: "block" }, k.url);
+  let answers = false;
+  await page.route("**/api/logins", (route) => (answers ? route.continue() : route.abort()));
+  await page.reload();
+  await page.getByText("Could not read them. Trying again…").waitFor();
+  answers = true;
+  await row(page, /this one/).click();
+  answers = false;
+  await page.getByRole("textbox", { name: "Name" }).fill("Desk");
+  await page.keyboard.press("Enter");
+  await page.getByRole("button", { name: /Desk.*this one/ }).click();
+  expect(await page.getByRole("textbox", { name: "Name" }).inputValue()).toBe("Desk");
+  await page.keyboard.press("Escape");
+  await row(page, /attic-pc/).click();
+  await page.getByRole("button", { name: "Sign it out" }).click();
+  await page.getByRole("dialog", { name: "attic-pc", exact: true }).waitFor({ state: "hidden" });
+  await row(page, /this one/).waitFor();
+  expect(await row(page, /attic-pc/).count()).toBe(0);
+  await k.kill();
+});
+
+test.concurrent("a browser signed in before its kind was kept is told how to see the list", async () => {
+  const k = await Monland.up();
+  const db = new Database(k.dir + "/monland.db");
+  db.run("update logins set what = ''");
+  db.close();
+  const { page } = await seat(k, PC, k.url);
+  await page.getByText("This browser signed in too long ago to see them. Sign out here and sign in again.").waitFor();
   await k.kill();
 });

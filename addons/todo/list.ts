@@ -1,76 +1,121 @@
-import { READS, asked_ids, spec_count, spec_stand, spec_waits, type File, type Item, type Shown, type State } from "./item.ts";
+import { READS, asked_ids, spec_count, spec_stand, spec_waits, type File, type Item, type Shown, type Stage, type State } from "./item.ts";
 import { one_line, refuse } from "./line.ts";
 import { spec_answered, spec_changed, spec_told, type Answer, type Given, type Means } from "./spec.ts";
+import { details, details_after, first_sentence, is_title, NO_TITLE } from "./title.ts";
 
-// next: the id the next item gets; an id is never given again, so one a mon or
-// a page still holds can't name an item added since
+// items: of a mon's done ones, only those a call is about. next: the id the
+// next item gets; an id is never given again, so one a mon or a page still
+// holds can't name an item added since
 export type List = { items: Item[]; next: number };
 
-type Fields = { text?: string; state?: State; topic?: string | null; note?: string; files?: File[]; options?: string[] };
+type Fields = { text?: string; state?: State; topic?: string | null; note?: string; files?: File[]; ask?: string; options?: string[] };
 
-export type GivenItem = Given & { id?: number; text?: string; state?: State; topic?: string; note?: string | null; options?: string[] | null; files?: File[] | null };
+export type GivenItem = Given & { id?: number; text?: string; state?: State; topic?: string; note?: string | null; need?: string | null; options?: string[] | null; files?: File[] | null };
 
 export type Args = { action: "show" | "add" | "update" | "move" | "remove"; items?: GivenItem[]; id?: number; to?: number; ids?: number[] };
 
-export type By = Means & { who: "mon" | "user" };
+// steps: the list is a submon's, of lines without details
+export type By = Means & { who: "mon" | "user"; steps?: boolean };
 
-const MOST = 100;
+export const MOST = 100;
 const LONGEST = 500;
 const TOPIC = 40;
-const NOTE = 2000;
+const NOTE = 3000;
 const OPTIONS = 4;
 const OPTION = 80;
 const FILES = 12;
 const FILE = 80;
 const LABEL = 60;
 
+const TOO_LONG = "An item is one line of at most " + LONGEST + " characters: shorten it, or split it.";
 const STATE_MOST = 240 * 2 ** 10;
 
-const HEAD = "Your todo list's open, doing and waiting items, as id|state|text, done ones left out (the tool TOOL changes it):";
+const HEAD = "Your todo list's open, doing and waiting items, as id|state|title, done ones left out (the tool TOOL changes it):";
+const UNTITLED = "No title yet, so their first sentence stands here and their long text in their details, where it stays. Write each its title (text, at most 80 characters): ";
 
-function fields(x: GivenItem, stored: By["stored"]): Fields {
+// the user's own long text is kept, for the mon to give it its title
+const needs_title = ({ who, steps }: By) => who === "mon" && steps !== true;
+
+function fields(x: GivenItem, by: By): Fields {
   const text = x.text === undefined ? undefined : one_line(x.text);
   const note = x.note === null ? "" : x.note?.trim();
   const topic = x.topic === undefined ? undefined : one_line(x.topic);
+  const ask = x.need === null ? "" : x.need === undefined ? undefined : one_line(x.need);
   const options = x.options === null ? [] : x.options?.map(one_line);
   const files = x.files === null ? [] : x.files?.map((f) => ({ name: one_line(f.name), url: f.url }));
   refuse(text === "" && "An item needs its text.");
-  refuse(text !== undefined && text.length > LONGEST && "An item is one line of at most " + LONGEST + " characters: shorten it, or split it.");
+  refuse(text !== undefined && text.length > LONGEST && (needs_title(by) ? NO_TITLE : TOO_LONG));
   refuse(topic !== undefined && topic.length > TOPIC && "A topic has at most " + TOPIC + " characters.");
   refuse(note !== undefined && note.length > NOTE && "A note has at most " + NOTE + " characters.");
+  refuse(ask !== undefined && ask.length > LONGEST && "need is one line of at most " + LONGEST + " characters: the rest goes in the details (note).");
   refuse(options !== undefined && (options.length > OPTIONS || options.some((o) => o === "" || o.length > OPTION)) && "options are at most " + OPTIONS + " answers, each one line of at most " + OPTION + " characters.");
   refuse(files !== undefined && (files.length > FILES || files.some((f) => f.name === "" || f.name.length > FILE)) && "An item has at most " + FILES + " files, each with a name of at most " + FILE + " characters.");
-  const lost = files?.find((f) => !stored(f.url));
+  const lost = files?.find((f) => !by.stored(f.url));
   refuse(lost !== undefined && "A file's url is its /media/ link in the media store: " + lost.url + " isn't there.");
-  return { ...(text === undefined ? {} : { text }), ...(x.state === undefined ? {} : { state: x.state }), ...(topic === undefined ? {} : { topic: topic === "" ? null : topic }), ...(note === undefined ? {} : { note }), ...(files === undefined ? {} : { files }), ...(options === undefined ? {} : { options }) };
+  return { ...(text === undefined ? {} : { text }), ...(x.state === undefined ? {} : { state: x.state }), ...(topic === undefined ? {} : { topic: topic === "" ? null : topic }), ...(note === undefined ? {} : { note }), ...(files === undefined ? {} : { files }), ...(ask === undefined ? {} : { ask }), ...(options === undefined ? {} : { options }) };
 }
 
-type Draft = Fields & Pick<Item, "id" | "text" | "topic" | "state" | "spec"> & { since?: number };
+const OPEN: Stage = { state: "open" };
 
-function kept({ note, files, spec: was, since, options, state, ...rest }: Draft, given: Fields, x: GivenItem, by: By): Item {
-  const spec = spec_changed(was, x, by);
-  const item = { ...rest, ...(note === undefined || note === "" ? {} : { note }), ...(files === undefined || files.length === 0 ? {} : { files }), ...(spec === undefined ? {} : { spec }) };
-  if (state === "done" && spec !== was && spec !== undefined && spec_waits(spec) !== null) {
-    return { ...item, state: "open" };
+function staged({ stage, needs }: Item, to: State | undefined, { who, now }: By): Pick<Item, "stage" | "needs"> {
+  if (to === undefined) {
+    return { stage, needs };
   }
-  if (state === "waiting") {
-    return { ...item, state, since: since ?? by.now, ...(options === undefined || options.length === 0 ? {} : { options }) };
+  if (to === "waiting") {
+    // after the user's Done it is asked afresh
+    return { stage: stage.state === "done" || stage.state === "check" ? OPEN : stage, needs: stage.state === "done" ? { since: now } : needs ?? { since: now } };
   }
-  refuse(given.options !== undefined && given.options.length > 0 && "Options are for a waiting item.");
-  return { ...item, state };
+  // the user can take back their Done, and is asked again then
+  if (to === "done") {
+    return { stage: stage.state === "done" ? stage : { state: to, closed: { by: who, at: now } }, needs: stage.state === "done" || who === "user" ? needs : undefined };
+  }
+  return { stage: to === stage.state ? stage : to === "open" ? OPEN : { state: to, since: now }, needs: stage.state === "done" && who === "user" ? needs : undefined };
 }
 
-const about = ({ text, note, files }: Item) => JSON.stringify([text, note, files]);
+// a long text typed over what the list shows of the one before
+function typed_over(was: Item, text: string): string {
+  const shown = headed(was).text ?? "";
+  const whole = text + was.text.slice(shown.length);
+  refuse(whole.length > LONGEST && TOO_LONG);
+  return whole;
+}
+
+const repeated = (was: string, text: string) => text === was || (!is_title(text) && text === first_sentence(was));
+
+function kept(was: Item, { state, options, ask: asked, ...given }: Fields, x: GivenItem, by: By): Item {
+  refuse(needs_title(by) && given.text !== undefined && !is_title(given.text) && NO_TITLE);
+  const spec = spec_changed(was.spec, x, by);
+  const { stage, needs } = staged(was, state, by);
+  refuse(needs === undefined && options !== undefined && options.length > 0 && "Options are for a waiting item.");
+  refuse(needs === undefined && asked !== undefined && asked !== "" && "need is for a waiting item.");
+  const reopened = stage.state === "done" && spec !== undefined && spec !== was.spec && spec_waits(spec) !== null;
+  // its long text goes whole into the details, and is still what is asked
+  const over = is_title(was.text) || by.steps === true ? undefined : given.text;
+  const gets_title = over !== undefined && is_title(over);
+  const text = over === undefined || gets_title ? given.text ?? was.text : typed_over(was, over);
+  const { note: noted, files = [], spec: _, needs: __, ...rest } = { ...was, ...given, text };
+  const note = gets_title ? details(was.text, noted) : noted ?? "";
+  const ask = asked ?? needs?.ask ?? (gets_title ? was.text : "");
+  const picks = options ?? needs?.options ?? [];
+  refuse(by.who === "mon" && was.needs !== needs && needs !== undefined && ask === "" && is_title(rest.text) && (spec === undefined || spec_waits(spec) === null) && "Say what you need from the user, in need: one line, shown under the title.");
+  return {
+    ...rest, stage: reopened ? OPEN : stage,
+    ...(needs === undefined ? {} : { needs: { since: needs.since, ...(ask === "" ? {} : { ask }), ...(picks.length === 0 ? {} : { options: picks }) } }),
+    ...(note === "" ? {} : { note }), ...(files.length === 0 ? {} : { files }), ...(spec === undefined ? {} : { spec }),
+  };
+}
+
+const about = ({ text, note, files, needs }: Item) => JSON.stringify([text, note, files, needs?.ask]);
 
 function added({ items, next }: List, given: GivenItem[], by: By): List {
   refuse(given.length === 0 && "add takes items, each with its text.");
-  refuse(items.length + given.length > MOST && "The list keeps at most " + MOST + " items: remove done ones first.");
+  refuse(items.length + given.length > MOST && "The list keeps at most " + MOST + " items: finish or remove some first.");
   const made = given.map((x, k) => {
-    const f = fields(x, by.stored);
+    const f = fields(x, by);
     if (f.text === undefined) {
       throw new Error("An item needs its text.");
     }
-    return kept({ ...f, id: next + k, text: f.text, state: f.state ?? "open", topic: f.topic ?? null }, f, x, by);
+    return kept({ id: next + k, text: "", topic: null, stage: OPEN }, f, x, by);
   });
   return { items: [...items, ...made], next: next + made.length };
 }
@@ -78,9 +123,10 @@ function added({ items, next }: List, given: GivenItem[], by: By): List {
 function updated(items: Item[], given: GivenItem[], by: By): Item[] {
   refuse(given.length === 0 && "update takes items, each with its id and the fields that change.");
   return given.reduce((so_far, x) => {
-    const f = fields(x, by.stored);
     const was = named(so_far, x.id);
-    const item = kept({ ...was, ...f }, f, x, by);
+    const { text, ...rest } = fields(x, by);
+    const given: Fields = text === undefined || repeated(was.text, text) ? rest : { ...rest, text };
+    const item = kept(was, given, x, by);
     // the yes is to the item as the user read it, its text, note and files too
     const reread = by.who === "mon" && item.spec?.$ === "asked" && about(item) !== about(was);
     return so_far.map((i) => (i !== was ? i : reread && item.spec !== undefined ? { ...item, spec: { ...item.spec, id: crypto.randomUUID() } } : item));
@@ -102,7 +148,7 @@ function removed(items: Item[], ids: number[], { who }: By): Item[] {
   return left;
 }
 
-export function named(items: Item[], id: number | undefined): Item {
+export function named<I extends { id: number }>(items: I[], id: number | undefined): I {
   const item = items.find((i) => i.id === id);
   if (item === undefined) {
     throw new Error("No item " + (id ?? "without an id") + ".");
@@ -121,15 +167,8 @@ export function changed(list: List, { action, items: given = [], id, to, ids = [
   }
 }
 
-function approved(item: Item): Item {
-  if (item.state === "done") {
-    return { ...item, state: "open" };
-  }
-  if (item.state !== "waiting" || item.options !== undefined) {
-    return item;
-  }
-  const { since: _, options: __, ...rest } = item;
-  return { ...rest, state: "open" };
+function approved({ needs, ...item }: Item): Item {
+  return { ...item, ...(item.stage.state === "done" ? { stage: OPEN } : {}), ...(item.stage.state === "done" || (needs?.options === undefined && needs?.ask === undefined) ? {} : { needs }) };
 }
 
 // the user's alone: no tool calls it
@@ -143,34 +182,49 @@ export function answered(list: List, mon: string, { item: id, ...given }: Answer
   return { list: { ...list, items: list.items.map((i) => (i !== item ? i : item.spec?.$ === "asked" ? approved(after) : after)) }, told };
 }
 
-function linked(mon: string, { id, text }: Item, at: "#" | "/" = "#"): string {
-  const plain = text.replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/(?:\b(?:https?:\/\/|www\.)|(?<!\S)\/media\/)\S*/g, "").replace(/[[\]\\`]|\*\*|~~|(?<!\w)[*_]|[*_](?!\w)/g, "").replace(/\s+/g, " ").replace(/[\s:,;]+$/, "").trim();
-  const label = plain.length > LABEL ? plain.slice(0, LABEL - 1).trimEnd() + "…" : plain;
+function plain(text: string): string {
+  return text.replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/(?:\b(?:https?:\/\/|www\.)|(?<!\S)\/media\/)\S*/g, "").replace(/[[\]\\`]|\*\*|~~|(?<!\w)[*_]|[*_](?!\w)/g, "").replace(/\s+/g, " ").replace(/[\s:,;]+$/, "").trim();
+}
+
+// on a link, where neither markdown nor a whole question fits
+export function name_of({ text }: Item): string {
+  const title = is_title(text) ? text : first_sentence(text);
+  return plain(title) || title;
+}
+
+function linked(mon: string, { id, text }: Pick<Item, "id" | "text">, at: "#" | "/" = "#"): string {
+  const all = plain(text);
+  const label = all.length > LABEL ? all.slice(0, LABEL - 1).trimEnd() + "…" : all;
   return "[Todo " + id + (label === "" ? "" : ": " + label) + "](/m/" + mon + "/todo" + at + id + ")";
 }
 
-// an item is told as waiting while its spec waits for a yes; the state it
-// keeps is its own
-export function told(items: Item[]): Item[] {
+// a question still without a title is read whole in its place
+function headed({ text, note, needs, stage }: Item): Partial<Pick<Shown, "text" | "note" | "untitled">> {
+  return is_title(text) ? {} : needs !== undefined && needs.ask === undefined && stage.state !== "done" ? { text, untitled: true } : { text: first_sentence(text), note: details(text, note), untitled: true };
+}
+
+export function told(items: Item[], steps = false): Shown[] {
   return items.map((item) => {
-    const since = item.spec === undefined || item.state === "waiting" || item.state === "done" ? null : spec_waits(item.spec);
-    return since === null ? item : { ...item, state: "waiting", since };
+    const { stage, needs, ...own } = item;
+    const rest = steps ? own : { ...own, ...headed(item) };
+    const since = stage.state === "done" ? null : needs?.since ?? (rest.spec === undefined ? null : spec_waits(rest.spec));
+    return since === null ? { ...rest, ...stage } : { ...rest, state: "waiting", since, ...(needs?.ask === undefined ? {} : { ask: needs.ask }), ...(needs?.options === undefined ? {} : { options: needs.options }) };
   });
 }
 
-function line(item: Item): string {
-  return item.id + "|" + item.state + "|" + (item.topic === null ? "" : "[" + item.topic + "] ") + item.text + (item.spec === undefined ? "" : " (spec: " + spec_count(item.spec) + " done)");
+function line(item: Shown): string {
+  return item.id + "|" + item.state + "|" + (item.topic === null ? "" : "[" + item.topic + "] ") + item.text + (item.spec === undefined ? "" : " (spec: " + spec_count(item.spec) + " done)") + (item.ask === undefined ? "" : " (needs: " + item.ask + ")");
 }
 
-export function list_said(items: Item[], notes: boolean): string {
-  const shown = (i: Item) => line(i) + (notes && i.state === "waiting" && i.note !== undefined ? "\n" + i.note.replace(/^(?=.)/gm, "  ") : "");
-  return items.length === 0 ? "Your todo list is empty." : "Your todo list, as id|state|text:\n" + items.map(shown).join("\n");
+export function list_said(items: Shown[], notes: boolean): string {
+  const shown = (i: Shown) => line(i) + (notes && i.state === "waiting" && i.note !== undefined ? "\n" + i.note.replace(/^(?=.)/gm, "  ") : "");
+  return items.length === 0 ? "Your todo list is empty." : "Your todo list, as id|state|title:\n" + items.map(shown).join("\n");
 }
 
 const CARD = "The user reads and approves on the item's page. Lead them there with its card: this link on a line of its own in your message. A yes in the chat approves nothing, so point them to the card then.";
 
-export function next_said(mon: string, before: Item[], items: Item[]): string {
-  const was = (item: Item) => before.find((i) => i.id === item.id);
+export function next_said(mon: string, before: Shown[], items: Shown[]): string {
+  const was = (item: Shown) => before.find((i) => i.id === item.id);
   const cards = items.filter((i) => asked_ids(i.spec).some((id) => !asked_ids(was(i)?.spec).includes(id)));
   const unchecked = items.flatMap((i) => {
     const lines = i.spec?.$ === "approved" && i.state === "done" && was(i)?.state !== "done" ? i.spec.lines.filter((l) => l.result === undefined) : [];
@@ -179,7 +233,7 @@ export function next_said(mon: string, before: Item[], items: Item[]): string {
   return [...(cards.length === 0 ? [] : [CARD, ...cards.map((i) => linked(mon, i, "/"))]), ...unchecked].map((x) => "\n" + x).join("");
 }
 
-export function item_said(item: Item): string {
+export function item_said(item: Shown): string {
   return [
     line(item),
     ...(item.note === undefined ? [] : [item.note]),
@@ -188,34 +242,39 @@ export function item_said(item: Item): string {
   ].join("\n");
 }
 
-export function text_of(items: Item[], tool: string, rule = ""): string {
+export function text_of(items: Shown[], tool: string, rule = ""): string {
   const left = items.filter((i) => i.state !== "done");
-  return [...(rule === "" ? [] : [rule]), ...(left.length === 0 ? [] : [HEAD.replace("TOOL", tool) + "\n" + left.map(line).join("\n")])].join("\n\n");
+  const bare = left.filter((i) => i.untitled);
+  return [...(rule === "" ? [] : [rule]), ...(left.length === 0 ? [] : [HEAD.replace("TOOL", tool) + "\n" + left.map(line).join("\n")]), ...(bare.length === 0 ? [] : [UNTITLED + bare.map((i) => i.id).join(", ") + "."])].join("\n\n");
 }
 
-export function waits_of(items: Item[]): object[] {
+type Wait = { key: string; text: string; asks?: string; note?: string };
+
+export function waits_of(items: Shown[]): Wait[] {
   return items.flatMap((i) => {
     if (i.state !== "waiting") {
       return [];
     }
+    const note = details_after(i.ask, i.note);
     const stand = i.spec === undefined ? null : spec_stand(i.spec, false);
     const spec = stand === null ? {} : stand.asks === null ? { about: "Spec, " + stand.says } : { needs: "Spec, " + stand.says };
     return [{
-      key: String(i.id), text: i.text, since: i.since, name: "Todo " + i.id, ...spec,
-      ...(i.note === undefined ? {} : { note: i.note }), ...(i.options === undefined ? {} : { options: i.options }),
+      key: String(i.id), text: i.text, mark: "#" + i.id, since: i.since, name: "Todo " + i.id, ...spec,
+      ...(i.ask === undefined ? {} : { asks: i.ask }), ...(note === undefined ? {} : { note }), ...(i.options === undefined ? {} : { options: i.options }),
       ...(stand?.asks == null ? { path: "#" + i.id, done: "done" } : { path: "/" + i.id, open: READS[stand.asks] }),
     }];
   });
 }
 
-// the heaviest go without their note, files and spec until it fits
-export function state_of(items: Item[], most = STATE_MOST): { items: Shown[] } {
+// the heaviest go without their note, files, spec and answers, which their
+// waits have, until it fits
+export function state_of(items: Shown[], most = STATE_MOST): { items: Shown[] } {
   const size = (i: Shown) => new TextEncoder().encode(JSON.stringify(i)).length + 1;
   let over = items.reduce((sum, i) => sum + size(i), 0) - most;
-  const less = new Map<Item, Shown>();
+  const less = new Map<Shown, Shown>();
   for (const item of over <= 0 ? [] : [...items].sort((a, b) => size(b) - size(a))) {
     if (over > 0) {
-      const { note: _, files: __, spec, ...rest } = item;
+      const { note: _, files: __, options: ___, spec, ...rest } = item;
       const shown = { ...rest, less: { stand: spec === undefined ? null : spec_stand(spec, item.state === "done") } };
       less.set(item, shown);
       over -= size(item) - size(shown);

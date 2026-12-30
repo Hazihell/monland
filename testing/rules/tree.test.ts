@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { uses } from "../../lib/figures.ts";
-import { failed, going, going_said, type Group, inside, let_go, type Look, looked, tree, trouble_said } from "../../lib/tree.ts";
+import { failed, going, going_said, type Group, inside, let_go, type Look, looked, reordered, tree, trouble_said } from "../../lib/tree.ts";
 import type { SubmonRow } from "../../protocol/app.ts";
 import type { EndedRow, Reading, RunningRow, Shares, Uses } from "../../protocol/command.ts";
 import { mon_id, submon_id } from "../ids.ts";
@@ -75,9 +75,11 @@ test("where a computer can't tell who uses what, the groups are there without fi
 
 const HOUR = 3600e3;
 const NOW = 100 * HOUR;
-const EMPTY: Look = { mons: [], submons: [], most: [], own: [] };
+const EMPTY: Look = { mons: [], submons: [], most: [], own: [], order: [] };
 const pc = (temp: number, taken = 0.5): Reading => ({ temp, cpu: 0.9, memory: { total: 32 * GB, free: 32 * GB * (1 - taken) }, disk: { total: 100, used: 99, free: 1 } });
 const COOL = { shares: null, pc: pc(60) };
+const GONE_MON = mon_id("gone mon");
+const commands_of = ({ order }: Look, rows: RunningRow[]) => order.filter((id) => rows.some((row) => row.id === id));
 const names = ({ mons, submons }: Look): unknown => [mons, submons.map((w) => w.id)];
 
 test("what stands in the lists: a submon at work, one that failed in the last 24 hours, and a done one while a command, a submon or a timer of its own goes on; a mon that only answers doesn't, nor one with a timer only", () => {
@@ -100,6 +102,57 @@ test("while someone looks each keeps its place, what comes is last, and what is 
   expect(names(let_go(then, [], NOW, () => false))).toEqual([[ATLAS], [FORM]]);
   expect(names(let_go(then, [], NOW, (id) => id === LEAD))).toEqual([[ATLAS], [LEAD, FORM]]);
   expect(names(let_go(then, [], NOW, (id) => id === NOVA))).toEqual([[ATLAS, NOVA], [FORM]]);
+});
+
+test("as someone comes mons, submons and commands stand heaviest first, by the larger of their shares of the CPU and the memory; what has no figures is last, as it began", () => {
+  const shares: Shares = {
+    ...use(90, 20),
+    mons    : [{ mon: ATLAS, ...use(24, 6), submons: [{ submon: LEAD, ...use(1, 0.2) }, { submon: FORM, ...use(9, 0.5) }, { submon: CHANGE, ...use(3, 2.1) }] }, { mon: NOVA, ...use(5, 9), submons: [] }],
+    monland : use(1, 1), others: use(64, 4),
+  };
+  const team = [
+    crew(mon_id("rests")), crew(ATLAS, alone(CHANGE, { started: 3 }), alone(GONE, { started: 1, status: "failed", ended: NOW }), alone(LEAD, { started: 5 }), alone(FORM, { lead: LEAD, started: 4 }), alone(submon_id("waits"), { started: 2 })),
+    crew(NOVA),
+  ];
+  const rows = [
+    command("quiet", ATLAS, use(0, 0)), command("away", ATLAS, null, { since: 1, device: "laptop", away: true }), command("sum", ATLAS, use(4, 0.1), { since: 2 }), command("far", ATLAS, use(3, 30), { since: 3, device: "laptop" }),
+    command("big", ATLAS, use(1, 2), { since: 4 }), command("same", ATLAS, use(4, 0.1), { since: 5 }),
+    command("left small", GONE_MON, use(1, 1), { since: 7 }), command("left", GONE_MON, use(4, 1), { since: 8 }),
+    command("import", NOVA, use(1, 1), { since: 6 }),
+  ];
+  const look = looked(EMPTY, team, rows, { shares, pc: pc(60) }, NOW);
+  expect(names(look)).toEqual([[NOVA, ATLAS], [LEAD, FORM, CHANGE, GONE, "waits"]]);
+  expect([ATLAS, GONE_MON].map((mon) => commands_of(look, rows.filter((row) => row.mon === mon)))).toEqual([["big", "sum", "same", "far", "quiet", "away"], ["left", "left small"]]);
+});
+
+test("the order holds while the figures change, and what comes is last, the heaviest of it first; a group that is opened has what is in it in a new order, and nothing else moves", () => {
+  const figures = (change: number, lead: number, nova: number): Shares => ({ ...use(90, 9), mons: [{ mon: ATLAS, ...use(change + lead + 50, 3), submons: [{ submon: CHANGE, ...use(change, 1) }, { submon: LEAD, ...use(lead, 1) }] }, { mon: NOVA, ...use(nova, 1), submons: [] }], monland: use(0, 0), others: use(0, 0) });
+  const team = [crew(ATLAS, alone(CHANGE), alone(LEAD)), crew(NOVA)];
+  const mine = (...cpu: number[]) => cpu.map((n, i) => command("abcdef"[i], ATLAS, use(n, 0.1), i < 2 ? { submon: CHANGE } : {}));
+  const first = looked(EMPTY, team, mine(5, 9, 1, 2), { shares: figures(20, 10, 5), pc: pc(60) }, NOW);
+  expect([names(first), commands_of(first, mine(5, 9, 1, 2))]).toEqual([[[ATLAS], [CHANGE, LEAD]], ["b", "a", "d", "c"]]);
+
+  const rows = [...mine(50, 1, 40, 4, 3, 30), command("import", NOVA, use(60, 1))];
+  const now = { shares: figures(55, 80, 90), pc: pc(60) };
+  const then = looked(first, [crew(NOVA), crew(ATLAS, alone(FORM), alone(LEAD), alone(CHANGE))], rows, now, NOW);
+  expect([names(then), commands_of(then, rows)]).toEqual([[[ATLAS, NOVA], [CHANGE, LEAD, FORM]], ["b", "a", "d", "c", "import", "f", "e"]]);
+
+  const atlas = tree(now.shares, rows, [ATLAS], then.submons).mons[0];
+  const change = atlas.submons.flatMap((s) => (s.id === CHANGE ? [s] : []))[0];
+  expect(commands_of(reordered(then, change, pc(60)), rows)).toEqual(["d", "c", "import", "f", "e", "a", "b"]);
+  expect(names(reordered(then, change, pc(60)))).toEqual([[ATLAS, NOVA], [CHANGE, LEAD, FORM]]);
+  expect(names(reordered(then, atlas, pc(60)))).toEqual([[ATLAS, NOVA], [LEAD, CHANGE, FORM]]);
+  expect(commands_of(reordered(then, atlas, pc(60)), rows)).toEqual(["import", "a", "c", "f", "d", "e", "b"]);
+});
+
+test("what was let go of and comes back is last, like anything new", () => {
+  const team = [crew(ATLAS, alone(CHANGE), alone(LEAD, { started: 1 })), crew(NOVA)];
+  const both = [command("a", ATLAS, null), command("b", ATLAS, null, { since: 1 }), command("import", NOVA, null)];
+  const first = looked(EMPTY, team, both, COOL, NOW);
+  const rests = [crew(ATLAS, alone(CHANGE, { status: "done", ended: NOW }), alone(LEAD, { started: 1 })), crew(NOVA)];
+  const left = looked(let_go(looked(first, rests, both, COOL, NOW), both.slice(1), NOW, () => false), rests, both.slice(1), COOL, NOW);
+  const again = looked(left, team, both, COOL, NOW);
+  expect([names(again), commands_of(again, both)]).toEqual([[[ATLAS, NOVA], [LEAD, CHANGE]], ["import", "b", "a"]]);
 });
 
 const share = (mons: Shares["mons"], monland = use(4, 1), others = use(7, 2)): Shares => ({ ...use(97, 29), mons, monland, others });

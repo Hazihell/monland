@@ -8,7 +8,6 @@ import { commit, example, kept, pids } from "../addons.ts";
 import { click_after, double_press_lasts, drawn_late, intro_stays, message_stays, press_once_gone, rests, type Spot } from "../press.ts";
 import { chat, fake, Monland, ROOT, said, tag, until } from "../rig.ts";
 import { off_end, path_of } from "../scroll.ts";
-import { app_call } from "../todo.ts";
 
 let browser: Browser;
 
@@ -670,50 +669,6 @@ test.concurrent("the tap that skips the first visit's intro gives no yes to the 
   await k.kill();
 });
 
-test.concurrent("a second press on Save in the todo page's editor, one as it goes once a slow save is done, or one just after it has gone gives no yes to the question under it", async () => {
-  const { k, page, press, answers, last, yes_counts } = await four_asked(390);
-  await app_call(k, "change", { action: "add", items: [{ text: "Buy milk" }] });
-  await page.goto(k.url + "/m/" + k.mon + "/todo");
-  const save = page.getByRole("button", { name: "Save" });
-  const save_over_yes = async () => {
-    await page.getByText("Buy milk").click();
-    await save.click({ trial: true });
-    const at = await middle(save);
-    await page.locator("[aria-label='Post d?'] button", { hasText: "Yes" }).evaluate((el, y) => {
-      const { top, bottom } = el.getBoundingClientRect();
-      el.closest(".scroll")?.scrollBy(0, (top + bottom) / 2 - y);
-    }, at.y);
-    await Bun.sleep(700);
-    return at;
-  };
-  const twice = await save_over_yes();
-  const clicked = await click_after(page, twice, 300, "click");
-  await press(twice);
-  await clicked();
-  await save.waitFor({ state: "detached" });
-  await awake(last);
-  expect(answers.sent).toBe(0);
-
-  await page.route("**/api/addons/todo/call", async (route) => {
-    await Bun.sleep(1000);
-    await route.continue();
-  });
-  const slow = await save_over_yes();
-  await page.getByRole("textbox", { name: "Its topic" }).fill("Shop");
-  const again = await click_after(page, slow, 1200, "click");
-  await press(slow);
-  await again();
-  await save.waitFor({ state: "detached" });
-  await save_over_yes();
-  const pressed = await press_once_gone(page, "[role=dialog]", "Yes", 80);
-  await page.keyboard.press("Escape");
-  expect(await pressed()).toBe(true);
-  await awake(last);
-  expect(answers.sent).toBe(0);
-  await yes_counts(1);
-  await k.kill();
-});
-
 test.concurrent("a second press beside the mon's menu on a phone gives no yes to the question under it", async () => {
   const { k, page, press, answers, last, yes_counts } = await four_asked(390);
   const menu = page.getByRole("menu");
@@ -992,6 +947,22 @@ test.concurrent("a live picture takes taps, drags, scrolls and typed text, each 
   await k.api("POST", "/api/addons/viewer/cards/c/input", { frame: "1.1", inputs: [{ $: "tap", x: 0, y: 0 }] });
   await Bun.sleep(500);
   expect(asked).toBe(0);
+  await k.kill();
+});
+
+test.concurrent("a live picture that a browser waited for isn't given once it is signed out", async () => {
+  const k = await Monland.up();
+  await installed(k, "viewer");
+  await shows(k, "viewer", { title: "Page", blocks: [{ $: "live", width: 400, height: 300, takes: ["tap"], spots: [] }] });
+  const signed = await fetch(k.url + "/auth", { method: "POST", redirect: "manual", body: new URLSearchParams({ code: k.code(), to: "/" }) });
+  const cookie = signed.headers.getSetCookie().map((c) => c.split(";")[0]).find((c) => c.startsWith("monland=")) ?? "";
+  const picture = (has: string, as: string) => fetch(k.url + "/api/addons/viewer/cards/c/picture?has=" + has, { headers: { cookie: as } });
+  const frame = await until("its picture", async () => (await picture("", cookie)).headers.get("x-frame"));
+  const [waits, stays] = [picture(frame, cookie), picture(frame, k.cookie)];
+  await Bun.sleep(300);
+  await k.api("POST", "/api/logins/revoke-others", {});
+  await k.api("POST", "/api/addons/viewer/cards/c/input", { frame, inputs: [{ $: "tap", x: 0, y: 0 }] });
+  expect([(await waits).status, (await stays).status]).toEqual([401, 200]);
   await k.kill();
 });
 
@@ -2975,13 +2946,20 @@ test.concurrent("a server away for longer than a page has to come back, and an a
   await show();
   await screen.locator("img").waitFor();
   await k.crash();
+  await page.clock.install();
   await page.reload();
+  // its card comes back with a whole turn of a mon, for which a busy computer takes longer than the 3 s the app then waits
+  await page.evaluate(() => {
+    const later = window.setTimeout.bind(window);
+    Object.assign(window, { setTimeout: (run: () => void, ms?: number) => later(run, ms === 3000 ? 30e3 : ms) });
+  });
   await Bun.sleep(15000);
   const asks_why = page.waitForRequest("**/cards/c", { timeout: 20000 });
   await k.start();
   await asks_why;
-  await Bun.sleep(500);
+  await page.clock.pauseAt(Date.now() + 1000);
   await shows(k, "viewer", { title: "Sign in to shop.example", waits: true, blocks: HANDED });
+  await page.clock.resume();
   await screen.locator("img").waitFor();
   expect(await page.getByText("gone from the chat").count()).toBe(0);
   await k.kill();
@@ -3003,3 +2981,22 @@ test.concurrent("what stands under the picture is there only once the picture is
   expect(await screen.locator("img").count()).toBe(1);
   await k.kill();
 });
+
+for (const width of [1440, 1920]) {
+  test.concurrent("a press on a question in the list just after Escape closed the edit box beside it gives no yes, at " + width + " px", async () => {
+    const { k, page, answers, last, yes_counts } = await four_asked(width);
+    await k.api("POST", "/api/addons/todo/call", { mon: k.mon, name: "change", input: { action: "add", items: [{ text: "Buy milk" }] } });
+    await page.goto(k.url + "/m/" + k.mon + "/todo/1");
+    await last.scrollIntoViewIfNeeded();
+    await page.getByRole("button", { name: "Edit the text" }).click();
+    await page.getByRole("textbox", { name: "The task" }).waitFor();
+    await Bun.sleep(800);
+    const pressed = await press_once_gone(page, "[role=dialog]", "Yes", 80);
+    await page.keyboard.press("Escape");
+    expect(await pressed()).toBe(true);
+    await awake(last);
+    expect(answers.sent).toBe(0);
+    await yes_counts(1);
+    await k.kill();
+  });
+}

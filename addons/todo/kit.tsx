@@ -5,7 +5,7 @@ import { Drawer } from "@base-ui/react/drawer";
 import { Tooltip } from "@base-ui/react/tooltip";
 import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "cn";
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ComponentProps, type ReactElement, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ComponentProps, type FocusEvent, type ReactElement, type ReactNode, type RefObject } from "react";
 
 export const button = cva(
   "group/button inline-flex touch-target shrink-0 items-center justify-center rounded-4xl border border-transparent bg-clip-padding text-base font-medium whitespace-nowrap transition-all outline-none select-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/30 active:not-aria-[haspopup]:translate-y-px disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
@@ -30,6 +30,11 @@ export function Button({ className, variant, size, ...props }: BaseButton.Props 
 
 export function Badge({ children }: { children: ReactNode }): ReactNode {
   return <span className="inline-flex h-5 w-fit shrink-0 items-center justify-center gap-1 overflow-hidden rounded-3xl border border-transparent bg-secondary px-2 py-0.5 text-xs font-medium whitespace-nowrap text-secondary-foreground tabular-nums">{children}</span>;
+}
+
+// an item's number, after its title
+export function No({ id }: { id: number }): ReactNode {
+  return <> <span className="text-xs font-normal tracking-normal whitespace-nowrap text-muted-foreground tabular-nums">#{id}</span></>;
 }
 
 export function Hint({ text, children }: { text: string; children: ReactElement }): ReactNode {
@@ -112,16 +117,51 @@ export const useWide = (): boolean => useMedia(WIDE);
 const VEIL = "fixed inset-0 isolate z-50 bg-black/30 duration-100 supports-backdrop-filter:backdrop-blur-sm data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0";
 const BOX = "fixed top-1/2 left-1/2 z-50 grid w-full -translate-x-1/2 -translate-y-1/2 gap-6 rounded-4xl bg-popover p-6 text-base text-popover-foreground shadow-xl ring-1 ring-foreground/5 duration-100 outline-none dark:ring-foreground/10 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95";
 
+type Typed = HTMLInputElement | HTMLTextAreaElement;
+
+// the dialog and the drawer take each other's place as the window changes, each
+// with fields of its own: the one typed in has the focus and its caret in the
+// new one before another key can come
+function Kept({ last }: { last: RefObject<Typed | null> }): ReactNode {
+  useLayoutEffect(() => {
+    const was = last.current;
+    if (was !== null) {
+      const now = document.getElementById(was.id) as Typed | null;
+      now?.setSelectionRange(was.selectionStart, was.selectionEnd);
+      now?.focus({ preventScroll: true });
+    }
+  }, [last]);
+  return null;
+}
+
 // a dialog in the middle of a wide screen, a sheet from the bottom of a phone's
 export function Sheet({ open, close, focus, className, children }: { open: boolean; close: () => void; focus?: () => HTMLElement | null; className?: string; children: ReactNode }): ReactNode {
   const roomy = useRoomy();
+  const last = useRef<Typed>(null);
+  useEffect(() => {
+    if (!open) {
+      last.current = null;
+    }
+  }, [open]);
   const shown = { open, onOpenChange: (on: boolean) => on || close() };
+  const popup = {
+    initialFocus: focus,
+    // back to what opened it as it closes, unless the user is elsewhere by then;
+    // never as the other takes its place: a key would press what is behind both
+    finalFocus: () => ROOMY.matches === roomy && (document.activeElement === document.body || document.activeElement?.closest("[role=dialog]") != null),
+    onFocus: ({ target }: FocusEvent) => {
+      if ((target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) && target.selectionStart !== null) {
+        last.current = target;
+      }
+    },
+  };
   return roomy ? (
     <Dialog.Root {...shown}>
       <Dialog.Portal>
         <Dialog.Backdrop className={VEIL} />
-        <Dialog.Popup initialFocus={focus} className={cn(BOX, "max-h-[calc(100dvh-3rem)] max-w-[calc(100%-2rem)] overflow-y-auto sm:max-w-md", className)}>
+        <Dialog.Popup {...popup} className={cn(BOX, "max-h-[calc(100dvh-3rem)] max-w-[calc(100%-2rem)] overflow-y-auto sm:max-w-md", className)}>
           <BackCloses />
+          <Kept last={last} />
           {children}
         </Dialog.Popup>
       </Dialog.Portal>
@@ -131,9 +171,10 @@ export function Sheet({ open, close, focus, className, children }: { open: boole
       <Drawer.Portal>
         <Drawer.Backdrop className="fixed inset-0 z-50 min-h-dvh bg-black/30 opacity-[calc(1-var(--drawer-swipe-progress))] transition-opacity duration-450 ease-[cubic-bezier(0.32,0.72,0,1)] select-none data-ending-style:pointer-events-none data-ending-style:opacity-0 data-ending-style:duration-[calc(var(--drawer-swipe-strength)*400ms)] data-starting-style:opacity-0 data-swiping:duration-0 supports-backdrop-filter:backdrop-blur-sm supports-[-webkit-touch-callout:none]:absolute" />
         <Drawer.Viewport className="fixed inset-0 z-50 select-none">
-          <Drawer.Popup initialFocus={focus} className="group/sheet fixed inset-x-0 bottom-0 z-50 mx-auto mb-2 flex h-(--drawer-height,auto) max-h-[calc(100dvh-6rem)] min-h-0 w-[min(34rem,calc(100%-1rem))] transform-[translate3d(0,var(--drawer-swipe-movement-y,0px),0)] flex-col rounded-4xl border border-popover bg-popover text-base text-popover-foreground shadow-xl transition-[transform,height] duration-450 ease-[cubic-bezier(0.22,1,0.36,1)] will-change-transform outline-none select-none [interpolate-size:allow-keywords] data-ending-style:transform-[translate3d(0,calc(100%+0.625rem),0)] data-ending-style:duration-[calc(var(--drawer-swipe-strength)*400ms)] data-starting-style:transform-[translate3d(0,calc(100%+0.625rem),0)] data-swiping:duration-0 dark:border-border">
+          <Drawer.Popup {...popup} className="group/sheet fixed inset-x-0 bottom-0 z-50 mx-auto mb-2 flex h-(--drawer-height,auto) max-h-[calc(100dvh-6rem)] min-h-0 w-[min(34rem,calc(100%-1rem))] transform-[translate3d(0,var(--drawer-swipe-movement-y,0px),0)] flex-col rounded-4xl border border-popover bg-popover text-base text-popover-foreground shadow-xl transition-[transform,height] duration-450 ease-[cubic-bezier(0.22,1,0.36,1)] will-change-transform outline-none select-none [interpolate-size:allow-keywords] data-ending-style:transform-[translate3d(0,calc(100%+0.625rem),0)] data-ending-style:duration-[calc(var(--drawer-swipe-strength)*400ms)] data-starting-style:transform-[translate3d(0,calc(100%+0.625rem),0)] data-swiping:duration-0 dark:border-border">
             <div aria-hidden className="relative z-10 flex h-3 w-full shrink-0 cursor-grab items-end justify-center after:block after:h-1.5 after:w-[100px] after:shrink-0 after:rounded-full after:bg-muted active:cursor-grabbing" />
             <Drawer.Content className="flex min-h-0 flex-1 flex-col overflow-hidden overscroll-contain rounded-[inherit] select-text group-data-swiping/sheet:select-none">
+              <Kept last={last} />
               {children}
             </Drawer.Content>
           </Drawer.Popup>

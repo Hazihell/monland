@@ -1,8 +1,7 @@
-import "./renamed.ts";
 import { create } from "zustand";
 import { get, parse as parsed, text_of } from "../../lib/json.ts";
-import { MON_ID } from "../../lib/ids.ts";
 import { post } from "../../lib/post.ts";
+import { MON_ID } from "../../lib/ids.ts";
 import type { StoredTimer } from "../../lib/timer.ts";
 import { until } from "../../lib/wait.ts";
 import * as View from "./view.ts";
@@ -10,7 +9,7 @@ import { api } from "./api.ts";
 import { ACTIVE, type Answer, IDLE, type MonRow, type McpSwitch, type Progress, RETRY, type Server, type SubmonRow, type Slash, type Conversation, type Waiting, WIRE } from "../../protocol/app.ts";
 import type { Piece, Put, ShownCard } from "../../protocol/addon.ts";
 import type { Mood } from "./Avatar.tsx";
-import { push_clear, push_keep } from "./push.ts";
+import { push_clear, push_keep, push_sub } from "./push.ts";
 
 // a note goes by itself; stale stays, with a button that loads the page again
 type Banner = { $: "note" | "stale"; text: string; low: boolean };
@@ -236,6 +235,7 @@ function hear(msg: Server): void {
     copy_keys().filter((k) => !v.team.some((m) => k === COPY + m.id)).forEach((k) => localStorage.removeItem(k));
   }
   if (msg.$ === "state") {
+    PRESSED &&= LEAVING;
     if (v.shown === v.mon) {
       localStorage.setItem(LAST, v.mon);
     }
@@ -254,7 +254,7 @@ function lost(up: boolean): void {
   setTimeout(() => draw(), View.GRACE + 100);
   if (!up) {
     void api("/api/me").then((got) => {
-      if (!got.ok && got.status === 401 && !SIGN_OUT.going) {
+      if (!got.ok && got.status === 401) {
         sign_in();
       }
     });
@@ -376,19 +376,33 @@ export function storage_put(key: string, text: string): boolean {
   }
 }
 
-const SIGN_OUT = { going: false };
+// signing out: its link ends before the answer comes
+let LEAVING = false;
+// Sign out was pressed: its answer may be lost after the server did it
+let PRESSED = false;
 
-// why the user is still signed in, or null; its answer may come after the
-// link has ended, or never
-export async function sign_out(): Promise<string | null> {
-  SIGN_OUT.going = true;
-  const done = await post("/api/logout", {});
-  const me = done.ok === true ? null : await api("/api/me");
-  SIGN_OUT.going = false;
-  return me === null || (!me.ok && me.status === 401) ? null : text_of(done.error);
+const STAYS = ["monland.look", "monland.notify", INTRO];
+
+// nothing of the session stays there
+export function clear(storage: Storage): void {
+  Object.keys(storage).filter((k) => k.startsWith("monland.") && !STAYS.includes(k)).forEach((k) => storage.removeItem(k));
+}
+
+// only for a sign-out the user pressed, never for a session that ended by
+// itself: its other tabs, those asleep too, follow the mark
+function forget(): void {
+  [localStorage, sessionStorage].forEach(clear);
+  // short, so it fits where a draft was in a full browser
+  storage_put(OUT, Date.now().toString(36));
 }
 
 function sign_in(): void {
+  if (LEAVING) {
+    return;
+  }
+  if (PRESSED) {
+    forget();
+  }
   [SIGNED, TEAM, ...Object.keys(localStorage).filter((k) => k.startsWith(COPY) || k.startsWith(MARKS))].forEach((k) => localStorage.removeItem(k));
   location.replace("/auth?to=" + encodeURIComponent(location.pathname + location.search + location.hash));
 }
@@ -586,9 +600,18 @@ export function import_flow(): void {
   View.link_send(v, { $: "go", on: Boolean(v.importing?.why) }, (out) => out.error !== undefined && note(out.error));
 }
 
-// signed out: nothing of the session stays in this browser
-export function signed_out(): void {
-  Object.keys(localStorage).filter((k) => k.startsWith("monland.") && k !== "monland.look" && k !== "monland.notify" && k !== INTRO && k !== OUT).forEach((k) => localStorage.removeItem(k));
+export async function sign_out(): Promise<void> {
+  LEAVING = true;
+  PRESSED = true;
+  const got = await post("/api/logout", {});
+  if (got.ok !== true) {
+    LEAVING = false;
+    note(text_of(got.error));
+    PRESSED = !(await api("/api/me")).ok;
+    return;
+  }
+  forget();
+  await push_sub().then((sub) => sub?.unsubscribe()).catch(() => {});
   location.assign("/");
 }
 

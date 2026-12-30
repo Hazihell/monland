@@ -202,7 +202,7 @@ test.concurrent("a quick command is only in its chat; two at once each keep thei
   const home = path.join(k.home, ".claude");
   fs.mkdirSync(home, { recursive: true });
   const seen = path.join(k.home, "hooked-" + t);
-  fs.writeFileSync(path.join(home, "settings.json"), JSON.stringify({ hooks: { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: "cat > " + seen + "; echo \"$MONLAND_COMMAND$CLAUDE_CODE_SHELL_PREFIX\" >> " + seen }] }] } }));
+  fs.writeFileSync(path.join(home, "settings.json"), JSON.stringify({ hooks: { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: "cat > " + seen + "-$$; echo \"$MONLAND_COMMAND$CLAUDE_CODE_SHELL_PREFIX\" >> " + seen + "-$$" }] }] } }));
   const wait = "until [ -f " + t + " ]; do sleep 0.05; done";
   await fake.next(t + ": work", { what: "tool", calls: [["Bash", { command: "echo quick", description: "Quick " + t }], ["Bash", { command: wait + " # short", description: "Short " + t }], ["Bash", { command: wait + " # short, and more", description: "Long " + t }]] });
   const s = await k.work("submon", "worker-" + t, t + ": work", repo());
@@ -215,7 +215,8 @@ test.concurrent("a quick command is only in its chat; two at once each keep thei
   });
   expect(took.map(([name]) => name)).toContain("Short " + t);
   expect(took.filter(([, ms]) => ms < 2000)).toEqual([]);
-  expect(read(seen)).toMatch(/"hook_event_name":"PreToolUse"[^\n]*\n\n?$/);
+  const hooked = fs.readdirSync(k.home).filter((name) => name.startsWith(path.basename(seen))).map((name) => read(path.join(k.home, name)));
+  expect(hooked.map((text) => /"hook_event_name":"PreToolUse"[^\n]*\n\n?$/.test(text))).toEqual([true, true, true]);
 }, 60e3);
 
 test.concurrent("what is in a submon's environment is in no file of its command's folder and in nothing the server tells or logs", async () => {

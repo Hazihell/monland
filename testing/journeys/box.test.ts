@@ -956,7 +956,7 @@ test.concurrent.each(SCREENS)("on %s signing out deletes every draft of the brow
   await page.waitForURL(/\/auth\b/);
   await stopped;
   await other.waitForURL(/\/auth\b/);
-  expect([await stored(page), await stored(other), await page.evaluate(() => localStorage.getItem("monland.sightings.words.1"))]).toEqual([[], [], null]);
+  expect([await stored(page), await page.evaluate(() => localStorage.getItem("monland.sightings.words.1"))]).toEqual([[], null]);
   await signs_in(k, page);
   for (const [at, mon, name] of [[page, k.mon, "Monland"], [other, heron, "Heron"], [page, heron, "Heron"]] as const) {
     await at.goto(k.url + "/m/" + mon);

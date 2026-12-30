@@ -1,4 +1,3 @@
-import "./renamed.ts";
 import { create } from "zustand";
 import { type Colors, colors_apply, colors_keep, colors_read } from "./colors.ts";
 

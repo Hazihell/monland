@@ -1,6 +1,6 @@
 import type { Format, Part } from "./format.ts";
 
-export type State = "open" | "doing" | "waiting" | "done";
+export type State = "open" | "doing" | "waiting" | "check" | "done";
 
 export type File = { name: string; url: string };
 
@@ -11,7 +11,7 @@ export type Result = { is: "done" | "missing" | "different"; proof: string; pict
 export type Line = { n: number; text: string; part?: number; result?: Result };
 
 // n null: a line to add; now null: one to take out
-export type Ask = { id: string; since: number; why: string } & ({ n: number; now: string | null } | { n: null; now: string; part?: number });
+export type Ask = { id: string; since: number; why: string; alone?: { words: string; at: number } } & ({ n: number; now: string | null } | { n: null; now: string; part?: number });
 
 // was null: a line added; now null: one taken out
 export type Change = { at: number; n: number; part?: number; was: string | null; now: string | null };
@@ -34,19 +34,27 @@ export type Approved = Lines & { $: "approved"; at: number; asks: Ask[]; past: C
 
 export type Spec = Asked | Approved;
 
-// note: what a waiting item's text has no room for, kept once it stops
-// waiting; since: when it turned waiting
-export type Item =
-  & { id: number; text: string; topic: string | null; note?: string; files?: File[]; spec?: Spec }
-  & ({ state: "waiting"; since: number; options?: string[] } | { state: Exclude<State, "waiting"> });
+// before: from a list of files, which kept no time: done some time before it
+// was taken over
+type Closed = { by: "user" | "mon"; at: number } | { before: number };
+
+export type Stage = { state: "open" } | { state: "doing"; since?: number } | { state: "check"; since: number } | { state: "done"; closed: Closed };
+
+// since: when it began to wait on the user
+type Needs = { since: number; ask?: string; options?: string[] };
+
+// needs stands beside the stage, which is still there after the answer
+export type Item = { id: number; text: string; topic: string | null; stage: Stage; needs?: Needs; note?: string; files?: File[]; spec?: Spec };
 
 export type Stand = { says: string; asks: "line" | "change" | null; unapproved?: true };
 
 export const READS = { line: "Read and approve", change: "Read and answer" };
 
-// what the screens are given; less: the note, files and spec left out, too
-// much to send at each change, but for how the spec stands
-export type Shown = Item & { less?: { stand: Stand | null } };
+// what the mon and the screens are given: waiting, whatever its stage, while it
+// needs the user. less: the note, files and spec left out, too much to send at
+// each change, but for how the spec stands. untitled: text is what stands in
+// for its title
+export type Shown = Omit<Item, "stage" | "needs"> & { state: State; since?: number; closed?: Closed; ask?: string; options?: string[]; untitled?: true; less?: { stand: Stand | null } };
 
 export function spec_waits(spec: Spec): number | null {
   return spec.$ === "asked" ? spec.since : spec.asks.length === 0 ? null : Math.min(...spec.asks.map((a) => a.since));

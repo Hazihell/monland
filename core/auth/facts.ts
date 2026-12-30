@@ -15,6 +15,8 @@ const BROWSER_ROW = z.object({ what: z.string(), addresses: ADDRESSES });
 
 const ABOUT_ROW = z.object({ login: z.string().brand<"LoginHash">(), name: z.string(), what: z.string(), used: z.number() });
 
+const LOGIN_ROW = z.object({ login: z.string().brand<"LoginHash">(), id: z.string(), name: z.string(), what: z.string(), used: z.number(), addresses: ADDRESSES, let_in_by: z.string(), at: z.number(), is_a: z.string() });
+
 const LABEL_ROW = z.object({ name: z.string(), what: z.string() });
 
 export const FACTS_SCHEMA = `
@@ -52,7 +54,7 @@ export namespace Facts {
     }
     const { used, addresses } = Disk.row("login_facts", USE_ROW, row);
     const address = from !== null && URL.canParse(from.address) ? from.address : null;
-    const elsewhere = address !== null && !addresses.includes(address);
+    const elsewhere = address !== null && address !== addresses[0];
     if (!elsewhere && Date.now() - used < USE_EVERY) {
       return;
     }
@@ -72,6 +74,14 @@ export namespace Facts {
 
   export function all(db: Database): Array<z.infer<typeof ABOUT_ROW>> {
     return db.query("select login, name, what, used from login_facts").all().map((x) => Disk.row("login_facts", ABOUT_ROW, x));
+  }
+
+  export function listed(db: Database): Array<z.infer<typeof LOGIN_ROW>> {
+    return db.query("select f.*, l.at, l.what as is_a from logins l join login_facts f on f.login = l.hash order by f.used desc, l.rowid desc").all().map((x) => Disk.row("login_facts", LOGIN_ROW, x));
+  }
+
+  export function rename(db: Database, id: string, name: string): boolean {
+    return db.query("update login_facts set name = ? where id = ? returning 1").get(name, id) !== null;
   }
 
   export function browsers(db: Database): Browser[] {

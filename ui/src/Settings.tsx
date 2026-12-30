@@ -1,23 +1,21 @@
-import { PlusIcon } from "@phosphor-icons/react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { cn } from "cn";
 import { err_why } from "../../lib/err.ts";
 import { text_of } from "../../lib/json.ts";
 import { post } from "../../lib/post.ts";
 import { api } from "./api.ts";
 import { Back } from "./Back.tsx";
 import { Addons } from "./Addons.tsx";
-import { drafts_delete } from "./draft.ts";
 import { Choices, Group, GROUPS, OnOff, Row, swatch, SWATCH, Swatches } from "./Form.tsx";
-import { Button, buttonVariants, FieldDescription, FieldError, Textarea } from "./kit/kit.ts";
+import { Button, FieldDescription, FieldError, Textarea } from "./kit/kit.ts";
+import { Logins } from "./Logins.tsx";
 import { Archived } from "./Mon.tsx";
-import { holds, note, sign_out, signed_out } from "./monland.ts";
+import { holds, note, sign_out } from "./monland.ts";
 import { Owned } from "./Owned.tsx";
 import { SignIns } from "./SignIn.tsx";
 import { Tokens } from "./Tokens.tsx";
 import { ACCENTS, type Theme } from "./colors.ts";
 import { prefs_set, usePrefs } from "./prefs.ts";
-import { push_state, push_sub, push_turn, type Bell, type Notify } from "./push.ts";
+import { push_state, push_turn, type Bell, type Notify } from "./push.ts";
 import { Versions } from "./Versions.tsx";
 
 const THEMES: Array<[Theme, string]> = [["system", "Auto"], ["dark", "Dark"], ["light", "Light"]];
@@ -101,16 +99,6 @@ function Rules(): ReactNode {
 export function Settings(): ReactNode {
   const accent = usePrefs((s) => s.accent);
   const theme = usePrefs((s) => s.theme);
-  const out = async () => {
-    await push_sub().then((sub) => sub?.unsubscribe()).catch(() => {});
-    const why = await sign_out();
-    if (why !== null) {
-      note(why);
-      return;
-    }
-    drafts_delete();
-    signed_out();
-  };
   return (
     <section className="page">
       <header className="head"><Back to="/" label="Back to your mons" /><h1>Settings</h1></header>
@@ -130,11 +118,9 @@ export function Settings(): ReactNode {
           </Group>
           <Group title="This device">
             <Bell />
-            <div><Button variant="secondary" size="sm" onClick={() => void out()}>Sign out</Button></div>
+            <div><Button variant="secondary" size="sm" onClick={() => void sign_out()}>Sign out</Button></div>
           </Group>
-          <Group title="Phones and computers" about="A new one opens Monland and shows a code. Let it in here.">
-            <div><a href="/auth" className={cn(buttonVariants({ size: "lg" }), "h-11")}><PlusIcon weight="bold" />Add a device</a></div>
-          </Group>
+          <Logins out={() => void sign_out()} />
           <Rules />
           <Archived />
           <Addons />
