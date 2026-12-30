@@ -1174,7 +1174,7 @@ test.concurrent("what the owner types on in a submon's step, or in the line that
   await text.press("Control+End");
   await page.keyboard.type(" by ten");
   await goes();
-  await page.getByRole("button", { name: "Edit: Write all the notes" }).waitFor({ state: "attached" });
+  await page.getByText("Write all the notes", { exact: true }).first().waitFor({ state: "attached" });
   await rests(page);
   expect([await text.inputValue(), await topic.inputValue()]).toEqual(["Write all the notes by ten", "Work"]);
   await save.tap();

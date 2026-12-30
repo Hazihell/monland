@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, type ReactNode, type SyntheticEvent } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, type ReactNode, type SyntheticEvent } from "react";
 import { cn } from "cn";
 import type { Shown } from "./item.ts";
 import { Icon, ICONS } from "./icons.tsx";
@@ -18,28 +18,39 @@ export function draft_of(i: Shown): Draft {
 export function Edit({ open, draft, set, send, close }: { open: boolean; draft: Draft; set: (d: Draft) => void; send: Send; close: () => void }): ReactNode {
   const box = useRef<HTMLTextAreaElement>(null);
   const opened = useRef(0);
+  const latest = useRef(draft);
   const id = useId();
   const roomy = useRoomy();
-  const closer = () => {
+  useLayoutEffect(() => {
+    latest.current = draft;
+  }, [draft]);
+  const in_this = () => {
     const its = opened.current;
-    return () => { its === opened.current && close(); };
+    return () => its === opened.current;
   };
   const save = async () => {
     if (draft.text.trim() === "") {
       return;
     }
-    const done = closer();
+    const still = in_this();
     const text = draft.text.trim() === draft.was.text ? {} : { text: draft.text };
     const topic = draft.topic.trim() === draft.was.topic ? {} : { topic: draft.topic };
     const change = { ...text, ...topic };
-    if (Object.keys(change).length === 0 || (await send({ action: "update", items: [{ id: draft.id, ...change }] }))) {
-      done();
+    const saved = Object.keys(change).length === 0 || (await send({ action: "update", items: [{ id: draft.id, ...change }] }));
+    if (!saved || !still()) {
+      return;
+    }
+    const now = latest.current;
+    if (now.text === draft.text && now.topic === draft.topic) {
+      close();
+    } else {
+      set({ ...now, was: { text: draft.text.trim(), topic: draft.topic.trim() } });
     }
   };
   const remove = async () => {
-    const done = closer();
-    if (await send({ action: "remove", ids: [draft.id] })) {
-      done();
+    const still = in_this();
+    if ((await send({ action: "remove", ids: [draft.id] })) && still()) {
+      close();
     }
   };
   useEffect(() => {

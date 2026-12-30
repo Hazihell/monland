@@ -134,7 +134,7 @@ function Add({ send }: { send: Send }): ReactNode {
   const blank = text.trim() === "";
   const add = async () => {
     if (!blank && (await send({ action: "add", items: [{ text }] }))) {
-      setText("");
+      setText((now) => (now === text ? "" : now));
     }
   };
   return (
