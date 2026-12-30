@@ -639,7 +639,7 @@ test.concurrent("two windows with one chat each keep their own text through a re
   await k.kill();
 });
 
-test.concurrent("a chat a window doesn't show has there what another window wrote to it or sent, and a sent text never comes back", async () => {
+test.concurrent("a chat a window doesn't show has there what another window wrote to it or sent, a text it never saw takes nothing from it, and a sent one never comes back", async () => {
   const { k, page, field } = await open(DESK);
   const heron = ((await k.api("POST", "/api/mons", { name: "Heron", about: "Watches herons.", prompt: "You are Heron." })).json as { mon: { id: string } }).mon.id;
   const window_of = async (mon: string, name: string) => {
@@ -670,7 +670,37 @@ test.concurrent("a chat a window doesn't show has there what another window wrot
   await shows("Heron");
   await until("the box empty", async () => await box.inputValue() === "");
 
+  await box.focus();
+  await type(box, "a long thought not sent");
+  await second.box.focus();
   await shows("Monland");
+  await type(second.box, "ok");
+  await second.box.press("Enter");
+  await until("the other text sent", async () => await second.box.inputValue() === "");
+  await shows("Heron");
+  expect(await box.inputValue()).toBe("a long thought not sent");
+  await page.reload();
+  await until("the text it never saw kept", async () => await box.inputValue() === "a long thought not sent");
+
+  await shows("Monland");
+  const held = await held_uploads(page);
+  await field.focus();
+  await type(field, "see ");
+  await attach(page, TEXT);
+  await until("the upload going", () => held.length === 1);
+  await shows("Heron");
+  const fourth = await window_of(k.mon, "Monland");
+  await fourth.box.press("End");
+  await type(fourth.box, "and more");
+  await fourth.at.close();
+  await held[0].continue();
+  await until("the file in the longer text", async () => (await page.evaluate((mon) => localStorage.getItem("monland.chips." + mon), k.mon))?.includes("/media/") === true);
+  await shows("Monland");
+  expect(await box_text(field)).toBe("see ◆ and more");
+  await up(page);
+  await field.focus();
+  await field.fill("");
+
   const t = tag();
   await type(field, t);
   const third = await window_of(k.mon, "Monland");
@@ -845,13 +875,14 @@ test.concurrent.each(SCREENS)("on %s signing out deletes every draft of the brow
   await attach(other, TEXT);
   await until("the upload going", () => held.length === 1);
   expect((await stored(page)).toSorted()).toEqual(["monland.chips." + heron, "monland.chips." + k.mon, "monland.draft." + heron, "monland.draft." + k.mon, "monland.refs." + heron].toSorted());
+  await page.evaluate(() => localStorage.setItem("monland.sightings.words.1", "an addon's own"));
   const stopped = other.waitForEvent("requestfailed", (r) => r.url().includes("/api/media"));
 
   await signs_out(page);
   await page.waitForURL(/\/auth\b/);
   await stopped;
   await other.waitForURL(/\/auth\b/);
-  expect([await stored(page), await stored(other)]).toEqual([[], []]);
+  expect([await stored(page), await stored(other), await page.evaluate(() => localStorage.getItem("monland.sightings.words.1"))]).toEqual([[], [], null]);
   await signs_in(k, page);
   for (const [at, mon, name] of [[page, k.mon, "Monland"], [other, heron, "Heron"], [page, heron, "Heron"]] as const) {
     await at.goto(k.url + "/m/" + mon);

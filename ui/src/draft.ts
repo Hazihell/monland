@@ -20,6 +20,7 @@ export type Draft = { text: string; chips: Partial<Record<number, Held>> };
 const TEXT  = "monland.draft.";
 const CHIPS = "monland.chips.";
 const REFS  = "monland.refs.";
+const LINE  = "monland.line.";
 const SEEN = 20;
 const EMPTY: Draft = { text: "", chips: {} };
 
@@ -93,11 +94,15 @@ function keep(mon: string): void {
   }
   const copy = copy_of(mon);
   keep_in_tab(copy);
+  const over = localStorage.getItem(TEXT + mon);
+  const line = over !== null && over !== LINES.get(mon)?.text ? null : LINES.get(mon)?.line ?? null;
+  storage_put(LINE + mon, line ?? uuid());
   const kept = copy.every(([key, what]) => (what === null ? (localStorage.removeItem(key), true) : storage_put(key, what)));
   if (!kept && !full) {
     note("This browser has no room left to keep your draft: send it before you leave.");
   }
   full = !kept;
+  line_up(mon);
   FIELDS.has(mon) || let_go(mon);
 }
 
@@ -123,16 +128,31 @@ function keep_in_tab(copy: Copy): void {
   }
 }
 
-// a chat left takes up what other tabs write to it, unless one did before
+// a chat left takes up what other windows make of its text
 function let_go(mon: string): void {
   if ([CHIPS, TEXT].every((of) => localStorage.getItem(of + mon) === sessionStorage.getItem(of + mon))) {
     keep_in_tab([[CHIPS + mon, null], [TEXT + mon, null]]);
   }
 }
 
+// a file this page has on its way stays with its chip
 function read(mon: string, from: Storage): void {
-  const chips = parse(from.getItem(CHIPS + mon));
-  useDrafts.setState({ [mon]: known(from.getItem(TEXT + mon) ?? "", rec(chips) ? chips as Draft["chips"] : {}) });
+  const all = parse(from.getItem(CHIPS + mon));
+  const here = draft_of(mon).chips;
+  const chips = Object.entries(rec(all) ? all as Draft["chips"] : {}).map(([id, chip]) => {
+    const mine = here[Number(id)];
+    return [id, chip?.up !== undefined && mine?.file !== undefined && mine.label === chip.label ? mine : chip];
+  });
+  useDrafts.setState({ [mon]: known(from.getItem(TEXT + mon) ?? "", Object.fromEntries(chips) as Draft["chips"]) });
+  line_up(mon);
+}
+
+// line: the same for as long as each window writes over a text it has seen;
+// text: the browser's copy, as this window saw it last
+const LINES = new Map<string, { line: string | null; text: string | null }>();
+
+function line_up(mon: string): void {
+  LINES.set(mon, { line: localStorage.getItem(LINE + mon), text: localStorage.getItem(TEXT + mon) });
 }
 
 function kept_as(chip: Held | undefined): Held | undefined {
@@ -279,7 +299,7 @@ function flow(): void {
       xhr.abort();
     }
   }
-  holds("upload", Object.keys(useDrafts.getState()).some(goes_up));
+  holds("upload", all.some(({ file, up }) => up !== undefined && UPLOADS.has(file ?? "")));
 }
 
 function up_start(key: string, upload: Upload): void {
@@ -364,21 +384,23 @@ window.addEventListener("storage", ({ key }) => {
     location.reload();
   }
   const mon = [TEXT, CHIPS].flatMap((of) => (key?.startsWith(of) === true ? key.slice(of.length) : [])).at(0);
-  if (mon !== undefined && !FIELDS.has(mon) && sessionStorage.getItem(TEXT + mon) === null && !goes_up(mon)) {
+  if (mon === undefined || FIELDS.has(mon) || sessionStorage.getItem(TEXT + mon) !== null) {
+    return;
+  }
+  if (draft_of(mon).text === "" || localStorage.getItem(LINE + mon) === LINES.get(mon)?.line) {
     read(mon, localStorage);
+    flow();
+  } else {
+    keep_in_tab(copy_of(mon));
   }
 });
-
-function goes_up(mon: string): boolean {
-  return in_text(draft_of(mon)).some(({ file, up }) => up !== undefined && UPLOADS.has(file ?? ""));
-}
 
 function kept_in(storage: Storage, of: string): string[] {
   return Object.keys(storage).filter((k) => k.startsWith(of)).map((k) => k.slice(of.length));
 }
 
 function clear(storage: Storage): void {
-  [TEXT, CHIPS, REFS].forEach((of) => kept_in(storage, of).forEach((mon) => storage.removeItem(of + mon)));
+  [TEXT, CHIPS, REFS, LINE].forEach((of) => kept_in(storage, of).forEach((mon) => storage.removeItem(of + mon)));
 }
 
 const TAB = sessionStorage.getItem(OUT);
