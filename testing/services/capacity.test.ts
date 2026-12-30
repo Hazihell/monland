@@ -30,8 +30,10 @@ test("a running submon uses what its process tree uses now, and at most what it 
   try {
     await until("it holds its memory", () => fs.existsSync(held));
     expect(Capacity.used(id)).toMatch(/^uses now 0\.3 GB \(CPU not measured yet\); at most 0\.3 GB \(CPU not measured yet\) so far$/);
-    const busy = await until("its CPU measured", () => TOLD.exec(Capacity.used(id) ?? ""));
-    expect(Number(busy[1])).toBeGreaterThan(0.2);
+    const busy = await until("its core kept busy", () => {
+      const got = TOLD.exec(Capacity.used(id) ?? "");
+      return Number(got?.[1]) > 0.2 && got;
+    });
     expect(busy[2]).toBe("0.3");
 
     fs.writeFileSync(drop, "");

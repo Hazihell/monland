@@ -1323,7 +1323,7 @@ test.concurrent("a page that crashes while a person has it is loaded again on th
   // a field newer than the picture the person saw takes nothing from them
   await b.whole();
   await b.says_nowhere();
-  expect(b.live().run).toBeUndefined();
+  await until("no run of letters to go on with", () => b.live().run === undefined);
   b.input(...letters("1", old, "ter2"));
   b.input(...letters("2", b.spot("Name").key, "Ann"), { $: "key", key: "Enter", run: "2", spot: old });
   await until("the form sent", () => site.did.length > 0);
@@ -1548,7 +1548,7 @@ test.concurrent("what is typed for a field that is gone lands in no other, howev
   await pictured(b, "its field", middle(b.spot("Password")));
   b.input({ $: "tap", x: x + w / 2, y: y + h / 2, run: "2", spot: key });
   await b.says_nowhere();
-  expect(b.live().run).toBeUndefined();
+  await until("no run of letters to go on with", () => b.live().run === undefined);
   b.input(...letters("2", key, "Bob"), ...letters("2", b.spot("Password").key, "Bob"));
   b.input(...letters("3", b.spot("Password").key, "x"), { $: "key", key: "Enter", run: "3", spot: key });
   await until("the form sent", () => site.did.length > 0);
@@ -2643,7 +2643,10 @@ test.concurrent("what a person typed is hidden in a field of any kind, in the na
     const told = b.told.length;
     b.act("back");
     await until("the mon told", () => b.told.length > told);
-    const text = (await b.call("read")).text + (await b.call("read", { script: "document.body.innerHTML + [...document.querySelectorAll('input,textarea')].map((x) => x.value) + document.body.innerText" })).text;
+    const all = (await b.call("read")).text + (await b.call("read", { script: "document.body.innerHTML + [...document.querySelectorAll('input,textarea')].map((x) => x.value) + document.body.innerText" })).text;
+    // random ones may have the digits of what was typed
+    const [port, marks] = [":" + new URL(site.at).port, Array.from(all.matchAll(/ until (\w{8}):/g), ([, mark]) => mark)];
+    const text = [port, ...marks].reduce((rest, one) => rest.replaceAll(one, ""), all);
     expect([page, text.match(/Zebra\d?|555.?01|591|415555|1990|02-03/g), text.includes("Open since 1999")]).toEqual([page, null, true]);
     expect(text).toContain('checkbox "Every [filled by the user] days"');
     expect(text).toContain('Date "Born": [filled by the user]\n');
