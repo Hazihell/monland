@@ -39,7 +39,11 @@ const GOES_ONCE_UP = new Set<string>();
 
 export function field_open(mon: string, field: () => Field): () => void {
   FIELDS.set(mon, field);
-  return () => FIELDS.delete(mon);
+  keep_in_tab(copy_of(mon));
+  return () => {
+    FIELDS.delete(mon);
+    let_go(mon);
+  };
 }
 
 // where the text goes on: its end, if it was never in use
@@ -82,29 +86,34 @@ function in_text({ text, chips }: Draft): Held[] {
 
 let full = false;
 
-// the tab's own copy is what its reload opens, as another tab with the same
-// chat writes over the browser's
 function keep(mon: string): void {
   if (signed_out_since()) {
     location.reload();
     return;
   }
-  const { text, chips } = draft_of(mon);
-  const ids = chips_cut(text).flatMap(({ id }) => id ?? []);
-  const copy: Copy = [
-    [CHIPS + mon, ids.length === 0 ? null : JSON.stringify(Object.fromEntries(ids.map((id) => [id, kept_as(chips[id])])))],
-    [TEXT + mon, text === "" ? null : text],
-  ];
+  const copy = copy_of(mon);
   keep_in_tab(copy);
   const kept = copy.every(([key, what]) => (what === null ? (localStorage.removeItem(key), true) : storage_put(key, what)));
   if (!kept && !full) {
     note("This browser has no room left to keep your draft: send it before you leave.");
   }
   full = !kept;
+  FIELDS.has(mon) || let_go(mon);
 }
 
 type Copy = Array<[key: string, what: string | null]>;
 
+function copy_of(mon: string): Copy {
+  const { text, chips } = draft_of(mon);
+  const ids = chips_cut(text).flatMap(({ id }) => id ?? []);
+  return [
+    [CHIPS + mon, ids.length === 0 ? null : JSON.stringify(Object.fromEntries(ids.map((id) => [id, kept_as(chips[id])])))],
+    [TEXT + mon, text === "" ? null : text],
+  ];
+}
+
+// a chat on screen has its text in the tab too: that is what its reload opens,
+// as another tab with the same chat writes over the browser's
 function keep_in_tab(copy: Copy): void {
   copy.forEach(([key]) => sessionStorage.removeItem(key));
   try {
@@ -112,6 +121,18 @@ function keep_in_tab(copy: Copy): void {
   } catch {
     copy.forEach(([key]) => sessionStorage.removeItem(key));
   }
+}
+
+// a chat left takes up what other tabs write to it, unless one did before
+function let_go(mon: string): void {
+  if ([CHIPS, TEXT].every((of) => localStorage.getItem(of + mon) === sessionStorage.getItem(of + mon))) {
+    keep_in_tab([[CHIPS + mon, null], [TEXT + mon, null]]);
+  }
+}
+
+function read(mon: string, from: Storage): void {
+  const chips = parse(from.getItem(CHIPS + mon));
+  useDrafts.setState({ [mon]: known(from.getItem(TEXT + mon) ?? "", rec(chips) ? chips as Draft["chips"] : {}) });
 }
 
 function kept_as(chip: Held | undefined): Held | undefined {
@@ -258,7 +279,7 @@ function flow(): void {
       xhr.abort();
     }
   }
-  holds("upload", all.some(({ file, up }) => up !== undefined && UPLOADS.has(file ?? "")));
+  holds("upload", Object.keys(useDrafts.getState()).some(goes_up));
 }
 
 function up_start(key: string, upload: Upload): void {
@@ -334,12 +355,23 @@ export function drafts_delete(): void {
   files_drop();
   clear(localStorage);
   clear(sessionStorage);
-  localStorage.setItem(OUT, uuid());
+  // short, so it fits where a draft was in a full browser
+  storage_put(OUT, Date.now().toString(36));
 }
 
 window.addEventListener("storage", ({ key }) => {
-  key === OUT && signed_out_since() && location.reload();
+  if (key === OUT && signed_out_since()) {
+    location.reload();
+  }
+  const mon = [TEXT, CHIPS].flatMap((of) => (key?.startsWith(of) === true ? key.slice(of.length) : [])).at(0);
+  if (mon !== undefined && !FIELDS.has(mon) && sessionStorage.getItem(TEXT + mon) === null && !goes_up(mon)) {
+    read(mon, localStorage);
+  }
 });
+
+function goes_up(mon: string): boolean {
+  return in_text(draft_of(mon)).some(({ file, up }) => up !== undefined && UPLOADS.has(file ?? ""));
+}
 
 function kept_in(storage: Storage, of: string): string[] {
   return Object.keys(storage).filter((k) => k.startsWith(of)).map((k) => k.slice(of.length));
@@ -349,20 +381,17 @@ function clear(storage: Storage): void {
   [TEXT, CHIPS, REFS].forEach((of) => kept_in(storage, of).forEach((mon) => storage.removeItem(of + mon)));
 }
 
+const TAB = sessionStorage.getItem(OUT);
 // a tab that slept through a sign-out still has its own copies
-if (SIGNED_OUT !== null && sessionStorage.getItem(OUT) !== SIGNED_OUT) {
+if (SIGNED_OUT !== null && TAB !== SIGNED_OUT) {
   clear(sessionStorage);
-  sessionStorage.setItem(OUT, SIGNED_OUT);
 }
+sessionStorage.setItem(OUT, SIGNED_OUT ?? "");
 
 for (const mon of new Set([localStorage, sessionStorage].flatMap((storage) => kept_in(storage, TEXT)))) {
-  const from = sessionStorage.getItem(TEXT + mon) === null ? localStorage : sessionStorage;
-  const [text, chips] = [from.getItem(TEXT + mon) ?? "", from.getItem(CHIPS + mon)];
-  const kept = parse(chips);
-  useDrafts.setState({ [mon]: known(text, rec(kept) ? kept as Draft["chips"] : {}) });
-  if (from === localStorage) {
-    keep_in_tab([[CHIPS + mon, chips], [TEXT + mon, text]]);
-  } else if (localStorage.getItem(TEXT + mon) === null) {
+  read(mon, sessionStorage.getItem(TEXT + mon) === null ? localStorage : sessionStorage);
+  // a version before kept it in the tab alone
+  if (TAB === null && localStorage.getItem(TEXT + mon) === null) {
     keep(mon);
   }
 }

@@ -1,7 +1,8 @@
 import "./renamed.ts";
 import { create } from "zustand";
-import { get, parse as parsed } from "../../lib/json.ts";
+import { get, parse as parsed, text_of } from "../../lib/json.ts";
 import { MON_ID } from "../../lib/ids.ts";
+import { post } from "../../lib/post.ts";
 import type { StoredTimer } from "../../lib/timer.ts";
 import { until } from "../../lib/wait.ts";
 import * as View from "./view.ts";
@@ -55,7 +56,7 @@ const TEAM   = "monland.team";
 const COPY   = "monland.copy.";
 export const MARKS = "monland.marks.";
 // the last sign-out the user asked for, which tabs asleep during it find here
-export const OUT = "monland.signed-out";
+export const OUT = "monland.out";
 const COPY_MOST  = 2 ** 19;
 const COPY_PARTS = 120;
 const COPY_AFTER = 2000;
@@ -253,7 +254,7 @@ function lost(up: boolean): void {
   setTimeout(() => draw(), View.GRACE + 100);
   if (!up) {
     void api("/api/me").then((got) => {
-      if (!got.ok && got.status === 401) {
+      if (!got.ok && got.status === 401 && !SIGN_OUT.going) {
         sign_in();
       }
     });
@@ -373,6 +374,18 @@ export function storage_put(key: string, text: string): boolean {
       localStorage.removeItem(old);
     }
   }
+}
+
+const SIGN_OUT = { going: false };
+
+// why the user is still signed in, or null; its answer may come after the
+// link has ended, or never
+export async function sign_out(): Promise<string | null> {
+  SIGN_OUT.going = true;
+  const done = await post("/api/logout", {});
+  const me = done.ok === true ? null : await api("/api/me");
+  SIGN_OUT.going = false;
+  return me === null || (!me.ok && me.status === 401) ? null : text_of(done.error);
 }
 
 function sign_in(): void {

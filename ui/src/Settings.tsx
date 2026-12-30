@@ -11,7 +11,7 @@ import { drafts_delete } from "./draft.ts";
 import { Choices, Group, GROUPS, OnOff, Row, swatch, SWATCH, Swatches } from "./Form.tsx";
 import { Button, buttonVariants, FieldDescription, FieldError, Textarea } from "./kit/kit.ts";
 import { Archived } from "./Mon.tsx";
-import { holds, note, signed_out } from "./monland.ts";
+import { holds, note, sign_out, signed_out } from "./monland.ts";
 import { Owned } from "./Owned.tsx";
 import { SignIns } from "./SignIn.tsx";
 import { Tokens } from "./Tokens.tsx";
@@ -103,9 +103,9 @@ export function Settings(): ReactNode {
   const theme = usePrefs((s) => s.theme);
   const out = async () => {
     await push_sub().then((sub) => sub?.unsubscribe()).catch(() => {});
-    const done = await post("/api/logout", {});
-    if (done.ok !== true) {
-      note(text_of(done.error));
+    const why = await sign_out();
+    if (why !== null) {
+      note(why);
       return;
     }
     drafts_delete();

@@ -198,6 +198,21 @@ test.concurrent("a press on a button of the box leaves the caret and the focus i
   await k.kill();
 });
 
+// a long press and Firefox's click place the caret before the focus comes
+test.concurrent("a press into a box out of use leaves the caret and the selection where it puts them", async () => {
+  const { k, page, field } = await open(PHONE);
+  await field.focus();
+  await type(field, "one two three");
+  await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+  expect(await field.evaluate((el: HTMLTextAreaElement) => {
+    el.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerType: "touch" }));
+    el.setSelectionRange(4, 7);
+    el.focus();
+    return [el.selectionStart, el.selectionEnd];
+  })).toEqual([4, 7]);
+  await k.kill();
+});
+
 test.concurrent("Enter is a new line on a phone, and sends on a wide screen, where Shift+Enter is one", async () => {
   const on_phone = await open(PHONE);
   await on_phone.field.focus();
@@ -624,6 +639,50 @@ test.concurrent("two windows with one chat each keep their own text through a re
   await k.kill();
 });
 
+test.concurrent("a chat a window doesn't show has there what another window wrote to it or sent, and a sent text never comes back", async () => {
+  const { k, page, field } = await open(DESK);
+  const heron = ((await k.api("POST", "/api/mons", { name: "Heron", about: "Watches herons.", prompt: "You are Heron." })).json as { mon: { id: string } }).mon.id;
+  const window_of = async (mon: string, name: string) => {
+    const at = await page.context().newPage();
+    await at.goto(k.url + "/m/" + mon);
+    await at.locator("form [aria-haspopup=menu]").waitFor({ state: "attached" });
+    return { at, box: at.getByRole("textbox", { name: "Message " + name }) };
+  };
+  const shows = async (name: string) => {
+    await page.getByRole("link", { name: new RegExp("^" + name + "(?!'s settings)") }).click();
+    await page.getByRole("textbox", { name: "Message " + name }).waitFor();
+  };
+  const box = page.getByRole("textbox", { name: "Message Heron" });
+  const first = await window_of(heron, "Heron");
+  await type(first.box, "three of them");
+  await first.at.close();
+  await shows("Heron");
+  await until("what the other window wrote", async () => await box.inputValue() === "three of them");
+  await shows("Monland");
+  const second = await window_of(heron, "Heron");
+  await second.box.press("End");
+  await type(second.box, ", by the pond");
+  await shows("Heron");
+  await until("what it wrote since", async () => await box.inputValue() === "three of them, by the pond");
+  await shows("Monland");
+  await second.box.press("Enter");
+  await until("it sent", async () => await second.box.inputValue() === "");
+  await shows("Heron");
+  await until("the box empty", async () => await box.inputValue() === "");
+
+  await shows("Monland");
+  const t = tag();
+  await type(field, t);
+  const third = await window_of(k.mon, "Monland");
+  await field.press("Enter");
+  await sent(k, t);
+  await third.at.reload();
+  await until("its own text", async () => await third.box.inputValue() === t);
+  await third.at.close();
+  expect(await (await window_of(k.mon, "Monland")).box.inputValue()).toBe("");
+  await k.kill();
+});
+
 test.concurrent("an upload goes on while another mon's chat is open, and a Send that waits for it goes to the mon it was written to", async () => {
   const { k, page, field } = await open(PHONE);
   await k.api("POST", "/api/mons", { name: "Heron", about: "Watches herons.", prompt: "You are Heron." });
@@ -800,6 +859,23 @@ test.concurrent.each(SCREENS)("on %s signing out deletes every draft of the brow
     expect(await at.getByRole("textbox", { name: "Message " + name }).inputValue()).toBe("");
   }
   expect([await stored(page), await stored(other)]).toEqual([[], []]);
+  await k.kill();
+});
+
+test.concurrent.each([["comes after the page's link has ended", 7000], ["never comes", null]])("a sign-out whose answer %s deletes the draft too", async (_, late) => {
+  const { k, page, field } = await open(DESK);
+  await field.focus();
+  await type(field, "half a thought");
+  await page.route("**/api/logout", async (route) => {
+    const response = await route.fetch();
+    await (late === null ? route.abort() : Bun.sleep(late).then(() => route.fulfill({ response })));
+  });
+  await signs_out(page);
+  await page.waitForURL(/\/auth\b/);
+  await signs_in(k, page);
+  await page.goto(k.url + "/m/" + k.mon);
+  await field.waitFor();
+  expect([await field.inputValue(), await stored(page)]).toEqual(["", []]);
   await k.kill();
 });
 
