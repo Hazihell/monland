@@ -681,11 +681,16 @@ export namespace Submons {
     return true;
   }
 
-  // what a Stop couldn't end of its commands, to it, or to whoever started it
-  // where that one did it or it can't take it
+  // what a Stop couldn't end of its commands, to it, or up to the first above
+  // it where it can't take it or that one did it
   export function unstopped(id: SubmonId, by: StoppedBy, message: { key: string; text: string }): void {
-    if (by === "mon" || !report(id, message)) {
-      after(id, Submon.report(id, message, Submon.get(id)?.lead ?? null));
+    const above = (submon: SubmonId) => Submon.get(submon)?.lead ?? null;
+    let to = by === "mon" ? above(id) : id;
+    while (to !== null && !report(to, message)) {
+      to = above(to);
+    }
+    if (to === null) {
+      after(id, Submon.report(id, message, null));
     }
   }
 

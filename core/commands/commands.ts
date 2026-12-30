@@ -432,14 +432,18 @@ export namespace Commands {
       kill(unit_of(c));
     } else {
       void end_all(() => group_pids(id, group), STOPPING, group.cgroup).then((unstopped) => {
-        const file = path.join(c.dir, "end.json");
-        const saved = unstopped.length === 0 ? null : read(file, END);
-        if (saved !== null) {
+        if (unstopped.length > 0) {
+          const file = path.join(c.dir, "end.json");
+          const saved = read(file, END) ?? { since: c.record.since, at: Date.now(), how: how_of(c, false) };
           write_whole(file, JSON.stringify({ ...saved, unstopped }) + "\n", 0o600);
           changed();
         }
       });
     }
+  }
+
+  function how_of({ stopped_by }: Kept, restart: boolean): End["how"] {
+    return stopped_by !== null ? { $: "stopped", by: stopped_by } : { $: "cut", ...(restart ? { restart } : {}) };
   }
 
   function group_runs({ id, group }: Kept["record"], dir: string): boolean {
@@ -562,7 +566,7 @@ export namespace Commands {
         end(c);
       }
       const its = read(path.join(c.dir, "end.json"), END);
-      if (its?.unstopped !== undefined && its.said !== true) {
+      if (its?.unstopped !== undefined && its.said !== true && its.how.$ !== "cut") {
         hooks.unstopped?.(shown(c), its.how.$ === "stopped" ? its.how.by : c.stopped_by ?? "owner", its.unstopped);
       }
       return true;
@@ -594,7 +598,7 @@ export namespace Commands {
     if (restart && c.record.stays === true && c.stopped_by === null && !fs.existsSync(path.join(c.dir, "end.json")) && again(c.record, c.dir)) {
       return;
     }
-    const how: End["how"] = c.stopped_by !== null ? { $: "stopped", by: c.stopped_by } : { $: "cut", ...(restart ? { restart } : {}) };
+    const how = how_of(c, restart);
     const told = settle(c.dir, { since: c.began ?? since, at: Date.now(), how, ...(c.waits ? { unstarted: true } : {}) });
     if (group?.cgroup !== undefined) {
       cgroup_remove(group.cgroup);
