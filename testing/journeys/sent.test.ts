@@ -219,7 +219,7 @@ test.concurrent.each([390, 1440])("at %i px a message of several answers has eac
   expect(await said.getByRole("link").evaluateAll((all) => all.map((a) => [a.textContent, a.closest("blockquote") !== null, a.getBoundingClientRect().height, getComputedStyle(a).color]))).toEqual([["Todo 1", true, 24, ink], ["Todo 2", true, 24, ink], ["prices.csv", false, 24, ink]]);
   expect(await said.textContent()).toBe(`Todo 1: Refund to the card, ${t}?CardTodo 2: How many days before can a guest cancel?3 daysbut 7 in August, see prices.csv.`);
   await said.getByRole("link", { name: "Todo 2" }).click();
-  await page.waitForURL("**" + at + "2");
+  await page.getByText("This task is gone.").waitFor();
   await k.kill();
 }, 60000);
 
