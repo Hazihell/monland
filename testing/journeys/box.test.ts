@@ -938,7 +938,8 @@ test.concurrent.each(SCREENS)("on %s signing out deletes every draft of the brow
   await type(box, "another ");
   await attach(other, TEXT);
   await until("the upload going", () => held.length === 1);
-  expect((await stored(page)).toSorted()).toEqual(["monland.chips." + heron, "monland.chips." + k.mon, "monland.draft." + heron, "monland.draft." + k.mon, "monland.refs." + heron].toSorted());
+  const all = ["monland.chips." + heron, "monland.chips." + k.mon, "monland.draft." + heron, "monland.draft." + k.mon, "monland.refs." + heron].toSorted().join();
+  await until("every draft kept", async () => (await stored(page)).toSorted().join() === all);
   await page.evaluate(() => localStorage.setItem("monland.sightings.words.1", "an addon's own"));
   const stopped = other.waitForEvent("requestfailed", (r) => r.url().includes("/api/media"));
 
