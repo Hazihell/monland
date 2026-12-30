@@ -159,7 +159,7 @@ test.concurrent.each(SCREENS)("on %s back closes only the picture of a submon's 
 
   await page.goto(k.url + "/m/" + k.mon);
   await page.locator("input[type=file]").setInputFiles({ name: "waits.png", mimeType: "image/png", buffer: PNG });
-  await page.getByRole("textbox", { name: "Message Monland" }).fill("Look at this");
+  await page.getByRole("textbox", { name: "Message Monland" }).pressSequentially("Look at this");
   await back_closes("Open waits.png", "waits.png");
 
   await page.goto(k.url + "/m/" + k.mon + "/sightings/1");

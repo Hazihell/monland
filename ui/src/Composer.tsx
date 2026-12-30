@@ -1,31 +1,24 @@
-import { ArrowUpIcon, CaretDownIcon, FileIcon, MicrophoneIcon, PlusIcon, StopIcon, WarningIcon, XIcon } from "@phosphor-icons/react";
+import { ArrowUpIcon, CaretDownIcon, MicrophoneIcon, PlusIcon, StopIcon } from "@phosphor-icons/react";
 import { cn } from "cn";
-import { useEffect, useId, useRef, useState, type ClipboardEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
-import { LinkIcon } from "./AddonLink.tsx";
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import * as View from "./view.ts";
 import type { Slash } from "../../protocol/app.ts";
 import { Pick } from "../../lib/pick.ts";
-import { ext_kind, media_ext, media_kind, size_show } from "../../lib/media.ts";
-import { get, parse, str } from "../../lib/json.ts";
 import { useStep } from "./Back.tsx";
-import { Hint } from "./Hint.tsx";
+import { caret_at, draft_attach, draft_of, draft_put, draft_send, refs_moved, useDrafts } from "./draft.ts";
 import {
-  Attachment, AttachmentAction, AttachmentActions, AttachmentContent, AttachmentDescription, AttachmentGroup, AttachmentMedia, AttachmentTitle, AttachmentTrigger, Badge, Button,
+  Button,
   DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger,
-  Input, InputGroup, InputGroupAddon, InputGroupButton, InputGroupTextarea,
+  Input, InputGroup, InputGroupAddon, InputGroupButton,
 } from "./kit/kit.ts";
 import { act, holds, note, useMonland, voice } from "./monland.ts";
 import { useGone, useLeaving } from "./leaving.ts";
-import { draft_set, ref_drop, refs_clear, refs_moved, useDrafts, useRefs } from "./refs.ts";
-import { ref_md } from "../../lib/ref.ts";
-import { viewer_open } from "./Viewer.tsx";
+import { Text } from "./Text.tsx";
 
 // on a phone Enter is a new line: its keyboard has no Shift+Enter
 const TOUCH = matchMedia("(pointer: coarse)").matches;
 // with a mouse the box stays open: no keyboard takes its room
 const FULL = matchMedia("(hover: hover) and (pointer: fine)").matches;
-
-const FAILED = "A file didn't upload: remove it, then send.";
 
 // the longest a phone's keyboard takes to go down and give the page back its
 // height, in ms; past it the picker opens all the same
@@ -35,10 +28,6 @@ const MODES: Array<[string, string]> = [
   ["Standard", "Each message is summarized for the mon's memory. Cheapest, good for long working sessions."],
   ["Conversation", "Messages stay word for word in the mon's view until you switch back. Costs more per turn."],
 ];
-
-type Item = { key: number; name: string; kind: string; size: number; state: "up" | "ok" | "bad"; part: number; url: string; peek: string };
-
-let KEYS = 0;
 
 // a press on one of the box's buttons, or in its menu, leaves the caret in
 // the text: the keyboard stays up, and the box does not move under the finger
@@ -69,20 +58,6 @@ function useLetGo(area: React.RefObject<HTMLTextAreaElement | null>): void {
     addEventListener("resize", resized);
     return () => removeEventListener("resize", resized);
   }, [area]);
-}
-
-function answer_of(xhr: XMLHttpRequest): { url: string } | { error: string } {
-  const out = parse(xhr.responseText);
-  const url = str(get(out, "url"));
-  if (url !== undefined) {
-    return { url };
-  }
-  const why = str(get(out, "error")) ?? (xhr.status === 0 ? "Can't reach Monland." : "HTTP " + xhr.status);
-  return { error: "Could not upload: " + why };
-}
-
-function md_of(item: Item): string {
-  return (media_kind(item.url) === null ? "" : "!") + "[" + item.name + "](" + item.url + ")";
 }
 
 // the sound's level as bars that move left, with the time recorded
@@ -230,9 +205,7 @@ export function Composer({ mon, name }: { mon: string; name: string }): ReactNod
   const knobs = useMonland((s) => s.knobs);
   const hearing = useMonland((s) => s.hearing);
   const skills = useMonland((s) => s.skills);
-  const text = useDrafts((s) => s[mon]) ?? "";
-  const [items, setItems] = useState<Item[]>([]);
-  const refs = useRefs((s) => s[mon]) ?? [];
+  const { text } = useDrafts((s) => s[mon]) ?? draft_of(mon);
   const needs = useMonland((s) => s.pieces.find((piece) => piece.needs));
   useEffect(() => {
     needs !== undefined && refs_moved(mon, needs);
@@ -248,9 +221,9 @@ export function Composer({ mon, name }: { mon: string; name: string }): ReactNod
   const box = useRef<HTMLFormElement>(null);
   const unwait = useRef(() => {});
   const file = useRef<HTMLInputElement>(null);
-  const ups = useRef(new Map<number, XMLHttpRequest>());
+  // the chip whose file is chosen again
+  const over = useRef<number | null>(null);
   const rec = useRef<MediaRecorder | null>(null);
-  const after = useRef(false);
   const id = useId();
   // the skills the text calls; Escape closes them for the text it was
   // pressed on; at: the one the arrow keys are on
@@ -266,97 +239,37 @@ export function Composer({ mon, name }: { mon: string; name: string }): ReactNod
   const list = listing ? found : View.slash_find(skills, was);
   const on = Math.min(at, list.length - 1);
   useLetGo(area);
-  const blank = text.trim() === "" && items.length === 0 && refs.length === 0;
-  const open = FULL || focused || kept || text !== "" || items.length > 0 || refs.length > 0 || stream !== null || shown;
-  const lossy = stream !== null || items.length > 0;
+  const blank = text.trim() === "";
+  const open = FULL || focused || kept || text !== "" || stream !== null || shown;
+  const recording = stream !== null;
   useEffect(() => {
-    holds("box", lossy);
+    holds("box", recording);
     return () => holds("box", false);
-  }, [lossy]);
+  }, [recording]);
   const hint = name === "" ? View.HINT : "Message " + name;
   const [model, level] = knobs;
 
-  const type = (next: string) => {
-    setAt(0);
-    draft_set(mon, next);
-  };
-
   const choose = (s: Slash) => {
-    type("/" + s.name + " ");
     area.current?.focus();
+    draft_put(mon, ["/" + s.name + " "], [0, text.length]);
   };
 
-  const send = (now: Item[] = items) => {
-    if (now.some((i) => i.state === "bad")) {
-      after.current = false;
-      note(FAILED);
-      return;
-    }
-    if (now.some((i) => i.state === "up")) {
-      after.current = true;
-      note("Sends once uploaded.");
-      return;
-    }
-    after.current = false;
-    const said = [text.trim(), [...refs.map((r) => ref_md(r)), ...now.map(md_of)].join("\n")].filter((t) => t !== "").join("\n\n");
-    act({ $: "Send", text: said }, () => (useDrafts.getState()[mon] ?? "").trim() === "" && draft_set(mon, said));
-    now.forEach((i) => i.peek !== "" && URL.revokeObjectURL(i.peek));
-    type("");
-    setItems([]);
-    refs_clear(mon);
+  const send = () => {
+    draft_send(mon);
     TOUCH && area.current?.blur();
   };
 
-  const change = (key: number, to: Partial<Item>) => {
-    setItems((all) => {
-      const next = all.map((i) => (i.key === key ? { ...i, ...to } : i));
-      if (after.current && next.every((i) => i.state === "ok")) {
-        queueMicrotask(() => send(next));
-      }
-      return next;
-    });
-  };
-
-  const attach = (files: File[]) => {
-    const added = files.map((f): Item => {
-      const ext = media_ext(f.name);
-      const kind = ext !== "" ? ext_kind(ext) ?? "file" : f.type.startsWith("image/") ? "image" : "file";
-      return { key: ++KEYS, name: f.name.replace(/[[\]\\\n]/g, "") || "file", kind, size: f.size, state: "up", part: 0, url: "", peek: kind === "image" ? URL.createObjectURL(f) : "" };
-    });
-    setItems((all) => [...all, ...added]);
-    added.forEach((item, k) => {
-      const xhr = new XMLHttpRequest();
-      ups.current.set(item.key, xhr);
-      xhr.open("POST", "/api/media?mon=" + encodeURIComponent(mon) + "&name=" + encodeURIComponent(files[k].name));
-      xhr.upload.onprogress = (ev) => change(item.key, { part: ev.lengthComputable ? ev.loaded / ev.total : 0 });
-      xhr.onloadend = () => {
-        if (ups.current.get(item.key) !== xhr) {
-          return;
-        }
-        ups.current.delete(item.key);
-        const out = answer_of(xhr);
-        if ("error" in out) {
-          note(out.error);
-        }
-        change(item.key, "url" in out ? { state: "ok", url: out.url } : { state: "bad" });
-      };
-      xhr.send(files[k]);
-    });
-  };
-
-  const drop = (item: Item) => {
-    ups.current.get(item.key)?.abort();
-    ups.current.delete(item.key);
-    item.peek !== "" && URL.revokeObjectURL(item.peek);
-    setItems((all) => all.filter((i) => i.key !== item.key));
+  const ask = (chip: number | null) => {
+    over.current = chip;
+    file.current?.click();
   };
 
   const heard = (said: string) => {
     const el = area.current;
-    const at = el?.selectionStart ?? text.length;
-    const gap = /\S$/.test(text.slice(0, at)) ? " " : "";
-    type(text.slice(0, at) + gap + said + text.slice(el?.selectionEnd ?? at));
     el?.focus();
+    // it is gone when the user has left the chat meanwhile
+    const [from, to] = el === null ? [caret_at(mon), caret_at(mon)] : [el.selectionStart, el.selectionEnd];
+    draft_put(mon, [(/\S$/.test(draft_of(mon).text.slice(0, from)) ? " " : "") + said], [from, to]);
   };
 
   const mic = async () => {
@@ -409,27 +322,20 @@ export function Composer({ mon, name }: { mon: string; name: string }): ReactNod
     }
   };
 
-  const paste = (ev: ClipboardEvent) => {
-    if (ev.clipboardData.files.length > 0) {
-      ev.preventDefault();
-      attach([...ev.clipboardData.files]);
-    }
-  };
-
   useEffect(() => {
-    const over = (ev: DragEvent) => ev.preventDefault();
+    const dragged = (ev: DragEvent) => ev.preventDefault();
     const dropped = (ev: DragEvent) => {
       ev.preventDefault();
       const files = [...(ev.dataTransfer?.files ?? [])];
-      files.length > 0 && attach(files);
+      draft_attach(mon, files);
     };
-    document.addEventListener("dragover", over);
+    document.addEventListener("dragover", dragged);
     document.addEventListener("drop", dropped);
     return () => {
-      document.removeEventListener("dragover", over);
+      document.removeEventListener("dragover", dragged);
       document.removeEventListener("drop", dropped);
     };
-  });
+  }, [mon]);
 
   // on a phone the keyboard goes down first, and the picker opens as the page
   // grows back under it, from where the box has landed: never from where the
@@ -478,29 +384,13 @@ export function Composer({ mon, name }: { mon: string; name: string }): ReactNod
         {/* folded a frame after it loses the focus, motion reduced or not: the tap that took it lands where it was meant */}
         <div className={cn("grid w-full grid-cols-[minmax(0,1fr)] transition-[grid-template-rows,opacity] duration-300 ease-out motion-reduce:transition-[grid-template-rows]! motion-reduce:duration-[0.01ms]!", open ? "grid-rows-[1fr]" : "grid-rows-[0fr] opacity-0")}>
           <div className="min-h-0 overflow-clip">
-            {items.length + refs.length === 0 ? null : (
-              <AttachmentGroup className="gap-1.5 px-2 pt-2">
-                {refs.map((r) => {
-                  const label = r.label || r.name || r.to;
-                  return (
-                    <Badge key={r.to} variant="secondary" className="h-auto max-w-56 gap-1.5 self-center py-1 ps-2.5 pe-1">
-                      <LinkIcon to={r.to} className="shrink-0 text-act-ink" />
-                      <Hint text={label}><span className="truncate">{label}</span></Hint>
-                      <Button variant="ghost" size="icon-xs" aria-label={"Remove " + (r.name ?? label)} onClick={() => ref_drop(mon, r)}><XIcon /></Button>
-                    </Badge>
-                  );
-                })}
-                {items.map((item) => <Upload key={item.key} item={item} drop={() => drop(item)} />)}
-              </AttachmentGroup>
-            )}
-            {stream === null
-              ? <InputGroupTextarea ref={area} id={id} className="max-h-[40vh] min-h-0 px-4 pb-0" rows={1} placeholder={hint} aria-label={hint} aria-autocomplete="list" aria-controls={listing ? id + "-skills" : undefined} aria-activedescendant={listing ? id + "-" + on : undefined} enterKeyHint={TOUCH ? "enter" : "send"} value={text} onChange={(ev) => type(ev.target.value)} onKeyDown={key} onPaste={paste} />
-              : <Meter stream={stream} />}
+            <Text mon={mon} area={area} typed={() => setAt(0)} choose={ask} hidden={recording} id={id} placeholder={hint} aria-label={hint} aria-autocomplete="list" aria-controls={listing ? id + "-skills" : undefined} aria-activedescendant={listing ? id + "-" + on : undefined} enterKeyHint={TOUCH ? "enter" : "send"} onKeyDown={key} />
+            {stream === null ? null : <Meter stream={stream} />}
           </div>
         </div>
         <InputGroupAddon align="block-end" className="px-2 pb-2">
-          <InputGroupButton size="icon-sm" className={round} aria-label="Attach files" onClick={() => file.current?.click()}><PlusIcon className="size-5" /></InputGroupButton>
-          <input ref={file} type="file" multiple hidden onChange={(ev) => { attach([...(ev.target.files ?? [])]); ev.target.value = ""; }} />
+          <InputGroupButton size="icon-sm" className={round} aria-label="Attach files" onClick={() => ask(null)}><PlusIcon className="size-5" /></InputGroupButton>
+          <input ref={file} type="file" multiple hidden onChange={(ev) => { draft_attach(mon, [...(ev.target.files ?? [])], over.current); ev.target.value = ""; }} />
           <span className="grid min-w-0 flex-1 items-center *:col-start-1 *:row-start-1 *:transition-[opacity,translate,visibility] *:duration-200">
             <label htmlFor={id} aria-hidden className={cn("cursor-text truncate px-1.5 text-base leading-9 font-normal", open && "invisible -translate-y-2 opacity-0")}>{hint}</label>
             {knobs.length === 0 ? null : (
@@ -523,24 +413,5 @@ export function Composer({ mon, name }: { mon: string; name: string }): ReactNod
         </InputGroupAddon>
       </InputGroup>
     </form>
-  );
-}
-
-const STATE = { up: "uploading", ok: "done", bad: "error" } as const;
-
-function Upload({ item, drop }: { item: Item; drop: () => void }): ReactNode {
-  const img = useRef<HTMLImageElement>(null);
-  return (
-    <Attachment size="sm" state={STATE[item.state]} className="max-w-56">
-      <AttachmentMedia variant={item.peek === "" ? "icon" : "image"}>
-        {item.peek !== "" ? <img ref={img} src={item.peek} alt={item.name} /> : item.state === "bad" ? <WarningIcon /> : <FileIcon />}
-      </AttachmentMedia>
-      <AttachmentContent>
-        <Hint text={item.name}><AttachmentTitle>{item.name}</AttachmentTitle></Hint>
-        <AttachmentDescription className="tabular-nums">{item.state === "up" ? Math.round(item.part * 100) + "%" : item.state === "bad" ? "Failed" : size_show(item.size)}</AttachmentDescription>
-      </AttachmentContent>
-      <AttachmentActions><AttachmentAction aria-label={"Remove " + item.name} onClick={drop}><XIcon /></AttachmentAction></AttachmentActions>
-      {item.peek === "" ? null : <AttachmentTrigger aria-label={"Open " + item.name} onClick={() => img.current !== null && viewer_open(img.current)} />}
-    </Attachment>
   );
 }

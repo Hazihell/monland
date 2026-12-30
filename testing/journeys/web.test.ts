@@ -296,10 +296,11 @@ test.concurrent("an item named in a message not sent yet is still named there on
   await page.goto(k.url + "/mark.svg");
   await page.evaluate((mon) => sessionStorage.setItem("monland.refs." + mon, JSON.stringify([{ id: 1, label: "the pond" }])), k.mon);
   await page.goto(k.url + "/m/" + k.mon);
-  await page.getByRole("button", { name: "Remove Todo 1" }).waitFor();
+  const named = page.getByRole("button", { name: "Todo 1: the pond" });
+  await named.waitFor();
   await page.reload();
-  await page.getByRole("button", { name: "Remove Todo 1" }).waitFor();
-  expect(await page.getByText("the pond").count()).toBe(1);
+  await named.waitFor();
+  expect(await named.count()).toBe(1);
   await k.kill();
 });
 

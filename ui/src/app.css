@@ -5,6 +5,13 @@
 @import "./avatar.css";
 @import "./tree.css";
 
+/* lib/chip.ts */
+@font-face {
+  font-family: "Chips";
+  src: url("./fonts/Chips.woff2") format("woff2");
+  unicode-range: U+100000-10F9FF;
+}
+
 @layer components {
   .page {
     display: flex;

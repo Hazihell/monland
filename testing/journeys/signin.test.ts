@@ -519,8 +519,8 @@ test.concurrent.each(["comes late", "is lost"])("signing this one out keeps noth
   await page.goto(k.url + "/m/" + k.mon);
   await page.getByRole("textbox", { name: /^Message / }).fill("a draft");
   await page.evaluate(() => localStorage.setItem("monland.todo.words.1", "words for a task"));
-  const typed = () => page.evaluate(() => [localStorage, sessionStorage].flatMap((kept) => Object.keys(kept).filter((key) => /^monland\.(draft|todo)/.test(key))));
-  expect(await typed()).toEqual(["monland.todo.words.1", "monland.draft." + k.mon]);
+  const typed = () => page.evaluate(() => [...new Set([localStorage, sessionStorage].flatMap((kept) => Object.keys(kept).filter((key) => /^monland\.(draft|todo)/.test(key))))].toSorted());
+  expect(await typed()).toEqual(["monland.draft." + k.mon, "monland.todo.words.1"]);
   await page.goto(k.url + "/settings");
   await page.route("**/api/logout", async (route) => {
     const res = await route.fetch();
@@ -531,6 +531,27 @@ test.concurrent.each(["comes late", "is lost"])("signing this one out keeps noth
   await page.getByRole("button", { name: "Sign it out" }).click();
   await heading(page, "Sign in");
   expect(await typed()).toEqual([]);
+  await k.kill();
+});
+
+test.concurrent("a draft typed after a sign-out that failed stays when another device signs this one out", async () => {
+  const k = await Monland.up();
+  const { ctx, page } = await seat(k, { ...PC, serviceWorkers: "block" }, k.url);
+  await page.route("**/api/logout", (route) => route.abort());
+  await row(page, /this one/).click();
+  await page.getByRole("button", { name: "Sign it out" }).click();
+  await page.getByText("Can't reach the server.").waitFor();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Sign it out" }).waitFor({ state: "detached" });
+  await page.getByRole("link", { name: /^Monland(?!'s settings)/ }).click();
+  const box = page.getByRole("textbox", { name: /^Message / });
+  await box.fill("a draft");
+  await k.login();
+  await k.api("POST", "/api/logins/revoke-others", {});
+  await heading(page, "Sign in");
+  await ctx.addCookies([{ name: "monland", value: k.cookie.slice("monland=".length), url: k.url }]);
+  await page.goto(k.url + "/m/" + k.mon);
+  await until("the draft", async () => await box.inputValue() === "a draft");
   await k.kill();
 });
 

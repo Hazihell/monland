@@ -31,6 +31,11 @@ async function kept(k: Monland, name: string, body: string): Promise<string> {
   return text_of(get(await res.json(), "url"));
 }
 
+// a submon's report that comes with a message would be the last the model is told
+async function heard(k: Monland): Promise<void> {
+  await until("its report heard", async () => (await k.team()).some((m) => !m.busy && m.submons?.some((w) => w.status === "done" && !w.untold) === true));
+}
+
 async function sent(k: Monland, page: Page, text: string): Promise<ReturnType<Page["locator"]>> {
   const t = tag();
   await fake.next(t, { what: "reply", text: t + " heard" });
@@ -47,6 +52,7 @@ test.concurrent.each([390, 1440])("at %i px a picture, a file, an item, a mon, a
   const heron = ((await k.api("GET", "/api/mons")).json as { mons: Array<{ id: string; name: string }> }).mons.find((m) => m.name === "Heron")?.id ?? "";
   await mon_lists(k, { action: "add", items: [{ text: "Refunds for a cancelled stay" }] });
   const [submon] = await k.submons({ task: "Look at the page.", name: "review-2" });
+  await heard(k);
   const [picture, file] = [await kept(k, "shot.svg", SCREEN), await kept(k, "prices.csv", "a,b\n1,2\n")];
   const page = await open(k, width);
   const at = "/m/" + k.mon;
@@ -183,8 +189,7 @@ test.concurrent("a comma or a full stop after a chip stays in its line", async (
 test.concurrent("a submon's chip is a plain link once the submon is archived", async () => {
   const k = await Monland.up();
   const [submon] = await k.submons({ task: "Look at the page.", name: "review-2" });
-  // heard with the message, its report would be the last the model is told
-  await until("its report heard", async () => (await k.team()).some((m) => !m.busy && m.submons?.some((w) => w.status === "done" && !w.untold) === true));
+  await heard(k);
   const page = await open(k);
   const said = await sent(k, page, `[Question](/m/${k.mon}/s/${submon.id}) for [review-2](/m/${k.mon}/s/${submon.id})`);
   const drawn = () => said.getByRole("link").evaluateAll((all) => all.map((a) => [a.textContent, getComputedStyle(a).textDecorationLine]));

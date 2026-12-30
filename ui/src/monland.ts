@@ -54,6 +54,8 @@ const SIGNED = "monland.signed";
 const TEAM   = "monland.team";
 const COPY   = "monland.copy.";
 export const MARKS = "monland.marks.";
+// the last sign-out the user asked for, which tabs asleep during it find here
+export const OUT = "monland.out";
 const COPY_MOST  = 2 ** 19;
 const COPY_PARTS = 120;
 const COPY_AFTER = 2000;
@@ -233,6 +235,7 @@ function hear(msg: Server): void {
     copy_keys().filter((k) => !v.team.some((m) => k === COPY + m.id)).forEach((k) => localStorage.removeItem(k));
   }
   if (msg.$ === "state") {
+    PRESSED &&= LEAVING;
     if (v.shown === v.mon) {
       localStorage.setItem(LAST, v.mon);
     }
@@ -380,9 +383,17 @@ let PRESSED = false;
 
 const STAYS = ["monland.look", "monland.notify", INTRO];
 
-// nothing of the session stays in this browser
+// nothing of the session stays there
+export function clear(storage: Storage): void {
+  Object.keys(storage).filter((k) => k.startsWith("monland.") && !STAYS.includes(k)).forEach((k) => storage.removeItem(k));
+}
+
+// only for a sign-out the user pressed, never for a session that ended by
+// itself: its other tabs, those asleep too, follow the mark
 function forget(): void {
-  [localStorage, sessionStorage].forEach((kept) => Object.keys(kept).filter((k) => k.startsWith("monland.") && !STAYS.includes(k)).forEach((k) => kept.removeItem(k)));
+  [localStorage, sessionStorage].forEach(clear);
+  // short, so it fits where a draft was in a full browser
+  storage_put(OUT, Date.now().toString(36));
 }
 
 function sign_in(): void {
@@ -550,19 +561,22 @@ export function waits_changed(mon: string, to: (w: Waiting) => Waiting): void {
   draw(false);
 }
 
-// failed: a message the server refused, for the box to take back
-export function act(a: View.Act, failed?: () => void): void {
-  const said = a.$ === "Send" ? a.text.trim() : "";
+// whether anything of it went. mon: whose chat it is for, the one shown if
+// not given; failed: a message the server refused, for the box to take back
+export function act(a: View.Act, { mon = v.mon, failed }: { mon?: string; failed?: () => unknown } = {}): boolean {
+  const said = a.$ === "Send" && mon === v.mon ? a.text.trim() : "";
   const back = (answer: Answer) => {
     if (answer.error !== undefined) {
       note(answer.error);
       failed?.();
     }
   };
-  for (const out of View.view_act(v, a)) {
-    View.link_send(v, out, a.$ === "Send" ? back : undefined, said);
+  const outs = View.view_act(v, a);
+  for (const out of outs) {
+    View.link_send(v, out, a.$ === "Send" ? back : undefined, said, mon);
   }
   draw();
+  return outs.length > 0;
 }
 
 // what was said in a recording, as the server heard it
@@ -593,6 +607,7 @@ export async function sign_out(): Promise<void> {
   if (got.ok !== true) {
     LEAVING = false;
     note(text_of(got.error));
+    PRESSED = !(await api("/api/me")).ok;
     return;
   }
   forget();

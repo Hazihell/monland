@@ -1,9 +1,10 @@
-import { FileIcon, LightningIcon } from "@phosphor-icons/react";
+import { ArrowClockwiseIcon, FileIcon, LightningIcon } from "@phosphor-icons/react";
 import { cn } from "cn";
 import { useRef, type ReactNode } from "react";
 import type { Chip as Chipped } from "../../lib/chip.ts";
 import { AddonIcon, To, useAt } from "./AddonLink.tsx";
 import { Face } from "./Avatar.tsx";
+import type { Held } from "./draft.ts";
 import { Hint } from "./Hint.tsx";
 import { AttachmentTrigger } from "./kit/kit.ts";
 import { useMonland } from "./monland.ts";
@@ -17,16 +18,29 @@ const SHOT = cn(BOX, "static mx-0.5 w-10 cursor-zoom-in rounded-md focus-visible
 
 type Of = { chip: Chipped };
 
-function Named({ icon, label }: { icon: ReactNode; label: string }): ReactNode {
-  return <>{icon}<span className="truncate">{label}</span></>;
+function Icon({ chip: { $, to } }: Of): ReactNode {
+  const id = to.split("/").pop() ?? "";
+  const picture = useMonland((s) => s.team.find((m) => m.id === id)?.picture ?? "");
+  const piece = useAt(to)?.piece;
+  switch ($) {
+    case "mon":
+    case "submon": {
+      return <span className="-ms-0.5 inline-flex"><Face picture={$ === "mon" ? picture : ""} id={$ === "mon" ? id : submon_seed(id)} size={18} /></span>;
+    }
+    case "skill": {
+      return <LightningIcon weight="fill" />;
+    }
+    case "link": {
+      return <AddonIcon icon={piece?.icon} bold />;
+    }
+    default: {
+      return <FileIcon weight="bold" />;
+    }
+  }
 }
 
-function Leads({ chip: { to, label }, icon }: Of & { icon: ReactNode }): ReactNode {
-  return <Hint text={label}><To to={to} className={LOOK}><Named icon={icon} label={label} /></To></Hint>;
-}
-
-function Faced({ chip, picture, id }: Of & { picture: string; id: string }): ReactNode {
-  return <Leads chip={chip} icon={<span className="-ms-0.5 inline-flex"><Face picture={picture} id={id} size={18} /></span>} />;
+function Leads({ chip }: Of): ReactNode {
+  return <Hint text={chip.label}><To to={chip.to} className={LOOK}><Icon chip={chip} /><span className="truncate">{chip.label}</span></To></Hint>;
 }
 
 function Shot({ chip: { to, label } }: Of): ReactNode {
@@ -40,25 +54,23 @@ function Shot({ chip: { to, label } }: Of): ReactNode {
   );
 }
 
-function Stored({ chip: { to, label } }: Of): ReactNode {
+function Stored({ chip }: Of): ReactNode {
+  const { to, label } = chip;
   const size = useSize(to);
-  return <Hint text={size === "" ? label : label + " · " + size}><a href={to} download={label} className={LOOK}><Named icon={<FileIcon weight="bold" />} label={label} /></a></Hint>;
+  return <Hint text={size === "" ? label : label + " · " + size}><a href={to} download={label} className={LOOK}><Icon chip={chip} /><span className="truncate">{label}</span></a></Hint>;
 }
 
 function Mon({ chip, plain }: Of & { plain: ReactNode }): ReactNode {
-  const mon = useMonland((s) => s.team.find((m) => "/m/" + m.id === chip.to));
-  return mon === undefined ? plain : <Faced chip={chip} picture={mon.picture} id={mon.id} />;
+  return useMonland((s) => s.team.some((m) => "/m/" + m.id === chip.to)) ? <Leads chip={chip} /> : plain;
 }
 
 function Submon({ chip, plain }: Of & { plain: ReactNode }): ReactNode {
   const [, , mon, , id] = chip.to.split("/");
-  const w = useSubmons(mon).find((x) => x.id === id);
-  return w?.name === chip.label ? <Faced chip={chip} picture="" id={submon_seed(id)} /> : plain;
+  return useSubmons(mon).some((w) => w.id === id && w.name === chip.label) ? <Leads chip={chip} /> : plain;
 }
 
 function Page({ chip, plain }: Of & { plain: ReactNode }): ReactNode {
-  const at = useAt(chip.to);
-  return at === null ? plain : <Leads chip={chip} icon={<AddonIcon icon={at.piece.icon} bold />} />;
+  return useAt(chip.to) === null ? plain : <Leads chip={chip} />;
 }
 
 export function Chip({ chip, plain }: Of & { plain: ReactNode }): ReactNode {
@@ -79,7 +91,27 @@ export function Chip({ chip, plain }: Of & { plain: ReactNode }): ReactNode {
       return <Submon chip={chip} plain={plain} />;
     }
     case "skill": {
-      return <span className={LOOK}><Named icon={<LightningIcon weight="fill" />} label={chip.label} /></span>;
+      return <span className={LOOK}><Icon chip={chip} /><span className="truncate">{chip.label}</span></span>;
     }
   }
+}
+
+const HELD = "pointer-events-auto absolute inset-x-px top-1/2 bottom-auto -translate-y-1/2 text-foreground outline-current focus-visible:outline-2 focus-visible:outline-solid";
+
+// press: with the picture it shows, if any
+export function BoxChip({ chip, src, on, press }: { chip: Held; src: string; on: boolean; press: (img: HTMLImageElement | null) => void }): ReactNode {
+  const img = useRef<HTMLImageElement>(null);
+  const { label, up } = chip;
+  const picture = chip.$ === "picture";
+  const failed = up?.$ === "failed";
+  const going = up?.$ === "going";
+  return (
+    <Hint text={failed ? label + " didn't upload" : label}>
+      <AttachmentTrigger className={cn(picture ? SHOT : LOOK, HELD, picture ? "absolute left-1/2 mx-0 w-10 -translate-x-1/2" : "mx-0 max-w-none", picture && failed && "flex cursor-pointer items-center justify-center", failed && "bg-bad/16 text-bad ring-0 [&_svg]:size-3.75 [&_svg]:text-bad", on && "ring-2 ring-act")} aria-label={failed ? "Try " + label + " again" : picture ? "Open " + label : label} aria-busy={going} onClick={() => press(img.current)}>
+        {failed ? <ArrowClockwiseIcon weight="bold" /> : picture ? <img ref={img} src={src} alt={label} className={cn("size-full object-cover object-top", going && "opacity-60")} /> : <Icon chip={chip} />}
+        {picture ? null : <span className={cn("truncate", going && "text-muted-foreground")}>{label}</span>}
+        {going ? <span data-part className="absolute inset-x-0 bottom-0 h-0.75 origin-left bg-act" style={{ scale: up.part + " 1" }} /> : null}
+      </AttachmentTrigger>
+    </Hint>
+  );
 }
