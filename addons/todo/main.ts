@@ -58,11 +58,17 @@ function show({ mon, submon }: Whose): void {
   send({ $: "put", id: "put " + submon, mon, submon, state: { ...state_of(items), ...(task === undefined ? {} : { task: { id: task.id, text: title_of(task), state: told([task])[0].state } }) }, text });
 }
 
+const team = (mon: string, items: Item[]): string[] => items.flatMap((i) => team_of({ mon, task: i.id }));
+
+function show_team(mon: string, submons: string[]): void {
+  const here = new Set<string>(MONS.find((m) => m.id === mon)?.submons.map((s) => s.id));
+  submons.filter((id) => here.has(id)).forEach((submon) => show({ mon, submon }));
+}
+
 // and those at work on what changed of it, who are told of their task
 function show_change(mon: string, was: Item[], now: Item[]): void {
   show({ mon });
-  const here = new Set<string>(MONS.find((m) => m.id === mon)?.submons.map((s) => s.id));
-  now.filter((i) => !was.includes(i)).flatMap((i) => team_of({ mon, task: i.id })).filter((id) => here.has(id)).forEach((submon) => show({ mon, submon }));
+  show_team(mon, team(mon, now.filter((i) => !was.includes(i))));
 }
 
 function show_mons(which: (mon: string) => boolean): void {
@@ -88,9 +94,11 @@ function about_list(call: Call, stored: By["stored"]): CalledOut {
   const { mon, submon } = whose;
   const steps = submon !== undefined;
   const keep = (now: Kept) => {
+    const left = submon === undefined ? team(mon, was.items.filter((i) => !now.items.some((x) => x.id === i.id))) : [];
     save(was, now);
     if (submon === undefined) {
       show_change(mon, was.items, now.items);
+      show_team(mon, left);
       return;
     }
     show(whose);

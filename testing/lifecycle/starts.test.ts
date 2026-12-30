@@ -13,10 +13,10 @@ type Json = Record<string, unknown>;
 
 const ASKED = z.object({ starts: z.array(z.object({ name: z.string(), given: z.record(z.string(), z.unknown()).optional(), again: z.boolean() })) });
 const RUN = z.object({ key: z.string(), run: z.number(), status: z.string(), at: z.number() });
-const PAGE = z.object({ status: z.string(), archived: z.boolean(), links: z.array(z.object({ addon: z.string(), key: z.string(), label: z.string() })), runs: z.array(z.object({ status: z.string() })) });
+const PAGE = z.object({ status: z.string(), archived: z.boolean(), links: z.array(z.object({ addon: z.string(), key: z.string(), label: z.string(), mark: z.string().optional() })), runs: z.array(z.object({ status: z.string() })) });
 const TOOL = z.object({ parameters: z.object({ properties: z.object({ tasks: z.object({ items: z.object({ required: z.array(z.string()), properties: z.record(z.string(), z.unknown()) }) }) }) }) });
 
-const ALPS = { key: "alps", label: "The lake alps" };
+const ALPS = { key: "alps", label: "The lake alps", mark: "~alps" };
 
 // with no other addon that asks at a start
 async function plain(): Promise<Monland> {

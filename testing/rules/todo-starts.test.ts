@@ -89,20 +89,25 @@ test("a submon is told its task, its part and the approved lines, and nothing of
   expect(brief(item(1, { state: "open" }, { spec: { $: "asked", id: "s", since: 1, ...spec } }), "Fix")).toBe("You work on task 1 of your mon's todo list: Task 1\nYour part: Fix.");
 });
 
-const work = (submon: string, status: Work["status"], since: number): Work => ({ submon, name: submon, role: "Fix", status, from: 1, since, spent: 0 });
+const work = (submon: string, status: Work["status"], since: number, from = 1): Work => ({ submon, name: submon, role: "Fix", status, from, since, spent: 0 });
 
-test("who a task's row tells of: those at work, else the one that failed last, unless another ended since", () => {
+test("who a task's row tells of: those at work, else the one that failed last, unless one was started since", () => {
   const names = (...all: Work[]) => at_work(all).map((w) => w.submon);
   expect(names(work("a", "failed", 9), work("b", "running", 2), work("c", "running", 3))).toEqual(["b", "c"]);
   expect(names(work("a", "done", 2), work("b", "failed", 3))).toEqual(["b"]);
-  expect(names(work("a", "failed", 2), work("b", "done", 3))).toEqual([]);
+  expect(names(work("a", "failed", 2), work("b", "done", 3))).toEqual(["a"]);
+  expect(names(work("a", "failed", 2), work("b", "done", 5, 3))).toEqual([]);
+  expect(names(work("a", "failed", 2), work("b", "failed", 4))).toEqual(["b"]);
   expect(names()).toEqual([]);
 });
 
 test("a report's first words are its first sentence, past headings and rules", () => {
   expect(begins("# Review\n\n---\n**Two faults.** The mail keeps the old price.\nMore")).toBe("**Two faults.** The mail keeps the old price.");
   expect(begins("Version 2.1 works. All of it.")).toBe("Version 2.1 works.");
-  expect(begins("- all done\n- twice")).toBe("- all done");
+  expect(begins("- all done\n- twice")).toBe("all done");
+  expect(begins("1. The dates are wrong. The mail too.\n2. More")).toBe("The dates are wrong.");
+  expect(begins("See e.g. the mail. It is old.")).toBe("See e.g. the mail.");
+  expect(begins("**Fixed. All of it works.**")).toBe("**Fixed. All of it works.**");
   expect(begins("\n```\n")).toBeUndefined();
 });
 
@@ -124,6 +129,13 @@ test("of more than five submons the older ones are counted, but one that runs is
   expect(shown_of(all(5, 0)).earlier).toBe(0);
   const { earlier, shown } = shown_of(all(9, 2));
   expect([earlier, shown.map((w) => w.submon)]).toEqual([3, ["s2", "s5", "s6", "s7", "s8", "s9"]]);
+});
+
+test("a lead is never counted away from its submons, nor is the latest one that ended", () => {
+  const on = (submon: string, since: number, under?: string): Work => ({ submon, name: submon, role: "Fix", status: "done", from: since, since, spent: 1, ...(under === undefined ? {} : { under }) });
+  const names = (rows: Work[]) => shown_of(rows).shown.map((w) => w.submon);
+  expect(names([on("lead", 1), ...[2, 3, 4, 5, 6, 7].map((k) => on("s" + k, k, "lead"))])).toEqual(["lead", "s3", "s4", "s5", "s6", "s7"]);
+  expect(names([on("lead", 1), on("late", 9, "lead"), ...[2, 3, 4, 5, 6].map((k) => on("s" + k, k))])).toEqual(["lead", "late", "s3", "s4", "s5", "s6"]);
 });
 
 test("how long a submon worked is told in hours and minutes", () => {

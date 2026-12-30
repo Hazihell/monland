@@ -1,4 +1,5 @@
 import type { Item } from "./item.ts";
+import { first_sentence } from "./title.ts";
 
 // spent: in ms, by its runs that are over; since: when the latest run began, or
 // ended; line: its result in its own words, ok whether that is good; says: the
@@ -8,21 +9,22 @@ export type Work = { submon: string; name: string; role: string; under?: string;
 export type Report = Pick<Work, "role" | "line"> & { report?: string };
 
 const NOTHING = /^(?:#|```|[-*_\s|:]*$)/;
+const POINT = /^(?:\d{1,3}[.)]|[-*+])\s+/;
 
 // how a report begins, without its headings
 export function begins(report: string): string | undefined {
   const line = report.split("\n").find((l) => !NOTHING.test(l.trim()));
-  return line === undefined ? undefined : /^.*?[.!?](?=\s|$)/.exec(line.trim())?.[0] ?? line.trim();
+  return line === undefined ? undefined : first_sentence(line.trim().replace(POINT, ""));
 }
 
 export const is_running = (w: Work): boolean => w.status === "running";
 
 // what a task's row says of who works on it: those at work, or the one that
-// failed last, with nothing since
+// failed last, with none started since
 export function at_work(work: Work[]): Work[] {
   const now = work.filter(is_running);
-  const last = work.reduce<Work | null>((so_far, w) => (so_far === null || w.since >= so_far.since ? w : so_far), null);
-  return now.length > 0 ? now : last?.status === "failed" ? [last] : [];
+  const failed = work.filter((w) => w.status === "failed" && !work.some((x) => x.from > w.since)).sort((a, b) => b.since - a.since);
+  return now.length > 0 ? now : failed.slice(0, 1);
 }
 
 // a lead's submons stand under it
@@ -33,10 +35,12 @@ export function by_lead(work: Work[]): Work[] {
 
 const MOST = 5;
 
-// the latest, and any that runs: earlier says how many are left out
+// the latest, any that runs, and the leads of these: earlier says how many are
+// left out
 export function shown_of(rows: Work[]): { earlier: number; shown: Work[] } {
-  const from = rows.length > MOST ? rows.length - MOST : 0;
-  const shown = rows.filter((w, k) => k >= from || is_running(w));
+  const latest = [...rows].sort((a, b) => b.since - a.since).slice(0, MOST);
+  const some = rows.filter((w) => latest.includes(w) || is_running(w));
+  const shown = rows.filter((w) => some.includes(w) || some.some((x) => x.under === w.submon));
   return { earlier: rows.length - shown.length, shown };
 }
 

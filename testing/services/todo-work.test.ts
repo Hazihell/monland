@@ -132,6 +132,8 @@ test("a removed task takes its submons with it, and what they do then is about n
   await p.link([start("a", { on: "Ship it", as: "Fix" })]);
   p.tell(ran("a", { status: "running", at: 1000 }));
   await p.call("change", { action: "remove", ids: [1] });
+  expect(await p.put("a")).toMatchObject({ text: "" });
+  expect((await p.put("a"))?.state?.task).toBeUndefined();
   p.tell(ran("a", { status: "done", at: 2000 }));
   expect((await p.put("ann"))?.state?.items).toEqual([]);
 });

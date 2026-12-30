@@ -55,7 +55,7 @@ export namespace Links {
         return at < 0 ? [] : [{ addon: id, given: starts[at].given, link: links?.[at] }];
       });
       return {
-        links : its.map(({ addon, given, link }): Kept => (link === undefined ? { $: "owed", addon, given } : { $: "link", addon, key: link.key, label: link.label })),
+        links : its.map(({ addon, given, link }): Kept => (link === undefined ? { $: "owed", addon, given } : { $: "link", addon, key: link.key, label: link.label, mark: link.mark })),
         texts : its.flatMap(({ addon, link }) => (link?.text === undefined ? [] : [{ addon, text: link.text }])),
       };
     });
@@ -95,8 +95,8 @@ async function handing(p: Program, records: Records, text: (of: Owed, text: stri
         records.taken(submon, id, null);
         continue;
       }
-      const [{ key, label, text: its }] = out.links;
-      records.taken(submon, id, { addon: id, key, label });
+      const [{ text: its, ...link }] = out.links;
+      records.taken(submon, id, { addon: id, ...link });
       its !== undefined && text(of, its);
       records.runs(id, { submon }).forEach((run) => Programs.tell(p, { $: "run", ...run }));
     }

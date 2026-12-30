@@ -136,9 +136,9 @@ export function Submon(piece: Piece): ReactNode {
           <button type="button" className={OVER} aria-label={"Open its task: " + task.text} onClick={() => piece.monland.go(item_path(task.id, ""))} />
         </div>
       )}
-      <Collapsible.Trigger className="group flex min-h-11 w-full items-center gap-2 px-3.5 text-left text-sm">
+      <Collapsible.Trigger className="group flex min-h-11 w-full items-center gap-2 px-3.5 py-2 text-left text-sm">
         <Icon d={ICONS.CHECKS} className="text-act-ink" />
-        <span className="min-w-0 flex-1 truncate">{items.length === 0 ? "Todo" : at === undefined ? "All done" : at.text}</span>
+        <span className="min-w-0 flex-1 text-pretty wrap-anywhere">{items.length === 0 ? "Todo" : at === undefined ? "All done" : at.text}</span>
         {items.length === 0 ? null : <Badge>{items.length - left_of(items)}/{items.length}</Badge>}
         <Icon d={ICONS.CARET} className="text-muted-foreground transition-transform group-aria-expanded:rotate-90" />
       </Collapsible.Trigger>
