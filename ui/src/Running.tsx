@@ -28,7 +28,7 @@ import { Deleted, Inside, MonNode } from "./Tree.tsx";
 const of_team: Open = (command) => ({ to: "/pc/$command", params: { command } });
 const of_mon = (mon: string): Open => (command) => ({ to: "/m/$mon/running/$command", params: { mon, command } });
 
-const Idle = () => <p className="px-5.5 py-6 text-center text-muted-foreground">Nothing runs right now.</p>;
+const Idle = ({ busy = false }: { busy?: boolean }) => <p className="px-5.5 py-6 text-center text-muted-foreground">{busy ? "Answering, with nothing else at work." : "Nothing runs right now."}</p>;
 
 function Line({ children }: { children: ReactNode }): ReactNode {
   return <div className="h-lh overflow-hidden text-sm text-muted-foreground tabular-nums">{children}</div>;
@@ -251,7 +251,7 @@ function MonList({ mon, shows: { runs: { page, arrival, rows, why, again }, seen
   return (
     <List seen={seen} at={[...drawn_in(group, seen), "", ...(timers.length > 1 ? ["timers"] : timers.map((t) => t.id)), "", ...cut_ids(arrival)]}>
       {page?.shares == null ? null : <p className="min-h-8 px-5.5 pb-2 text-muted-foreground tabular-nums">{idle || group.uses === null ? null : m.name + " uses " + uses(group.uses).join(" and ") + " now."}</p>}
-      {group.submons.length + group.commands.length + timers.length === 0 ? <Idle /> : null}
+      {group.submons.length + group.commands.length + timers.length === 0 ? <Idle busy={m.busy} /> : null}
       {group.submons.length + group.commands.length === 0 ? null : <div className="mx-1.5"><Inside group={group} name={m.name} drawn={drawn} /></div>}
       <Timers mon={mon} timers={timers} />
       {page === null ? null : <EndedToday mon={mon} page={page} arrival={arrival} submons={submons} open={open} on={on} beside={ended_only(beside, rows)} />}

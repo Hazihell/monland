@@ -741,6 +741,19 @@ test.concurrent("on a wide screen the closed row of the command being read is ma
   await k.kill();
 }, 60000);
 
+test.concurrent("Running says that its mon answers with nothing else at work, and that nothing runs once it has answered", async () => {
+  const k = await Monland.up();
+  const w = world(k);
+  w.mons = [{ id: mon_id(k.mon), name: "Atlas", busy: true }];
+  w.page = { ...w.page, running: [] };
+  const page = await open(k, await context(k, PHONE), w, "/m/" + k.mon + "/running");
+  await page.getByText("Answering, with nothing else at work.").waitFor();
+  w.mons = [{ id: mon_id(k.mon), name: "Atlas" }];
+  w.tell();
+  await page.getByText("Nothing runs right now.").waitFor();
+  await k.kill();
+}, 60000);
+
 test.concurrent("a command that ended while its page was left isn't the one shown on the way back", async () => {
   const k = await Monland.up();
   const w = world(k);
