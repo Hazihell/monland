@@ -754,8 +754,9 @@ test.concurrent("Enter sends a form that was gone while the last was kept, thoug
   await rests(page);
   await page.keyboard.type("two");
   await page.keyboard.press("Enter");
-  await until("both are there", async () => (await approved()).length === 2);
-  expect(await approved()).toEqual(["Approved one", "Approved two"]);
+  const note = page.locator("[data-slot=toast-title]");
+  await until("both are there, or a note why not", async () => (await approved()).length === 2 || await note.count() > 0);
+  expect([await approved(), await note.allInnerTexts()]).toEqual([["Approved one", "Approved two"], []]);
   await k.kill();
 });
 
