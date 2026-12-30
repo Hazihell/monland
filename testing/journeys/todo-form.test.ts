@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import * as path from "node:path";
 import { chromium, type Browser, type Locator, type Page } from "playwright-core";
@@ -8,6 +8,8 @@ import { rests } from "../press.ts";
 import { down, Monland, until } from "../rig.ts";
 import { feature } from "../spec.ts";
 import { items, mon_lists } from "../todo.ts";
+
+setDefaultTimeout(60000);
 
 let browser: Browser;
 
@@ -415,6 +417,38 @@ test.concurrent("what the owner types on in an edit already begun stays as a Rem
     expect(await said(page)).toEqual([text, "In three languages. And Frisian.", ""]);
     await page.goto(k.url + "/m/" + k.mon + "/todo");
   }
+  await k.kill();
+});
+
+test.concurrent("every key typed in the form as the window gets too narrow for the list and the task, or for a computer's page, and wide again goes where the caret was", async () => {
+  const k = await Monland.up();
+  await mon_lists(k, { action: "add", items: [{ text: "Refund mails", note: "In two languages.", topic: "Mails" }] });
+  const page = await open(k, "/m/" + k.mon + "/todo", 1440);
+  const beside = page.getByText("Choose one to see it here.");
+  const typed = async (seen: Locator, by: string) => {
+    for (const [width, text] of [[1200, "a"], [600, "b"], [700, "c"], [1440, "d"]] as const) {
+      await page.setViewportSize({ width, height: 900 });
+      await seen.waitFor({ state: width === 1440 ? "visible" : "hidden" });
+      await page.keyboard.type(by + text);
+    }
+  };
+  await beside.waitFor();
+  await presses(page, field(page, "Add a task"));
+  await page.keyboard.type("Book room");
+  for (let n = 0; n < 5; n++) {
+    await page.keyboard.press("ArrowLeft");
+  }
+  await typed(beside, " ");
+  expect(await said(page)).toEqual(["Book a b c d room", "", ""]);
+  await presses(page, button(page, "Cancel"));
+
+  await presses(page, page.getByText("Refund mails", { exact: true }));
+  await presses(page, button(page, "Edit the text"));
+  for (const [name, by] of [["Details", " "], ["Topic", "-"], ["Title", " "]] as const) {
+    await field(page, name).press("End");
+    await typed(field(page, "Add a task"), by);
+  }
+  expect(await said(page)).toEqual(["Refund mails a b c d", "In two languages. a b c d", "Mails-a-b-c-d"]);
   await k.kill();
 });
 

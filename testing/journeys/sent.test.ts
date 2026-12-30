@@ -183,6 +183,8 @@ test.concurrent("a comma or a full stop after a chip stays in its line", async (
 test.concurrent("a submon's chip is a plain link once the submon is archived", async () => {
   const k = await Monland.up();
   const [submon] = await k.submons({ task: "Look at the page.", name: "review-2" });
+  // heard with the message, its report would be the last the model is told
+  await until("its report heard", async () => (await k.team()).some((m) => !m.busy && m.submons?.some((w) => w.status === "done" && !w.untold) === true));
   const page = await open(k);
   const said = await sent(k, page, `[Question](/m/${k.mon}/s/${submon.id}) for [review-2](/m/${k.mon}/s/${submon.id})`);
   const drawn = () => said.getByRole("link").evaluateAll((all) => all.map((a) => [a.textContent, getComputedStyle(a).textDecorationLine]));

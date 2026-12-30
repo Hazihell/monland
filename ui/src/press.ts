@@ -18,6 +18,10 @@ let looking = false;
 const REST_PER_LOOK = 5;
 const SLICE = 5;
 let next = 0;
+let resting: ReturnType<typeof setTimeout> | undefined;
+// what a piece just drawn shows is new to the user from now on, not once the
+// page has rested from its look at what was there before
+let drawn = false;
 
 const watch = new MutationObserver(look_soon);
 // a button shown as its row is hovered, or moved by an animation, changes nothing in the document
@@ -28,6 +32,11 @@ export function own(el: Element, addon: AddonId): () => void {
   BOXES.set(el, addon);
   watch.observe(document, { subtree: true, childList: true, characterData: true, attributes: true });
   moves ??= setInterval(look_soon, MOVES);
+  drawn = true;
+  if (resting !== undefined) {
+    clearTimeout(resting);
+    look_next();
+  }
   look_soon();
   return () => {
     BOXES.delete(el);
@@ -52,7 +61,10 @@ function look_soon(): void {
 // once the frame is painted, and a little at a time: a look at many controls
 // would hold up the page
 function look_next(): void {
-  setTimeout(() => requestAnimationFrame(() => setTimeout(look)), next - performance.now());
+  resting = setTimeout(() => {
+    resting = undefined;
+    requestAnimationFrame(() => setTimeout(look));
+  }, drawn ? 0 : next - performance.now());
 }
 
 function watched(): Element[] {
@@ -61,7 +73,7 @@ function watched(): Element[] {
 }
 
 function look(): void {
-  [due, looking] = [false, true];
+  [due, looking, drawn] = [false, true, false];
   const gone = gone_by_spot();
   const before = [...controls.keys()];
   const all = watched().flatMap(controls_in);

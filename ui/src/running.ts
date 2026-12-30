@@ -79,7 +79,7 @@ export async function ended(ask: EndedAsk): Promise<Got<EndedPage>> {
   return await api("/api/ended", { query: { ask: JSON.stringify(ask) } });
 }
 
-export type Page = RunningPage & { midnight: number };
+export type Page = RunningPage & { midnight: number; at: number };
 
 type Held = { page: Page | null; arrival: Page | null; rows: Row[]; why: string | null };
 
@@ -135,7 +135,7 @@ export function useRunning(mon: string | null, only?: SubmonRow[]): Runs {
       setHeld((was) => ({ ...was, why: failure(got) }));
       return;
     }
-    const page = { ...got.data, midnight: since };
+    const page = { ...got.data, midnight: since, at: performance.now() };
     const missing = latest.current.arrival === null ? [] : latest.current.rows.filter((row) => !ran(row) && !page.running.some((x) => x.id === row.id)).map((row) => row.id);
     const ends = missing.length === 0 ? null : await ended({ ids: missing });
     const its = latest.current;

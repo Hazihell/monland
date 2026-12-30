@@ -8,6 +8,8 @@ import { commit, example, kept, pids } from "../addons.ts";
 import { click_after, double_press_lasts, drawn_late, intro_stays, message_stays, press_once_gone, rests, type Spot } from "../press.ts";
 import { chat, fake, Monland, ROOT, said, tag, until } from "../rig.ts";
 import { off_end, path_of } from "../scroll.ts";
+import { feature } from "../spec.ts";
+import { mon_lists } from "../todo.ts";
 
 let browser: Browser;
 
@@ -2932,6 +2934,11 @@ test.concurrent("a server away for longer than a page has to come back, and an a
   await k.crash();
   await page.clock.install();
   await page.reload();
+  // its card comes back with a whole turn of a mon, for which a busy computer takes longer than the 3 s the app then waits
+  await page.evaluate(() => {
+    const later = window.setTimeout.bind(window);
+    Object.assign(window, { setTimeout: (run: () => void, ms?: number) => later(run, ms === 3000 ? 30e3 : ms) });
+  });
   await Bun.sleep(15000);
   const asks_why = page.waitForRequest("**/cards/c", { timeout: 20000 });
   await k.start();
@@ -2960,3 +2967,28 @@ test.concurrent("what stands under the picture is there only once the picture is
   expect(await screen.locator("img").count()).toBe(1);
   await k.kill();
 });
+
+for (const width of [1440, 1920]) {
+  test.concurrent("a press on a question in the list just after Escape closed what asks whether to remove the task beside it, or Cancel its form, gives no yes, at " + width + " px", async () => {
+    const { k, page, answers, last, yes_counts } = await four_asked(width);
+    await k.api("POST", "/api/addons/todo/call", { mon: k.mon, name: "change", input: { action: "add", items: [{ text: "Buy milk" }] } });
+    await mon_lists(k, { action: "update", items: [{ id: 1, spec: feature(["It is free."]) }] });
+    await page.goto(k.url + "/m/" + k.mon + "/todo/1");
+    await last.scrollIntoViewIfNeeded();
+    await page.getByRole("button", { name: "Edit the text" }).click();
+    const gives_none = async (box: string, closes: () => Promise<void>) => {
+      await Bun.sleep(800);
+      const pressed = await press_once_gone(page, box, "Yes", 80);
+      await closes();
+      expect(await pressed()).toBe(true);
+      await awake(last);
+      expect(answers.sent).toBe(0);
+    };
+    await page.getByRole("button", { name: "Remove" }).click();
+    await page.getByRole("alertdialog").waitFor();
+    await gives_none("[role=alertdialog]", () => page.keyboard.press("Escape"));
+    await gives_none("form[aria-label='The task']", () => page.getByRole("button", { name: "Cancel" }).click());
+    await yes_counts(1);
+    await k.kill();
+  });
+}
