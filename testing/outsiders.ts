@@ -40,7 +40,14 @@ exec "$@"`,
   batch: "",
   "dpkg-query": `
 [ ! -f "$HERE/broken" ] || exit 2
-case "$2" in /etc/cron.d/a-package|/etc/cron.hourly/a-package|*/packaged.service) ;; *) exit 1 ;; esac`,
+shift; none=0
+for file; do
+  case "$file" in
+    /etc/cron.d/a-package|/etc/cron.hourly/a-package|*/packaged.service) echo "a-package, another: $file" ;;
+    *) echo "dpkg-query: no path found matching pattern $file" >&2; none=1 ;;
+  esac
+done
+exit $none`,
   podman: `
 [ "$1" != ps ] || cat "$HERE/pods"`,
   docker: `

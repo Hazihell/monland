@@ -253,7 +253,11 @@ test("a script that cron runs every hour is listed, a package's isn't, nor a fil
   write("not-runnable", "#!/bin/sh\n", 0o644);
   write(".placeholder", "");
   write("hidden", "#!/bin/sh\necho 1\n");
+  fs.utimesSync(file("hidden"), 1e9, 1e9);
   const [row, ...more] = await listed();
+  // (each listing looks twice, and what a package owns is asked once)
+  const asked = pc.calls("dpkg-query").filter((call) => call.includes("/etc/cron.hourly/"));
+  expect(asked.map((call) => [call.includes(file("a-package")), call.includes(file("hidden"))])).toEqual([[true, true], [false, true]]);
   expect([row, more]).toMatchObject([{ kind: "cron", name: file("hidden") }, []]);
   expect(await ask({ $: "mine", id: row.id })).toBeNull();
   expect(await listed()).toEqual([]);
