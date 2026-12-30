@@ -18,10 +18,11 @@ for (let round = 0; round < ${ROUNDS}; round++) {
   const turn = Room.join(data, "key", { id: String(process.pid), mon: "m1", when: "alone", needs: 0 }, { waits: () => {}, holds: () => {} });
   turn.come.then((come) => come && started.push([round, Date.now()]));
   await Bun.sleep(70);
+  const end = Date.now();
   turn.over();
   const last = started.at(-1);
   if (last?.[0] === round) {
-    last.push(Date.now());
+    last.push(end);
   }
 }
 console.log(JSON.stringify(started));
