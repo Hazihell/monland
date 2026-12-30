@@ -2965,3 +2965,22 @@ test.concurrent("what stands under the picture is there only once the picture is
   expect(await screen.locator("img").count()).toBe(1);
   await k.kill();
 });
+
+for (const width of [1440, 1920]) {
+  test.concurrent("a press on a question in the list just after Escape closed the edit box beside it gives no yes, at " + width + " px", async () => {
+    const { k, page, answers, last, yes_counts } = await four_asked(width);
+    await k.api("POST", "/api/addons/todo/call", { mon: k.mon, name: "change", input: { action: "add", items: [{ text: "Buy milk" }] } });
+    await page.goto(k.url + "/m/" + k.mon + "/todo/1");
+    await last.scrollIntoViewIfNeeded();
+    await page.getByRole("button", { name: "Edit the text" }).click();
+    await page.getByRole("textbox", { name: "The task" }).waitFor();
+    await Bun.sleep(800);
+    const pressed = await press_once_gone(page, "[role=dialog]", "Yes", 80);
+    await page.keyboard.press("Escape");
+    expect(await pressed()).toBe(true);
+    await awake(last);
+    expect(answers.sent).toBe(0);
+    await yes_counts(1);
+    await k.kill();
+  });
+}
