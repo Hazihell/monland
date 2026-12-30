@@ -741,6 +741,37 @@ test.concurrent.each<[string, (page: Page, link: Locator) => Promise<void>]>([
   await k.kill();
 });
 
+test.concurrent("Enter answers a page the user has had open for a moment, also when it took long to look at what was there before", async () => {
+  const { k, page, approved } = await asks(SCREENS[1][1], "", "Apples");
+  await page.goto(k.url + "/m/" + k.mon);
+  await page.getByLabel("Note").waitFor();
+  await rests(page);
+  const slow = await page.evaluateHandle(() => {
+    const at = document.elementFromPoint.bind(document);
+    const seen = { looks: 0, over: () => { document.elementFromPoint = at; } };
+    document.elementFromPoint = (x, y) => {
+      seen.looks += 1;
+      const end = performance.now() + 40;
+      while (performance.now() < end) { /* busy */ }
+      return at(x, y);
+    };
+    return seen;
+  });
+  await draw(page);
+  await until("a slow look", () => slow.evaluate(({ looks }) => looks >= 30));
+  await slow.evaluate(({ over }) => over());
+  await page.evaluate((to) => {
+    history.pushState(null, "", to);
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  }, "/m/" + k.mon + "/asks/a/focus");
+  await page.waitForFunction(() => document.activeElement?.textContent === "Approve");
+  await rests(page);
+  await page.keyboard.press("Enter");
+  await until("it is approved", async () => (await approved()).length > 0);
+  expect(await approved()).toEqual(["Approved Apples"]);
+  await k.kill();
+});
+
 test.concurrent("Enter sends a form that was gone while the last was kept, though the user pressed a key meanwhile", async () => {
   const { k, page, approved } = await asks(SCREENS[1][1], "", "Apples");
   await page.goto(k.url + "/m/" + k.mon);
