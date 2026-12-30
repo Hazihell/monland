@@ -243,7 +243,7 @@ test.concurrent("a command that ends without a word of output has none in its ro
   await k.kill();
 });
 
-test.concurrent("a container that is gone before the answer to its Stop comes says that the user stopped it", async () => {
+test.concurrent("a container that is gone before the answer to its Stop comes says that it is stopping, and then that the user stopped it", async () => {
   const k = await Monland.up();
   let its = NOT_YET;
   const page = await open(k, PHONE, "/pc", async (p) => (its = await listed(p, { outside: [{ id: "podman web", kind: "container", name: "web", since: null, device: "" }] })));
@@ -255,10 +255,11 @@ test.concurrent("a container that is gone before the answer to its Stop comes sa
   });
   await page.getByRole("button", { name: "Stop web" }).tap();
   await page.getByRole("alertdialog").getByRole("button", { name: "Stop" }).tap();
-  const said = page.getByText(/^(It's over|You stopped it)$/);
+  const said = page.getByText(/^(It's over|Stopping|You stopped it)$/);
   await said.waitFor();
-  expect(await said.innerText()).toBe("You stopped it");
+  expect(await said.innerText()).toBe("Stopping");
   answer.resolve(null);
+  await page.getByText("You stopped it", { exact: true }).waitFor();
   await k.kill();
 });
 

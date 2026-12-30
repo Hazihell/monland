@@ -195,6 +195,18 @@ test("one that is the user's isn't listed again, a timer's service with it", asy
   expect(pc.up()).toContain("mine.timer");
 });
 
+test("a service that a timer of theirs starts isn't listed till it is changed, and its Stop says that the timer can start it again", async () => {
+  pc.unit("weekly.timer");
+  pc.unit("weekly.service", { by: "weekly.timer" });
+  expect(await ask({ $: "mine", id: "user weekly.timer" })).toBeNull();
+  expect(await ask({ $: "mine", id: "user weekly.service" })).toBeNull();
+  expect(await names()).toEqual([]);
+  fs.appendFileSync(path.join(pc.dir, "--user/config/weekly.service"), "[Service]\nExecStart=/tmp/else\n");
+  expect(await names()).toEqual(["weekly.service"]);
+  expect(await ask({ $: "stop", id: "user weekly.service" })).toBe("It ended, but weekly.timer can start it again.");
+  expect(await names()).toEqual([]);
+});
+
 test("one of the whole computer's is listed and stopped too, and the user's of the same name goes on", async () => {
   pc.unit("twin.service");
   pc.unit("twin.service", { scope: "--system" });
@@ -253,7 +265,7 @@ test("a script that cron runs every hour is listed, a package's isn't, nor a fil
   expect(fs.readFileSync(file("hidden"), "utf8")).toBe("#!/bin/sh\necho 2\n");
 });
 
-test("what an earlier version didn't look for and is there as this one starts is the user's", () => {
+test("what an earlier version didn't look for and is there as this one starts is the user's, also when systemd couldn't be asked at first", () => {
   if (!fs.existsSync("/etc/cron.hourly") || !fs.existsSync("/run/systemd/system")) {
     return;
   }
@@ -262,14 +274,19 @@ test("what an earlier version didn't look for and is there as this one starts is
   fs.writeFileSync("/etc/cron.hourly/theirs", "#!/bin/sh\n", { mode: 0o755 });
   const own = new Outsiders();
   own.unit("till-restart.service", { scope: "--system", dir: "/run/systemd/system" });
+  const deaf = path.join(own.dir, "deaf");
+  fs.writeFileSync(deaf, "");
   const script = `
     const { Lookout } = await import(process.argv[1]);
     const names = async () => (await Lookout.answer({ $: "stop", id: "none" })).rows.map((r) => r.name).filter((name) => /^(till|\\/etc)/.test(name));
+    await names();
+    require("node:fs").rmSync(process.argv[2]);
+    await names();
     const first = await names();
     require("node:fs").appendFileSync("/run/systemd/system/till-restart.service", "[Service]\\n");
     console.log(JSON.stringify([first, await names()]));
     process.exit(0);`;
-  const { stdout } = Bun.spawnSync(["bun", "-e", script, path.resolve("core/commands/commands.ts")], { env: { ...process.env, MONLAND_DIR: at, PATH: own.bin + ":" + process.env.PATH }, stdout: "pipe", stderr: "inherit" });
+  const { stdout } = Bun.spawnSync(["bun", "-e", script, path.resolve("core/commands/commands.ts"), deaf], { env: { ...process.env, MONLAND_DIR: at, PATH: own.bin + ":" + process.env.PATH }, stdout: "pipe", stderr: "inherit" });
   ["/etc/cron.hourly/theirs", "/run/systemd/system/till-restart.service"].forEach((file) => fs.rmSync(file));
   expect(JSON.parse(stdout.toString())).toEqual([[], ["till-restart.service"]]);
 });

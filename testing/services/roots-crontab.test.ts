@@ -70,9 +70,9 @@ test("where cron is installed after the first look, a command's line in root's c
   expect(stdout.toString()).toBe("cron root's 8 8 * * * late\n");
 });
 
-test("root's container is listed by its name, one of another program's isn't, and Stop ends it by its id", async () => {
+test("root's container is listed by its name, one of another program's or with no id isn't, and Stop ends it by its id", async () => {
   const conmon = (id: string, name: string, exits: string) => Bun.spawn(["bash", "-c", "exec -a /usr/bin/conmon bun -e 'setInterval(() => {}, 1e6)' -- \"$@\"", "bash", "--api-version", "1", "-c", id, "-u", id, "-n", name, "--exit-dir", exits]);
-  const all = [conmon("e".repeat(64), "roots-web", "/run/libpod/exits"), conmon("f".repeat(64), "k8s", "/var/run/crio/exits")];
+  const all = [conmon("e".repeat(64), "roots-web", "/run/libpod/exits"), conmon("f".repeat(64), "k8s", "/var/run/crio/exits"), conmon("--all", "photos", "/run/libpod/exits")];
   try {
     const rows = await until("it in the list", async () => {
       const got = (await Lookout.answer({ $: "stop", id: "none" })).rows.filter((r) => r.kind === "container");
