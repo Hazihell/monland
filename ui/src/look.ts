@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { failed, going, inside, let_go, type Group, type Look, looked, opened, placed, type Row, type SubmonGroup, type Tree, tree, type Trouble } from "../../lib/tree.ts";
+import { failed, going, inside, let_go, type Group, type Look, looked, placed, reordered, type Row, type SubmonGroup, type Tree, tree, type Trouble } from "../../lib/tree.ts";
 import type { MonRow } from "../../protocol/app.ts";
 import type { RunningRow } from "../../protocol/command.ts";
 import { type Folds, useFolds } from "./folds.ts";
@@ -10,8 +10,8 @@ import { useNow } from "./Submons.tsx";
 // how long who uses the most is told after it is fine again: a figure around its limit would blink
 const LINGERS = 30e3;
 
-// figures no older than this order the lists as they open, and the first answer moves nothing
-const FRESH = 10e3;
+// back within this the lists keep their order, so the first answer moves nothing
+const KEEPS_ORDER = 10e3;
 
 // sure: the team is the server's own, not a copy kept from before
 type Held = { page: Page | null; arrival: Page | null; sure: boolean; rows: Row[]; team: MonRow[]; look: Look; arrived: Trouble[]; most: Trouble[]; hot: number };
@@ -24,7 +24,7 @@ const ids = (team: MonRow[]) => team.map((m) => m.id);
 function next(was: Held, page: Page, its: Pick<Held, "arrival" | "sure" | "rows" | "team">, now: number): Held {
   const came = was.arrival !== its.arrival || !was.sure;
   const same_visit = was.arrival === null || was.arrival === its.arrival;
-  const order = same_visit && was.page !== null && page.at - was.page.at < FRESH ? was.look.order : [];
+  const order = same_visit && was.page !== null && page.at - was.page.at < KEEPS_ORDER ? was.look.order : [];
   const look = looked(came ? { ...NOTHING, order } : was.look, its.team, its.rows, page, now);
   return {
     ...its,
@@ -62,7 +62,7 @@ export function useLook({ page, arrival, rows, let_go: rows_go }: Runs): Seen {
       rows_go((row) => !stays(row.id));
       setHeld((h) => ({ ...h, look: let_go(h.look, rows.filter((row) => !("at" in row) || stays(row.id)), now, stays) }));
     },
-    opened: (group) => page !== null && setHeld((h) => ({ ...h, look: opened(h.look, group, page.pc) })),
+    opened: (group) => page !== null && setHeld((h) => ({ ...h, look: reordered(h.look, group, page.pc) })),
   };
 }
 

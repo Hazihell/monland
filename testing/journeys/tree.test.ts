@@ -108,8 +108,7 @@ function end(w: World, id: string, how: EndedRow["how"]): void {
   w.page = { ...w.page, running: w.page.running.filter((row) => row.id !== id) };
 }
 
-// how much of the CPU each submon or command uses from now on
-function use(w: World, cpu: Record<string, number>): void {
+function use_cpu(w: World, cpu: Record<string, number>): void {
   const { shares, running } = w.page;
   w.page = {
     ...w.page,
@@ -120,7 +119,6 @@ function use(w: World, cpu: Record<string, number>): void {
 
 const NAMES = ["Atlas", "Nova", "booking", "checkout", "mails", "Browser tests", "Types", "Full check", "Import", "Late one"];
 
-// the rows as they stand, from the top
 const standing = (page: Page) => page.evaluate((names) => [...document.querySelectorAll<HTMLElement>(".scroll a, .scroll button, .panel a, .panel button")]
   .filter((el) => el.checkVisibility() && !/\/m\/[^/]+$/.test(el.getAttribute("href") ?? "")).sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)
   .flatMap((el) => names.find((name) => el.textContent.startsWith(name)) ?? []), NAMES);
@@ -162,7 +160,7 @@ for (const [size, as] of [["phone", PHONE], ["wide screen", DESK]] as const) {
     const were = await places();
 
     const flipped = { [k.mon]: 0.9, nova: 0.95, mails: 0.3, checkout: 0.1, booking: 0.06, Types: 0.05, "Browser tests": 0.01, Import: 0.5 };
-    use(w, flipped);
+    use_cpu(w, flipped);
     await link(page, "mails 6 min ·30% CPU").waitFor();
     await button(page, "Nova Import 95% CPU").waitFor();
     await told(w);
@@ -186,7 +184,7 @@ for (const [size, as] of [["phone", PHONE], ["wide screen", DESK]] as const) {
     expect(await standing(page)).toEqual(["Atlas", "mails", "checkout", "booking", "Types", "Browser tests", "Full check", "Late one", "Nova", "Import"]);
 
     const pressed = await press_as_it_changes(page, "checkout", "20% CPU");
-    use(w, { ...flipped, checkout: 0.15 });
+    use_cpu(w, { ...flipped, checkout: 0.15 });
     expect(await pressed()).toStartWith("checkout");
     await page.waitForURL("**/s/checkout");
     await k.kill();
@@ -217,7 +215,7 @@ for (const [size, as] of [["phone", PHONE], ["wide screen", DESK]] as const) {
         document.dispatchEvent(new Event("visibilitychange"));
       }, at);
     };
-    use(w, { [k.mon]: 0.95, mails: 0.3, "Late one": 0.21 });
+    use_cpu(w, { [k.mon]: 0.95, mails: 0.3, "Late one": 0.21 });
     await link(page, "Late one 9 min ·21% CPU").waitFor();
     expect(await standing(page)).toEqual(first);
     await seen("hidden");
@@ -233,11 +231,11 @@ for (const [size, as] of [["phone", PHONE], ["wide screen", DESK]] as const) {
       await page.goBack();
       await link(page, "mails").waitFor();
     };
-    use(w, { mails: 0.01, booking: 0.05, checkout: 0.1 });
+    use_cpu(w, { mails: 0.01, booking: 0.05, checkout: 0.1 });
     await link(page, "mails 6 min ·1% CPU").waitFor();
     await until("presses taken again", async () => await link(page, "mails").evaluate((el) => getComputedStyle(el).pointerEvents !== "none"));
     await away();
-    use(w, { booking: 0.4, "Full check": 0.4 });
+    use_cpu(w, { booking: 0.4, "Full check": 0.4 });
     await back();
     const third = ["checkout", "booking", "mails", "Late one", "Full check"];
     await link(page, "booking 40 min ·40% CPU").waitFor();

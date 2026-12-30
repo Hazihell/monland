@@ -151,8 +151,7 @@ export function looked(was: Look, team: Array<Pick<MonRow, "id" | "submons">>, r
   return { ...its, order, mons: placed(mons, order).map((m) => m.id), submons: placed(submons, order) };
 }
 
-// what is in a group gets a new order as the group is opened
-export function opened(look: Look, group: Pick<Group, "submons" | "commands">, pc: Reading): Look {
+export function reordered(look: Look, group: Pick<Group, "submons" | "commands">, pc: Reading): Look {
   const its = heaviest_first(things_in(group), pc).filter((id) => look.order.includes(id));
   const order = [...look.order.filter((id) => !its.includes(id)), ...its];
   return { ...look, order, submons: placed(look.submons, order) };

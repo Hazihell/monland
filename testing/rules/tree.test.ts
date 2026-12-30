@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { uses } from "../../lib/figures.ts";
-import { failed, going, going_said, type Group, inside, let_go, type Look, looked, opened, tree, trouble_said } from "../../lib/tree.ts";
+import { failed, going, going_said, type Group, inside, let_go, type Look, looked, reordered, tree, trouble_said } from "../../lib/tree.ts";
 import type { SubmonRow } from "../../protocol/app.ts";
 import type { EndedRow, Reading, RunningRow, Shares, Uses } from "../../protocol/command.ts";
 import { mon_id, submon_id } from "../ids.ts";
@@ -139,10 +139,10 @@ test("the order holds while the figures change, and what comes is last, the heav
 
   const atlas = tree(now.shares, rows, [ATLAS], then.submons).mons[0];
   const change = atlas.submons.flatMap((s) => (s.id === CHANGE ? [s] : []))[0];
-  expect(commands_of(opened(then, change, pc(60)), rows)).toEqual(["d", "c", "import", "f", "e", "a", "b"]);
-  expect(names(opened(then, change, pc(60)))).toEqual([[ATLAS, NOVA], [CHANGE, LEAD, FORM]]);
-  expect(names(opened(then, atlas, pc(60)))).toEqual([[ATLAS, NOVA], [LEAD, CHANGE, FORM]]);
-  expect(commands_of(opened(then, atlas, pc(60)), rows)).toEqual(["import", "a", "c", "f", "d", "e", "b"]);
+  expect(commands_of(reordered(then, change, pc(60)), rows)).toEqual(["d", "c", "import", "f", "e", "a", "b"]);
+  expect(names(reordered(then, change, pc(60)))).toEqual([[ATLAS, NOVA], [CHANGE, LEAD, FORM]]);
+  expect(names(reordered(then, atlas, pc(60)))).toEqual([[ATLAS, NOVA], [LEAD, CHANGE, FORM]]);
+  expect(commands_of(reordered(then, atlas, pc(60)), rows)).toEqual(["import", "a", "c", "f", "d", "e", "b"]);
 });
 
 test("what was let go of and comes back is last, like anything new", () => {
