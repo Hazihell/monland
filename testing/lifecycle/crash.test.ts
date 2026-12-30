@@ -49,7 +49,7 @@ for (const via of ["submon", "codex"] as const) {
     kill(first);
 
     expect((await s.status("done")).runs).toMatchObject([{ n: 1, status: "done", attempts: 2 }]);
-    expect((await fake.seen(t + ": work")).map((x) => x.latest).filter((x) => x.includes("Your process was stopped before you were done"))).toHaveLength(1);
+    expect(await fake.seen("Your process was stopped before you were done, so the outcome of your last calls is unknown. Check what they did before doing any again, then go on with the task. The message you were working on:\n\n" + t + ": work")).toHaveLength(1);
     await until("the done wake", async () => await said(k, s.woke("done:")) === 1);
     expect(await said(k, s.woke("failed:"))).toBe(0);
   });
