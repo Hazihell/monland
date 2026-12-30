@@ -175,6 +175,7 @@ function useTurn(group: Group, { seen }: Drawn): [boolean, (open: boolean) => vo
   const [fold, turn] = useFold(group.id);
   return [fold === "open", (to) => {
     (!to || works(group)) && seen.let_go(group);
+    to && seen.opened(group);
     turn(to);
   }];
 }

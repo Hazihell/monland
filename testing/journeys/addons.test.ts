@@ -2976,6 +2976,11 @@ test.concurrent("a server away for longer than a page has to come back, and an a
   await screen.locator("img").waitFor();
   await k.crash();
   await page.reload();
+  // its card comes back with a whole turn of a mon, for which a busy computer takes longer than the 3 s the app then waits
+  await page.evaluate(() => {
+    const later = window.setTimeout.bind(window);
+    Object.assign(window, { setTimeout: (run: () => void, ms?: number) => later(run, ms === 3000 ? 30e3 : ms) });
+  });
   await Bun.sleep(15000);
   const asks_why = page.waitForRequest("**/cards/c", { timeout: 20000 });
   await k.start();

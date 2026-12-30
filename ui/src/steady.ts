@@ -7,7 +7,7 @@ export function useSteady(held: boolean): RefObject<HTMLDivElement | null> {
   useLayoutEffect(() => {
     if (box.current !== null) {
       box.current.style.minHeight = held ? tall.current + "px" : "";
-      tall.current = box.current.offsetHeight;
+      tall.current = box.current.getBoundingClientRect().height;
     }
   });
   return box;
