@@ -591,12 +591,13 @@ test("what the version before changes of an item with a question comes over with
   await p.kill();
   const [one, two] = FILE.parse(JSON.parse(fs.readFileSync(path.join(dir, "mon-ann.json"), "utf8"))).items;
   const { since: _, options: __, ...rest } = two;
-  before_it(dir, [{ ...one, topic: "sea" }, { ...rest, state: "open" }, { ...one, id: 3, note: "Which colour should it have?" }], 4);
+  before_it(dir, [{ ...one, topic: "sea" }, { ...rest, state: "open" }, { ...one, id: 3, note: "Which colour should it have?" }, { ...rest, id: 4, state: "doing", note: "Bo looks at it." }], 5);
   const { state, waits = [] } = await (await new Program(dir).start([mon("ann")])).put("ann") ?? {};
-  const [still, answered] = state?.items ?? [];
+  const [still, answered, , doing] = state?.items ?? [];
   expect(still).toMatchObject({ state: "waiting", topic: "sea", ask: "Buy it?" });
   expect(waits.map((w) => [w.asks, w.note])).toEqual([["Buy it?", "Blue."], [undefined, "Which colour should it have?\n\nBuy it?"]]);
   expect(answered).toMatchObject({ state: "open", note: "Buy it?\n\nBlue." });
+  expect(doing).toMatchObject({ state: "doing", note: "Bo looks at it.\n\nBuy it?" });
 });
 
 test("a done task is found by its number, with or without the sign, and a link to any task says its title as it is now", async () => {
