@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { cn } from "cn";
 import { near_since } from "./dates.ts";
+import { keep_here } from "./device.ts";
 import { Icon, ICONS } from "./icons.tsx";
 import { closed_why, type File, type Shown } from "./item.ts";
 import { button, Button, Textarea } from "./kit.tsx";
@@ -71,8 +72,8 @@ export function CheckFoot({ monland, item, send }: { monland: Monland; item: Sho
   const [words, setWords] = useState(() => localStorage.getItem(at));
   const [busy, setBusy] = useState(false);
   const keep = (now: string | null) => {
-    now === null ? localStorage.removeItem(at) : localStorage.setItem(at, now);
     setWords(now);
+    keep_here(at, now);
   };
   const during = (does: Promise<unknown>) => {
     setBusy(true);
@@ -85,7 +86,7 @@ export function CheckFoot({ monland, item, send }: { monland: Monland; item: Sho
   const over = late && words !== null && item.said?.at(-1)?.why === words.trim();
   useEffect(() => {
     if (over) {
-      localStorage.removeItem(at);
+      keep_here(at, null);
     }
   }, [at, over]);
   if (late && (words === null || over)) {

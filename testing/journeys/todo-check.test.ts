@@ -144,7 +144,7 @@ test.concurrent("a filter with nothing in it isn't shown, and what only is worke
 }, 60000);
 
 for (const width of [390, 1440]) {
-  test.concurrent("what the owner began to say of a task outlives a reload and the task going back to work, and a second press on Done opens nothing, at " + width + " px", async () => {
+  test.concurrent("what the owner began to say of a task outlives a reload and the task going back to work, goes out from a device with no room to keep it, and a second press on Done opens nothing, at " + width + " px", async () => {
     const k = await Monland.up();
     const at = "/m/" + k.mon + "/todo/1";
     await mon_lists(k, { action: "add", items: [{ text: BOOKING }, { text: SEARCH }] });
@@ -167,6 +167,12 @@ for (const width of [390, 1440]) {
 
     await mon_lists(k, { action: "update", items: [released(1, "Now the price too.")] });
     await page.goto(k.url + at);
+    await button(page, "Not right").waitFor();
+    await page.evaluate(() => {
+      Storage.prototype.setItem = () => {
+        throw new DOMException("No room.", "QuotaExceededError");
+      };
+    });
     await button(page, "Not right").click();
     await why.fill("Still old.");
     await page.route("**/api/addons/todo/call", async (route) => {
