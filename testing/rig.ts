@@ -685,7 +685,11 @@ export function gate(name: string): string {
 
 // whether a gate()'s command runs
 export function waiting(name: string): boolean {
-  return running(new RegExp("until \\[ -f " + name + " \\]")).length > 0;
+  return waiting_pids(name).length > 0;
+}
+
+export function waiting_pids(name: string): number[] {
+  return running(new RegExp("until \\[ -f " + name + " \\]"));
 }
 
 // every process running (the suite has a process namespace of its own)
