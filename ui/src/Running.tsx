@@ -65,12 +65,12 @@ function useOutside(page: Page, arrival: Page | null): OutsideRow[] {
 }
 
 function OutsideRowOf({ row, gone, now, again }: { row: OutsideRow; gone: boolean; now: number; again: () => Promise<void> }): ReactNode {
-  const [did, setDid] = useState<"stop" | "mine" | null>(null);
+  const [did, setDid] = useState<"stopping" | "stop" | "mine" | null>(null);
   const tell = (what: "stop" | "mine", failed: string) => async () => {
-    setDid(what);
+    setDid(what === "stop" ? "stopping" : what);
     const out = await post("/api/outside", { device: row.device, id: row.id, do: what });
+    setDid(out.ok === true ? what : null);
     if (out.ok !== true) {
-      setDid(null);
       note(text_of(out.error, failed));
     }
     await again();
@@ -80,7 +80,7 @@ function OutsideRowOf({ row, gone, now, again }: { row: OutsideRow; gone: boolea
     return (
       <div className="mx-1.5 flex min-h-14 items-start gap-3 px-4 py-2 text-muted-foreground">
         <span className="grid w-8 shrink-0 place-items-center pt-0.5 text-dim"><WarningCircleIcon size={20} /></span>
-        <span className="min-w-0 flex-1"><span className="block font-medium wrap-anywhere">{row.name}</span><span className="block text-sm">{did === "stop" ? "You stopped it" : did === "mine" ? "It's yours" : "It's over"}</span></span>
+        <span className="min-w-0 flex-1"><span className="block font-medium wrap-anywhere">{row.name}</span><span className="block text-sm">{did === "stopping" ? "Stopping" : did === "stop" ? "You stopped it" : did === "mine" ? "It's yours" : "It's over"}</span></span>
       </div>
     );
   }

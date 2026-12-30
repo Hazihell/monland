@@ -12,6 +12,7 @@ export const COMMAND_MARK = "MONLAND_COMMAND";
 export const CALL_MARK = "CODEX_TOOL_CALL_ID";
 
 const PF_EXITING = 0x4;
+const ANSWERS = 2000;
 
 export const BOOT = read("/proc/sys/kernel/random/boot_id")?.trim() ?? "";
 
@@ -221,13 +222,18 @@ export async function end_all(others: () => number[], ms: number, cgroup: string
   }
 }
 
-// (only systemd tells. It ends all in a unit as the computer goes down, the one that asks too)
+// (only systemd tells. It ends all in a unit as the computer goes down, the one
+// that asks too, if it comes before the trap)
 export function going_down(): boolean {
   try {
-    return Bun.spawnSync(["/bin/sh", "-c", "trap '' TERM HUP; exec systemctl is-system-running"]).stdout.toString().trim() === "stopping";
-  } catch {
-    return false;
-  }
+    for (const end = Date.now() + ANSWERS; Date.now() < end;) {
+      const got = Bun.spawnSync(["/bin/sh", "-c", "trap '' TERM HUP; exec systemctl is-system-running"], { timeout: end - Date.now(), killSignal: "SIGKILL" });
+      if (got.signalCode === undefined) {
+        return got.stdout.toString().trim() === "stopping";
+      }
+    }
+  } catch {}
+  return false;
 }
 
 export function cgroup_kill(dir: string): void {
