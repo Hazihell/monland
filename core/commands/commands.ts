@@ -598,7 +598,7 @@ export namespace Commands {
     if (restart && c.record.stays === true && c.stopped_by === null && !fs.existsSync(path.join(c.dir, "end.json")) && again(c.record, c.dir)) {
       return;
     }
-    const how = how_of(c, restart || going_down());
+    const how = how_of(c, restart || (c.record.stays !== true && going_down()));
     const told = settle(c.dir, { since: c.began ?? since, at: Date.now(), how, ...(c.waits ? { unstarted: true } : {}) });
     if (group?.cgroup !== undefined) {
       cgroup_remove(group.cgroup);
