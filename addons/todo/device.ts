@@ -1,40 +1,35 @@
-import { useSyncExternalStore } from "react";
+import { shared_state } from "./state.ts";
 
-// what the user typed, on this device till it is sent or dropped: the same in
-// every window, and in this one also when there is no room to keep it
-const TYPED = new Map<string, string | null>();
-const HEARS = new Set<() => void>();
+const KEY = "monland.todo.";
+
+// what this window heard of or wrote, also with no room to keep it
+const SHARED = shared_state<{ kept: Partial<Record<string, string | null>> }>({ kept: {} });
+
+const hold = (at: string, text: string | null) => SHARED.share({ kept: { ...SHARED.now().kept, [at]: text } });
 
 window.addEventListener("storage", ({ key, newValue }) => {
-  key === null ? TYPED.clear() : TYPED.has(key) && TYPED.set(key, newValue);
-  HEARS.forEach((hears) => hears());
+  if (key === null) {
+    SHARED.share({ kept: {} });
+  } else if (key.startsWith(KEY)) {
+    hold(key.slice(KEY.length), newValue);
+  }
 });
 
-export function typed(at: string): string | null {
-  const text = TYPED.get(at);
-  if (text !== undefined) {
-    return text;
-  }
-  const kept = localStorage.getItem(at);
-  TYPED.set(at, kept);
-  return kept;
+export function kept_here(at: string): string | null {
+  const now = SHARED.now().kept[at];
+  return now === undefined ? localStorage.getItem(KEY + at) : now;
 }
 
 export function keep_here(at: string, text: string | null): void {
-  TYPED.set(at, text);
+  hold(at, text);
   try {
-    text === null ? localStorage.removeItem(at) : localStorage.setItem(at, text);
+    text === null ? localStorage.removeItem(KEY + at) : localStorage.setItem(KEY + at, text);
   } catch {
-    // no room, or not allowed
+    // no room, or not allowed: it is there till the page is loaded again
   }
-  HEARS.forEach((hears) => hears());
 }
 
-function hear(hears: () => void): () => void {
-  HEARS.add(hears);
-  return () => HEARS.delete(hears);
-}
-
-export function useTyped(at: string): string | null {
-  return useSyncExternalStore(hear, () => typed(at));
+export function useKept(at: string): string | null {
+  SHARED.use();
+  return kept_here(at);
 }

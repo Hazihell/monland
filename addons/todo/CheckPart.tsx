@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { cn } from "cn";
 import { near_since } from "./dates.ts";
-import { keep_here, typed, useTyped } from "./device.ts";
+import { keep_here, kept_here, useKept } from "./device.ts";
 import { Icon, ICONS } from "./icons.tsx";
 import { closed_why, type File, type Shown } from "./item.ts";
 import { button, Button, Textarea } from "./kit.tsx";
@@ -61,15 +61,15 @@ export function CheckPart({ monland, item: { check = {}, said: words = [], state
 }
 
 // what the user began to say of it
-const place = (mon: string, id: number) => "monland.todo." + mon + "." + id + ".why";
+const place = (mon: string, id: number) => mon + "." + id + ".why";
 
-export const has_words = (mon: string, id: number): boolean => typed(place(mon, id)) !== null;
+export const has_words = (mon: string, id: number): boolean => kept_here(place(mon, id)) !== null;
 
 export function CheckFoot({ monland, item, send }: { monland: Monland; item: Shown; send: Send }): ReactNode {
   const { id, state } = item;
   const judged = state === "check" || state === "done";
   const at = place(monland.mon.id, id);
-  const words = useTyped(at);
+  const words = useKept(at);
   const [busy, setBusy] = useState(false);
   const keep = (now: string | null) => keep_here(at, now);
   const during = (does: Promise<unknown>) => {
