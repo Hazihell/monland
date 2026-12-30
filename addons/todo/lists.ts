@@ -6,6 +6,11 @@ export function item_of(path: string): number | null {
   return id === undefined ? null : Number(id);
 }
 
+// of a link, which may name the item in the list too: "#5"
+export function linked_item(path: string): number | null {
+  return item_of(path.replace("#", "/"));
+}
+
 export function is_history(path: string): boolean {
   return OF_HISTORY.test(path);
 }

@@ -84,8 +84,10 @@ const APP = z.strictObject({
   icon         : ICON.optional(),
   top          : z.boolean().default(false),
   needs        : z.boolean().default(false),
+  labels       : z.string().optional(),
   calls        : z.array(APP_CALL).max(50).default([]),
-}).refine((app) => app.places.includes("page") || (app.address === undefined && !app.needs && !app.places.some((place) => ["head", "lead", "foot", "beside", "card"].includes(place))), "an address, needs, a head, a lead, a foot, a beside and a card are of its page: name page in its places too")
+}).refine((app) => app.labels === undefined || app.calls.some((c) => c.name === app.labels && c.rerun), "labels names one of its calls, with rerun: it is asked again as the page changes")
+  .refine((app) => app.places.includes("page") || (app.address === undefined && !app.needs && !app.places.some((place) => ["head", "lead", "foot", "beside", "card"].includes(place))), "an address, needs, a head, a lead, a foot, a beside and a card are of its page: name page in its places too")
   .refine((app) => app.places.includes("settings") || !app.places.some((place) => place === "settings-head" || place === "settings-foot"), "a settings-head and a settings-foot are of its settings screen: name settings in its places too");
 
 export const START_FIELDS = ["task", "name", "model", "effort", "memory", "repo", "base", "branch", "write", "mcp", "browser", "parts", "report", "ephemeral", "lead"] as const;
@@ -110,7 +112,7 @@ const MANIFEST = z.strictObject({
   .refine((m) => unique(called(m).map((x) => x.name)), "two of its tools, commands and app calls have one name");
 export type Manifest = z.infer<typeof MANIFEST>;
 
-export type Piece = { addon: AddonId; name: string; places: Place[]; address: string | null; icon?: string; top?: true; needs?: true; press?: string[]; src: string };
+export type Piece = { addon: AddonId; name: string; places: Place[]; address: string | null; icon?: string; top?: true; needs?: true; labels?: string; press?: string[]; src: string };
 
 const FRACTION = z.number().min(0).max(1);
 const PLACE = { x: FRACTION, y: FRACTION };
@@ -165,6 +167,8 @@ const ASKED = { ...REQUEST, mon: MON, call: z.string().optional() };
 const WAIT = z.object({
   key     : KEY,
   text    : z.string().min(1).max(500),
+  mark    : z.string().min(1).max(12).optional(),
+  asks    : z.string().min(1).max(500).optional(),
   since   : z.number().optional(),
   note    : TEXT.optional(),
   needs   : LINE.optional(),
@@ -177,7 +181,7 @@ const WAIT = z.object({
   answered: z.string().optional(),
   check   : z.literal(true).optional(),
   look    : z.object({ name: z.string().min(1).max(40), url: z.string().max(2000).regex(/^(?:https?:\/\/|\/(?![/\\]))[^\s\\]+$/i, "a url is an https:// or http:// address, or a page of the app's, such as /m/…") }).optional(),
-}).refine((w) => w.check === undefined || (w.done !== undefined && w.answered !== undefined && w.options === undefined && w.needs === undefined && w.open === undefined), "a check has done and answered, and no options, needs or open: Monland draws its Done and Not right")
+}).refine((w) => w.check === undefined || (w.done !== undefined && w.answered !== undefined && w.options === undefined && w.needs === undefined && w.asks === undefined && w.open === undefined), "a check has done and answered, and no options, needs, asks or open: Monland draws its Done and Not right")
   .refine((w) => w.look === undefined || w.check !== undefined, "look is a check's")
   .refine((w) => w.path !== undefined || (w.options === undefined && w.open === undefined && w.name === undefined), "a wait's options, open and name are for a link to your page: give it a path");
 export type Wait = z.infer<typeof WAIT>;

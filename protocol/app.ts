@@ -27,7 +27,7 @@ export type Waiting = { since: number } & (
   | { $: "ask"; ask: Ask }
   | { $: "card"; addon: AddonId; key: string; title: string }
   | { $: "own"; key: string; text: string; noted: boolean; stamp: string; to: string; options?: string[]; say?: string; sent?: Sent }
-  | ({ $: "put"; addon: AddonId; by: string | null; noted: boolean; stamp: string; to?: string; sent?: Sent } & Pick<Waits, "key" | "text" | "needs" | "about" | "open" | "name" | "options" | "done" | "check" | "look" | "note">)
+  | ({ $: "put"; addon: AddonId; by: string | null; noted: boolean; stamp: string; to?: string; sent?: Sent } & Pick<Waits, "key" | "text" | "mark" | "asks" | "needs" | "about" | "open" | "name" | "options" | "done" | "check" | "look" | "note">)
 );
 
 export type Reply = { pick?: string; words?: string };

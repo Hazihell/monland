@@ -5,10 +5,14 @@ import { Icon, ICONS } from "./icons.tsx";
 import { Button, Field, Hint, Input, Sheet, SheetTitle, Sure, Textarea, useRoomy } from "./kit.tsx";
 import type { Send } from "./shared.ts";
 
-export type Draft = { id: number; text: string; topic: string };
+// was: what the fields opened with: only what the user changed of it is sent
+type Draft = { id: number; text: string; topic: string; was: { text: string; topic: string } };
+
+export const NO_DRAFT: Draft = { id: 0, text: "", topic: "", was: { text: "", topic: "" } };
 
 export function draft_of(i: Shown): Draft {
-  return { id: i.id, text: i.text, topic: i.topic ?? "" };
+  const was = { text: i.text, topic: i.topic ?? "" };
+  return { id: i.id, ...was, was };
 }
 
 const has_spec = (i: Shown | undefined) => i?.spec !== undefined || i?.less?.stand != null;
@@ -22,8 +26,10 @@ export function Edit({ open, draft, set, item, send, close, removed }: { open: b
     if (draft.text.trim() === "") {
       return;
     }
-    const same = item !== undefined && draft.text.trim() === item.text && draft.topic.trim() === (item.topic ?? "");
-    if (same || (await send({ action: "update", items: [{ id: draft.id, text: draft.text, topic: draft.topic }] }))) {
+    const text = draft.text.trim() === draft.was.text ? {} : { text: draft.text };
+    const topic = draft.topic.trim() === draft.was.topic ? {} : { topic: draft.topic };
+    const change = { ...text, ...topic };
+    if (Object.keys(change).length === 0 || (await send({ action: "update", items: [{ id: draft.id, ...change }] }))) {
       close();
     }
   };

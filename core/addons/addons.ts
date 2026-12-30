@@ -148,8 +148,8 @@ function piece_of(p: Program): { piece: Piece; js: string } | null {
     return null;
   }
   const made = Pieces.of(program);
-  const { places, address = null, icon, top, needs, calls } = program.manifest.app;
-  return typeof made !== "object" ? null : { piece: { addon: id, name: program.manifest.name, places, address, ...(icon === undefined ? {} : { icon }), ...(top ? { top } : {}), ...(needs ? { needs } : {}), press: calls.filter((c) => c.press).map((c) => c.name), src: "/api/addons/" + id + "/piece/" + made.hash + ".js" }, js: made.js };
+  const { places, address = null, icon, top, needs, labels, calls } = program.manifest.app;
+  return typeof made !== "object" ? null : { piece: { addon: id, name: program.manifest.name, places, address, ...(icon === undefined ? {} : { icon }), ...(top ? { top } : {}), ...(needs ? { needs } : {}), ...(labels === undefined ? {} : { labels }), press: calls.filter((c) => c.press).map((c) => c.name), src: "/api/addons/" + id + "/piece/" + made.hash + ".js" }, js: made.js };
 }
 
 function module_of(p: Program, at: string): Response {
@@ -194,7 +194,7 @@ async function piece_ran(tools: Tools, p: Program, asked: PieceCall, stop: Abort
   if (submon !== undefined && !HOME.leads(mon, submon)) {
     return failed(none_led(mon, submon));
   }
-  const read = wait === undefined ? {} : { text: wait.text, ...(wait.note === undefined ? {} : { note: wait.note }) };
+  const read = wait === undefined ? {} : { text: wait.text, ...(wait.asks === undefined ? {} : { asks: wait.asks }), ...(wait.note === undefined ? {} : { note: wait.note }) };
   // a press stands though its page has gone since
   const ends = always_stops ? stop : call.press || wait !== undefined ? p.life.signal : AbortSignal.any([stop, p.life.signal]);
   const { out, unanswered } = await Programs.ran(p, { ...call, timeout: PIECE_CALL_S }, { ...given.data, ...read }, { mon, ...(submon === undefined ? {} : { submon }), folders: folders_of(mon, seat.mem), until: Date.now() + PIECE_CALL_S * 1e3 }, ends);

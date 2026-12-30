@@ -3,7 +3,7 @@ import { ArrowDownIcon } from "@phosphor-icons/react";
 import { cn } from "cn";
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type TouchEvent, type WheelEvent } from "react";
 import { createPortal, flushSync } from "react-dom";
-import { CameWhileHeld, LinksHeld } from "./AddonLink.tsx";
+import { CameWhileHeld, LinksHeld, useNamed } from "./AddonLink.tsx";
 import { useCardStep } from "./Back.tsx";
 import { Cards } from "./Cards.tsx";
 import { Hint } from "./Hint.tsx";
@@ -120,6 +120,7 @@ export function Timeline({ head }: { head: HTMLElement | null }): ReactNode {
     const made = items_of(rows, open);
     return { ...made, mine: said_at(made.items, 0) };
   }, [rows, open]);
+  useNamed(useMemo(() => rows.flatMap((row) => (row.$ === "Msg" ? [row.text] : [])), [rows]));
   const live = items_live(tail, open, chat);
   const items = [...chat.items, ...live];
   const mine = [...chat.mine, ...said_at(live, chat.items.length)];

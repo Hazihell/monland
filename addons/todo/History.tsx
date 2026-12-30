@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { before, clock, near_day } from "./dates.ts";
 import { closed_at, lit, looked_at, terms_of, type Looked, type Page, type Past } from "./history.ts";
 import { Icon, ICONS } from "./icons.tsx";
-import { Blank, Button } from "./kit.tsx";
+import { Blank, Button, No } from "./kit.tsx";
 import { history_path, item_of, item_path, search_in } from "./lists.ts";
 import { DoneMark, OpenMark, OVER } from "./Rows.tsx";
 import { done_in, why, type Piece } from "./shared.ts";
@@ -48,6 +48,7 @@ export function History({ piece }: { piece: Piece }): ReactNode {
   const last = LAST.use().got;
   const got = last?.mon === mon ? last : null;
   const [busy, setBusy] = useState(false);
+  const [older, setOlder] = useState(0);
   // the words whose rows are looked at, which then keep their places
   const seen = useRef<string | null>(null);
   const many = done_in(state);
@@ -68,7 +69,8 @@ export function History({ piece }: { piece: Piece }): ReactNode {
       left = true;
       clearTimeout(timer);
     };
-  }, [mon, words, monland, state]);
+  // older ones may have changed while they were on their way
+  }, [mon, words, monland, state, older]);
   const more = async () => {
     if (got === null || busy) {
       return;
@@ -79,6 +81,7 @@ export function History({ piece }: { piece: Piece }): ReactNode {
       const next = await ask(monland, got.words, PAGE, last === undefined ? {} : { after: { at: closed_at(last), id: last.id } });
       const at = LAST.now().got;
       at?.mon === got.mon && at.words === got.words && LAST.share({ got: { ...at, more: next.more, tasks: [...at.tasks, ...next.tasks.filter((t) => !at.tasks.some((was) => was.id === t.id))] } });
+      setOlder((n) => n + 1);
     } catch (err) {
       monland.note(why(err));
     }
@@ -107,7 +110,7 @@ export function History({ piece }: { piece: Piece }): ReactNode {
               <div key={id} className={cn("relative mx-1.5 flex items-start rounded-2xl ps-2.5 pe-4 transition-colors duration-100 hover:bg-muted", at === id && "bg-muted")}>
                 {again === true ? <OpenMark /> : <DoneMark />}
                 <div className="min-w-0 flex-1 py-2.5 ps-1.5 text-pretty wrap-anywhere">
-                  <p><monland.Markdown line text={text} /></p>
+                  <p><monland.Markdown line text={text} /><No id={id} /></p>
                   {found === undefined ? null : <p className="mt-0.5 text-sm">{found.place}: {lit(found.text, terms_of(got.words)).map((part, k) => (part.hit ? <mark key={k} className="rounded-sm bg-act/22 px-0.5 text-foreground">{part.text}</mark> : part.text))}</p>}
                   {by === null ? null : <p className="mt-0.5 text-sm text-muted-foreground tabular-nums">{by}</p>}
                 </div>

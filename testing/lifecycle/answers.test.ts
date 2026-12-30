@@ -26,8 +26,8 @@ async function given(k: Monland, key: string, answer: { pick?: string; words?: s
   return { addon: "todo", key, stamp: w.stamp, ...answer };
 }
 
-const DAYS = { text: "How many days before the stay\ncan a guest cancel?", state: "waiting", options: ["3 days", "7 days"] };
-const PHOTO = { text: "What does a room without a photo say?", state: "waiting" };
+const DAYS = { text: "How many days before the stay\ncan a guest cancel?", state: "waiting", need: "Yes or no?", options: ["3 days", "7 days"] };
+const PHOTO = { text: "What does a room without a photo say?", state: "waiting", need: "Yes or no?" };
 
 test.concurrent("answers to several questions reach their mon in one message, each under its question, and stay with the question for every device until the mon acts on it", async () => {
   const k = await Monland.up();
@@ -36,12 +36,12 @@ test.concurrent("answers to several questions reach their mon in one message, ea
   const got = await send(k, crypto.randomUUID(), answers);
   expect(got).toMatchObject({ status: 200, json: { sent: [{ addon: "todo", key: "1" }, { addon: "todo", key: "2" }], left: [] } });
   const list = "/m/" + k.mon + "/todo#";
-  expect(await users(k)).toEqual(["> [Todo 1](" + list + "1): How many days before the stay can a guest cancel?\n\n3 days\nbut 7 in August\n\n> [Todo 2](" + list + "2): What does a room without a photo say?\n\nPhotos are coming soon"]);
+  expect(await users(k)).toEqual(["> [Todo 1](" + list + "1): How many days before the stay can a guest cancel?\n> Yes or no?\n\n3 days\nbut 7 in August\n\n> [Todo 2](" + list + "2): What does a room without a photo say?\n> Yes or no?\n\nPhotos are coming soon"]);
   expect((await asks(k)).map((w) => w.sent)).toMatchObject([{ pick: "3 days", words: "but 7 in August" }, { words: "Photos are coming soon" }]);
 
   await mon_lists(k, { action: "update", items: [{ id: 1, state: "doing" }, { id: 2, text: "And one without a price?" }] });
   expect((await asks(k)).map((w) => [w.text, w.sent])).toEqual([["And one without a price?", undefined]]);
-  await mon_lists(k, { action: "update", items: [{ id: 1, state: "waiting", options: ["3 days", "7 days"] }] });
+  await mon_lists(k, { action: "update", items: [{ id: 1, state: "waiting", need: "Yes or no?", options: ["3 days", "7 days"] }] });
   expect((await asks(k)).find((w) => w.key === "1")?.sent).toBeUndefined();
 });
 
@@ -59,7 +59,7 @@ test.concurrent("a Send made again after its answer was lost, twice at once, aft
   expect(await users(k)).toHaveLength(1);
 
   expect(await send(k, crypto.randomUUID(), [{ ...days, pick: "7 days" }, photo], k.mon, [id])).toMatchObject({ status: 200, json: { left: [] } });
-  expect(await until("the changed one told", async () => (await users(k))[1])).toEndWith("can a guest cancel?\n\n7 days");
+  expect(await until("the changed one told", async () => (await users(k))[1])).toEndWith("can a guest cancel?\n> Yes or no?\n\n7 days");
   expect(await users(k)).toHaveLength(2);
   expect((await asks(k)).map((w) => w.sent?.pick ?? w.sent?.words)).toEqual(["7 days", "Soon"]);
 });
@@ -75,7 +75,7 @@ test.concurrent("an answer an earlier Send had already told is told again once a
   expect((await asks(k))[0].sent?.pick).toBe("3 days");
   await mon_lists(k, { action: "update", items: [{ id: 1, state: "doing" }] });
   expect(await send(k, crypto.randomUUID(), [days], k.mon, [again])).toMatchObject({ json: { sent: [{ key: "1" }], left: [] } });
-  await mon_lists(k, { action: "update", items: [{ id: 1, state: "waiting", options: ["3 days", "7 days"] }] });
+  await mon_lists(k, { action: "update", items: [{ id: 1, state: "waiting", need: "Yes or no?", options: ["3 days", "7 days"] }] });
   await send(k, crypto.randomUUID(), [await given(k, "1", { pick: "3 days" })], k.mon, [again]);
   expect((await asks(k))[0].sent?.pick).toBe("3 days");
   await until("four told", async () => (await users(k)).length >= 4);
@@ -121,7 +121,7 @@ test.concurrent("answers queued for a mon at work reach it once each after the s
   const k = await Monland.up();
   const t = tag();
   const keys = Array.from({ length: 20 }, (_, n) => String(n + 1));
-  await mon_lists(k, { action: "add", items: keys.map((key) => ({ text: "Question " + key + "?", state: "waiting" })) });
+  await mon_lists(k, { action: "add", items: keys.map((key) => ({ text: "Question " + key + "?", state: "waiting", need: "Yes or no?" })) });
   const answers = await Promise.all(keys.map((key) => given(k, key, { words: "Answer " + key })));
   await fake.next(t, { what: "stall", ms: 60000 });
   await k.tell(t);
@@ -180,12 +180,12 @@ test.concurrent("an answer that can't be told as the server starts is asked agai
 
 test.concurrent("an answer to a question changed or withdrawn since goes nowhere and is said to be left, the others still go", async () => {
   const k = await Monland.up();
-  await mon_lists(k, { action: "add", items: [DAYS, PHOTO, { text: "Which colour?", state: "waiting" }] });
+  await mon_lists(k, { action: "add", items: [DAYS, PHOTO, { text: "Which colour?", state: "waiting", need: "Yes or no?" }] });
   const answers = [await given(k, "1", { pick: "3 days" }), await given(k, "2", { words: "Soon" }), await given(k, "3", { words: "Blue" })];
   await mon_lists(k, { action: "update", items: [{ id: 1, options: ["7 days", "14 days"] }, { id: 2, state: "open" }] });
   expect(await send(k, crypto.randomUUID(), [...answers, { ...answers[2], key: "4" }])).toMatchObject({ status: 200, json: { sent: [{ key: "3" }], left: [{ key: "1" }, { key: "2" }, { key: "4" }] } });
   expect(await send(k, crypto.randomUUID(), [await given(k, "1", { pick: "3 days" })])).toMatchObject({ status: 200, json: { sent: [], left: [{ key: "1" }] } });
-  expect(await users(k)).toEqual(["> [Todo 3](/m/" + k.mon + "/todo#3): Which colour?\n\nBlue"]);
+  expect(await users(k)).toEqual(["> [Todo 3](/m/" + k.mon + "/todo#3): Which colour?\n> Yes or no?\n\nBlue"]);
 });
 
 test.concurrent("a mon that can't be told keeps nothing as sent, while another gets its answers, and gets them once it can", async () => {
@@ -269,7 +269,7 @@ test.concurrent("an answer its addon refuses, or says nothing to, is not told an
   const first = crypto.randomUUID();
   const got = await send(k, first, [ghost, sloth, heron, await given(k, "1", { pick: "3 days" })]);
   expect(got).toMatchObject({ status: 200, json: { sent: [{ addon: "sightings", key: "3" }, { addon: "todo", key: "1" }], left: [], refused: [{ key: "1", why: "The lake is closed." }, { key: "2", why: "The addon sightings didn't answer in time." }] } });
-  expect(await users(k)).toEqual([quoted(k, 3, "heron", "A stork") + "\n\n> [Todo 1](/m/" + k.mon + "/todo#1): How many days before the stay can a guest cancel?\n\n3 days"]);
+  expect(await users(k)).toEqual([quoted(k, 3, "heron", "A stork") + "\n\n> [Todo 1](/m/" + k.mon + "/todo#1): How many days before the stay can a guest cancel?\n> Yes or no?\n\n3 days"]);
   expect((await asks(k)).filter((w) => w.sent === undefined).map((w) => w.key)).toEqual(["1", "2"]);
 
   expect(await send(k, crypto.randomUUID(), [{ ...ghost, words: "Gone" }, sloth], k.mon, [first])).toMatchObject({ json: { sent: [{ key: "2" }], refused: [{ key: "1" }] } });

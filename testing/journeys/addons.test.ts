@@ -2975,13 +2975,15 @@ test.concurrent("a server away for longer than a page has to come back, and an a
   await show();
   await screen.locator("img").waitFor();
   await k.crash();
+  await page.clock.install();
   await page.reload();
   await Bun.sleep(15000);
   const asks_why = page.waitForRequest("**/cards/c", { timeout: 20000 });
   await k.start();
   await asks_why;
-  await Bun.sleep(500);
+  await page.clock.pauseAt(Date.now() + 1000);
   await shows(k, "viewer", { title: "Sign in to shop.example", waits: true, blocks: HANDED });
+  await page.clock.resume();
   await screen.locator("img").waitFor();
   expect(await page.getByText("gone from the chat").count()).toBe(0);
   await k.kill();

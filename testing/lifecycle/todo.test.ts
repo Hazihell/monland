@@ -10,7 +10,7 @@ import { app_call, items, items_of, mon_lists, puts } from "../todo.ts";
 
 afterAll(down);
 
-const head = (tool: string) => "Your todo list's open, doing and waiting items, as id|state|text, done ones left out (the tool " + tool + " changes it):";
+const head = (tool: string) => "Your todo list's open, doing and waiting items, as id|state|title, done ones left out (the tool " + tool + " changes it):";
 const HEAD = head("todo__list");
 const STEPS = head("todo__steps");
 
@@ -60,8 +60,8 @@ test.concurrent("a mon's todo list lasts across turns and a server restart: each
 test.concurrent("a mon's open todo items stay in its turns once the turn that added them is summarized", async () => {
   const k = await Monland.up();
   const t = tag();
-  const herons = "Count the " + t + " herons" + " on the far shore of the lake".repeat(12);
-  await fake.next(t + ": plan", { what: "tool", calls: [["todo__list", { action: "add", items: [{ text: herons, state: "doing" }, { text: "Tell the user", state: "done" }] }]] });
+  const herons = "Count the " + t + " herons";
+  await fake.next(t + ": plan", { what: "tool", calls: [["todo__list", { action: "add", items: [{ text: herons, state: "doing", note: "On the far shore of the lake. ".repeat(12) }, { text: "Tell the user", state: "done" }] }]] });
   await turn(k, t + ": plan");
   await until("the summary of the call that added them", async () => (await fake.seen("Summary: Count the " + t + " herons")).length > 0);
 
@@ -108,8 +108,8 @@ test.concurrent("the team each browser is told carries each mon's items waiting 
   const t = tag();
   const two = await other(k);
   const seen = team(k);
-  await mon_lists(k, { action: "add", items: [{ text: "Approve " + t + " PR 18", state: "waiting", note: "Tests pass." }, { text: "Rotate the keys" }, { text: "Answer: which " + t + " name?", state: "waiting" }] });
-  await mon_lists(k, { action: "add", items: [{ text: "Its own " + t, state: "waiting" }] }, two);
+  await mon_lists(k, { action: "add", items: [{ text: "Approve " + t + " PR 18", state: "waiting", need: "Yes or no?", note: "Tests pass." }, { text: "Rotate the keys" }, { text: "Answer: which " + t + " name?", state: "waiting", need: "Yes or no?" }] });
+  await mon_lists(k, { action: "add", items: [{ text: "Its own " + t, state: "waiting", need: "Yes or no?" }] }, two);
   const waits = (mon: string) => seen.told[0]?.find((m) => m.id === mon)?.waiting;
   await until("both lists told", () => waits(k.mon)?.length === 2 && waits(two)?.length === 1);
   const its = { $: "put", addon: "todo", since: expect.any(Number) as number };
@@ -126,12 +126,12 @@ test.concurrent("the team each browser is told carries each mon's items waiting 
 test.concurrent("a message of the user's that links a todo item of its mon's waiting on the user leaves it waiting, from the same time, for the mon to change", async () => {
   const k = await Monland.up();
   const t = tag();
-  await mon_lists(k, { action: "add", items: [{ text: "Approve " + t + " PR 18", state: "waiting" }, { text: "Ship it", state: "done" }] });
+  await mon_lists(k, { action: "add", items: [{ text: "Approve " + t + " PR 18", state: "waiting", need: "Yes or no?" }, { text: "Ship it", state: "done" }] });
   const before = await items(k);
 
   await turn(k, t + ": is it safe?\n\n[Todo 1: Approve PR 18](/m/" + k.mon + "/todo#1)");
   expect(await items(k)).toEqual(before);
-  expect(await sent(t + ": is it safe?")).toContain(inside_json(HEAD + "\n1|waiting|Approve " + t + " PR 18\n\n"));
+  expect(await sent(t + ": is it safe?")).toContain(inside_json(HEAD + "\n1|waiting|Approve " + t + " PR 18 (needs: Yes or no?)\n\n"));
 });
 
 const its = (k: Monland) => procs().filter((p) => p.cmd.includes("main") && cwd(p.pid) === path.join(k.dir, "addons/todo/data"));
@@ -265,7 +265,7 @@ test.concurrent("the first start after the update moves each mon's list out of t
 test.concurrent("with the todo off its mon has no tool of it and is told nothing of it, nothing waits, and all is back once it is on again", async () => {
   const k = await Monland.up();
   const t = tag();
-  await mon_lists(k, { action: "add", items: [{ text: "Rest " + t, state: "waiting" }] });
+  await mon_lists(k, { action: "add", items: [{ text: "Rest " + t, state: "waiting", need: "Yes or no?" }] });
   expect((await k.api("POST", "/api/addons/todo", { do: "off" })).status).toBe(200);
   await turn(k, t + ": off");
   const off = await fake.body(t + ": off") as { system: unknown; tools: unknown };
