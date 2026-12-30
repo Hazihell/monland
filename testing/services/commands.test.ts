@@ -9,6 +9,7 @@ import { end_all, process_name, sweep } from "../../lib/proc.ts";
 import type { Command } from "../../protocol/command.ts";
 import { device_name, mon_id } from "../ids.ts";
 import { procs, ROOT, until } from "../rig.ts";
+import { stuck } from "../stuck.ts";
 
 const TOP = path.join(DIR, "commands");
 const CLI = path.join(ROOT, "ops/cli.ts");
@@ -364,30 +365,12 @@ test("what a kill can't end is named, and no more once it ends", async () => {
   expect(await end_all(() => [roots.pid], 5000)).toEqual([]);
 });
 
-const STUCK = `
-const [sock, name, over] = process.argv.slice(1);
-const ended = { since: 1000, at: 3000, how: { $: "exit", code: 0 } };
-require("node:net").createServer((s) => {
-  const say = (msg) => s.write(JSON.stringify(msg) + "\\n");
-  s.on("error", () => {});
-  s.on("data", (chunk) => {
-    const said = String(chunk);
-    if (said.includes('"hello"')) {
-      say({ $: "welcome", pid: 77 });
-      over && say({ $: "end", left: true, end: ended });
-    } else if (said.includes('"stop"')) {
-      say({ $: "end", left: true, end: { ...ended, ...(over ? {} : { how: { $: "stopped", by: "owner" } }), unstopped: [name] } });
-    }
-  });
-}).listen(sock);
-`;
-
 for (const over of [false, true]) {
   test("a command " + (over ? "whose program left running" : "that") + " Stop couldn't end all of stays among what goes on, and what still runs is named to its mon", async () => {
     const id = over ? "stuck-left" : "stuck";
     const roots = Bun.spawn(["sleep", "664"]);
     const dir = left(id);
-    const keeper = Bun.spawn(["bun", "-e", STUCK, path.join(dir, "sock"), process_name(roots.pid), ...(over ? ["over"] : [])], { stdio: ["ignore", "ignore", "ignore"] });
+    const keeper = stuck(dir, process_name(roots.pid), over);
     const told: string[] = [];
     try {
       await until("its socket", () => fs.existsSync(path.join(dir, "sock")));
