@@ -22,8 +22,10 @@ export function Edit({ open, draft, set, item, send, close, removed }: { open: b
     if (draft.text.trim() === "") {
       return;
     }
-    const same = item !== undefined && draft.text.trim() === item.text && draft.topic.trim() === (item.topic ?? "");
-    if (same || (await send({ action: "update", items: [{ id: draft.id, text: draft.text, topic: draft.topic }] }))) {
+    const text = draft.text.trim() === item?.text ? {} : { text: draft.text };
+    const topic = draft.topic.trim() === (item?.topic ?? "") ? {} : { topic: draft.topic };
+    const change = { ...text, ...topic };
+    if (Object.keys(change).length === 0 || (await send({ action: "update", items: [{ id: draft.id, ...change }] }))) {
       close();
     }
   };

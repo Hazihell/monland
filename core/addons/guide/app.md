@@ -51,6 +51,7 @@ Also in `app`, all left out if not wanted:
 - `icon`: the `d` of the `<path>` of an icon, filled, drawn in a square of 256 by 256. It stands on links to your page, in the chat and the chat box.
 - `top`: true for a menu row among Monland's own places, after Running, not among the addons'. The panel's part then stands first, and its name is no link.
 - `needs`: true when `?needs=1` of your page shows what waits on the user in that mon, with `<monland.Waits />` for what isn't yours. The count beside a mon's name opens it then, not Monland's "Waiting on you". In the panel, `go("?needs=1", { replace: true })` and `go("", { replace: true })` change what the panel shows and leave the chat open.
+- `labels`: the name of one of your `calls`, with `rerun`, that says what a link to your page is called now, as an item's title changes after a mon wrote the link. It gets `{ paths: ["/3", "#5"] }`, up to 200 at once, and answers JSON by path: `{ "/3": { "label": "Heron", "mark": "#3" } }`; mark: a short text that stands grey before it, such as its number. Leave out a path that leads to nothing. The link then shows that, whatever the mon wrote, which stays for one left out, before the answer is there and with the addon off. It is asked again when you put a new state for that mon, and as links come into view. A name that comes while the user reads further up in the chat waits, so nothing they read moves.
 
 What each is given:
 

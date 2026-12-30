@@ -32,6 +32,11 @@ export function Badge({ children }: { children: ReactNode }): ReactNode {
   return <span className="inline-flex h-5 w-fit shrink-0 items-center justify-center gap-1 overflow-hidden rounded-3xl border border-transparent bg-secondary px-2 py-0.5 text-xs font-medium whitespace-nowrap text-secondary-foreground tabular-nums">{children}</span>;
 }
 
+// an item's number, after its title
+export function No({ id }: { id: number }): ReactNode {
+  return <> <span className="text-xs font-normal tracking-normal whitespace-nowrap text-muted-foreground tabular-nums">#{id}</span></>;
+}
+
 export function Hint({ text, children }: { text: string; children: ReactElement }): ReactNode {
   return (
     <Tooltip.Root>

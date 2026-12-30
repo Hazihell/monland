@@ -4,12 +4,13 @@ import { FRESH, type Setup } from "./format.ts";
 import { words_of } from "./history.ts";
 import type { Item, Stage } from "./item.ts";
 import { MOST, type List } from "./list.ts";
+import { details, details_after } from "./title.ts";
 
 export type Whose = { mon: string; submon?: string };
 
 export type Kept = Whose & List;
 
-type Filed = Omit<Item, "stage" | "needs"> & { state: "open" | "doing" | "waiting" | "done"; since?: number; options?: string[]; stage?: unknown };
+type Filed = Omit<Item, "stage" | "needs"> & { state: "open" | "doing" | "waiting" | "done"; since?: number; ask?: string; options?: string[]; stage?: unknown };
 
 // took: names the row of Monland's old table this came from, null for none;
 // seen: its mon or submon was among those there; gone: since when it isn't
@@ -71,9 +72,9 @@ function is_stage(x: unknown): x is Stage {
     || (x.state === "done" && is_loose(x.closed) && (is_number(x.closed.before) || (is_number(x.closed.at) && (x.closed.by === "user" || x.closed.by === "mon")))));
 }
 
-const is_item = (x: unknown): x is Item => is_loose(x) && is_base(x) && is_stage(x.stage) && maybe(x.needs, (n) => is_loose(n) && is_number(n.since) && maybe(n.options, is_options));
+const is_item = (x: unknown): x is Item => is_loose(x) && is_base(x) && is_stage(x.stage) && maybe(x.needs, (n) => is_loose(n) && is_number(n.since) && maybe(n.ask, is_text) && maybe(n.options, is_options));
 
-const is_filed = (x: Loose): boolean => is_base(x) && (x.state === "waiting" ? is_number(x.since) && maybe(x.options, is_options) : STATES.some((s) => s === x.state));
+const is_filed = (x: Loose): boolean => is_base(x) && (x.state === "waiting" ? is_number(x.since) && maybe(x.ask, is_text) && maybe(x.options, is_options) : STATES.some((s) => s === x.state));
 
 const is_version = (x: Loose): boolean => is_number(x.n, x.at) && is_loose(x.format) && is_text(x.format.id, x.format.name, x.format.use) && every(x.format.parts, is_part)
   && (x.format.mons === "all" || (Array.isArray(x.format.mons) && x.format.mons.every((m: unknown) => is_text(m))));
@@ -95,17 +96,22 @@ const is_file = (x: unknown): x is ListFile => is_loose(x) && is_text(x.mon) && 
 
 const mark_of = (x: unknown): string => Bun.hash(JSON.stringify(x)).toString(36);
 
+// the version before knows no ask: it stands over the note there
 function filed({ stage, needs, ...rest }: Item): Filed {
   const { state } = stage;
-  return { ...rest, ...(needs !== undefined && state !== "done" ? { state: "waiting", ...needs } : { state: state === "check" ? "done" : state }), stage };
+  const { ask } = needs ?? {};
+  return { ...rest, ...(ask === undefined ? {} : { note: details(ask, rest.note) }), ...(needs !== undefined && state !== "done" ? { state: "waiting", ...needs } : { state: state === "check" ? "done" : state }), stage };
 }
 
 // what the version before changed of an item is in its state, and the stage is
 // as this one left it
-function unfiled({ state, since, options, stage, ...rest }: Filed, now: number): Item {
+function unfiled({ state, since, ask, options, stage, ...all }: Filed, now: number): Item {
+  const { note: noted, ...more } = all;
+  const note = state === "waiting" ? details_after(ask, noted) : noted;
+  const rest = { ...more, ...(note === undefined ? {} : { note }) };
   const was = is_stage(stage) ? stage : null;
   switch (state) {
-    case "waiting": return { ...rest, stage: was?.state === "doing" ? was : { state: "open" }, needs: { since: since ?? now, ...(options === undefined ? {} : { options }) } };
+    case "waiting": return { ...rest, stage: was?.state === "doing" ? was : { state: "open" }, needs: { since: since ?? now, ...(ask === undefined ? {} : { ask }), ...(options === undefined ? {} : { options }) } };
     case "done": return { ...rest, stage: was?.state === "done" || was?.state === "check" ? was : { state, closed: { before: now } } };
     default: return { ...rest, stage: was?.state === state ? was : { state } };
   }
@@ -292,7 +298,7 @@ export function done_many(whose: Whose): number {
 }
 
 export function done_last(whose: Whose, most: number, terms: string[] = [], after = { at: Number.MAX_SAFE_INTEGER, id: 0 }): Item[] {
-  return rows("closed is not null and (closed, id) < (?4, ?5) and not exists (select 1 from json_each(?2) where instr(words, value) = 0) order by closed desc, id desc limit ?3", id_of(whose), JSON.stringify(terms), most, after.at, after.id);
+  return rows("closed is not null and (closed, id) < (?4, ?5) and not exists (select 1 from json_each(?2) where instr('#' || tasks.id || char(10) || words, value) = 0) order by closed desc, id desc limit ?3", id_of(whose), JSON.stringify(terms), most, after.at, after.id);
 }
 
 // Each row is taken once. One an earlier Monland changed since is the newer

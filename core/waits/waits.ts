@@ -30,7 +30,7 @@ function all(): Row[] {
 
 export namespace Waits {
 
-  export function stamp({ since: _, ...words }: { since: number; note?: string }): string {
+  export function stamp({ since: _, mark: __, ...words }: { since: number; mark?: string; note?: string }): string {
     const keys = new Set<string>();
     JSON.stringify(words, (key, x: unknown) => {
       keys.add(key);

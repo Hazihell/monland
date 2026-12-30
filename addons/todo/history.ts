@@ -1,4 +1,4 @@
-import type { Item } from "./item.ts";
+import type { Item, Shown } from "./item.ts";
 
 type Found = { place: string; text: string };
 
@@ -21,8 +21,14 @@ export function closed_at({ closed }: Past): number {
 // seen: what became of each row asked about, null for one removed
 export type Looked = Page & { seen: Array<[number, Seen | null]> };
 
-// the rows looked at stay where they stood, and those done since join them
+// the rows looked at stay where they stood, and those done since join them. More
+// than were asked for take their place: what lies between is under them then
 export function looked_at(was: Page, now: Looked): Page {
+  const [top] = was.tasks;
+  const oldest = now.tasks.at(-1);
+  if (now.more && oldest !== undefined && (top === undefined || newer_first(oldest, top) < 0)) {
+    return { tasks: now.tasks, more: true };
+  }
   const seen = new Map(now.seen);
   const here = was.tasks.flatMap((row): Past[] => {
     const is = seen.get(row.id);
@@ -44,24 +50,24 @@ export function terms_of(search: string): string[] {
 
 const sentences = (place: string, text: string): Found[] => text.split(/(?<=[.!?])\s+|\n+/).filter((t) => t.trim() !== "").map((t) => ({ place, text: t.trim() }));
 
-function places(item: Item): Found[] {
+function places(item: Omit<Shown, "state">): Found[] {
   const { note = "", spec, files = [], topic } = item;
   return [
     ...(topic === null ? [] : [{ place: "Topic", text: topic }]),
     ...(spec?.lines ?? []).map((l) => ({ place: "Spec, line " + l.n, text: l.text })),
     ...(spec?.lines ?? []).flatMap((l) => sentences("Result of line " + l.n, l.result?.proof ?? "")),
-    ...sentences("Note", note),
+    ...sentences("Details", note),
     ...files.map((f) => ({ place: "File", text: f.name })),
   ];
 }
 
-export function words_of(item: Item): string {
+export function words_of(item: Omit<Item, "stage">): string {
   return folded([item.text, ...places(item).map((p) => p.text)].join("\n"));
 }
 
 // where the words a title lacks are
-export function found_in(item: Item, terms: string[]): Found | undefined {
-  const lacks = terms.filter((t) => !folded(item.text).includes(t));
+export function found_in(item: Omit<Shown, "state">, terms: string[]): Found | undefined {
+  const lacks = terms.filter((t) => !folded("#" + item.id + "\n" + item.text).includes(t));
   const has = ({ text }: Found) => lacks.filter((t) => folded(text).includes(t)).length;
   const all = places(item);
   const most = Math.max(0, ...all.map(has));

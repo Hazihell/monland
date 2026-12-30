@@ -76,7 +76,7 @@ export type Piece = {
 };
 
 // a line in the user's "Waiting on you"
-export type Wait = { key: string; text: string; since?: number; name?: string; note?: string; about?: string; needs?: string; options?: string[]; path?: string; open?: string; done?: string; answered?: string; check?: true; look?: { name: string; url: string } };
+export type Wait = { key: string; text: string; mark?: string; asks?: string; since?: number; name?: string; note?: string; about?: string; needs?: string; options?: string[]; path?: string; open?: string; done?: string; answered?: string; check?: true; look?: { name: string; url: string } };
 
 // a submon about to start, or with again one that runs or ran already; given:
 // your field of the submon tool, as addon.json has it; none when it was left out

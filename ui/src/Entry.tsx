@@ -4,7 +4,7 @@ import { useId, useRef, useState, type MouseEvent, type ReactNode } from "react"
 import * as Md from "../../lib/md.ts";
 import { takes_answer, type Asking } from "../../lib/answers.ts";
 import type { Waiting } from "../../protocol/app.ts";
-import { AddonIcon, To } from "./AddonLink.tsx";
+import { AddonIcon, Mark, To } from "./AddonLink.tsx";
 import { Answers, Status } from "./Answers.tsx";
 import { api, failure, posting } from "./api.ts";
 import { Age, From } from "./Asked.tsx";
@@ -90,7 +90,7 @@ export function Check({ mon, w: now, handled }: { mon: string; w: Put; handled: 
     <Card size="sm" role="article" aria-labelledby={id} className="gap-3">
       <CardContent>
         <div className="relative">
-          <p id={id} className={cn("text-lg/6 font-semibold text-pretty wrap-break-word", over && STRUCK)}><Words text={w.text} /></p>
+          <p id={id} className={cn("text-lg/6 font-semibold text-pretty wrap-break-word", over && STRUCK)}><Words text={w.text} /><Mark text={w.mark} /></p>
           {w.to === undefined ? null : <To to={w.to} aria-labelledby={id} className="absolute inset-0 rounded-md outline-none focus-visible:ring-3 focus-visible:ring-ring/30" />}
         </div>
         {w.note === undefined ? null : <div className={cn(PROSE, "mt-1.5 text-pretty wrap-break-word")}><Blocks x={Md.md_parse(w.note)} /></div>}
@@ -127,9 +127,10 @@ export function Entry({ mon, w, handled }: { mon: string; w: Asking; handled: bo
       <Collapsible open={open} onOpenChange={flip}>
         <CardContent onClick={(ev) => noted && !(ev.target instanceof Element && ev.target.closest("a, button") !== null) && flip()}>
           <div className="relative">
-            <p id={id} className={cn("text-pretty wrap-break-word [&_a]:relative [&_a]:z-1", handled && STRUCK)}><Words text={w.text} /></p>
+            <p id={id} className={cn("text-pretty wrap-break-word [&_a]:relative [&_a]:z-1", handled && STRUCK)}><Words text={w.text} />{w.$ === "put" ? <Mark text={w.mark} /> : null}</p>
             {to === undefined ? null : <To to={to} aria-labelledby={id} className="absolute inset-0 rounded-md outline-none focus-visible:ring-3 focus-visible:ring-ring/30" />}
           </div>
+          {w.$ === "put" && w.asks !== undefined ? <p className={cn("mt-0.5 text-pretty wrap-break-word", handled ? STRUCK : "text-act-ink")}><Words text={w.asks} /></p> : null}
           {w.$ === "put" ? <Stand w={w} handled={handled} /> : null}
           {by === null ? null : <div className="mt-1.5"><From parts={[by, <Age since={w.since} />]} /></div>}
           <div ref={buttons} className="mt-1 flex items-center gap-2 text-sm text-muted-foreground">

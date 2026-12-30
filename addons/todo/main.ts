@@ -2,9 +2,10 @@ import type { CalledOut, Known, ToAddon } from "../../protocol/addon.ts";
 import { brought_back, changed as reformed, dropped, format_said, formats_of, formats_said, is_original, is_shipped, made, recorded, records, rule_of, type Given, type Setup, type When } from "./format.ts";
 import { refuse } from "./line.ts";
 import { found_in, terms_of } from "./history.ts";
-import type { Item } from "./item.ts";
+import type { Shown } from "./item.ts";
 import { answered, changed, item_said, list_said, named, next_said, state_of, text_of, told, waits_of, type Args, type By, type GivenItem } from "./list.ts";
 import type { Answer } from "./spec.ts";
+import { linked_item } from "./lists.ts";
 import { adopt, done_last, done_many, id_of, is_readable, load, read, save, set_up, setup, submons_kept, sweep, type Kept, type Whose } from "./store.ts";
 
 type Call = Extract<ToAddon, { $: "call" }>;
@@ -25,7 +26,7 @@ function send(msg: object): void {
 }
 
 function show(whose: Whose): void {
-  const items = told(read(whose).items);
+  const items = told(read(whose).items, whose.submon !== undefined);
   const { mon, submon } = whose;
   PUT.add(id_of(whose));
   send(submon === undefined
@@ -53,12 +54,13 @@ function called(call: Call, stored: By["stored"]): CalledOut {
 function about_list(call: Call, stored: By["stored"]): CalledOut {
   const whose: Whose = call.submon === undefined ? { mon: call.mon } : { mon: call.mon, submon: call.submon };
   const was = read(whose, ids_in(call));
+  const steps = whose.submon !== undefined;
   const keep = (now: Kept) => {
     save(was, now);
     show(whose);
   };
   const kept_as = (args: Args, who: By["who"]): Kept => {
-    const now = { ...was, ...changed(was, args, { who, now: Date.now(), stored, when: setup().when, formats: formats_of(setup(), call.mon) }) };
+    const now = { ...was, ...changed(was, args, { who, steps, now: Date.now(), stored, when: setup().when, formats: formats_of(setup(), call.mon) }) };
     if (args.action !== "show") {
       keep(now);
     }
@@ -68,8 +70,8 @@ function about_list(call: Call, stored: By["stored"]): CalledOut {
     case "list":
     case "steps": {
       const args = call.input as Args;
-      const items = told(kept_as(call.tool === "steps" ? { ...args, items: args.items?.map(basics) } : args, "mon").items);
-      return said(args.action === "show" && args.id !== undefined ? item_said(named(items, args.id)) : list_said(items, args.action === "show") + history_said(whose, args) + next_said(call.mon, told(was.items), items));
+      const items = told(kept_as(call.tool === "steps" ? { ...args, items: args.items?.map(basics) } : args, "mon").items, steps);
+      return said(args.action === "show" && args.id !== undefined ? item_said(named(items, args.id)) : list_said(items, args.action === "show") + history_said(whose, args) + next_said(call.mon, told(was.items, steps), items));
     }
     case "change": {
       const args = call.input as Args;
@@ -77,22 +79,26 @@ function about_list(call: Call, stored: By["stored"]): CalledOut {
       return said("");
     }
     case "done": {
-      const { text, note } = named(was.items, Number(call.input.key));
-      refuse((text !== call.input.text || note !== call.input.note) && "This changed as you pressed Done, so nothing was done: read it again.");
+      const now = waits_of(told(was.items)).find((w) => w.key === call.input.key);
+      refuse((now?.text !== call.input.text || now?.note !== call.input.note || now?.asks !== call.input.asks) && "This changed as you pressed Done, so nothing was done: read it again.");
       kept_as({ action: "update", items: [{ id: Number(call.input.key), state: "done" }] }, "user");
       return said("");
     }
     case "whole":
-      return said(JSON.stringify(told(was.items).find((i) => i.id === call.input.id) ?? null));
+      return said(JSON.stringify(told(was.items, steps).find((i) => i.id === call.input.id) ?? null));
     case "history": {
       const { search, most, after, seen = [] } = call.input as HistoryArgs;
       const terms = terms_of(search);
       const got = done_last(whose, most + 1, terms, after);
-      const shown = (i: Item) => ({ id: i.id, text: i.text, ...(i.stage.state === "done" ? { closed: i.stage.closed } : {}), found: found_in(i, terms) });
-      return said(JSON.stringify({ tasks: got.slice(0, most).map(shown), more: got.length > most, seen: seen.map((id) => {
-        const item = was.items.find((i) => i.id === id);
+      const shown = ({ id, text, closed, ...i }: Shown) => ({ id, text, closed, found: found_in({ id, text, ...i }, terms) });
+      return said(JSON.stringify({ tasks: told(got.slice(0, most)).map(shown), more: got.length > most, seen: seen.map((id) => {
+        const item = told(was.items).find((i) => i.id === id);
         return [id, item === undefined ? null : shown(item)];
       }) }));
+    }
+    case "labels": {
+      const { paths } = call.input as { paths: string[] };
+      return said(JSON.stringify(Object.fromEntries(told(was.items).flatMap((i) => paths.filter((p) => linked_item(p) === i.id).map((p) => [p, { label: i.text, mark: "#" + i.id }])))));
     }
     case "answer": {
       const archived = MONS.find((m) => m.id === call.mon && m.archived);
@@ -111,6 +117,9 @@ function about_list(call: Call, stored: By["stored"]): CalledOut {
 type HistoryArgs = { search: string; most: number; after?: { at: number; id: number }; seen?: number[] };
 
 function ids_in({ tool, input }: Call): number[] {
+  if (tool === "labels") {
+    return (input as { paths: string[] }).paths.flatMap((path) => linked_item(path) ?? []);
+  }
   if (tool === "whole" || tool === "answer") {
     return [Number(tool === "whole" ? input.id : input.item)];
   }

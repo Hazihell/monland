@@ -41,7 +41,7 @@ type Closed = { by: "user" | "mon"; at: number } | { before: number };
 export type Stage = { state: "open" } | { state: "doing"; since?: number } | { state: "check"; since: number } | { state: "done"; closed: Closed };
 
 // since: when it began to wait on the user
-type Needs = { since: number; options?: string[] };
+type Needs = { since: number; ask?: string; options?: string[] };
 
 // needs stands beside the stage, which is still there after the answer
 export type Item = { id: number; text: string; topic: string | null; stage: Stage; needs?: Needs; note?: string; files?: File[]; spec?: Spec };
@@ -52,8 +52,9 @@ export const READS = { line: "Read and approve", change: "Read and answer" };
 
 // what the mon and the screens are given: waiting, whatever its stage, while it
 // needs the user. less: the note, files and spec left out, too much to send at
-// each change, but for how the spec stands
-export type Shown = Omit<Item, "stage" | "needs"> & { state: State; since?: number; closed?: Closed; options?: string[]; less?: { stand: Stand | null } };
+// each change, but for how the spec stands. untitled: text is what stands in
+// for its title
+export type Shown = Omit<Item, "stage" | "needs"> & { state: State; since?: number; closed?: Closed; ask?: string; options?: string[]; untitled?: true; less?: { stand: Stand | null } };
 
 export function spec_waits(spec: Spec): number | null {
   return spec.$ === "asked" ? spec.since : spec.asks.length === 0 ? null : Math.min(...spec.asks.map((a) => a.since));

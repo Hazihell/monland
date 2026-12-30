@@ -49,7 +49,7 @@ for (const [vendor, model] of [["claude-api", "haiku-7.1"], ["claude-sub", "haik
 test.concurrent("a picture in the words of an answer comes right after its file name too", async () => {
   const k = await Monland.up();
   const t = tag();
-  await mon_lists(k, { action: "add", items: [{ text: "Which room?", state: "waiting" }] });
+  await mon_lists(k, { action: "add", items: [{ text: "Which room?", state: "waiting", need: "Yes or no?" }] });
   const w = await until("the question", async () => (await k.team()).find((m) => m.id === k.mon)?.waiting.find((w) => w.$ === "put"));
   expect(await k.api("POST", "/api/mons/" + k.mon + "/answers", { id: crypto.randomUUID(), answers: [{ addon: "todo", key: "1", stamp: w.stamp, words: t + " this one " + await uploaded(k, GREEN) }] })).toMatchObject({ status: 200, json: { left: [] } });
   await until("its call", async () => (await fake.seen(t)).length > 0);
@@ -64,7 +64,7 @@ test.concurrent.each(["message", "answer"])("a picture too big to go as it is an
   if (way === "message") {
     await k.tell(words);
   } else {
-    await mon_lists(k, { action: "add", items: [{ text: "Which room?", state: "waiting" }] });
+    await mon_lists(k, { action: "add", items: [{ text: "Which room?", state: "waiting", need: "Yes or no?" }] });
     const w = await until("the question", async () => (await k.team()).find((m) => m.id === k.mon)?.waiting.find((w) => w.$ === "put"));
     expect(await k.api("POST", "/api/mons/" + k.mon + "/answers", { id: crypto.randomUUID(), answers: [{ addon: "todo", key: "1", stamp: w.stamp, words }] })).toMatchObject({ status: 200, json: { sent: [{ key: "1" }], left: [] } });
   }

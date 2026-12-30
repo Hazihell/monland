@@ -5,10 +5,11 @@ import { draft_of, Edit } from "./Edit.tsx";
 import { history_drop } from "./History.tsx";
 import { Icon, ICONS } from "./icons.tsx";
 import type { File as ItemFile, Shown } from "./item.ts";
-import { Blank, Button, Hint } from "./kit.tsx";
+import { Blank, Button, Hint, No } from "./kit.tsx";
 import { said, Tick, ToChat } from "./Rows.tsx";
 import { useOpened, useOpening, type Piece } from "./shared.ts";
 import { SpecPart, type Say } from "./SpecPart.tsx";
+import { details_after } from "./title.ts";
 
 type At = { piece: Piece; id: number };
 
@@ -79,16 +80,18 @@ export function ItemPage({ piece, id }: At): ReactNode {
     return gone ? <Blank>This task is gone.</Blank> : null;
   }
   const stands = standing(shown, monland.mon.name);
+  const note = details_after(shown.ask, item?.note);
   return (
     <>
       <div id={TOP} className="-ms-3 -mt-1 flex scroll-mt-20 items-start">
         <Tick item={shown} send={send} />
         <div className="min-w-0 flex-1 pt-1.5">
-          <h1 className="text-2xl/8 font-extrabold tracking-[-0.025em] wrap-anywhere"><monland.Markdown line text={shown.text} /></h1>
+          <h1 className="text-2xl/8 font-extrabold tracking-[-0.025em] wrap-anywhere"><monland.Markdown line text={shown.text} /><No id={id} /></h1>
+          {shown.ask === undefined ? null : <p className="mt-1 text-pretty wrap-anywhere text-act-ink"><monland.Markdown line text={shown.ask} /></p>}
           {stands === null ? null : <p className="mt-1 text-sm text-muted-foreground tabular-nums"><b className={cn("font-semibold", shown.state === "doing" ? "text-act-ink" : "text-foreground")}>{stands.is}</b> {stands.since}</p>}
         </div>
       </div>
-      {item?.note === undefined ? null : <div className="mt-3.5 text-pretty wrap-anywhere"><monland.Markdown text={item.note} /></div>}
+      {note === undefined ? null : <div className="mt-3.5 text-pretty wrap-anywhere"><monland.Markdown text={note} /></div>}
       {item?.files === undefined ? null : <div className="mt-3.5 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">{item.files.map((f) => <File key={f.url + f.name} file={f} view={monland.view} />)}</div>}
       <div className="mt-3.5 empty:hidden"><monland.Answers wait={String(id)} /></div>
       {item?.spec === undefined || read === null ? null : <SpecPart monland={monland} spec={item.spec} say={say} over={item.state === "done"} read={read} setRead={(what) => set({ read: what })} />}

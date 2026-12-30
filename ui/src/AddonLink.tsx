@@ -6,6 +6,7 @@ import { flushSync } from "react-dom";
 import { MON_ID } from "../../lib/ids.ts";
 import type { Piece } from "../../protocol/addon.ts";
 import { Badge } from "./kit/kit.ts";
+import { useLabel } from "./labels.ts";
 import { useMonland } from "./monland.ts";
 import { Drawn, is_loaded, load, page_at } from "./Pieces.tsx";
 
@@ -34,9 +35,20 @@ export function To({ to, ...props }: { to: string } & Omit<LinkComponentProps, "
   return <Link {...props} to={pathname as "/"} search={router.options.parseSearch(search)} hash={hash.slice(1)} />;
 }
 
+export function Mark({ text }: { text: string | undefined }): ReactNode {
+  return text === undefined ? null : <> <span className="text-xs font-normal whitespace-nowrap text-muted-foreground tabular-nums">{text}</span></>;
+}
+
 export function AddonLink({ to, away, children }: { to: string; away: ReactNode; children: ReactNode }): ReactNode {
   const at = useAt(to);
-  return at === null ? away : <Badge variant="secondary" className="h-auto max-w-full shrink py-1 align-middle no-underline" render={<To to={to} />}><AddonIcon icon={at.piece.icon} className="shrink-0" /><span className="truncate">{children}</span></Badge>;
+  const held = useContext(LinksHeld);
+  const now = useLabel(at);
+  // a name that comes late would move what the user reads
+  const [shown, setShown] = useState(now);
+  if (now !== shown && !held) {
+    setShown(now);
+  }
+  return at === null ? away : <Badge variant="secondary" className="h-auto max-w-full shrink py-1 align-middle no-underline" render={<To to={to} />}><AddonIcon icon={at.piece.icon} className="shrink-0" /><span className="min-w-0 text-start whitespace-normal wrap-anywhere">{shown === undefined ? children : <>{shown.mark === undefined ? null : <span className="font-normal text-muted-foreground tabular-nums">{shown.mark} </span>}{shown.label}</>}</span></Badge>;
 }
 
 export const LinkCards = createContext(false);
