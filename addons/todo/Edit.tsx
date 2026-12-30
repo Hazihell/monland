@@ -6,7 +6,7 @@ import { Button, Field, Hint, Input, Sheet, SheetTitle, Sure, Textarea, useRoomy
 import type { Send } from "./shared.ts";
 
 // was: what the fields opened with: only what the user changed of it is sent
-export type Draft = { id: number; text: string; topic: string; was: { text: string; topic: string } };
+type Draft = { id: number; text: string; topic: string; was: { text: string; topic: string } };
 
 export const NO_DRAFT: Draft = { id: 0, text: "", topic: "", was: { text: "", topic: "" } };
 

@@ -241,11 +241,11 @@ for (const width of [390, 1440]) {
   });
 
   test.concurrent("a task with details opens on its page, where they stand, from the list and by a link, at " + width + " px", async () => {
-    const { k, page, link, at, chat_again } = await linked(width);
+    const { k, page, link, chat_again } = await linked(width);
     await mon_lists(k, { action: "update", items: [{ id: 25, note: "It ends at the lighthouse." }] });
     await link("chapter").click();
     await page.getByText("It ends at the lighthouse.").waitFor();
-    expect(await at()).toBe("/m/" + k.mon + "/todo/25");
+    await page.waitForURL("**/m/" + k.mon + "/todo/25");
     await chat_again();
     await page.goto(k.url + "/m/" + k.mon + "/todo");
     await page.getByText("Chapter 25", { exact: true }).click();
