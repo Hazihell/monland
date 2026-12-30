@@ -187,7 +187,7 @@ function useAdd({ now, begun, set, latest }: ReturnType<typeof useDraft>, send: 
       const typed = next?.begun === begun ? typed_since(now, next.now) : NOTHING;
       if (!is_blank(typed)) {
         set({ now: typed, was: NOTHING });
-      } else if (next === null || next.begun === begun) {
+      } else if (next?.begun === begun) {
         set(null);
         here() && leave();
       }
@@ -276,8 +276,12 @@ export function EditForm({ piece: { monland, path }, id, item, gone, send }: { p
   };
   const remove = async () => {
     if (await send({ action: "remove", ids: [id] })) {
-      set(null);
       history_drop(id);
+      const typed = latest();
+      if (typed !== null && typed.begun !== begun) {
+        return;
+      }
+      set(null);
       here() && monland.go("", { back: true });
     }
   };

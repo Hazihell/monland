@@ -47,3 +47,17 @@ test("the topics are those the list's tasks have now, the last used first, and s
   expect(json(await p.call("topics", {}))).toEqual([{ name: "Office" }, { name: "Old house", past: true }]);
   await p.kill();
 });
+
+test("a task with a long title from before gives back the details its mon changed since, also when the user wrote only a title", async () => {
+  const dir = folder();
+  const long = "Refund mails go out in Dutch only, also to guests who booked in English. Send them in the language of the booking.";
+  await Bun.write(dir + "/mon-ann.json", JSON.stringify({ mon: "ann", next: 2, items: [{ id: 1, text: long, topic: null, state: "open", note: "Old details." }], took: null }));
+  const p = await new Program(dir).start([mon("ann")]);
+  const was = { text: "Refund mails go out in Dutch only, also to guests who booked in English.", note: long + "\n\nOld details.", topic: "" };
+  await p.call("list", { action: "update", items: [{ id: 1, note: "The mon's new details." }] });
+  const now = { ...was, text: "Refund mails" };
+  const theirs = long + "\n\nThe mon's new details.";
+  expect(json(await p.call("write", { id: 1, was, now }))).toEqual({ meanwhile: { note: theirs } });
+  expect(json(await p.call("write", { id: 1, was: { ...was, note: theirs }, now: { ...now, note: theirs } }))).toEqual({ stands: { text: "Refund mails", note: theirs, topic: "" } });
+  await p.kill();
+});

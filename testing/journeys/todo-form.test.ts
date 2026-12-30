@@ -358,6 +358,39 @@ test.concurrent("a save the owner cancels, or leaves for another task, brings no
   await k.kill();
 });
 
+test.concurrent("what the owner begins anew while a task is added or removed stays as it is once that is done", async () => {
+  const k = await Monland.up();
+  await mon_lists(k, { action: "add", items: [{ text: "Refund mails", note: "In two languages." }] });
+  const page = await open(k, "/m/" + k.mon + "/todo", 390);
+  const goes = await holds(page);
+  await presses(page, field(page, "Add a task"));
+  await page.keyboard.type("Water the plants");
+  await presses(page, button(page, "Add"));
+  await presses(page, button(page, "Cancel"));
+  await presses(page, field(page, "Add a task"));
+  await presses(page, field(page, "Details"));
+  await goes();
+  await page.getByText("Water the plants", { exact: true }).waitFor();
+  await rests(page);
+  await page.keyboard.type("Blue ink.");
+  expect(await said(page)).toEqual(["", "Blue ink.", ""]);
+  await presses(page, button(page, "Cancel"));
+
+  const opens = async () => {
+    await presses(page, page.getByText("Refund mails", { exact: true }));
+    await presses(page, button(page, "Edit the text"));
+  };
+  await opens();
+  await presses(page, button(page, "Remove"));
+  await page.goBack();
+  await opens();
+  await field(page, "Details").fill("In three languages.");
+  await goes();
+  await page.getByText("This task is gone. What you typed is still here.").waitFor();
+  expect(await said(page)).toEqual(["Refund mails", "In three languages.", ""]);
+  await k.kill();
+});
+
 test.concurrent("the owner types on in a task the mon removes under them, with no room to keep it either, and while it is added again", async () => {
   const k = await Monland.up();
   await mon_lists(k, { action: "add", items: [{ text: "Refund mails", note: "In two languages." }] });
