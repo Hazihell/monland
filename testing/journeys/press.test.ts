@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { chromium, type Browser, type BrowserContextOptions, type Locator, type Page } from "playwright-core";
 import { example } from "../addons.ts";
-import { double_press_lasts, held_moment_goes_on, rests } from "../press.ts";
+import { double_press_lasts, held_moment_goes_on, rests, takes_press } from "../press.ts";
 import { chat, down, fake, Monland, tag, until } from "../rig.ts";
 
 let browser: Browser;
@@ -734,7 +734,7 @@ test.concurrent.each<[string, (page: Page, link: Locator) => Promise<void>]>([
   await page.keyboard.press("Enter");
   await opens(page, page.getByRole("link", { name: "Question", exact: true }));
   await page.waitForFunction(() => document.activeElement?.textContent === "Approve");
-  await rests(page);
+  await takes_press(page.getByRole("button", { name: "Approve" }));
   await page.keyboard.press("Enter");
   await until("it is approved", async () => (await approved()).length > 1);
   expect(await approved()).toEqual([t, "Approved Apples"]);
