@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { brought_back, changed as reformed, dropped, format_said, formats_of, FRESH, made, recorded, rule_of, type Setup } from "../../addons/todo/format.ts";
 import type { Item, Line } from "../../addons/todo/item.ts";
-import { answered, changed, item_said, type GivenItem, type List } from "../../addons/todo/list.ts";
+import { answered, changed, item_said, told, type GivenItem, type List } from "../../addons/todo/list.ts";
 import { feature } from "../spec.ts";
 
 const PICTURE = "/media/ann/0123456789abcdef.png";
@@ -63,7 +63,7 @@ test("a spec has its format's parts in the format's order, its lines numbered th
     { name: "Architecture", lines: ["One server."], pictures: [{ name: "Who calls whom", url: PICTURE }] },
     { name: "How it works", lines: ["It opens.", "It closes."] },
   ] });
-  expect(item_said(list.items[0])).toBe(`1|open|Sign in (spec: 0 of 3 done)
+  expect(item_said(told(list.items)[0])).toBe(`1|waiting|Sign in (spec: 0 of 3 done)
 spec, in the format Feature, waiting for the user's yes, as line|text:
 How it works:
 1|It opens.
@@ -118,7 +118,7 @@ test("a line added to a part that didn't apply can be taken out again", () => {
   const more = yes(update(list, bug, { asks: [{ part: "Cause", text: "A page number.", why: "Found." }] }));
   const back = yes(update(more, bug, { asks: [{ line: 2, text: null, why: "Wrong." }] }));
   expect(spec_of(back).lines.map((l) => l.text)).toEqual(["It is empty."]);
-  expect(item_said(back.items[0])).toContain("Cause:\ndoesn't apply: Not known.");
+  expect(item_said(told(back.items)[0])).toContain("Cause:\ndoesn't apply: Not known.");
 });
 
 test("with many long formats a mon is told their ids alone, so a full list still fits in what it may be told", () => {
@@ -149,7 +149,7 @@ test("a line added after the yes goes to the part it is for, one taken out comes
   expect(whys(() => update(list, bug, { asks: [{ text: "On a phone too.", why: "Seen." }] }))).toBe("A new line says which part it is for: What goes wrong, Cause, Fix.");
   expect(whys(() => update(list, bug, { asks: [{ line: 3, text: null, why: "No." }] }))).toBe("The part Fix keeps at least one line.");
   const both = update(list, bug, { asks: [{ part: "Cause", text: "An old page number.", why: "Found." }, { line: 1, text: null, why: "No." }] });
-  const now = item_said(yes(yes(both)).items[0]);
+  const now = item_said(told(yes(yes(both)).items)[0]);
   expect(now).toContain("What goes wrong:\n2|unchecked|Every time.\nCause:\n4|unchecked|An old page number.\nFix:\n3|unchecked|It is full.");
   expect(spec_of(yes(yes(both)))).toMatchObject({ past: [{ n: 4, part: 1, was: null }, { n: 1, part: 0, was: "It is empty.", now: null }] });
 });
@@ -201,8 +201,8 @@ test("each format has an id of its own for good, from its name, whatever letters
 const LINES = [{ n: 1, text: "Open works.", result: { is: "done", proof: "It did.", at: 30 } }, { n: 3, text: "Close  works,\u00a0too.", result: { is: "missing", proof: "No.", picture: PICTURE, at: 31 } }];
 
 test("a spec from before there were formats reads word for word as it did, stays approved, and its lines go on changing by a yes", () => {
-  const items = [{ id: 1, text: "Sign in", state: "doing", topic: null, spec: { $: "approved", at: 10, lines: LINES, not: "speed", asks: [{ id: "a", since: 40, why: "Shorter.", n: 1, now: "It opens." }, { id: "b", since: 41, why: "Left out.", n: null, now: "Back too." }], past: [{ at: 20, n: 2, was: "Two.", now: null }] } }] as Item[];
-  expect(item_said(items[0])).toBe(`1|doing|Sign in (spec: 1 of 2 done)
+  const items = [{ id: 1, text: "Sign in", stage: { state: "doing" }, topic: null, spec: { $: "approved", at: 10, lines: LINES, not: "speed", asks: [{ id: "a", since: 40, why: "Shorter.", n: 1, now: "It opens." }, { id: "b", since: 41, why: "Left out.", n: null, now: "Back too." }], past: [{ at: 20, n: 2, was: "Two.", now: null }] } }] as Item[];
+  expect(item_said(told(items)[0])).toBe(`1|waiting|Sign in (spec: 1 of 2 done)
 spec, approved by the user, as line|result|text:
 1|done|Open works.
   proof: It did.

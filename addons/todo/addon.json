@@ -395,6 +395,7 @@
       "head",
       "lead",
       "foot",
+      "beside",
       "panel",
       "submon",
       "card",
@@ -485,6 +486,27 @@
           },
           "required": [
             "id"
+          ]
+        },
+        "rerun": true
+      },
+      {
+        "name": "history",
+        "info": "The done tasks that have each word of search, the newest first, from the one at from on.",
+        "input": {
+          "type": "object",
+          "properties": {
+            "search": {
+              "type": "string"
+            },
+            "from": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "search",
+            "from"
           ]
         },
         "rerun": true

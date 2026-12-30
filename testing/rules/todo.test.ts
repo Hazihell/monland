@@ -1,6 +1,6 @@
 import { expect, setSystemTime, test } from "bun:test";
 import { formats_of, FRESH } from "../../addons/todo/format.ts";
-import type { Item } from "../../addons/todo/item.ts";
+import type { Shown } from "../../addons/todo/item.ts";
 import { answered, changed, item_said, list_said, named, next_said, state_of, text_of, told, type Args, type List } from "../../addons/todo/list.ts";
 import { STATE_MOST } from "../../protocol/addon.ts";
 import { feature } from "../spec.ts";
@@ -9,7 +9,7 @@ type Out = { text: string; fail: boolean };
 
 const LISTS = new Map<string, List>();
 const list = (whose: string): List => LISTS.get(whose) ?? { items: [], next: 1 };
-const items = (whose: string): Item[] => told(list(whose).items);
+const items = (whose: string): Shown[] => told(list(whose).items);
 
 function tried(run: () => string): Out {
   try {
@@ -88,12 +88,12 @@ test("a change refused says why and changes nothing", () => {
 test("a list keeps at most 100 items, each up to 500 characters, whatever their bytes", () => {
   expect(calls("m5", { action: "add", items: [{ text: "語".repeat(500) }] }).fail).toBe(false);
   calls("m5", { action: "add", items: Array.from({ length: 98 }, (_, k) => ({ text: "Item " + k })) });
-  expect(calls("m5", { action: "add", items: [{ text: "One" }, { text: "Two" }] })).toEqual({ text: "The list keeps at most 100 items: remove done ones first.", fail: true });
+  expect(calls("m5", { action: "add", items: [{ text: "One" }, { text: "Two" }] })).toEqual({ text: "The list keeps at most 100 items: finish or remove some first.", fail: true });
   expect(calls("m5", { action: "add", items: [{ text: "One" }] }).fail).toBe(false);
 });
 
 test("the fullest list there can be still fits what an addon may show", () => {
-  const items = Array.from({ length: 100 }, (_, k): Item => ({ id: k + 1, text: "水".repeat(500), topic: "水".repeat(40), note: "水".repeat(2000), state: "waiting", since: Date.now(), options: Array.from({ length: 4 }, () => "水".repeat(80)) }));
+  const items = Array.from({ length: 100 }, (_, k): Shown => ({ id: k + 1, text: "水".repeat(500), topic: "水".repeat(40), note: "水".repeat(2000), state: "waiting", since: Date.now(), options: Array.from({ length: 4 }, () => "水".repeat(80)) }));
   const state = state_of(items);
   expect(state.items.length).toBe(100);
   expect(Buffer.byteLength(JSON.stringify(state))).toBeLessThan(STATE_MOST);
@@ -165,7 +165,7 @@ test("answers that break the limits, or for an item that won't be waiting, are r
   expect(items("o2")).toEqual(before);
 });
 
-type Approved = Extract<NonNullable<Item["spec"]>, { $: "approved" }>;
+type Approved = Extract<NonNullable<Shown["spec"]>, { $: "approved" }>;
 
 const item = (whose: string, id = 1) => items(whose).find((i) => i.id === id);
 
@@ -210,8 +210,7 @@ test("a new spec waits for the user: its item is told as waiting till their yes,
   const out = says("p1", waits("p1"), true);
   setSystemTime();
   expect(out.text).toBe("I approve the spec, go ahead: [Todo 1: Sign in on the phone](/m/p1/todo#1)");
-  expect(item("p1")).toMatchObject({ id: 1, text: "Sign in on the phone", state: "doing", topic: null, spec: { $: "approved", at: Date.parse("2026-03-01T10:00:00Z"), lines: [{ n: 1, text: LINES[0] }, { n: 2, text: LINES[1] }], not: "speed", asks: [], past: [] } });
-  expect(item("p1")).not.toHaveProperty("since");
+  expect(item("p1")).toMatchObject({ id: 1, text: "Sign in on the phone", state: "doing", since: Date.parse("2026-03-01T10:00:00Z"), topic: null, spec: { $: "approved", at: Date.parse("2026-03-01T10:00:00Z"), lines: [{ n: 1, text: LINES[0] }, { n: 2, text: LINES[1] }], not: "speed", asks: [], past: [] } });
 });
 
 test("an item its mon set waiting for the yes stops waiting with it, one with a question of its own waits on, and one ticked meanwhile is open again", () => {

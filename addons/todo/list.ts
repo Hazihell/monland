@@ -1,9 +1,10 @@
-import { READS, asked_ids, spec_count, spec_stand, spec_waits, type File, type Item, type Shown, type State } from "./item.ts";
+import { READS, asked_ids, spec_count, spec_stand, spec_waits, type File, type Item, type Shown, type Stage, type State } from "./item.ts";
 import { one_line, refuse } from "./line.ts";
 import { spec_answered, spec_changed, spec_told, type Answer, type Given, type Means } from "./spec.ts";
 
-// next: the id the next item gets; an id is never given again, so one a mon or
-// a page still holds can't name an item added since
+// items: of a mon's done ones, only those a call is about. next: the id the
+// next item gets; an id is never given again, so one a mon or a page still
+// holds can't name an item added since
 export type List = { items: Item[]; next: number };
 
 type Fields = { text?: string; state?: State; topic?: string | null; note?: string; files?: File[]; options?: string[] };
@@ -14,7 +15,7 @@ export type Args = { action: "show" | "add" | "update" | "move" | "remove"; item
 
 export type By = Means & { who: "mon" | "user" };
 
-const MOST = 100;
+export const MOST = 100;
 const LONGEST = 500;
 const TOPIC = 40;
 const NOTE = 2000;
@@ -45,32 +46,43 @@ function fields(x: GivenItem, stored: By["stored"]): Fields {
   return { ...(text === undefined ? {} : { text }), ...(x.state === undefined ? {} : { state: x.state }), ...(topic === undefined ? {} : { topic: topic === "" ? null : topic }), ...(note === undefined ? {} : { note }), ...(files === undefined ? {} : { files }), ...(options === undefined ? {} : { options }) };
 }
 
-type Draft = Fields & Pick<Item, "id" | "text" | "topic" | "state" | "spec"> & { since?: number };
+const OPEN: Stage = { state: "open" };
 
-function kept({ note, files, spec: was, since, options, state, ...rest }: Draft, given: Fields, x: GivenItem, by: By): Item {
-  const spec = spec_changed(was, x, by);
-  const item = { ...rest, ...(note === undefined || note === "" ? {} : { note }), ...(files === undefined || files.length === 0 ? {} : { files }), ...(spec === undefined ? {} : { spec }) };
-  if (state === "done" && spec !== was && spec !== undefined && spec_waits(spec) !== null) {
-    return { ...item, state: "open" };
+function staged({ stage, needs }: Item, to: State | undefined, { who, now }: By): Pick<Item, "stage" | "needs"> {
+  if (to === undefined) {
+    return { stage, needs };
   }
-  if (state === "waiting") {
-    return { ...item, state, since: since ?? by.now, ...(options === undefined || options.length === 0 ? {} : { options }) };
+  if (to === "waiting") {
+    return { stage: stage.state === "done" || stage.state === "check" ? OPEN : stage, needs: needs ?? { since: now } };
   }
-  refuse(given.options !== undefined && given.options.length > 0 && "Options are for a waiting item.");
-  return { ...item, state };
+  return { stage: to === stage.state ? stage : to === "open" ? OPEN : to === "done" ? { state: to, closed: { by: who, at: now } } : { state: to, since: now } };
+}
+
+function kept(was: Item, { state, options, ...given }: Fields, x: GivenItem, by: By): Item {
+  const spec = spec_changed(was.spec, x, by);
+  const { stage, needs } = staged(was, state, by);
+  refuse(needs === undefined && options !== undefined && options.length > 0 && "Options are for a waiting item.");
+  const reopened = stage.state === "done" && spec !== undefined && spec !== was.spec && spec_waits(spec) !== null;
+  const { note = "", files = [], spec: _, needs: __, ...rest } = { ...was, ...given };
+  const picks = options ?? needs?.options ?? [];
+  return {
+    ...rest, stage: reopened ? OPEN : stage,
+    ...(needs === undefined ? {} : { needs: { since: needs.since, ...(picks.length === 0 ? {} : { options: picks }) } }),
+    ...(note === "" ? {} : { note }), ...(files.length === 0 ? {} : { files }), ...(spec === undefined ? {} : { spec }),
+  };
 }
 
 const about = ({ text, note, files }: Item) => JSON.stringify([text, note, files]);
 
 function added({ items, next }: List, given: GivenItem[], by: By): List {
   refuse(given.length === 0 && "add takes items, each with its text.");
-  refuse(items.length + given.length > MOST && "The list keeps at most " + MOST + " items: remove done ones first.");
+  refuse(items.length + given.length > MOST && "The list keeps at most " + MOST + " items: finish or remove some first.");
   const made = given.map((x, k) => {
     const f = fields(x, by.stored);
     if (f.text === undefined) {
       throw new Error("An item needs its text.");
     }
-    return kept({ ...f, id: next + k, text: f.text, state: f.state ?? "open", topic: f.topic ?? null }, f, x, by);
+    return kept({ id: next + k, text: f.text, topic: null, stage: OPEN }, f, x, by);
   });
   return { items: [...items, ...made], next: next + made.length };
 }
@@ -80,7 +92,7 @@ function updated(items: Item[], given: GivenItem[], by: By): Item[] {
   return given.reduce((so_far, x) => {
     const f = fields(x, by.stored);
     const was = named(so_far, x.id);
-    const item = kept({ ...was, ...f }, f, x, by);
+    const item = kept(was, f, x, by);
     // the yes is to the item as the user read it, its text, note and files too
     const reread = by.who === "mon" && item.spec?.$ === "asked" && about(item) !== about(was);
     return so_far.map((i) => (i !== was ? i : reread && item.spec !== undefined ? { ...item, spec: { ...item.spec, id: crypto.randomUUID() } } : item));
@@ -102,7 +114,7 @@ function removed(items: Item[], ids: number[], { who }: By): Item[] {
   return left;
 }
 
-export function named(items: Item[], id: number | undefined): Item {
+export function named<I extends { id: number }>(items: I[], id: number | undefined): I {
   const item = items.find((i) => i.id === id);
   if (item === undefined) {
     throw new Error("No item " + (id ?? "without an id") + ".");
@@ -121,15 +133,8 @@ export function changed(list: List, { action, items: given = [], id, to, ids = [
   }
 }
 
-function approved(item: Item): Item {
-  if (item.state === "done") {
-    return { ...item, state: "open" };
-  }
-  if (item.state !== "waiting" || item.options !== undefined) {
-    return item;
-  }
-  const { since: _, options: __, ...rest } = item;
-  return { ...rest, state: "open" };
+function approved({ needs, ...item }: Item): Item {
+  return { ...item, ...(item.stage.state === "done" ? { stage: OPEN } : {}), ...(needs?.options === undefined ? {} : { needs }) };
 }
 
 // the user's alone: no tool calls it
@@ -143,34 +148,32 @@ export function answered(list: List, mon: string, { item: id, ...given }: Answer
   return { list: { ...list, items: list.items.map((i) => (i !== item ? i : item.spec?.$ === "asked" ? approved(after) : after)) }, told };
 }
 
-function linked(mon: string, { id, text }: Item, at: "#" | "/" = "#"): string {
+function linked(mon: string, { id, text }: Pick<Item, "id" | "text">, at: "#" | "/" = "#"): string {
   const plain = text.replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/(?:\b(?:https?:\/\/|www\.)|(?<!\S)\/media\/)\S*/g, "").replace(/[[\]\\`]|\*\*|~~|(?<!\w)[*_]|[*_](?!\w)/g, "").replace(/\s+/g, " ").replace(/[\s:,;]+$/, "").trim();
   const label = plain.length > LABEL ? plain.slice(0, LABEL - 1).trimEnd() + "…" : plain;
   return "[Todo " + id + (label === "" ? "" : ": " + label) + "](/m/" + mon + "/todo" + at + id + ")";
 }
 
-// an item is told as waiting while its spec waits for a yes; the state it
-// keeps is its own
-export function told(items: Item[]): Item[] {
-  return items.map((item) => {
-    const since = item.spec === undefined || item.state === "waiting" || item.state === "done" ? null : spec_waits(item.spec);
-    return since === null ? item : { ...item, state: "waiting", since };
+export function told(items: Item[]): Shown[] {
+  return items.map(({ stage, needs, ...rest }) => {
+    const since = stage.state === "done" ? null : needs?.since ?? (rest.spec === undefined ? null : spec_waits(rest.spec));
+    return since === null ? { ...rest, ...stage } : { ...rest, state: "waiting", since, ...(needs?.options === undefined ? {} : { options: needs.options }) };
   });
 }
 
-function line(item: Item): string {
+function line(item: Shown): string {
   return item.id + "|" + item.state + "|" + (item.topic === null ? "" : "[" + item.topic + "] ") + item.text + (item.spec === undefined ? "" : " (spec: " + spec_count(item.spec) + " done)");
 }
 
-export function list_said(items: Item[], notes: boolean): string {
-  const shown = (i: Item) => line(i) + (notes && i.state === "waiting" && i.note !== undefined ? "\n" + i.note.replace(/^(?=.)/gm, "  ") : "");
+export function list_said(items: Shown[], notes: boolean): string {
+  const shown = (i: Shown) => line(i) + (notes && i.state === "waiting" && i.note !== undefined ? "\n" + i.note.replace(/^(?=.)/gm, "  ") : "");
   return items.length === 0 ? "Your todo list is empty." : "Your todo list, as id|state|text:\n" + items.map(shown).join("\n");
 }
 
 const CARD = "The user reads and approves on the item's page. Lead them there with its card: this link on a line of its own in your message. A yes in the chat approves nothing, so point them to the card then.";
 
-export function next_said(mon: string, before: Item[], items: Item[]): string {
-  const was = (item: Item) => before.find((i) => i.id === item.id);
+export function next_said(mon: string, before: Shown[], items: Shown[]): string {
+  const was = (item: Shown) => before.find((i) => i.id === item.id);
   const cards = items.filter((i) => asked_ids(i.spec).some((id) => !asked_ids(was(i)?.spec).includes(id)));
   const unchecked = items.flatMap((i) => {
     const lines = i.spec?.$ === "approved" && i.state === "done" && was(i)?.state !== "done" ? i.spec.lines.filter((l) => l.result === undefined) : [];
@@ -179,7 +182,7 @@ export function next_said(mon: string, before: Item[], items: Item[]): string {
   return [...(cards.length === 0 ? [] : [CARD, ...cards.map((i) => linked(mon, i, "/"))]), ...unchecked].map((x) => "\n" + x).join("");
 }
 
-export function item_said(item: Item): string {
+export function item_said(item: Shown): string {
   return [
     line(item),
     ...(item.note === undefined ? [] : [item.note]),
@@ -188,12 +191,12 @@ export function item_said(item: Item): string {
   ].join("\n");
 }
 
-export function text_of(items: Item[], tool: string, rule = ""): string {
+export function text_of(items: Shown[], tool: string, rule = ""): string {
   const left = items.filter((i) => i.state !== "done");
   return [...(rule === "" ? [] : [rule]), ...(left.length === 0 ? [] : [HEAD.replace("TOOL", tool) + "\n" + left.map(line).join("\n")])].join("\n\n");
 }
 
-export function waits_of(items: Item[]): object[] {
+export function waits_of(items: Shown[]): object[] {
   return items.flatMap((i) => {
     if (i.state !== "waiting") {
       return [];
@@ -209,10 +212,10 @@ export function waits_of(items: Item[]): object[] {
 }
 
 // the heaviest go without their note, files and spec until it fits
-export function state_of(items: Item[], most = STATE_MOST): { items: Shown[] } {
+export function state_of(items: Shown[], most = STATE_MOST): { items: Shown[] } {
   const size = (i: Shown) => new TextEncoder().encode(JSON.stringify(i)).length + 1;
   let over = items.reduce((sum, i) => sum + size(i), 0) - most;
-  const less = new Map<Item, Shown>();
+  const less = new Map<Shown, Shown>();
   for (const item of over <= 0 ? [] : [...items].sort((a, b) => size(b) - size(a))) {
     if (over > 0) {
       const { note: _, files: __, spec, ...rest } = item;

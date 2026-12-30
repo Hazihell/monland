@@ -1,18 +1,25 @@
+import { Database } from "bun:sqlite";
 import * as fs from "node:fs";
 import { FRESH, type Setup } from "./format.ts";
-import type { Item } from "./item.ts";
-import type { List } from "./list.ts";
+import { words_of } from "./history.ts";
+import type { Item, Stage } from "./item.ts";
+import { MOST, type List } from "./list.ts";
 
 export type Whose = { mon: string; submon?: string };
 
+export type Kept = Whose & List;
+
+type Filed = Omit<Item, "stage" | "needs"> & { state: "open" | "doing" | "waiting" | "done"; since?: number; options?: string[]; stage?: unknown };
+
 // took: names the row of Monland's old table this came from, null for none;
 // seen: its mon or submon was among those there; gone: since when it isn't
-export type Kept = Whose & List & { took: string | null; seen?: true; gone?: number };
+type ListFile = Whose & { items: Filed[]; next: number; took: string | null; seen?: true; gone?: number; wrote?: Array<[number, string]> };
 
 type Row = Whose & { row: Record<string, unknown> };
 
 const GONE_MS = 7 * 864e5;
 const SETUP = "formats.json";
+const BACKUP = "before-tasks-db";
 const NAME = /^(?:mon|submon)-[\w-]+\.json$/;
 const RESULTS = ["done", "missing", "different"];
 const STATES = ["open", "doing", "done"];
@@ -56,17 +63,24 @@ function is_spec(x: unknown): boolean {
         && every(x.past, (c) => is_number(c.at, c.n) && is_text_or_null(c.was) && is_text_or_null(c.now)));
 }
 
-function is_item(x: Loose): boolean {
-  return is_number(x.id) && is_text(x.text) && is_text_or_null(x.topic) && maybe(x.note, is_text) && maybe(x.files, is_files) && maybe(x.spec, is_spec)
-    && (x.state === "waiting" ? is_number(x.since) && maybe(x.options, (all) => Array.isArray(all) && all.every((o: unknown) => typeof o === "string")) : STATES.some((s) => s === x.state));
+const is_base = (x: Loose): boolean => is_number(x.id) && is_text(x.text) && is_text_or_null(x.topic) && maybe(x.note, is_text) && maybe(x.files, is_files) && maybe(x.spec, is_spec);
+const is_options = (x: unknown): boolean => Array.isArray(x) && x.every((o: unknown) => is_text(o));
+
+function is_stage(x: unknown): x is Stage {
+  return is_loose(x) && (x.state === "open" || (x.state === "doing" && maybe(x.since, is_number)) || (x.state === "check" && is_number(x.since))
+    || (x.state === "done" && is_loose(x.closed) && (is_number(x.closed.before) || (is_number(x.closed.at) && (x.closed.by === "user" || x.closed.by === "mon")))));
 }
+
+const is_item = (x: unknown): x is Item => is_loose(x) && is_base(x) && is_stage(x.stage) && maybe(x.needs, (n) => is_loose(n) && is_number(n.since) && maybe(n.options, is_options));
+
+const is_filed = (x: Loose): boolean => is_base(x) && (x.state === "waiting" ? is_number(x.since) && maybe(x.options, is_options) : STATES.some((s) => s === x.state));
 
 const is_version = (x: Loose): boolean => is_number(x.n, x.at) && is_loose(x.format) && is_text(x.format.id, x.format.name, x.format.use) && every(x.format.parts, is_part)
   && (x.format.mons === "all" || (Array.isArray(x.format.mons) && x.format.mons.every((m: unknown) => is_text(m))));
 
 const is_setup = (x: unknown): x is Setup => is_loose(x) && WHENS.some((w) => w === x.when) && every(x.formats, (f) => is_loose(f.now) && is_version(f.now) && every(f.past, is_version));
 
-const is_items = (x: unknown): x is Item[] => every(x, is_item);
+const is_items = (x: unknown): x is Filed[] => every(x, is_filed);
 
 function parsed(text: string): unknown {
   try {
@@ -76,20 +90,124 @@ function parsed(text: string): unknown {
   }
 }
 
-const is_kept = (x: unknown): x is Kept => is_loose(x) && is_text(x.mon) && maybe(x.submon, is_text) && is_number(x.next) && is_text_or_null(x.took) && is_items(x.items);
+const is_file = (x: unknown): x is ListFile => is_loose(x) && is_text(x.mon) && maybe(x.submon, is_text) && is_number(x.next) && is_text_or_null(x.took) && is_items(x.items)
+  && maybe(x.wrote, (w) => Array.isArray(w) && w.every((one: unknown) => Array.isArray(one) && is_number(one[0]) && is_text(one[1])));
 
-// names a list's items and its next id, however they are kept
-const mark_of = (items: unknown, next: unknown): string => Bun.hash(JSON.stringify([items, next])).toString(36);
+const mark_of = (x: unknown): string => Bun.hash(JSON.stringify(x)).toString(36);
 
-const ALL = new Map<string, Kept>();
+function filed({ stage, needs, ...rest }: Item): Filed {
+  const { state } = stage;
+  return { ...rest, ...(needs !== undefined && state !== "done" ? { state: "waiting", ...needs } : { state: state === "check" ? "done" : state }), stage };
+}
+
+// what the version before changed of an item is in its state, and the stage is
+// as this one left it
+function unfiled({ state, since, options, stage, ...rest }: Filed, now: number): Item {
+  const was = is_stage(stage) ? stage : null;
+  switch (state) {
+    case "waiting": return { ...rest, stage: was?.state === "doing" ? was : { state: "open" }, needs: { since: since ?? now, ...(options === undefined ? {} : { options }) } };
+    case "done": return { ...rest, stage: was?.state === "done" || was?.state === "check" ? was : { state, closed: { before: now } } };
+    default: return { ...rest, stage: was?.state === state ? was : { state } };
+  }
+}
+
+const TABLES = [
+  "create table if not exists lists (id text primary key, mon text not null, submon text, next integer not null, took text, as_took integer not null default 0, seen integer not null default 0, gone integer)",
+  "create table if not exists tasks (list text not null, id integer not null, pos integer not null, closed integer, words text, body text not null, primary key (list, id))",
+  "create index if not exists tasks_closed on tasks (list, closed, id) where closed is not null",
+];
+
+type ListRow = { id: string; mon: string; submon: string | null; next: number; took: string | null; as_took: number; seen: number; gone: number | null };
+type TaskRow = { id: number; pos: number; body: string };
+
 const UNREADABLE = new Set<string>();
 let SET: Setup | null = FRESH;
+let DB: Database;
 
 function hide(id: string): void {
   console.error("This version can't read the list of " + id + ", so it stays as it is.");
-  ALL.delete(id);
   UNREADABLE.add(id);
 }
+
+function row_of(id: string): ListRow | undefined {
+  return DB.query<ListRow, [string]>("select * from lists where id = ?").get(id) ?? undefined;
+}
+
+function number_of(sql: string, ...given: string[]): number {
+  return DB.query<{ n: number | null }, string[]>(sql).get(...given)?.n ?? 0;
+}
+
+const whose_of = ({ mon, submon }: ListRow): Whose => (submon === null ? { mon } : { mon, submon });
+
+function rows(where: string, ...given: Array<string | number>): Item[] {
+  return DB.query<TaskRow, Array<string | number>>("select body from tasks where list = ?1 and " + where).all(...given).map(({ body }) => parsed(body)).filter(is_item);
+}
+
+function put(list: string, was: Item[], now: Item[]): void {
+  const ids = JSON.stringify([...was, ...now].map((i) => i.id));
+  const had = new Map(DB.query<TaskRow, [string, string]>("select id, pos, body from tasks where list = ? and id in (select value from json_each(?))").all(list, ids).map((r) => [r.id, r]));
+  const places = now.flatMap((i) => had.get(i.id)?.pos ?? []).sort((a, b) => a - b);
+  const last = number_of("select max(pos) as n from tasks where list = ?", list);
+  now.forEach((item, k) => {
+    const pos = places.at(k) ?? last + 1 + k;
+    const body = JSON.stringify(item);
+    const is = had.get(item.id);
+    if (is?.pos !== pos || is.body !== body) {
+      const closed = item.stage.state !== "done" ? null : "at" in item.stage.closed ? item.stage.closed.at : item.stage.closed.before;
+      DB.query("insert or replace into tasks (list, id, pos, closed, words, body) values (?, ?, ?, ?, ?, ?)").run(list, item.id, pos, closed, closed === null ? null : words_of(item), body);
+    }
+  });
+  was.filter((i) => !now.some((x) => x.id === i.id)).forEach((i) => DB.query("delete from tasks where list = ? and id = ?").run(list, i.id));
+}
+
+// a list the way the version before reads it, for as long as someone may go
+// back to it: wrote tells, item by item, what that one changed since
+function file(id: string): ListFile {
+  const { next, took, seen, gone, ...row } = row_of(id) as ListRow;
+  const items = rows("id in (select id from tasks where list = ?1 order by closed is not null, closed desc, id desc limit " + MOST + ") order by pos", id).map(filed);
+  return { ...whose_of({ ...row, next, took, seen, gone }), items, next, took, ...(seen === 0 ? {} : { seen: true as const }), ...(gone === null ? {} : { gone }), wrote: items.map((i) => [i.id, mark_of(i)]) };
+}
+
+function put_list(whose: Whose, next: number, more: Partial<Pick<ListRow, "took" | "as_took" | "seen" | "gone">>): void {
+  const id = id_of(whose);
+  const { took = null, seen = 0, gone = null } = row_of(id) ?? {};
+  const now = { took, as_took: 0, seen, gone, ...more };
+  DB.query("insert or replace into lists (id, mon, submon, next, took, as_took, seen, gone) values (?, ?, ?, ?, ?, ?, ?, ?)").run(id, whose.mon, whose.submon ?? null, next, now.took, now.as_took, now.seen, now.gone);
+}
+
+// whether the list changed by it
+function taken(x: ListFile): boolean {
+  const { mon, submon, items, next, wrote = [], took, seen, gone } = x;
+  const whose: Whose = submon === undefined ? { mon } : { mon, submon };
+  const id = id_of(whose);
+  const is = row_of(id);
+  if (is === undefined) {
+    put_list(whose, next, { took, as_took: took === mark_of([items, next]) ? 1 : 0, seen: seen === true ? 1 : 0, gone: gone ?? null });
+    put(id, [], items.map((i) => unfiled(i, Date.now())));
+    return true;
+  }
+  const marks = new Map(wrote);
+  const same = (i: Filed) => marks.get(i.id) === mark_of(i);
+  if (next <= is.next && items.length === wrote.length && items.every((i, k) => i.id === wrote[k][0] && same(i))) {
+    return false;
+  }
+  const was = rows("(closed is null or id in (select value from json_each(?2)))", id, JSON.stringify([...marks.keys(), ...items.map((i) => i.id)]));
+  const here = items.flatMap((i) => (same(i) ? was.filter((w) => w.id === i.id) : [unfiled(i, Date.now())]));
+  // one it removed to make room stays in the history
+  const left = was.filter((w) => !items.some((i) => i.id === w.id) && (w.stage.state === "done" || !marks.has(w.id)));
+  put(id, was, [...here, ...left]);
+  put_list(whose, Math.max(next, is.next), {});
+  return true;
+}
+
+function back_up(names: string[]): void {
+  fs.rmSync(BACKUP + ".new", { recursive: true, force: true });
+  fs.mkdirSync(BACKUP + ".new", { mode: 0o700 });
+  names.forEach((name) => fs.copyFileSync(name, BACKUP + ".new/" + name));
+  fs.renameSync(BACKUP + ".new", BACKUP);
+}
+
+const in_one = (change: () => void): void => DB.transaction(change).immediate();
 
 export function load(): void {
   if (fs.existsSync(SETUP)) {
@@ -97,13 +215,29 @@ export function load(): void {
     SET = is_setup(x) ? x : null;
     SET === null && console.error("This version can't read " + SETUP + ", so it stays as it is, and specs have the format they come with.");
   }
-  for (const name of fs.readdirSync(".").filter((n) => NAME.test(n))) {
-    const x = parsed(fs.readFileSync(name, "utf8"));
-    if (is_kept(x)) {
-      ALL.set(id_of(x), x);
-    } else {
-      hide(name.replace(/^\w+-|\.json$/g, ""));
+  const names = fs.readdirSync(".").filter((n) => NAME.test(n));
+  DB = new Database("tasks.db", { create: true, strict: true });
+  const moved = number_of("select user_version as n from pragma_user_version");
+  if (moved === 0 && names.length > 0 && !fs.existsSync(BACKUP)) {
+    back_up([...names, SETUP].filter((name) => fs.existsSync(name)));
+  }
+  in_one(() => {
+    TABLES.forEach((made) => DB.run(made));
+    if (moved === 0) {
+      DB.run("pragma user_version = 1");
     }
+    for (const name of names) {
+      const x = parsed(fs.readFileSync(name, "utf8"));
+      const id = name.replace(/^\w+-|\.json$/g, "");
+      if (!is_file(x)) {
+        row_of(id) === undefined && hide(id);
+      } else if (taken(x)) {
+        write(name, file(id));
+      }
+    }
+  });
+  for (const { id } of DB.query<ListRow, []>("select * from lists").all()) {
+    rows("closed is null", id).length < number_of("select count(*) as n from tasks where list = ? and closed is null", id) && hide(id);
   }
 }
 
@@ -119,63 +253,95 @@ export function set_up(x: Setup): void {
   SET = x;
 }
 
-export function kept(): Kept[] {
-  return [...ALL.values()];
+export function submons_kept(): Whose[] {
+  return DB.query<ListRow, []>("select * from lists where submon is not null").all().map(whose_of);
 }
 
 export const is_readable = (whose: Whose): boolean => !UNREADABLE.has(id_of(whose));
 
-export function read(whose: Whose): Kept {
+// of a mon's done ones, those ids name; a submon's list has them all
+export function read(whose: Whose, ids: number[] = []): Kept {
   if (!is_readable(whose)) {
     throw new Error("A later version of Monland wrote this todo list and this one can't read it, so it can't be shown or changed.");
   }
-  return ALL.get(id_of(whose)) ?? { ...whose, items: [], next: 1, took: null };
+  const id = id_of(whose);
+  const items = whose.submon !== undefined ? rows("true order by pos", id) : rows("(closed is null or id in (select value from json_each(?2))) order by pos", id, JSON.stringify(ids));
+  return { ...whose, items, next: row_of(id)?.next ?? 1 };
 }
 
-export function save(x: Kept): void {
-  write(file_of(x), x);
-  ALL.set(id_of(x), x);
+export function save(was: Kept, now: Kept): void {
+  in_one(() => {
+    put_list(now, now.next, {});
+    put(id_of(now), was.items, now.items);
+    write(file_of(now), file(id_of(now)));
+  });
+}
+
+export function done_many(whose: Whose): number {
+  return number_of("select count(*) as n from tasks where list = ? and closed is not null", id_of(whose));
+}
+
+export function done_last(whose: Whose, most: number, terms: string[] = [], from = 0): Item[] {
+  return rows("closed is not null and not exists (select 1 from json_each(?2) where instr(words, value) = 0) order by closed desc, id desc limit ?3 offset ?4", id_of(whose), JSON.stringify(terms), most, from);
 }
 
 // Each row is taken once. One an earlier Monland changed since is the newer
-// list, so it takes the place of the one here; what only this one had is laid
-// aside
-export function adopt(rows: Row[]): void {
-  for (const { mon, submon, row } of rows) {
+// list, so it takes the place of the one here, but for its history; what only
+// this one had is laid aside
+export function adopt(old: Row[]): void {
+  for (const { mon, submon, row } of old) {
     const whose = submon === undefined ? { mon } : { mon, submon };
+    const id = id_of(whose);
     const items = typeof row.items === "string" ? parsed(row.items) : undefined;
-    const took = mark_of(items, row.next);
-    const was = ALL.get(id_of(whose));
-    if (was?.took === took || UNREADABLE.has(id_of(whose))) {
+    const took = mark_of([items, row.next]);
+    const was = row_of(id);
+    if (was?.took === took || UNREADABLE.has(id)) {
       continue;
     }
-    const here = was === undefined ? null : mark_of(was.items, was.next);
-    if (was !== undefined && here !== took && here !== was.took) {
+    if (was?.as_took === 0) {
       const aside = "aside-" + Date.now() + "-" + file_of(whose);
-      write(aside, was);
-      console.error("An earlier Monland changed the list of " + id_of(whose) + " since: that one is used now, and the one here is kept in " + aside);
+      write(aside, file(id));
+      console.error("An earlier Monland changed the list of " + id + " since: that one is used now, and the one here is kept in " + aside);
     }
     if (is_items(items) && typeof row.next === "number") {
-      save({ ...whose, items, next: Math.max(row.next, was?.next ?? 1), took });
+      const next = Math.max(row.next, was?.next ?? 1);
+      in_one(() => {
+        put(id, read(whose, items.map((i) => i.id)).items, items.map((i) => unfiled(i, Date.now())));
+        put_list(whose, next, { took, as_took: 1 });
+        write(file_of(whose), file(id));
+      });
     } else {
-      write(file_of(whose), { ...whose, items: row.items, next: row.next, took });
-      hide(id_of(whose));
+      in_one(() => {
+        drop(id);
+        write(file_of(whose), { ...whose, items: row.items, next: row.next, took });
+      });
+      hide(id);
     }
   }
+}
+
+function drop(id: string): void {
+  DB.query("delete from tasks where list = ?").run(id);
+  DB.query("delete from lists where id = ?").run(id);
 }
 
 // a list goes a week after its mon or submon, as a backup put back can bring
 // them again; one whose mon was never there stays
 export function sweep(here: Set<string>, now: number): void {
-  for (const x of kept()) {
-    const { gone, ...rest } = x;
-    if (here.has(id_of(x))) {
-      (gone !== undefined || x.seen !== true) && save({ ...rest, seen: true });
-    } else if (gone === undefined) {
-      x.seen === true && save({ ...x, gone: now });
-    } else if (now - gone > GONE_MS) {
-      fs.rmSync(file_of(x), { force: true });
-      ALL.delete(id_of(x));
+  for (const row of DB.query<ListRow, []>("select * from lists").all()) {
+    const { id, seen, gone, as_took } = row;
+    const is = here.has(id);
+    if (UNREADABLE.has(id)) {
+      continue;
+    }
+    if (!is && gone !== null && now - gone > GONE_MS) {
+      fs.rmSync(file_of(whose_of(row)), { force: true });
+      in_one(() => drop(id));
+    } else if (is ? gone !== null || seen === 0 : gone === null && seen === 1) {
+      in_one(() => {
+        put_list(whose_of(row), row.next, { as_took, seen: 1, gone: is ? null : now });
+        write(file_of(whose_of(row)), file(id));
+      });
     }
   }
 }

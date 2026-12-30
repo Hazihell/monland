@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, type ComponentType } from "react";
-import { asked_ids, type Item, type Shown, type State } from "./item.ts";
+import { asked_ids, type Shown, type State } from "./item.ts";
 import { shared_state } from "./state.ts";
 
 export type Piece = {
@@ -20,6 +20,7 @@ export type Piece = {
   waits: number;
   submon?: string;
   visit?: { no: number; back: boolean; fresh: boolean };
+  open?: string;
 };
 
 type Given = { id?: number; text?: string; topic?: string; state?: Exclude<State, "waiting"> };
@@ -32,8 +33,9 @@ type Tick = { list: string; id: number; state: State; over: unknown };
 
 // what an item's page, its head and its foot share, each drawn apart. read: the
 // ids of what asks for a yes and was there as the page opened, or was read since;
-// null: the page isn't there. whole: an item whose state came without its spec
-type Open = { at: string; read: ReadonlySet<string> | null; editing: boolean; whole: { of: Shown; item: Item } | null };
+// null: the page isn't there. whole: an item the state has without its spec, or
+// not at all, done long ago; its item null when there is none
+type Open = { at: string; read: ReadonlySet<string> | null; editing: boolean; whole: { item: Shown | null } | null };
 
 type Shared = { ticks: Tick[]; open: Open | null };
 
@@ -58,7 +60,7 @@ export function useTodo({ monland, state, submon }: Piece): [Shown[], Send] {
   const on = SHARED.use().ticks.filter((t) => t.list === list && (t.over === SENDING || t.over === state));
   const items = on.length === 0 ? server : server.map((i) => {
     const tick = on.findLast((t) => t.id === i.id);
-    return tick === undefined ? i : { ...i, state: tick.state } as Shown;
+    return tick === undefined ? i : { ...i, state: tick.state };
   });
   const send: Send = useCallback(async (args) => {
     const [one] = args.action === "update" ? args.items : [];
@@ -79,25 +81,27 @@ export function useTodo({ monland, state, submon }: Piece): [Shown[], Send] {
   return [items, send];
 }
 
-const OF_ITEM = /^\/(\d+)\/?(?=$|[?#])/;
-
-export function item_of(path: string): number | null {
-  const [, id] = OF_ITEM.exec(path) ?? [];
-  return id === undefined ? null : Number(id);
+export function done_in(state: unknown): number {
+  return (state as { done?: number } | null)?.done ?? 0;
 }
 
-type Opened = { shown: Shown | undefined; item: Item | undefined; read: Open["read"]; editing: boolean; items: Shown[]; send: Send; set: (next: { read?: string; editing?: boolean }) => void };
+type Opened = { listed: Shown | undefined; shown: Shown | undefined; item: Shown | undefined; gone: boolean; read: Open["read"]; editing: boolean; send: Send; set: (next: { read?: string; editing?: boolean }) => void };
 
-// shown: the item as the list has it; item: whole, once it is there
+// listed: the item as the state has it; shown: the same, or as it was asked
+// for; item: whole, once it is there
 export function useOpened(piece: Piece, id: number): Opened {
   const [items, send] = useTodo(piece);
   const at = piece.monland.mon.id + "/" + id;
   const { open: any } = SHARED.use();
   const open = any?.at === at ? any : null;
-  const shown = items.find((i) => i.id === id);
-  const item = shown?.less === undefined ? shown : open?.whole == null ? undefined : { ...open.whole.item, state: shown.state } as Item;
+  const listed = items.find((i) => i.id === id);
+  const got = open?.whole?.item ?? undefined;
   return {
-    shown, item, items, send, read: open?.read ?? null, editing: open?.editing ?? false,
+    listed, send,
+    shown: listed ?? got,
+    item: listed?.less === undefined ? listed ?? got : got === undefined ? undefined : { ...got, state: listed.state },
+    gone: listed === undefined && open?.whole?.item === null,
+    read: open?.read ?? null, editing: open?.editing ?? false,
     set: ({ read, editing }) => {
       const was = SHARED.now().open;
       if (was?.at === at) {
@@ -109,7 +113,7 @@ export function useOpened(piece: Piece, id: number): Opened {
 
 // the page's own part: opens what the three share, and asks for what the state
 // came without
-export function useOpening({ monland }: Piece, id: number, { shown, item }: Opened): void {
+export function useOpening({ monland }: Piece, id: number, { listed, item }: Opened): void {
   const at = monland.mon.id + "/" + id;
   useLayoutEffect(() => {
     SHARED.share({ open: { at, read: null, editing: false, whole: null } });
@@ -125,9 +129,9 @@ export function useOpening({ monland }: Piece, id: number, { shown, item }: Open
       SHARED.share({ open: { ...open, read: new Set(asked_ids(item.spec)) } });
     }
   }, [at, item]);
-  const less = shown?.less === undefined ? undefined : shown;
+  const lacks = listed === undefined ? "all" : listed.less === undefined ? null : listed;
   useEffect(() => {
-    if (less === undefined) {
+    if (lacks === null) {
       return undefined;
     }
     let left = false;
@@ -135,11 +139,11 @@ export function useOpening({ monland }: Piece, id: number, { shown, item }: Open
       const { open } = SHARED.now();
       if (!left && open?.at === at) {
         const got: unknown = JSON.parse(text);
-        SHARED.share({ open: { ...open, whole: { of: less, item: got as Item } } });
+        SHARED.share({ open: { ...open, whole: { item: got as Shown | null } } });
       }
     }, (err: unknown) => left || monland.note(why(err)));
     return () => {
       left = true;
     };
-  }, [monland, at, id, less]);
+  }, [monland, at, id, lacks]);
 }

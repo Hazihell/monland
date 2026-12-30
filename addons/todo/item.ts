@@ -1,6 +1,6 @@
 import type { Format, Part } from "./format.ts";
 
-export type State = "open" | "doing" | "waiting" | "done";
+export type State = "open" | "doing" | "waiting" | "check" | "done";
 
 export type File = { name: string; url: string };
 
@@ -34,19 +34,26 @@ export type Approved = Lines & { $: "approved"; at: number; asks: Ask[]; past: C
 
 export type Spec = Asked | Approved;
 
-// note: what a waiting item's text has no room for, kept once it stops
-// waiting; since: when it turned waiting
-export type Item =
-  & { id: number; text: string; topic: string | null; note?: string; files?: File[]; spec?: Spec }
-  & ({ state: "waiting"; since: number; options?: string[] } | { state: Exclude<State, "waiting"> });
+// before: from a list of files, which kept no time: done some time before it
+// was taken over
+type Closed = { by: "user" | "mon"; at: number } | { before: number };
+
+export type Stage = { state: "open" } | { state: "doing"; since?: number } | { state: "check"; since: number } | { state: "done"; closed: Closed };
+
+// since: when it began to wait on the user
+type Needs = { since: number; options?: string[] };
+
+// needs stands beside the stage, which is still there after the answer
+export type Item = { id: number; text: string; topic: string | null; stage: Stage; needs?: Needs; note?: string; files?: File[]; spec?: Spec };
 
 export type Stand = { says: string; asks: "line" | "change" | null; unapproved?: true };
 
 export const READS = { line: "Read and approve", change: "Read and answer" };
 
-// what the screens are given; less: the note, files and spec left out, too
-// much to send at each change, but for how the spec stands
-export type Shown = Item & { less?: { stand: Stand | null } };
+// what the mon and the screens are given: waiting, whatever its stage, while it
+// needs the user. less: the note, files and spec left out, too much to send at
+// each change, but for how the spec stands
+export type Shown = Omit<Item, "stage" | "needs"> & { state: State; since?: number; closed?: Closed; options?: string[]; less?: { stand: Stand | null } };
 
 export function spec_waits(spec: Spec): number | null {
   return spec.$ === "asked" ? spec.since : spec.asks.length === 0 ? null : Math.min(...spec.asks.map((a) => a.since));

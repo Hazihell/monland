@@ -49,7 +49,7 @@ test.concurrent("a mon's todo list lasts across turns and a server restart: each
   expect(await sent(t + ": later")).toContain(inside_json(HEAD + "\n1|open|Rotate the " + t + " keys\n2|open|[ops] Tell the " + t + " team\n\n"));
 
   expect((await app_call(k, "change", { action: "update", items: [{ id: 1, state: "done" }] })).status).toBe(200);
-  expect(await items(k)).toEqual([{ id: 1, text: "Rotate the " + t + " keys", state: "done", topic: null }, { id: 2, text: "Tell the " + t + " team", state: "open", topic: "ops" }]);
+  expect(await items(k)).toMatchObject([{ id: 2, text: "Tell the " + t + " team", state: "open", topic: "ops" }, { id: 1, text: "Rotate the " + t + " keys", state: "done", topic: null, closed: { by: "user" } }]);
   await k.kill();
   await k.start();
 
@@ -85,7 +85,7 @@ test.concurrent("a submon's todo list is its own: its open items open each later
 
   const before = await at(count.id);
   await app_call(k, "change", { action: "update", items: [{ id: 1, state: "done" }] }, { submon: count.id });
-  expect(items_of((await count.page()).puts)).toEqual([{ id: 1, text: "Count the " + t + " gulls", state: "done", topic: null }]);
+  expect(items_of((await count.page()).puts)).toEqual([{ id: 1, text: "Count the " + t + " gulls", state: "done", topic: null, closed: { by: "user", at: expect.any(Number) as number } }]);
   expect(await at(count.id)).toBeGreaterThan(before);
 
   await fake.next(t + ": go on", { what: "tool", calls: [["Bash", { command: gate(t), run_in_background: true }]] });

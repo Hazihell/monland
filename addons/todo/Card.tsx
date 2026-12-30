@@ -3,7 +3,8 @@ import type { ReactNode } from "react";
 import { Icon, ICONS } from "./icons.tsx";
 import { READS, spec_stand, type Stand } from "./item.ts";
 import { Button } from "./kit.tsx";
-import { item_of, useTodo, type Piece } from "./shared.ts";
+import { item_of } from "./lists.ts";
+import { useTodo, type Piece } from "./shared.ts";
 
 const PICTURES = 3;
 
@@ -22,15 +23,12 @@ const inside = (name: string) => (/^\p{Lu}\p{Ll}/u.test(name) ? name[0].toLowerC
 const BOX = "rounded-3xl border border-border bg-popover p-4";
 
 export function SpecCard(piece: Piece): ReactNode {
-  const { monland, state, path } = piece;
+  const { monland, path } = piece;
   const [items] = useTodo(piece);
   const id = item_of(path.replace("#", "/"));
-  if (state === null || id === null) {
-    return null;
-  }
   const item = items.find((i) => i.id === id);
   if (item === undefined) {
-    return <p className={cn(BOX, "text-sm text-muted-foreground")}>Todo {id} is gone.</p>;
+    return null;
   }
   const stand = item.spec === undefined ? item.less?.stand ?? null : spec_stand(item.spec, item.state === "done");
   if (stand === null) {
