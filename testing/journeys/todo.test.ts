@@ -31,6 +31,11 @@ async function presses(page: Page, what: Locator): Promise<void> {
   await what.click();
 }
 
+async function edits(page: Page, text: string): Promise<void> {
+  await page.getByRole("button", { name: "Open: " + text }).press("Enter");
+  await page.getByRole("button", { name: "Edit the text" }).click();
+}
+
 // for a page with no service worker: one that takes a slow page over as this is set lets its calls past it
 async function called(page: Page, name: string, does: (route: Route) => unknown): Promise<void> {
   await page.route("**/api/addons/todo/call", (route) => (get(route.request().postDataJSON(), "name") === name ? does(route) : route.fallback()));
@@ -54,14 +59,16 @@ test.concurrent("the owner opens a mon's todo list from its menu, ticks what it 
   await page.getByRole("textbox", { name: "Add an item" }).fill("Book the room");
   await page.keyboard.press("Enter");
   await page.getByRole("checkbox", { name: "Open: Book the room" }).waitFor();
-  await page.getByText("Write the notes", { exact: true }).click();
+  await edits(page, "Write the notes");
   await page.getByRole("textbox", { name: "The item" }).fill("Forget this");
   await page.getByRole("button", { name: "Cancel" }).click();
   await page.getByRole("dialog", { name: "Edit the item" }).waitFor({ state: "detached" });
-  await page.getByRole("button", { name: "Edit: Write the notes" }).press("Enter");
+  await page.getByRole("button", { name: "Edit the text" }).click();
   await page.getByRole("textbox", { name: "The item" }).fill("Write the release notes");
   await page.getByRole("textbox", { name: "Its topic" }).fill("ops");
   await page.getByRole("button", { name: "Save" }).click();
+  await page.getByRole("heading", { name: "Write the release notes" }).waitFor();
+  await page.getByRole("button", { name: "Back", exact: true }).click();
   await page.getByRole("group", { name: "ops" }).getByRole("checkbox", { name: "Open: Write the release notes" }).waitFor();
 
   await page.reload();
@@ -136,7 +143,7 @@ test.concurrent("beside the chat on a wide screen the todo list shows what waits
   await k.kill();
 });
 
-test.concurrent("with only what waits on the owner shown, an item ticked leaves the others where they are, and an item being edited stays open with its typing as it stops waiting", async () => {
+test.concurrent("with only what waits on the owner shown, an item ticked leaves the others where they are", async () => {
   const k = await Monland.up();
   await mon_lists(k, { action: "add", items: ["Pay the invoice", "Delete the old backups", "Pick a name"].map((text) => ({ text, state: "waiting" })) });
   const page = await phone(k);
@@ -152,13 +159,6 @@ test.concurrent("with only what waits on the owner shown, an item ticked leaves 
   expect(await second.boundingBox()).toEqual(at);
   await second.click();
   await page.getByRole("button", { name: "Needs you 1" }).waitFor();
-
-  await page.getByText("Pick a name").click();
-  const item = page.getByRole("dialog").getByRole("textbox", { name: "Item" });
-  await item.fill("Pick a short name");
-  await mon_lists(k, { action: "update", items: [{ id: 3, state: "open" }] });
-  await page.getByText("Nothing waits on you.").waitFor();
-  expect(await item.inputValue()).toBe("Pick a short name");
   await k.kill();
 });
 
@@ -320,12 +320,8 @@ for (const width of [390, 1440]) {
     await k.kill();
   }, 60000);
 
-  for (const [how, id, act] of [
-    ["edits an item", 25, "edit"],
-    ["edits an item, the linked one not in the browser's list yet,", 33, "edit"],
-    ["types a new item, by keyboard alone,", 25, "add"],
-  ] as const) {
-    test.concurrent("in a list a link opened the page stays, with what was typed, as the server's list comes with a spec on the linked item, once the owner " + how + " at " + width + " px", async () => {
+  for (const [which, id] of [["the linked item", 25], ["the linked item, not in the browser's list yet,", 33]] as const) {
+    test.concurrent("in a list a link opened the page stays, with what was typed, as the server's list comes with a spec on " + which + " once the owner types a new item, by keyboard alone, at " + width + " px", async () => {
       const { k, page, row } = await linked(width);
       const list = "/m/" + k.mon + "/todo";
       await page.goto(k.url + list);
@@ -340,17 +336,12 @@ for (const width of [390, 1440]) {
       });
       await page.goto(k.url + list + "#" + id);
       await row("Chapter 24").waitFor();
-      const field = page.getByRole("textbox", { name: act === "edit" ? "The item" : "Add an item" });
-      if (act === "edit") {
-        await row("Chapter 24").getByText("Chapter 24", { exact: true }).click();
-        await field.fill("In new words");
-      } else {
-        await until("the field reached", async () => {
-          await page.keyboard.press("Tab");
-          return field.evaluate((el) => el === document.activeElement);
-        });
-        await page.keyboard.type("In new words");
-      }
+      const field = page.getByRole("textbox", { name: "Add an item" });
+      await until("the field reached", async () => {
+        await page.keyboard.press("Tab");
+        return field.evaluate((el) => el === document.activeElement);
+      });
+      await page.keyboard.type("In new words");
       come.resolve(undefined);
       await row("Chapter " + id).getByText("Spec, 1 line", { exact: true }).waitFor({ state: "attached", timeout: 5000 });
       expect(await field.inputValue()).toBe("In new words");
@@ -449,7 +440,7 @@ test.concurrent("on a phone the owner opens a spec that waits on them, approves 
   await page.goto(k.url + "/m/" + k.mon + "/todo");
   await page.getByText("Spec, 1 of 3 done").waitFor();
   await page.getByText("Write the notes", { exact: true }).tap();
-  await page.getByRole("dialog", { name: "Edit the item" }).waitFor();
+  await page.getByRole("heading", { name: "Write the notes" }).waitFor();
   await k.kill();
 });
 
@@ -521,6 +512,25 @@ test.concurrent("a spec written anew while the owner reads it, or taken off and 
   await page.getByText("Not checked yet.").waitFor();
   await k.kill();
 });
+
+for (const width of [390, 1440]) {
+  test.concurrent("a press on an item with only a note opens its page, where the owner reads the note and goes back to the list, and one with only its text opens its page too, at " + width + " px", async () => {
+    const k = await Monland.up();
+    await mon_lists(k, { action: "add", items: [{ text: "Order the paint", note: "Two tins of the **green**, from the shop by the bridge." }, { text: "Call the plumber" }] });
+    const page = await phone(k);
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto(k.url + "/m/" + k.mon + "/todo");
+    await page.getByText("Order the paint", { exact: true }).click();
+    await page.getByText("Two tins of the green, from the shop by the bridge.").waitFor();
+    expect(new URL(page.url()).pathname).toBe("/m/" + k.mon + "/todo/1");
+    expect(await page.getByRole("dialog").count()).toBe(0);
+    await page.getByRole("button", { name: "Back", exact: true }).click();
+    await page.getByText("Call the plumber", { exact: true }).click();
+    await page.getByRole("heading", { name: "Call the plumber" }).waitFor();
+    expect(new URL(page.url()).pathname).toBe("/m/" + k.mon + "/todo/2");
+    await k.kill();
+  });
+}
 
 test.concurrent("a spec's line shows every character it holds", async () => {
   const k = await Monland.up();
@@ -661,7 +671,7 @@ test.concurrent("the owner keeps their place in a mon's todo list as it ticks an
   await k.kill();
 });
 
-test.concurrent("the owner edits an item in a sheet and keeps their typing as the mon ticks it, and opens a link in an item without editing it", async () => {
+test.concurrent("the owner edits an item in a sheet and keeps their typing as the mon ticks it, and opens a link in an item without opening the item", async () => {
   const k = await Monland.up();
   const t = tag();
   await fake.next(t + ": plan", { what: "tool", calls: [["todo__list", { action: "add", items: [{ text: "Check the tests" }, { text: "Review https://example.com/shop/web/pull/18 before the merge" }] }]] });
@@ -675,9 +685,9 @@ test.concurrent("the owner edits an item in a sheet and keeps their typing as th
   const opened = page.waitForEvent("popup");
   await link.tap();
   await opened;
-  expect(await page.getByRole("dialog", { name: "Edit the item" }).count()).toBe(0);
+  expect(new URL(page.url()).pathname).toBe("/m/" + k.mon + "/todo");
 
-  await page.getByText("Check the tests", { exact: true }).tap();
+  await edits(page, "Check the tests");
   const field = page.getByRole("textbox", { name: "The item" });
   await field.press("End");
   await field.pressSequentially(" and the lint");
@@ -690,7 +700,7 @@ test.concurrent("the owner edits an item in a sheet and keeps their typing as th
   await k.kill();
 });
 
-test.concurrent("the owner taps a file a mon names by its path in a todo item, shown by its file name alone, and the file opens, not the item's edit sheet", async () => {
+test.concurrent("the owner taps a file a mon names by its path in a todo item, shown by its file name alone, and the file opens, not the item's page", async () => {
   const k = await Monland.up();
   const res = await fetch(k.url + "/api/media?mon=" + k.mon + "&name=cabins.html", { method: "POST", headers: { cookie: k.cookie }, body: "<h1>Cabins</h1>" });
   const url = String(get(await res.json(), "url"));
@@ -703,7 +713,7 @@ test.concurrent("the owner taps a file a mon names by its path in a todo item, s
   const file = await opened;
   await file.getByRole("heading", { name: "Cabins" }).waitFor();
   expect(new URL(file.url()).pathname).toBe(url);
-  expect(await page.getByRole("dialog", { name: "Edit the item" }).count()).toBe(0);
+  expect(new URL(page.url()).pathname).toBe("/m/" + k.mon + "/todo");
   await k.kill();
 });
 
@@ -820,7 +830,7 @@ test.concurrent("on a wide screen what the owner ticks and what the mon removes 
   await panel.getByRole("button", { name: "Done 1" }).waitFor();
   expect(await shown()).toEqual(["Open: Write the report", "Open: Tag the release"]);
 
-  await panel.getByRole("button", { name: "Edit: Tag the release" }).press("Enter");
+  await edits(page, "Tag the release");
   await page.getByRole("button", { name: "Remove" }).click();
   await panel.getByText("Tag the release").waitFor({ state: "detached" });
   await k.kill();
@@ -834,7 +844,7 @@ test.concurrent("a todo item is edited in the middle of a wide screen and at the
   const room = async (width: number) => {
     await page.setViewportSize({ width, height: 900 });
     await page.goto(k.url + "/m/" + k.mon + "/todo");
-    await page.getByRole("button", { name: "Edit: Write the notes" }).press("Enter");
+    await edits(page, "Write the notes");
     await page.getByRole("textbox", { name: "The item" }).waitFor();
     await sheet.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
     const at = await sheet.boundingBox();
@@ -858,7 +868,7 @@ test.concurrent("a todo item is typed on where the caret was as the window gets 
   const page = await phone(k);
   await page.setViewportSize({ width: 700, height: 900 });
   await page.goto(k.url + "/m/" + k.mon + "/todo");
-  await page.getByRole("button", { name: "Edit: Write the notes" }).press("Enter");
+  await edits(page, "Write the notes");
   const sheet = page.getByRole("dialog", { name: "Edit the item" });
   const under = async () => 900 - (await sheet.boundingBox().then((at) => (at === null ? 900 : at.y + at.height)));
   const cross = async (width: number) => {
@@ -883,7 +893,7 @@ test.concurrent("a todo item is typed on where the caret was as the window gets 
   await page.keyboard.press("Escape");
   await page.setViewportSize({ width: 390, height: 900 });
   await sheet.waitFor({ state: "detached" });
-  await page.getByRole("button", { name: "Edit: Write the notes" }).press("Enter");
+  await page.getByRole("button", { name: "Edit the text" }).click();
   await until("its focus", async () => await sheet.evaluate((el) => el.querySelector("textarea:focus") !== null));
   await k.kill();
 });
@@ -895,7 +905,7 @@ test.concurrent("a change to a todo item that is refused says why where the owne
   await page.goto(k.url + "/m/" + k.mon + "/todo");
   await called(page, "change", (r) => r.fulfill({ status: 400, json: { error: "The list could not be written." } }));
 
-  await page.getByText("Write the report", { exact: true }).tap();
+  await edits(page, "Write the report");
   await page.getByRole("textbox", { name: "The item" }).fill("Write it today");
   await page.getByRole("button", { name: "Save" }).tap();
   const why = page.getByText("The list could not be written.").first();
@@ -924,7 +934,7 @@ test.concurrent("the owner adds the first item to the todo list of a submon that
   await k.kill();
 });
 
-test.concurrent("the owner sees a submon's todo list folded to what it works on and how much is done, and ticks an item", async () => {
+test.concurrent("the owner sees a submon's todo list folded to what it works on and how much is done, ticks an item and opens one in its sheet", async () => {
   const k = await Monland.up();
   const t = tag();
   await fake.next(t + ": survey", { what: "tool", calls: [["todo__steps", { action: "add", items: [{ text: "Walk the shore", state: "doing" }, { text: "Count the gulls" }] }]] });
@@ -939,6 +949,8 @@ test.concurrent("the owner sees a submon's todo list folded to what it works on 
   await page.getByRole("checkbox", { name: "Open: Count the gulls" }).click();
   await plan.getByText("1/2").waitFor();
   await until("the tick saved", async () => items_of((await s.page()).puts).map((i) => i.state).join() === "doing,done");
+  await page.getByRole("button", { name: "Edit: Walk the shore" }).press("Enter");
+  await page.getByRole("dialog", { name: "Edit the item" }).waitFor();
   await k.kill();
 });
 
