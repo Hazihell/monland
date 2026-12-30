@@ -601,10 +601,10 @@ test.concurrent("the computer is measured only while someone looks: again and ag
 });
 
 for (const [size, as] of [["phone", PHONE], ["wide screen", DESK]] as const) {
-  test.concurrent("on a " + size + " a submon's page has one closed line with what it runs and uses; opened, its commands and the rest of its own add up to that, each command with its Stop, and what ended today opens too", async () => {
+  test.concurrent("on a " + size + " a submon's page has one closed line with what it runs and uses; opened, its commands and the rest of its own add up to that, each command with its Stop, and what ended today opens too; it stands under the submon's steps", async () => {
     const k = await Monland.up();
     const t = tag();
-    await fake.next(t + ": work", { what: "tool", calls: [["Bash", { command: gate(t), description: "Wait at the gate" }]] });
+    await fake.next(t + ": work", { what: "tool", calls: [["todo__steps", { action: "add", items: [{ text: "Keep the day" }] }], ["Bash", { command: gate(t), description: "Wait at the gate" }]] });
     const s = await k.work("submon", "worker", t + ": work", repo());
     await until("its command", () => waiting(t));
     const mon = mon_id(k.mon);
@@ -627,6 +627,9 @@ for (const [size, as] of [["phone", PHONE], ["wide screen", DESK]] as const) {
     await top.waitFor();
     expect(await top.getAttribute("aria-expanded")).toBe("false");
     expect(await line.getByRole("link").count()).toBe(0);
+    const steps = page.getByRole("button", { name: /^Keep the day/ });
+    await steps.waitFor();
+    expect((await top.boundingBox())?.y).toBeGreaterThan((await steps.boundingBox())?.y ?? Infinity);
 
     await top.click();
     expect(words(await line.getByRole("link", { name: "Browser tests" }).innerText())).toMatch(/^Browser tests 2 min ·15% CPU ·1\.5 GB line of c2$/);
