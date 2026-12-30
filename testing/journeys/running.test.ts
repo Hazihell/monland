@@ -8,7 +8,7 @@ import type { EndedPage, EndedRow, OutsideRow, Reading, RunningPage, RunningRow 
 import { mon_id, submon_id } from "../ids.ts";
 import { Load } from "../load.ts";
 import { dead_once_there, look } from "../press.ts";
-import { chat, fake, gate, Monland, repo, ROOT, tag, until, waiting } from "../rig.ts";
+import { chat, fake, gate, Monland, repo, ROOT, tag, until, waiting, ON_ITS_TASK } from "../rig.ts";
 
 let browser: Browser;
 
@@ -668,7 +668,7 @@ for (const [size, as] of [["phone", PHONE], ["wide screen", DESK]] as const) {
 test.concurrent("a lead's page leads to a submon of its that is done while a command it left runs, and its log stays at its end as that line comes", async () => {
   const k = await Monland.up();
   const [t, hand] = [tag(), tag()];
-  await fake.next(t + ": lead", { what: "tool", calls: [["submon", { action: "start", tasks: [{ task: hand + ": work", name: "card-form", model: "haiku-7.1", memory: false }] }]] });
+  await fake.next(t + ": lead", { what: "tool", calls: [["submon", { action: "start", tasks: [{ todo: ON_ITS_TASK, task: hand + ": work", name: "card-form", model: "haiku-7.1", memory: false }] }]] });
   await fake.next(t + ": go on", { what: "reply", text: Array.from({ length: 60 }, (_, i) => "Step " + (i + 1) + " is done.").join("\n\n") });
   const [lead] = await k.submons({ task: t + ": lead", name: "checkout-lead", lead: true, memory: false });
   const form = await until("its submon", async () => (await k.listed()).find((x) => x.name === "card-form" && x.status === "done"));
@@ -718,7 +718,7 @@ for (const [size, as] of [["phone", PHONE], ["wide screen", DESK]] as const) {
   test.concurrent("on a " + size + " Stop of a submon names all that ends with it, and what goes on as its computer is offline; one that is done has it while a command it left runs", async () => {
     const k = await Monland.up();
     const [t, hand] = [tag(), tag()];
-    await fake.next(t + ": lead", { what: "tool", calls: [["submon", { action: "start", tasks: [{ task: hand + ": work", name: "card-form", model: "haiku-7.1", memory: false }] }]] });
+    await fake.next(t + ": lead", { what: "tool", calls: [["submon", { action: "start", tasks: [{ todo: ON_ITS_TASK, task: hand + ": work", name: "card-form", model: "haiku-7.1", memory: false }] }]] });
     await fake.next(hand + ": work", { what: "tool", calls: [["Bash", { command: gate(hand), description: "Wait at the gate" }]] });
     const [lead] = await k.submons({ task: t + ": lead", name: "checkout-lead", lead: true, memory: false });
     const form = await until("its submon", async () => (await k.listed()).find((x) => x.name === "card-form"));

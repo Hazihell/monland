@@ -12,7 +12,7 @@ const GB = 2 ** 30;
 const use = (percent: number, gb: number): Uses => ({ cpu: percent / 100, memory: gb * GB });
 const command = (id: string, mon: typeof ATLAS, its: Uses | null, more: Partial<RunningRow> = {}): RunningRow => ({ id, mon, name: id, device: "", since: 0, use: its, last: "", ...more });
 const alone = (id: typeof LEAD, more: Partial<SubmonRow> = {}): SubmonRow => ({
-  id, name: id, mon: ATLAS, lead: "", branch: "", task: "", model: "", effort: "", script: "", status: "running", limited: null, until: null, meter: null, last: "", tool: false, started: 0, ended: null, at: 0, untold: false, next: null, ...more,
+  id, name: id, mon: ATLAS, lead: "", branch: "", link: null, task: "", model: "", effort: "", script: "", status: "running", limited: null, until: null, meter: null, last: "", tool: false, started: 0, ended: null, at: 0, untold: false, next: null, ...more,
 });
 const crew = (id: typeof ATLAS, ...submons: SubmonRow[]) => ({ id, submons });
 const made = (shares: Shares | null, rows: Array<RunningRow | EndedRow>, crews: Array<ReturnType<typeof crew>>) => tree(shares, rows, crews.map((c) => c.id), crews.flatMap((c) => c.submons));

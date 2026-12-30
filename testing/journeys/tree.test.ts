@@ -34,7 +34,7 @@ function world(k: Monland): World {
   const now = Date.now();
   const [atlas, nova] = [mon_id(k.mon), mon_id("nova")];
   const submon = (id: string, minutes: number, more: Partial<SubmonRow> = {}): SubmonRow => ({
-    id: submon_id(id), name: id, mon: atlas, lead: "", branch: "", task: "Do " + id, model: "", effort: "", script: "", status: "running", limited: null, until: null, meter: null, last: "Says " + id, tool: false, started: now - minutes * MIN, ended: null, at: now, untold: false, next: null, ...more,
+    id: submon_id(id), name: id, mon: atlas, lead: "", branch: "", link: null, task: "Do " + id, model: "", effort: "", script: "", status: "running", limited: null, until: null, meter: null, last: "Says " + id, tool: false, started: now - minutes * MIN, ended: null, at: now, untold: false, next: null, ...more,
   });
   const row = (id: string, minutes: number, cpu: number, by?: string): RunningRow => ({ id, name: id, mon: atlas, device: "", since: now - minutes * MIN, use: { cpu, memory: GB }, last: "line of " + id, ...(by === undefined ? {} : { submon: submon_id(by), submon_name: by }) });
   const use = (cpu: number, gb: number) => ({ cpu, memory: gb * GB });

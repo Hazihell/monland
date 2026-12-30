@@ -42,7 +42,8 @@ export type Replied = { sent: Array<Asked & { at: number }>; left: Asked[]; refu
 // AI service
 export type Limited = "limit" | "offline" | null;
 
-// a submon as the app lists it: task, its first run's message; model
+// a submon as the app lists it: link, what an addon says it is for (null: none
+// did); task, its first run's message; model
 // ("": its account's default) and effort ("": the model's), as names a
 // person reads; until, the reset of the usage limit it waits on; meter,
 // how full its context was at its latest request (null: none yet, or its
@@ -52,7 +53,7 @@ export type Limited = "limit" | "offline" | null;
 // ("": its mon); lead: the id of the lead that started it ("": its mon);
 // next, when its next schedule comes (null: it has none)
 export type SubmonRow = {
-  id: SubmonId; name: string; mon: MonId; lead: SubmonId | ""; branch: string; task: string; model: string; effort: string; script: string;
+  id: SubmonId; name: string; mon: MonId; lead: SubmonId | ""; branch: string; link: Link | null; task: string; model: string; effort: string; script: string;
   status: SubmonStatus; limited: Limited; until: number | null; meter: Meter | null; last: string; tool: boolean; started: number; ended: number | null; at: number; untold: boolean; next: number | null;
 };
 

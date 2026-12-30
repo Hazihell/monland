@@ -12,10 +12,11 @@ import { MON_ID, SUBMON_ID } from "../../lib/ids.ts";
 import * as Md from "../../lib/md.ts";
 import { base_of, PATH } from "../../lib/places.ts";
 import type { AddonId, AddonRow, Link as Linked, Piece, Place, Put, SHARED } from "../../protocol/addon.ts";
-import { AddonIcon } from "./AddonLink.tsx";
+import { AddonIcon, LinkName } from "./AddonLink.tsx";
 import { AddonSwitch } from "./AddonSwitch.tsx";
 import { ItsAnswers, MonBar } from "./Answers.tsx";
 import { api, failure, posting } from "./api.ts";
+import { Face } from "./Avatar.tsx";
 import { wanting } from "../../lib/answers.ts";
 import { Asked, useWaiting } from "./Asked.tsx";
 import { Back, is_over, needs_of, type Needs } from "./Back.tsx";
@@ -30,6 +31,7 @@ import { Heading } from "./Panel.tsx";
 import { meant, own, press_taken } from "./press.ts";
 import { ref_add } from "./refs.ts";
 import { Covers } from "./settled.ts";
+import { submon_seed, SubmonFace, useSubmons } from "./Submons.tsx";
 import { viewer_open } from "./Viewer.tsx";
 import { Words } from "./Waiting.tsx";
 
@@ -45,6 +47,7 @@ type Api = {
   Waits    : ComponentType;
   Answers  : ComponentType<{ wait: string }>;
   Switch   : ComponentType;
+  Face     : ComponentType<{ submon: string; size: number }>;
 };
 // no: which time in a row the page is arrived at; back: this time by the
 // browser's back or forward; fresh: the state is no older copy that a newer
@@ -188,6 +191,12 @@ function useVisit(within?: string): Visit {
 // page, which going back only leaves the page for
 type Drawing = { piece: Piece; place: Drawable; mon: string; path?: string; visit?: Visit; open?: string; swaps?: (to: string) => boolean; list?: string; submon?: { id: string; state: unknown }; className?: string; wait?: ReactNode; fallback?: ReactNode; frame?: (drawn: ReactNode) => ReactNode; onFirst?: () => void };
 
+// one archived, or not here yet, at rest
+function FaceOf({ mon, submon, size }: { mon: string; submon: string; size: number }): ReactNode {
+  const w = useSubmons(mon).find((x) => x.id === submon);
+  return <span aria-hidden className="inline-flex shrink-0">{w === undefined ? <Face picture="" id={submon_seed(submon)} mood="idle" size={size} /> : <SubmonFace w={w} size={size} />}</span>;
+}
+
 export function Drawn({ piece, place, mon, path = "", visit, open, swaps, list, submon, className, wait = null, fallback = null, frame = (drawn) => drawn, onFirst }: Drawing): ReactNode {
   const loaded = useLoaded((s) => s[piece.addon]);
   const [crashed, setCrashed] = useState<typeof loaded>(undefined);
@@ -204,8 +213,9 @@ export function Drawn({ piece, place, mon, path = "", visit, open, swaps, list, 
   const Waits = useMemo(() => () => <Others mon={mon} addon={addon} />, [mon, addon]);
   const Answers = useMemo(() => ({ wait }: { wait: string }) => <ItsAnswers mon={mon} addon={addon} wait={wait} />, [mon, addon]);
   const Switch = useMemo(() => () => <AddonSwitch addon={addon} name={piece.name} icon={piece.icon} on />, [addon, piece.name, piece.icon]);
+  const Its = useMemo(() => ({ submon: its, size }: { submon: string; size: number }) => <FaceOf mon={mon} submon={its} size={size} />, [mon]);
   const beside = place === "panel" && piece.needs === true;
-  const monland = useMemo((): Api => ({ mon: { id: mon, name }, Markdown, Waits, Answers, Switch, view: viewer_open, note, open: ({ mon: of, submon: its }) => {
+  const monland = useMemo((): Api => ({ mon: { id: mon, name }, Markdown, Waits, Answers, Switch, Face: Its, view: viewer_open, note, open: ({ mon: of, submon: its }) => {
     if (!is_id("mon", of) || (its !== undefined && !is_id("submon", its))) {
       throw new Error("open takes the ids of a mon and of a submon of its.");
     }
@@ -243,7 +253,7 @@ export function Drawn({ piece, place, mon, path = "", visit, open, swaps, list, 
       throw new Error(failure(got));
     }
     return got.data.text;
-  } }), [at, base, page, addon, presses, mon, name, led, router, beside, swaps, list, Waits, Answers, Switch]);
+  } }), [at, base, page, addon, presses, mon, name, led, router, beside, swaps, list, Waits, Answers, Switch, Its]);
   if (loaded === undefined) {
     return wait;
   }
@@ -380,8 +390,9 @@ export function SubmonParts({ mon, submon, puts }: { mon: string; submon: string
 export function SubmonLinks({ mon, links, archived }: { mon: string; links: Linked[]; archived: boolean }): ReactNode {
   const pieces = useMonland((s) => s.pieces);
   const shown = links.map((link) => ({ ...link, piece: pieces.find((x) => x.addon === link.addon) })).filter(({ piece }) => archived || piece?.places.includes("submon") !== true);
-  return shown.map(({ addon, key, label, piece }) => {
-    const row = <><AddonIcon icon={piece?.icon} className="size-5 shrink-0 text-act-ink" /><span className="min-w-0 flex-1 font-semibold text-pretty wrap-anywhere">{label}</span></>;
+  return shown.map(({ piece, ...link }) => {
+    const { addon, key } = link;
+    const row = <><AddonIcon icon={piece?.icon} className="size-5 shrink-0 text-act-ink" /><span className="min-w-0 flex-1 font-semibold text-pretty wrap-anywhere"><LinkName link={link} mon={mon} /></span></>;
     const how = "mx-[calc(var(--gut)+1.375rem)] mb-2 flex min-h-11 items-center gap-2.5 rounded-2xl border border-border px-3.5 py-2.5";
     return piece?.places.includes("page") === true ? <Link key={addon} to={base_of(piece, mon) + "/" + key} className={how}>{row}<CaretRightIcon weight="bold" className="size-4 shrink-0 text-muted-foreground" /></Link> : <div key={addon} className={how}>{row}</div>;
   });

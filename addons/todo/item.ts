@@ -1,4 +1,5 @@
 import type { Format, Part } from "./format.ts";
+import type { Work } from "./work.ts";
 
 export type State = "open" | "doing" | "waiting" | "check" | "done";
 
@@ -44,7 +45,7 @@ export type Stage = { state: "open" } | { state: "doing"; since?: number } | { s
 type Needs = { since: number; ask?: string; options?: string[] };
 
 // needs stands beside the stage, which is still there after the answer
-export type Item = { id: number; text: string; topic: string | null; stage: Stage; needs?: Needs; note?: string; files?: File[]; spec?: Spec };
+export type Item = { id: number; text: string; topic: string | null; stage: Stage; needs?: Needs; note?: string; files?: File[]; links?: File[]; spec?: Spec };
 
 export type Stand = { says: string; asks: "line" | "change" | null; unapproved?: true };
 
@@ -52,9 +53,9 @@ export const READS = { line: "Read and approve", change: "Read and answer" };
 
 // what the mon and the screens are given: waiting, whatever its stage, while it
 // needs the user. less: the note, files and spec left out, too much to send at
-// each change, but for how the spec stands. untitled: text is what stands in
-// for its title
-export type Shown = Omit<Item, "stage" | "needs"> & { state: State; since?: number; closed?: Closed; ask?: string; options?: string[]; untitled?: true; less?: { stand: Stand | null } };
+// each change, but for how the spec stands and who is at work. untitled: text
+// is what stands in for its title
+export type Shown = Omit<Item, "stage" | "needs"> & { state: State; since?: number; closed?: Closed; ask?: string; options?: string[]; work?: Work[]; untitled?: true; less?: { stand: Stand | null } };
 
 export function spec_waits(spec: Spec): number | null {
   return spec.$ === "asked" ? spec.since : spec.asks.length === 0 ? null : Math.min(...spec.asks.map((a) => a.since));

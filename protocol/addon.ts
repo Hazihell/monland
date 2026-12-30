@@ -14,6 +14,7 @@ export type AddonId = z.infer<typeof ID>;
 
 const KEY = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/, "a key is 1 to 64 letters, digits, dashes and underscores");
 const LINE = z.string().min(1).max(200);
+const MARK = z.string().min(1).max(12);
 export const PRESS = z.uuid();
 export const TEXT_MOST = 4000;
 const TEXT = z.string().max(TEXT_MOST);
@@ -167,7 +168,7 @@ const ASKED = { ...REQUEST, mon: MON, call: z.string().optional() };
 const WAIT = z.object({
   key     : KEY,
   text    : z.string().min(1).max(500),
-  mark    : z.string().min(1).max(12).optional(),
+  mark    : MARK.optional(),
   asks    : z.string().min(1).max(500).optional(),
   since   : z.number().optional(),
   note    : TEXT.optional(),
@@ -196,7 +197,7 @@ const PUT = {
 
 const SUBMON = z.string().regex(new RegExp("^" + SUBMON_ID + "$"), "no submon's id").brand<"SubmonId">();
 
-const LINK = z.object({ key: KEY, label: LINE, text: z.string().max(TOLD_MOST).optional() });
+const LINK = z.object({ key: KEY, label: z.string().min(1).max(500), mark: MARK.optional(), text: z.string().max(TOLD_MOST).optional() });
 const LINKED = z.union([z.object({ no: z.string().min(1).max(4000) }), z.object({ links: z.array(LINK).max(500) })]).nullable();
 export type Linked = z.infer<typeof LINKED>;
 
@@ -239,7 +240,7 @@ export type Old = { mon: MonId; submon?: SubmonId; row: Record<string, unknown> 
 export type Start = { submon: SubmonId; name: string; given?: Record<string, unknown>; again: boolean };
 export type Starts = { mon: MonId; by: SubmonId | null; starts: Start[] };
 
-export type Link = { addon: AddonId; key: string; label: string };
+export type Link = { addon: AddonId; key: string; label: string; mark?: string };
 
 export type LinkedRun = { submon: SubmonId; key: string; run: number; at: number; status: "running" | "done" | "failed" | "stopped"; result?: string; why?: string };
 

@@ -5,6 +5,7 @@ import { words_of } from "./history.ts";
 import type { Item, Stage } from "./item.ts";
 import { MOST, type List } from "./list.ts";
 import { details } from "./title.ts";
+import { begins, type Report, type Work } from "./work.ts";
 
 export type Whose = { mon: string; submon?: string };
 
@@ -64,7 +65,7 @@ function is_spec(x: unknown): boolean {
         && every(x.past, (c) => is_number(c.at, c.n) && is_text_or_null(c.was) && is_text_or_null(c.now)));
 }
 
-const is_base = (x: Loose): boolean => is_number(x.id) && is_text(x.text) && is_text_or_null(x.topic) && maybe(x.note, is_text) && maybe(x.files, is_files) && maybe(x.spec, is_spec);
+const is_base = (x: Loose): boolean => is_number(x.id) && is_text(x.text) && is_text_or_null(x.topic) && maybe(x.note, is_text) && maybe(x.files, is_files) && maybe(x.links, is_files) && maybe(x.spec, is_spec);
 const is_options = (x: unknown): boolean => Array.isArray(x) && x.every((o: unknown) => is_text(o));
 
 function is_stage(x: unknown): x is Stage {
@@ -122,10 +123,15 @@ const TABLES = [
   "create table if not exists lists (id text primary key, mon text not null, submon text, next integer not null, took text, as_took integer not null default 0, seen integer not null default 0, gone integer)",
   "create table if not exists tasks (list text not null, id integer not null, pos integer not null, closed integer, words text, body text not null, primary key (list, id))",
   "create index if not exists tasks_closed on tasks (list, closed, id) where closed is not null",
+  "create table if not exists works (submon text primary key, list text not null, task integer not null, name text not null, role text not null, lead text, made integer not null)",
+  "create index if not exists works_task on works (list, task)",
+  "create table if not exists work_runs (submon text not null, run integer not null, status text not null, began integer not null, spent integer not null, at integer not null, line text, ok integer, report text, primary key (submon, run))",
 ];
 
 type ListRow = { id: string; mon: string; submon: string | null; next: number; took: string | null; as_took: number; seen: number; gone: number | null };
 type TaskRow = { id: number; pos: number; body: string };
+type WorkRow = { submon: string; list: string; task: number; name: string; role: string; lead: string | null; made: number };
+type RunRow = { submon: string; run: number; status: Work["status"]; began: number; spent: number; at: number; line: string | null; ok: number | null; report: string | null };
 
 const UNREADABLE = new Set<string>();
 let SET: Setup | null = FRESH;
@@ -161,10 +167,18 @@ function put(list: string, was: Item[], now: Item[]): void {
     const is = had.get(item.id);
     if (is?.pos !== pos || is.body !== body) {
       const closed = item.stage.state !== "done" ? null : "at" in item.stage.closed ? item.stage.closed.at : item.stage.closed.before;
-      DB.query("insert or replace into tasks (list, id, pos, closed, words, body) values (?, ?, ?, ?, ?, ?)").run(list, item.id, pos, closed, closed === null ? null : words_of(item), body);
+      DB.query("insert or replace into tasks (list, id, pos, closed, words, body) values (?, ?, ?, ?, ?, ?)").run(list, item.id, pos, closed, closed === null ? null : words_of(item, reports(list, item.id)), body);
     }
   });
-  was.filter((i) => !now.some((x) => x.id === i.id)).forEach((i) => DB.query("delete from tasks where list = ? and id = ?").run(list, i.id));
+  was.filter((i) => !now.some((x) => x.id === i.id)).forEach((i) => {
+    DB.query("delete from tasks where list = ? and id = ?").run(list, i.id);
+    drop_works("list = ? and task = ?", list, i.id);
+  });
+}
+
+function drop_works(where: string, ...given: Array<string | number>): void {
+  DB.query("delete from work_runs where submon in (select submon from works where " + where + ")").run(...given);
+  DB.query("delete from works where " + where).run(...given);
 }
 
 // a list the way the version before reads it, for as long as someone may go
@@ -223,7 +237,7 @@ function back_up(names: string[]): void {
   }
 }
 
-const in_one = (change: () => void): void => DB.transaction(change).immediate();
+export const in_one = (change: () => void): void => DB.transaction(change).immediate();
 
 export function load(): void {
   if (fs.existsSync(SETUP)) {
@@ -302,6 +316,75 @@ export function done_last(whose: Whose, most: number, terms: string[] = [], afte
   return rows("closed is not null and (closed, id) < (?4, ?5) and not exists (select 1 from json_each(?2) where instr('#' || tasks.id || char(10) || words, value) = 0) order by closed desc, id desc limit ?3", id_of(whose), JSON.stringify(terms), most, after.at, after.id);
 }
 
+type On = { mon: string; task: number; role: string };
+
+export function reports(mon: string, task: number): Report[] {
+  return DB.query<RunRow & { role: string }, [string, number]>("select w.role, r.* from works w join work_runs r using (submon) where w.list = ? and w.task = ? order by w.made, w.rowid, r.run").all(mon, task)
+    .map(({ role, line, report }) => ({ role, ...(line === null ? {} : { line }), ...(report === null ? {} : { report }) }));
+}
+
+export function task_of(submon: string): On | null {
+  const row = DB.query<WorkRow, [string]>("select * from works where submon = ?").get(submon);
+  return row === null ? null : { mon: row.list, task: row.task, role: row.role };
+}
+
+export function team_of({ mon, task }: Omit<On, "role">): string[] {
+  return DB.query<WorkRow, [string, number]>("select * from works where list = ? and task = ?").all(mon, task).map((w) => w.submon);
+}
+
+// those of a mon's tasks that began, by task, in the order they did
+export function works(mon: string, tasks: number[]): Map<number, Work[]> {
+  const ids = JSON.stringify(tasks);
+  const by = new Map<string, RunRow[]>();
+  DB.query<RunRow, [string, string]>("select r.* from work_runs r join works w using (submon) where w.list = ? and w.task in (select value from json_each(?)) order by r.run").all(mon, ids).forEach((r) => by.set(r.submon, [...by.get(r.submon) ?? [], r]));
+  const out = new Map<number, Work[]>();
+  for (const { submon, task, name, role, lead, made } of DB.query<WorkRow, [string, string]>("select * from works where list = ? and task in (select value from json_each(?)) order by made, rowid").all(mon, ids)) {
+    const all = by.get(submon) ?? [];
+    const last = all.at(-1);
+    if (last === undefined) {
+      continue;
+    }
+    const { status, line, ok, report, at, began } = last;
+    const says = report === null ? undefined : begins(report);
+    out.set(task, [...out.get(task) ?? [], {
+      submon, name, role, status, from: made, ...(began === made ? {} : { again: began }), since: at, spent: all.reduce((sum, r) => sum + r.spent, 0),
+      ...(lead === null ? {} : { under: lead }), ...(line === null || status === "running" ? {} : { line, ok: ok === 1 }), ...(says === undefined ? {} : { says }),
+    }]);
+  }
+  return out;
+}
+
+export function put_work(submon: string, { mon, task, name, role, lead }: On & { name: string; lead: string | null }, now: number): void {
+  DB.query("insert or ignore into works (submon, list, task, name, role, lead, made) values (?, ?, ?, ?, ?, ?, ?)").run(submon, mon, task, name, role, lead, now);
+}
+
+// what it says that is new: null for one that came before, or comes late
+export function put_run({ submon, run, status, at, report }: { submon: string; run: number; status: Work["status"]; at: number; report?: string }): "first" | "again" | "over" | null {
+  const none = number_of("select count(*) as n from work_runs where submon = ?", submon) === 0;
+  const is = DB.query<RunRow, [string, number]>("select * from work_runs where submon = ? and run = ?").get(submon, run);
+  const ran = is?.status === "running";
+  if (is !== null && (at < is.at || (at === is.at && !ran) || (ran && status === "running"))) {
+    return null;
+  }
+  const over = status !== "running";
+  DB.query("insert or replace into work_runs (submon, run, status, began, spent, at, line, ok, report) values (?, ?, ?, ?, ?, ?, ?, ?, ?)").run(submon, run, status, over ? is?.began ?? at : at, (is?.spent ?? 0) + (over && ran ? at - is.began : 0), at, is?.line ?? null, is?.ok ?? null, report ?? null);
+  none && DB.query("update works set made = ? where submon = ?").run(at, submon);
+  return over ? "over" : none ? "first" : "again";
+}
+
+export function put_result(submon: string, { line, ok }: { line: string; ok: boolean }): void {
+  DB.query("update work_runs set line = ?2, ok = ?3 where submon = ?1 and run = (select max(run) from work_runs where submon = ?1)").run(submon, line, ok ? 1 : 0);
+}
+
+// what a submon said of a task that is over is found in its history too
+export function reword(mon: string, item: Item): void {
+  DB.query("update tasks set words = ? where list = ? and id = ? and closed is not null").run(words_of(item, reports(mon, item.id)), mon, item.id);
+}
+
+export function last_run(): number {
+  return number_of("select max(at) as n from work_runs");
+}
+
 // Each row is taken once. One an earlier Monland changed since is the newer
 // list, so it takes the place of the one here, but for its history; what only
 // this one had is laid aside
@@ -338,6 +421,7 @@ export function adopt(old: Row[]): void {
 }
 
 function drop(id: string): void {
+  drop_works("list = ?", id);
   DB.query("delete from tasks where list = ?").run(id);
   DB.query("delete from lists where id = ?").run(id);
 }

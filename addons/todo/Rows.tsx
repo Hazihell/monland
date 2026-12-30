@@ -4,10 +4,11 @@ import { cn } from "cn";
 import { memo, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { draft_of, Edit, NO_DRAFT } from "./Edit.tsx";
 import { Icon, ICONS } from "./icons.tsx";
-import { spec_stand, type Shown, type Stand, type State } from "./item.ts";
-import { Badge, Blank, Button, button, Hint, No } from "./kit.tsx";
+import { spec_stand, type Shown, type State } from "./item.ts";
+import { Badge, Blank, Button, Hint, No } from "./kit.tsx";
 import { item_path } from "./lists.ts";
 import type { Piece, Send } from "./shared.ts";
+import { WorkLine } from "./WorkPart.tsx";
 
 type Monland = Piece["monland"];
 
@@ -71,6 +72,10 @@ export function OpenMark(): ReactNode {
   return <span className="grid size-11 shrink-0 place-items-center"><span className={cn("size-5 rounded-full border-2", TICK.open)} /></span>;
 }
 
+export function StateMark({ state }: { state: State }): ReactNode {
+  return <span className={cn("flex size-4.5 shrink-0 items-center justify-center rounded-full border-2", state === "done" ? "border-success bg-success text-background" : TICK[state], state === "doing" && "before:size-1.5")}>{state === "done" ? <Icon d={ICONS.CHECK} className="size-3" /> : state === "waiting" ? <Icon d={ICONS.HAND} className="size-3 text-act-ink" /> : state === "check" ? <Icon d={ICONS.EYE} className="size-2.5 text-muted-foreground" /> : null}</span>;
+}
+
 // lies over a whole row and opens it
 export const OVER = "absolute inset-0 rounded-2xl outline-none focus-visible:ring-3 focus-visible:ring-ring/30";
 
@@ -78,27 +83,24 @@ export function ToChat({ monland, item, variant, className }: { monland: Monland
   return <Hint text="Add to chat"><Button variant={variant} size="icon-lg" className={cn("text-muted-foreground", className)} aria-label="Add to chat" onClick={() => monland.add(said(item))}><Icon d={ICONS.CHAT} className="size-5" /></Button></Hint>;
 }
 
-function Stands({ monland, to, says, asks }: { monland: Monland; to: string } & Stand): ReactNode {
-  return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm">
-      <span className={cn("flex items-center gap-1.5 tabular-nums", asks === null ? "text-muted-foreground" : "font-semibold text-act-ink")}><Icon d={asks === null ? ICONS.CHECKS : ICONS.CHECKS_BOLD} className="size-4.5" />Spec, {says}</span>
-      {asks === null ? null : <a href={"/m/" + monland.mon.id + "/todo" + to} className={button({ size: "lg" })} onClick={(ev) => { if (!ev.metaKey && !ev.ctrlKey && !ev.shiftKey) { ev.preventDefault(); monland.go(to); } }}>{asks === "line" ? "Read and approve" : "Read and answer"}<Icon d={ICONS.CARET_BOLD} /></a>}
-    </div>
-  );
-}
-
 const LIT = "color-mix(in oklab, var(--act) 18%, transparent)";
 
-type Whose = { monland: Monland; send: Send; submon: boolean; list: string };
+type Whose = { monland: Monland; send: Send; submon: boolean };
 
-function Row({ monland, send, submon, list, item, on, over, open, topic, met }: Whose & { item: Shown; on: boolean; over: boolean; open: () => void; topic: boolean; met?: () => void }): ReactNode {
+function Row({ monland, send, submon, item, on, over, open, topic, met }: Whose & { item: Shown; on: boolean; over: boolean; open: () => void; topic: boolean; met?: () => void }): ReactNode {
   const done = item.state === "done";
-  const stand = item.less === undefined ? item.spec === undefined ? null : spec_stand(item.spec, done) : item.less.stand;
+  const stand = item.less !== undefined ? item.less.stand : item.spec === undefined ? null : spec_stand(item.spec, done);
+  const ask = item.ask ?? (stand === null || stand.asks === null ? undefined : stand.asks === "line" ? "Spec to approve, " + stand.says : "Spec, " + stand.says);
   const row = useRef<HTMLDivElement>(null);
   // stays as it is answered, so no row moves
-  const [asked, setAsked] = useState(item.ask);
-  if (item.ask !== undefined && item.ask !== asked) {
-    setAsked(item.ask);
+  const [asked, setAsked] = useState(ask);
+  if (ask !== undefined && ask !== asked) {
+    setAsked(ask);
+  }
+  // nor as it goes on or is marked done
+  const [stood, setStood] = useState(item);
+  if (!done && item !== stood) {
+    setStood(item);
   }
   useLayoutEffect(() => {
     if (met !== undefined) {
@@ -112,12 +114,12 @@ function Row({ monland, send, submon, list, item, on, over, open, topic, met }: 
       <Tick item={item} send={send} />
       <div className={cn("relative block min-w-0 flex-1 cursor-pointer py-2.5 ps-1.5 text-pretty wrap-anywhere", TEXT[item.state])} onClick={(ev) => ev.target instanceof Element && ev.target.closest("a, [role=button]") === null && open()}>
         <span className={done || over ? "line-through decoration-muted-foreground/70" : undefined}><monland.Markdown line text={item.text} /></span>{submon ? null : <No id={item.id} />}
-        {asked === undefined ? null : <p className={cn("mt-0.5 font-normal", item.ask === undefined ? "text-muted-foreground" : "text-act-ink")}><monland.Markdown line text={asked} /></p>}
+        {asked === undefined ? null : <p className={cn("mt-0.5 font-normal", ask === undefined ? "text-muted-foreground" : "text-act-ink")}><monland.Markdown line text={asked} /></p>}
+        {asked !== undefined || stood.state !== "doing" || stood.work === undefined ? null : <div className="mt-0.5 flex items-center gap-1.5 text-sm font-normal text-muted-foreground tabular-nums"><WorkLine monland={monland} work={stood.work} /></div>}
         {topic && item.topic !== null ? <p className="text-left text-xs font-normal text-muted-foreground">{item.topic}</p> : null}
         <Button variant="ghost" className="pointer-events-none absolute inset-y-1 start-0 -end-1.5 h-auto rounded-xl" aria-label={(submon ? "Edit: " : "Open: ") + item.text} />
       </div>
       {submon ? null : <ToChat monland={monland} item={item} variant="ghost" className="my-0.5 ms-1.5" />}
-      {submon || stand === null ? null : <div className="basis-full ps-12.5 pb-2.5"><Stands monland={monland} to={item_path(item.id, list)} {...stand} /></div>}
       {submon ? null : <div className="basis-full ps-12.5 pb-2.5 empty:hidden"><monland.Answers wait={String(item.id)} /></div>}
     </div>
   );
@@ -190,7 +192,7 @@ export const Rows = memo(function Rows({ monland, items, send, submon = false, n
     setDraft(draft_of(i));
     setEditing(true);
   };
-  const row = (i: Shown, topic: boolean) => <Row key={i.id} monland={monland} send={send} submon={submon} list={from} item={i} on={on === i.id} over={over(i)} open={() => open(i)} topic={topic} met={i.id === named ? met : undefined} />;
+  const row = (i: Shown, topic: boolean) => <Row key={i.id} monland={monland} send={send} submon={submon} item={i} on={on === i.id} over={over(i)} open={() => open(i)} topic={topic} met={i.id === named ? met : undefined} />;
   return (
     <>
       {needs ? null : <Add send={send} />}

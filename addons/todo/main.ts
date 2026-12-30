@@ -1,18 +1,23 @@
-import type { CalledOut, Known, ToAddon } from "../../protocol/addon.ts";
+import type { CalledOut, Known, Linked, LinkedRun, ToAddon } from "../../protocol/addon.ts";
 import { brought_back, changed as reformed, dropped, format_said, formats_of, formats_said, is_original, is_shipped, made, recorded, records, rule_of, type Given, type Setup, type When } from "./format.ts";
-import { refuse } from "./line.ts";
+import { one_line, refuse } from "./line.ts";
 import { found_in, terms_of } from "./history.ts";
-import type { Shown } from "./item.ts";
-import { answered, changed, item_said, list_said, name_of, named, next_said, state_of, text_of, told, waits_of, type Args, type By, type GivenItem } from "./list.ts";
+import type { Item, Shown } from "./item.ts";
+import { answered, changed, item_said, list_said, name_of, named, next_said, state_of, text_of, title_of, told, waits_of, type Args, type By, type GivenItem, type List } from "./list.ts";
 import type { Answer } from "./spec.ts";
 import { linked_item } from "./lists.ts";
-import { adopt, done_last, done_many, id_of, is_readable, load, read, save, set_up, setup, submons_kept, sweep, type Kept, type Whose } from "./store.ts";
+import { brief, label_of, taken, working, type Taken, type Wanted } from "./starts.ts";
+import { adopt, done_last, done_many, id_of, in_one, is_readable, last_run, load, put_result, put_run, put_work, read, reports, reword, save, set_up, setup, submons_kept, sweep, task_of, team_of, works, type Kept, type Whose } from "./store.ts";
+import { is_running, step_of } from "./work.ts";
 
 type Call = Extract<ToAddon, { $: "call" }>;
+type Asked = Extract<ToAddon, { $: "link" }>;
 
 // enough for the ones just ticked, which stay where they are until the page
 // is left
 const DONE_SHOWN = 20;
+
+const RESULT = 80;
 
 const TOOL = { mon: "todo__list", submon: "todo__steps" };
 
@@ -25,13 +30,45 @@ function send(msg: object): void {
   process.stdout.write(JSON.stringify(msg) + "\n");
 }
 
-function show(whose: Whose): void {
-  const items = told(read(whose).items, whose.submon !== undefined);
-  const { mon, submon } = whose;
-  PUT.add(id_of(whose));
-  send(submon === undefined
-    ? { $: "put", id: "put " + mon, mon, state: { ...state_of([...items, ...told(done_last(whose, DONE_SHOWN))]), done: done_many(whose) }, text: text_of(items, TOOL.mon, rule_of(setup(), mon)), waits: waits_of(items) }
-    : { $: "put", id: "put " + submon, mon, submon, state: state_of(items), text: text_of(items, TOOL.submon) });
+const steps_at = (mon: string, submon: string): string | undefined => (is_readable({ mon, submon }) ? step_of(read({ mon, submon }).items) : undefined);
+
+function told_of({ mon, submon }: Whose, items: Item[]): Shown[] {
+  if (submon !== undefined) {
+    return told(items, { steps: true });
+  }
+  const all = works(mon, items.map((i) => i.id));
+  all.forEach((work, id) => all.set(id, work.map((w) => {
+    const says = is_running(w) ? steps_at(mon, w.submon) : w.says;
+    return says === undefined ? w : { ...w, says };
+  })));
+  return told(items, { works: all });
+}
+
+function show({ mon, submon }: Whose): void {
+  PUT.add(submon ?? mon);
+  if (submon === undefined) {
+    const items = told_of({ mon }, read({ mon }).items);
+    send({ $: "put", id: "put " + mon, mon, state: { ...state_of([...items, ...told_of({ mon }, done_last({ mon }, DONE_SHOWN))]), done: done_many({ mon }) }, text: text_of(items, TOOL.mon, rule_of(setup(), mon)), waits: waits_of(items) });
+    return;
+  }
+  const items = told_of({ mon, submon }, read({ mon, submon }).items);
+  const on = task_of(submon);
+  const task = on === null || !is_readable({ mon }) ? undefined : read({ mon }, [on.task]).items.find((i) => i.id === on.task);
+  const text = [...(on === null || task === undefined ? [] : [brief(task, on.role)]), text_of(items, TOOL.submon)].filter((t) => t !== "").join("\n\n");
+  send({ $: "put", id: "put " + submon, mon, submon, state: { ...state_of(items), ...(task === undefined ? {} : { task: { id: task.id, text: title_of(task), state: told([task])[0].state } }) }, text });
+}
+
+const team = (mon: string, items: Item[]): string[] => items.flatMap((i) => team_of({ mon, task: i.id }));
+
+function show_team(mon: string, submons: string[]): void {
+  const here = new Set<string>(MONS.find((m) => m.id === mon)?.submons.map((s) => s.id));
+  submons.filter((id) => here.has(id)).forEach((submon) => show({ mon, submon }));
+}
+
+// and those at work on what changed of it, who are told of their task
+function show_change(mon: string, was: Item[], now: Item[]): void {
+  show({ mon });
+  show_team(mon, team(mon, now.filter((i) => !was.includes(i))));
 }
 
 function show_mons(which: (mon: string) => boolean): void {
@@ -54,10 +91,18 @@ function called(call: Call, stored: By["stored"]): CalledOut {
 function about_list(call: Call, stored: By["stored"]): CalledOut {
   const whose: Whose = call.submon === undefined ? { mon: call.mon } : { mon: call.mon, submon: call.submon };
   const was = read(whose, ids_in(call));
-  const steps = whose.submon !== undefined;
+  const { mon, submon } = whose;
+  const steps = submon !== undefined;
   const keep = (now: Kept) => {
+    const left = submon === undefined ? team(mon, was.items.filter((i) => !now.items.some((x) => x.id === i.id))) : [];
     save(was, now);
+    if (submon === undefined) {
+      show_change(mon, was.items, now.items);
+      show_team(mon, left);
+      return;
+    }
     show(whose);
+    task_of(submon) !== null && step_of(was.items) !== step_of(now.items) && show({ mon });
   };
   const kept_as = (args: Args, who: By["who"]): Kept => {
     const now = { ...was, ...changed(was, args, { who, steps, now: Date.now(), stored, when: setup().when, formats: formats_of(setup(), call.mon) }) };
@@ -69,9 +114,11 @@ function about_list(call: Call, stored: By["stored"]): CalledOut {
   switch (call.tool) {
     case "list":
     case "steps": {
-      const args = call.input as Args;
-      const items = told(kept_as(call.tool === "steps" ? { ...args, items: args.items?.map(basics) } : args, "mon").items, steps);
-      return said(args.action === "show" && args.id !== undefined ? item_said(named(items, args.id)) : list_said(items, args.action === "show") + history_said(whose, args) + next_said(call.mon, told(was.items, steps), items));
+      const args = call.input as Args & { result?: Result };
+      const given = call.tool === "steps" ? { ...args, items: args.items?.map(basics) } : args;
+      submon !== undefined && args.result !== undefined && result(mon, submon, args.result);
+      const items = told_of(whose, kept_as(given, "mon").items);
+      return said(args.action === "show" && args.id !== undefined ? item_said(named(items, args.id)) : list_said(items, args.action === "show") + history_said(whose, args) + next_said(call.mon, told(was.items, { steps }), items));
     }
     case "change": {
       const args = call.input as Args;
@@ -85,12 +132,12 @@ function about_list(call: Call, stored: By["stored"]): CalledOut {
       return said("");
     }
     case "whole":
-      return said(JSON.stringify(told(was.items, steps).find((i) => i.id === call.input.id) ?? null));
+      return said(JSON.stringify(told_of(whose, was.items.filter((i) => i.id === call.input.id)).at(0) ?? null));
     case "history": {
       const { search, most, after, seen = [] } = call.input as HistoryArgs;
       const terms = terms_of(search);
       const got = done_last(whose, most + 1, terms, after);
-      const shown = ({ id, text, closed, ...i }: Shown) => ({ id, text, closed, found: found_in({ id, text, ...i }, terms) });
+      const shown = ({ id, text, closed, ...i }: Shown) => ({ id, text, closed, found: found_in({ id, text, ...i }, reports(mon, id), terms) });
       return said(JSON.stringify({ tasks: told(got.slice(0, most)).map(shown), more: got.length > most, seen: seen.map((id) => {
         const item = told(was.items).find((i) => i.id === id);
         return [id, item === undefined ? null : shown(item)];
@@ -115,6 +162,76 @@ function about_list(call: Call, stored: By["stored"]): CalledOut {
 }
 
 type HistoryArgs = { search: string; most: number; after?: { at: number; id: number }; seen?: number[] };
+type Result = { line: string; ok: boolean };
+
+function result(mon: string, submon: string, { line, ok }: Result): void {
+  const said = one_line(line);
+  refuse((said === "" || said.length > RESULT) && "A result is one line of at most " + RESULT + " characters, such as 2 faults.");
+  put_result(submon, { line: said, ok });
+  task_of(submon) !== null && show({ mon });
+}
+
+function link({ mon, by, starts }: Asked): Linked {
+  const known = starts.map((s) => task_of(s.submon));
+  const fresh = starts.filter((_, k) => known[k] === null);
+  const lead = by === null ? null : task_of(by);
+  const wanted = fresh.map(({ name, given }): Wanted => ({ name, given: given as Wanted["given"] }));
+  const named = wanted.flatMap(({ given }) => (given?.on === undefined ? [] : [Number(String(given.on).replace("#", ""))]));
+  const was = read({ mon }, [...named, ...known.flatMap((on) => on?.task ?? []), ...(lead === null ? [] : [lead.task])].filter(Number.isInteger));
+  const now = Date.now();
+  let got: { list: List; all: Taken[] };
+  try {
+    got = taken(was, wanted, lead?.task ?? null, { who: "mon", now, stored: () => false, when: setup().when, formats: [] });
+  } catch (err) {
+    const why = why_of(err);
+    return { no: "Nothing started: " + why[0].toLowerCase() + why.slice(1) };
+  }
+  if (fresh.length > 0) {
+    in_one(() => {
+      save(was, { mon, ...got.list });
+      fresh.forEach(({ submon, name }, k) => put_work(submon, { mon, ...got.all[k], name, lead: by }, now));
+    });
+    show({ mon });
+  }
+  const all = starts.map(({ submon }, k) => known[k] ?? got.all[fresh.findIndex((s) => s.submon === submon)]);
+  return { links: all.map(({ task, role }) => {
+    const item = got.list.items.find((i) => i.id === task);
+    return item === undefined ? { key: String(task), label: "Todo " + task, mark: "#" + task } : { key: String(task), label: label_of(item), mark: "#" + task, text: brief(item, role) };
+  }) };
+}
+
+function ran({ submon, run, status, at, result: report, why }: LinkedRun): void {
+  const on = task_of(submon);
+  if (on === null) {
+    return;
+  }
+  const { mon, task } = on;
+  const was = read({ mon }, [task]);
+  let now = was.items;
+  in_one(() => {
+    const what = put_run({ submon, run, status, at, report: report ?? why });
+    if (what === "first" || what === "again") {
+      now = was.items.map((i) => (i.id === task ? working(i, what === "again", at) : i));
+      save(was, { ...was, items: now });
+    }
+    now.filter((i) => i.id === task).forEach((i) => reword(mon, i));
+  });
+  show_change(mon, was.items, now);
+}
+
+function why_of(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
+// what fails here is the start's or the addon's own trouble: it goes on
+function safely<T>(does: () => T): T | null {
+  try {
+    return does();
+  } catch (err) {
+    console.error(why_of(err));
+    return null;
+  }
+}
 
 function ids_in({ tool, input }: Call): number[] {
   if (tool === "labels") {
@@ -225,7 +342,7 @@ async function tried(call: Call): Promise<CalledOut> {
     const there = await Promise.all(links.map(is_there));
     return called(call, (link) => links.some((x, at) => x === link && there[at]));
   } catch (err) {
-    return { text: err instanceof Error ? err.message : String(err), fail: true };
+    return { text: why_of(err), fail: true };
   }
 }
 
@@ -237,6 +354,7 @@ for await (const line of console) {
       load();
       adopt(msg.old ?? []);
       send({ $: "ready" });
+      send({ $: "runs", id: "runs", since: last_run() });
       break;
     case "ping":
       send({ $: "pong" });
@@ -246,16 +364,24 @@ for await (const line of console) {
     case "answer":
       ASKED.get(msg.id)?.(msg.value !== undefined);
       ASKED.delete(msg.id);
+      msg.runs?.forEach((run) => safely(() => ran(run)));
       msg.ok || console.error(msg.id + ": " + msg.why);
       break;
     case "mons": {
       MONS = msg.mons;
       const here = new Set<string>(MONS.flatMap((m) => [m.id, ...m.submons.map((s) => s.id)]));
       sweep(here, Date.now());
-      submons_kept().filter((x) => here.has(id_of(x)) && !PUT.has(id_of(x)) && is_readable(x)).forEach(show);
+      const kept = new Set(submons_kept().map(id_of));
+      MONS.flatMap((m) => m.submons.map((s): Whose => ({ mon: m.id, submon: s.id }))).filter((x) => !PUT.has(id_of(x)) && is_readable(x) && (kept.has(id_of(x)) || task_of(id_of(x)) !== null)).forEach(show);
       show_mons((id) => !PUT.has(id));
       break;
     }
+    case "link":
+      send({ $: "linked", id: msg.id, out: safely(() => link(msg)) });
+      break;
+    case "run":
+      safely(() => ran(msg));
+      break;
     case "call":
       // one after the other, as the second may be about what the first adds
       last = last.then(async () => send({ $: "result", id: msg.id, out: await tried(msg) }));

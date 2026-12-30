@@ -34,7 +34,7 @@ You send:
 - `ready`, once you take calls (within 30 seconds). `pong`.
 - `notice { text }`: a line for the user under your name in Settings, such as what is missing on their computer; null takes it away.
 - `result { id, out: { text, fail, imgs?: [{ type, data }], exit?, say? } }`, data in base64; say: from an app call for the user's press, what goes to the mon as their message; exit: for a command that failed, 10 to 99, or 3 if its time was over.
-- `linked { id, out }`: out is `{ links: [{ key, label, text? }] }`, one for each of the starts and in their order, `{ no }`, or null when you can't say. Experimental.
+- `linked { id, out }`: out is `{ links: [{ key, label, mark?, text? }] }`, one for each of the starts and in their order, `{ no }`, or null when you can't say. Experimental.
 - Requests, each with an `id` of your own, which the `answer` has (a wrong one gets ok: false and why; a wrong line without an id is only in the log):
   - `tell { id, mon, submon?, text }`: a message to a mon, which starts its turn. At most 30 an hour. A call says which mon it is from.
   - `card { id, mon, card }`: show a card in the mon's chat, or change the one with its key. `uncard { id, card, why? }`: take it away; why: a line for the user who has it open on a phone's whole screen, none when they ended it. Your cards go when your process ends: show them again after `hello` if they still matter, with the keys they had: a phone that had one open opens it again.

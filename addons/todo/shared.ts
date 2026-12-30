@@ -8,12 +8,14 @@ export type Piece = {
     call: (name: string, input?: Record<string, unknown>) => Promise<string>;
     go: (path: string, how?: { replace?: boolean; back?: boolean }) => void;
     add: (link: { path: string; label: string; name?: string; answer?: string }) => void;
+    open: (to: { mon: string; submon?: string }) => void;
     view: (picture: HTMLImageElement) => void;
     note: (text: string) => void;
     Markdown: ComponentType<{ text: string; line?: boolean }>;
     Waits: ComponentType;
     Answers: ComponentType<{ wait: string }>;
     Switch: ComponentType;
+    Face: ComponentType<{ submon: string; size: number }>;
   };
   state: unknown;
   path: string;
@@ -79,6 +81,12 @@ export function useTodo({ monland, state, submon }: Piece): [Shown[], Send] {
     return ok;
   }, [list, monland]);
   return [items, send];
+}
+
+type Task = { id: number; text: string; state: State };
+
+export function task_in(state: unknown): Task | null {
+  return (state as { task?: Task } | null)?.task ?? null;
 }
 
 export function done_in(state: unknown): number {

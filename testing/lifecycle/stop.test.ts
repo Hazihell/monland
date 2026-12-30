@@ -1,6 +1,6 @@
 import { afterAll, expect, test } from "bun:test";
 import type { EndedPage, RunningPage } from "../../protocol/command.ts";
-import { chat, down, fake, gate, Monland, repo, said, type Submon, tag, until, waiting } from "../rig.ts";
+import { chat, down, fake, gate, Monland, repo, said, type Submon, tag, until, waiting, ON_ITS_TASK } from "../rig.ts";
 
 afterAll(down);
 
@@ -106,7 +106,7 @@ test.concurrent("a mon that stops the command a lead's done submon left hears th
   const k = await Monland.up();
   await k.device("box");
   const [t, theirs] = [tag(), tag()];
-  await fake.next(t + ": lead", { what: "tool", calls: [["submon", { action: "start", tasks: [{ task: t + ": work", name: "hand", model: "haiku-7.1", memory: false }] }]] });
+  await fake.next(t + ": lead", { what: "tool", calls: [["submon", { action: "start", tasks: [{ todo: ON_ITS_TASK, task: t + ": work", name: "hand", model: "haiku-7.1", memory: false }] }]] });
   await fake.next(t + ": work", { what: "tool", calls: [on_box(theirs)] });
   await fake.next("began-" + theirs, { what: "reply", text: "hand waits for the box" });
   const [lead] = await k.submons({ task: t + ": lead", name: "head", lead: true, memory: false });
@@ -122,7 +122,7 @@ test.concurrent("a lead its mon stops takes its submon's command on a device wit
   const k = await Monland.up();
   await k.device("box");
   const [t, theirs] = [tag(), tag()];
-  await fake.next(t + ": lead", { what: "tool", calls: [["submon", { action: "start", tasks: [{ task: t + ": work", name: "hand", model: "haiku-7.1", memory: false }] }]] });
+  await fake.next(t + ": lead", { what: "tool", calls: [["submon", { action: "start", tasks: [{ todo: ON_ITS_TASK, task: t + ": work", name: "hand", model: "haiku-7.1", memory: false }] }]] });
   await fake.next(t + ": work", { what: "tool", calls: [on_box(theirs)] });
   const [lead] = await k.submons({ task: t + ": lead", name: "head", lead: true, memory: false });
   await until("its submon's command at work", async () => (await running(k)).some((c) => c.name === "On the box " + theirs), 20e3);

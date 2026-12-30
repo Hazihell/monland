@@ -13,13 +13,20 @@ type Json = Record<string, unknown>;
 
 const ASKED = z.object({ starts: z.array(z.object({ name: z.string(), given: z.record(z.string(), z.unknown()).optional(), again: z.boolean() })) });
 const RUN = z.object({ key: z.string(), run: z.number(), status: z.string(), at: z.number() });
-const PAGE = z.object({ status: z.string(), archived: z.boolean(), links: z.array(z.object({ addon: z.string(), key: z.string(), label: z.string() })), runs: z.array(z.object({ status: z.string() })) });
+const PAGE = z.object({ status: z.string(), archived: z.boolean(), links: z.array(z.object({ addon: z.string(), key: z.string(), label: z.string(), mark: z.string().optional() })), runs: z.array(z.object({ status: z.string() })) });
 const TOOL = z.object({ parameters: z.object({ properties: z.object({ tasks: z.object({ items: z.object({ required: z.array(z.string()), properties: z.record(z.string(), z.unknown()) }) }) }) }) });
 
-const ALPS = { key: "alps", label: "The lake alps" };
+const ALPS = { key: "alps", label: "The lake alps", mark: "~alps" };
+
+// with no other addon that asks at a start
+async function plain(): Promise<Monland> {
+  const k = await Monland.up();
+  await k.api("POST", "/api/addons/todo", { do: "off" });
+  return k;
+}
 
 async function asking(id = "boats", required = true): Promise<Monland> {
-  const k = await Monland.up();
+  const k = await plain();
   expect(await k.api("POST", "/api/addons", { url: asks_at_starts(id, required) })).toMatchObject({ status: 200 });
   await up(k, id);
   return k;
@@ -73,7 +80,7 @@ async function missed(k: Monland, from: number): Promise<Array<z.infer<typeof RU
 const link_of = async (k: Monland, id: string) => (await page(k, id)).links;
 
 test.concurrent("an addon's field is in the submon tool under its id, required when it says so, and once the addon is off the tool is byte for byte what it was before", async () => {
-  const k = await Monland.up();
+  const k = await plain();
   const tools = async (): Promise<string> => {
     const t = tag();
     await k.tell(t);
@@ -265,7 +272,7 @@ test.concurrent("a run stopped and resumed is told as running again, later than 
 }, 60000);
 
 test.concurrent("two addons whose fields name a part of theirs alike are both asked, and a mon still answers", async () => {
-  const k = await Monland.up();
+  const k = await plain();
   for (const id of ["boats", "ships"]) {
     const url = asks_at_starts(id);
     commit(url, (m) => (m.starts = { info: "The lake.", input: { type: "object", properties: { lake: { id: "lake", type: "string" } }, required: ["lake"] } }));

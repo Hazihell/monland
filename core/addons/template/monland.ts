@@ -52,7 +52,7 @@ export type Call = To & { id: string; folders: string[]; stop: AbortSignal };
 // this mon or submon, null for nothing; path: what follows the page's address.
 // waits: how many things wait on the user in this mon; visit: only for the page;
 // open: only for a list, the path of the page that stands beside it.
-// Markdown, Waits, Answers and Switch are components
+// Markdown, Waits, Answers, Switch and Face are components
 export type Piece = {
   monland: {
     mon: { id: string; name: string };
@@ -66,6 +66,7 @@ export type Piece = {
     Waits: () => never;
     Answers: (props: { wait: string }) => never;
     Switch: () => never;
+    Face: (props: { submon: string; size: number }) => never;
   };
   state: unknown;
   path: string;
@@ -84,7 +85,7 @@ export type Start = { submon: string; name: string; given?: Record<string, unkno
 
 // key: yours, for what it is for; label: the text Monland shows for it; text:
 // what the submon is told, as put()'s
-export type Link = { key: string; label: string; text?: string };
+export type Link = { key: string; label: string; mark?: string; text?: string };
 
 // a run of a submon you gave a link, that started or ended; run: the n-th of its
 export type Run = { submon: string; key: string; run: number; at: number; status: "running" | "done" | "failed" | "stopped"; result?: string; why?: string };

@@ -7,7 +7,7 @@
   "tools": [
     {
       "name": "list",
-      "info": "Your todo list, kept across turns, summaries and server restarts, and shown to the user, who may tick, add and edit items too. Keep it for work of several steps or topics, and for what the user leaves for later: add items as they come up, set the one you work on doing and each done once it is, so it always shows where things stand. Set an item waiting for what needs the user (an answer, a decision, an approval): they see every mon's on one screen. need says what you need from them, in one line, with the full link when there is one. It may carry options, up to 4 short answers (one line, at most 80 characters each) the user can pick with a tap; both go once it stops waiting. Waiting is only a label and never blocks you: go on with other work. A message of the user's that links the item (/m/<your id>/todo#<id> or /todo/<id>) is about it; the item stays waiting until you set it open, doing or done once you acted on the answer. An item may hold files (each a name and its /media/ link) and a spec the user approves in the app, which no tool does; their yes reaches you as a message. A spec follows one of your formats (todo__formats tells what each part needs) and gives every part of it by name: its lines, each one thing that can be checked, and its pictures, or none: in one line, why the part doesn't apply. not: what the spec leaves out; builder: notes for who builds it (markdown). After the yes, a line changes only by asks: its line, the new text (null: take it out; no line: add one, to part) and why, each waiting for their yes; a call's asks replace those still waiting. Once it is built, have a submon that didn't build it check every line, and record what it found, and only that, with results: of each line done, missing or different, with the proof in words and, if it shows, a picture's /media/ link. Its open, doing and waiting items are put in your context as you work, outside any summary; done ones only the user sees. show: the list as it is now, the user's changes too; with id, that item whole, its spec too. add: items, each with its title (text: at most 80 characters), its details if any (note: markdown, at most 3000 characters, \"\": none; only show with its id gives them back) and, to group it by, a topic. update: items by id, only the fields given change (topic \"\": none). move: the item id to position to (1: the top). remove: items by ids. Each answers with the whole list.",
+      "info": "Your todo list, kept across summaries and restarts, shown to the user, who may change it too. Each item is one thing the user asked for, now or for later: add them as they come up, set the one you work on doing and each done once it is. The submons you start for one are on it, and it is doing from then on. Their end doesn't finish it: once \"nothing runs\", go on with it or set it done. Set an item waiting for what needs the user (an answer, a decision, an approval): they see every mon's on one screen. need says what you need from them, in one line, with the full link when there is one. It may carry options, up to 4 short answers (at most 80 characters each) the user can tap; both go once it stops waiting. Go on with other work. A message of the user's that links the item (/m/<your id>/todo#<id> or /todo/<id>) is about it; the item stays waiting until you set it open, doing or done once you acted on the answer. An item may hold files (/media/ links), links (PRs, pages, another mon's item it is for: /m/<its id>/todo/<id>) and a spec the user approves in the app, which no tool does; their yes reaches you as a message. A spec follows one of your formats (todo__formats tells what each part needs) and gives every part of it by name: its lines, each one thing that can be checked, and its pictures, or none: in one line, why the part doesn't apply. not: what the spec leaves out; builder: notes for who builds it (markdown). After the yes, a line changes only by asks: its line, the new text (null: take it out; no line: add one, to part) and why, each waiting for their yes; a call's asks replace those still waiting. Once it is built, have a submon that didn't build it check every line, and record what it found, and only that, with results: of each line done, missing or different, with the proof in words and, if it shows, a picture's /media/ link. Your context has its items that aren't done. show: the list as it is now; with id, that item whole, with its spec and what each submon on it said. add: items, each with its title (text: one line of at most 80 characters that names the task), its details if any (note: markdown, at most 3000 characters, \"\": none; only show with its id gives them back) and, to group it by, a topic. update: items by id, only the fields given change (topic \"\": none). move: the item id to position to (1: the top). remove: items by ids. Each answers with the whole list.",
       "input": {
         "type": "object",
         "properties": {
@@ -70,6 +70,31 @@
                   ]
                 },
                 "files": {
+                  "anyOf": [
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string"
+                          },
+                          "url": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "name",
+                          "url"
+                        ]
+                      }
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "links": {
                   "anyOf": [
                     {
                       "type": "array",
@@ -322,7 +347,7 @@
     },
     {
       "name": "steps",
-      "info": "Your todo list, kept across turns, summaries and server restarts, and shown to the user, who may tick, add and edit items too. Keep it for work of several steps or topics, and for what the user leaves for later: add items as they come up, set the one you work on doing and each done once it is, so it always shows where things stand. What needs the user you report: your mon lists that. Its open and doing items are put in your context as you work, outside any summary; done ones only the user sees. show: the list as it is now, the user's changes too. add: items, each with its text and, to group it by, a topic. update: items by id, only the fields given change (topic \"\": none). move: the item id to position to (1: the top). remove: items by ids. Each answers with the whole list.",
+      "info": "Your steps, kept across turns, summaries and restarts, and shown to the user, who may change them too: add items as they come up, set the one you work on doing and each done once it is, so they always show where things stand. result, with your last call: what came of your work in a few words, such as 2 faults (at most 80 characters), ok false if it isn't good. What needs the user you report: your mon lists that. Your context has those that aren't done. show: the list as it is now. add: items, each with its text and, to group it by, a topic. update: items by id, only the fields given change (topic \"\": none). move: the item id to position to (1: the top). remove: items by ids. Each answers with the whole list.",
       "input": {
         "type": "object",
         "properties": {
@@ -372,6 +397,21 @@
             "items": {
               "type": "integer"
             }
+          },
+          "result": {
+            "type": "object",
+            "properties": {
+              "line": {
+                "type": "string"
+              },
+              "ok": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "line",
+              "ok"
+            ]
           }
         },
         "required": [
@@ -392,6 +432,27 @@
     "TaskUpdate"
   ],
   "adopts": "todos",
+  "starts": {
+    "info": "The task it works on. on: its number in the mon's list (left out by a lead: the lead's own), or a title that makes it, in the user's words. as: its part, in a word or two (Builder, Review, Fix, Research). All submons on one piece of work share one task.",
+    "input": {
+      "type": "object",
+      "properties": {
+        "on": {
+          "type": [
+            "integer",
+            "string"
+          ]
+        },
+        "as": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "as"
+      ]
+    },
+    "required": true
+  },
   "app": {
     "experimental": true,
     "file": "app.tsx",

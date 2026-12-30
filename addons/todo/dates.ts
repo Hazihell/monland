@@ -26,6 +26,17 @@ export function before(at: number): string {
   return "before " + (near(at)?.toLowerCase() ?? day(at));
 }
 
+// "at 09:10" today, "27 Dec" before
+export function near_time(at: number): string {
+  return near(at) === "Today" ? "at " + clock(at) : day(at);
+}
+
+export function lasted(ms: number): string {
+  const minutes = Math.max(0, Math.floor(ms / 60e3));
+  const hours = Math.floor(minutes / 60);
+  return minutes === 0 ? "< 1 min" : hours === 0 ? minutes + " min" : hours + " h" + (minutes % 60 === 0 ? "" : " " + (minutes % 60) + " min");
+}
+
 export function near_minute(at: number): string {
   return (near(at)?.toLowerCase() ?? day(at)) + ", " + clock(at);
 }

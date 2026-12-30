@@ -81,7 +81,7 @@ function linked({ id, starts }: Extract<ToAddon, { $: "link" }>, how: string): v
     default: {
       const text = (lake: string) => (lake === "coast" ? undefined : "You sail on " + lake + ".");
       const lost = starts.find((s) => s.given?.lake === undefined || s.given.lake === "dry");
-      send({ $: "linked", id, out: lost !== undefined ? { no: "Nothing started: " + lost.name + " needs a lake with water." } : { links: starts.map((s) => ({ key: String(s.given?.lake), label: "The lake " + String(s.given?.lake), text: text(String(s.given?.lake)) })) } });
+      send({ $: "linked", id, out: lost !== undefined ? { no: "Nothing started: " + lost.name + " needs a lake with water." } : { links: starts.map((s) => ({ key: String(s.given?.lake), label: "The lake " + String(s.given?.lake), mark: "~" + String(s.given?.lake), text: text(String(s.given?.lake)) })) } });
     }
   }
 }

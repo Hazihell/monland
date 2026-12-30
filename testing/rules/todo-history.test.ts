@@ -5,6 +5,7 @@ import type { Item } from "../../addons/todo/item.ts";
 const TASK: Item = {
   id: 7, text: "Guests cancel a stay", topic: "Booking", stage: { state: "done", closed: { by: "user", at: 5 } },
   note: "The owner gets a mail. Café refunds go by hand.\n- ask Bo first",
+  links: [{ name: "PR 74: Bookings", url: "https://example.com/74" }],
   files: [{ name: "Plan of the mails", url: "/media/00000000000000a1.png" }],
   spec: { $: "approved", at: 1, asks: [], past: [], lines: [
     { n: 1, text: "A stay can be cancelled.", result: { is: "done", proof: "Tried on a phone. The money came back.", at: 3 } },
@@ -12,13 +13,18 @@ const TASK: Item = {
   ] },
 };
 
-const finds = (search: string) => found_in(TASK, terms_of(search));
+const REPORTS = [{ role: "Review", line: "2 faults", report: "A stay after midnight lands a day off. The mail keeps the old price." }];
 
-test("a search says where the words are that the title lacks: the line, the result, the sentence of the note, the file, the topic", () => {
+const finds = (search: string) => found_in(TASK, REPORTS, terms_of(search));
+
+test("a search says where the words are that the title lacks: the line, the result, the sentence of the note, the file, the topic, the link, what a submon said", () => {
   expect(finds("refund due")).toEqual({ place: "Spec, line 6", text: "The mail says if a refund is due." });
   expect(finds("money")).toEqual({ place: "Result of line 1", text: "The money came back." });
   expect(finds("CAFE")).toEqual({ place: "Details", text: "Café refunds go by hand." });
   expect(finds("bo")).toEqual({ place: "Topic", text: "Booking" });
+  expect(finds("faults")).toEqual({ place: "Review", text: "2 faults" });
+  expect(finds("old price")).toEqual({ place: "Review", text: "The mail keeps the old price." });
+  expect(finds("bookings")).toEqual({ place: "Link", text: "PR 74: Bookings" });
   expect(finds("plan guests")).toEqual({ place: "File", text: "Plan of the mails" });
 });
 
@@ -29,8 +35,8 @@ test("a search the title answers, its number too, or none, points at nothing", (
 });
 
 test("what a search goes through has every text of a task, without accents or capitals", () => {
-  const words = words_of(TASK);
-  ["guests cancel", "booking", "cafe refunds", "refund is due", "the money came back", "plan of the mails"].forEach((text) => expect(words).toContain(text));
+  const words = words_of(TASK, REPORTS);
+  ["guests cancel", "booking", "cafe refunds", "refund is due", "the money came back", "plan of the mails", "2 faults", "lands a day off"].forEach((text) => expect(words).toContain(text));
 });
 
 test("the words searched for are marked in the text as it is written, accents and all", () => {

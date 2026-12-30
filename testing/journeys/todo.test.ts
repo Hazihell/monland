@@ -318,10 +318,10 @@ for (const width of [390, 1024]) {
     };
     await link("chapter").click();
     await meant("Chapter 25", "Chapter 24");
-    await row("Sign in").getByRole("link", { name: "Read and approve" }).click();
+    await row("Sign in").getByText("Spec to approve, ").click();
     await back();
     await mon_lists(k, { action: "update", items: [{ id: 25, spec: feature(["It is dry."]) }] });
-    await row("Chapter 25").getByRole("link", { name: "Read and approve" }).click();
+    await row("Chapter 25").getByText("Spec to approve, 1 line").click();
     await page.getByRole("button", { name: "Approve" }).waitFor();
     await page.reload();
     await back();
@@ -359,7 +359,7 @@ for (const width of [390, 1440]) {
       });
       await page.keyboard.type("In new words");
       come.resolve(undefined);
-      await row("Chapter " + id).getByText("Spec, 1 line", { exact: true }).waitFor({ state: "attached", timeout: 5000 });
+      await row("Chapter " + id).getByText("Spec to approve, 1 line", { exact: true }).waitFor({ state: "attached", timeout: 5000 });
       expect(await field.inputValue()).toBe("In new words");
       await k.kill();
     });
@@ -379,7 +379,7 @@ for (const width of [390, 1440]) {
     await drawn_with(page.getByRole("button", { name: /^Needs you/ }));
     await page.getByRole("button", { name: /^Needs you ?2/ }).waitFor();
     await page.getByRole("button", { name: "All", exact: true }).click();
-    await row("Chapter 25").getByText("Spec, 1 line", { exact: true }).waitFor();
+    await row("Chapter 25").getByText("Spec to approve, 1 line", { exact: true }).waitFor();
     await k.kill();
   });
 
@@ -454,9 +454,8 @@ test.concurrent("on a phone the owner opens a spec that waits on them, approves 
   await older.getByRole("button", { name: "Close" }).tap();
 
   await page.goto(k.url + "/m/" + k.mon + "/todo");
-  await page.getByText("Spec, 1 of 3 done").waitFor();
-  await page.getByText("Write the notes", { exact: true }).tap();
-  await page.getByRole("heading", { name: "Write the notes" }).waitFor();
+  await page.getByText("Sign in on the phone", { exact: true }).tap();
+  await page.getByRole("button", { name: "Spec 1 of 3 done" }).waitFor();
   await k.kill();
 });
 
@@ -475,24 +474,24 @@ for (const width of [390, 1440]) {
     const list = k.url + "/m/" + k.mon + (width < 1000 ? "/todo" : "");
     const row = (text: string) => page.locator("[data-slot=item]").filter({ has: page.getByRole("checkbox", { name: text }) });
     const card = (name: string) => page.getByRole("article", { name });
-    const opens = async (at: string, where: (name: string) => Locator, name: string, says: string, button: string) => {
-      await page.goto(at);
-      await where(name).getByText(says, { exact: true }).waitFor();
-      await where(name).getByRole("link", { name: button, exact: true }).click();
+    const opens = async (name: string, press: Locator) => {
+      await press.click();
       await page.getByRole("heading", { name: new RegExp("^" + name + " #\\d$") }).waitFor();
       expect(new URL(page.url()).pathname).toBe("/m/" + k.mon + "/todo/" + (names.indexOf(name) + 1));
     };
-    for (const [at, where] of [[list, row], [k.url + "/waiting", card]] as const) {
-      await opens(at, where, "Herb bed", "Spec, 2 lines", "Read and approve");
-      await opens(at, where, "Ferry trip", "Spec, 1 change asked", "Read and answer");
+    for (const [name, on_row, on_card, button] of [["Herb bed", "Spec to approve, 2 lines", "Spec, 2 lines", "Read and approve"], ["Ferry trip", "Spec, 1 change asked", "Spec, 1 change asked", "Read and answer"]]) {
+      await page.goto(list);
+      await opens(name, row(name).getByText(on_row, { exact: true }));
+      await page.goto(k.url + "/waiting");
+      await card(name).getByText(on_card, { exact: true }).waitFor();
+      await opens(name, card(name).getByRole("link", { name: button, exact: true }));
     }
     await mon_lists(k, { action: "update", items: [{ id: 3, state: "waiting", need: "Yes or no?" }] });
     await page.goto(k.url + "/waiting");
     await card("Bird table").getByText("Spec, 1 of 2 done", { exact: true }).waitFor();
     await card("Bird table").getByRole("button", { name: "Done" }).waitFor();
     await page.goto(list);
-    await row("Bird table").getByText("Spec, 1 of 2 done", { exact: true }).waitFor();
-    expect(await page.getByRole("link", { name: /^Read and / }).count()).toBe(2);
+    await row("Bird table").locator("p").getByText("Yes or no?", { exact: true }).waitFor();
     await k.kill();
   });
 }
@@ -737,6 +736,7 @@ test.concurrent("words typed to an ask that its mon words anew or takes back go 
   await left.first().getByRole("button", { name: "Remove" }).click();
   await left.waitFor({ state: "detached" });
   await page.reload();
+  await page.getByRole("button", { name: /^Spec / }).click();
   await page.getByText("It costs 9 euro.").waitFor();
   expect(await left.count()).toBe(0);
   await k.kill();
@@ -768,11 +768,11 @@ test.concurrent("words sent once are not there to send again: with the answer lo
     await route.continue();
   });
   await page.goto(k.url + "/m/" + k.mon + "/todo");
-  await page.getByRole("link", { name: "Read and answer" }).click();
+  await page.getByText("Sign in", { exact: true }).click();
   await writes("And in dollars?");
   await presses(page, button("Send"));
   await page.goBack();
-  await page.getByRole("link", { name: "Read and answer" }).click();
+  await page.getByText("Sign in", { exact: true }).click();
   await words.waitFor();
   expect(await words.isEditable()).toBe(false);
   expect(await button("Yes, change it").isEnabled()).toBe(false);
@@ -1036,6 +1036,7 @@ test.concurrent("a todo item is typed on where the caret was as the window gets 
   const cross = async (width: number) => {
     await page.setViewportSize({ width, height: 900 });
     await until("the editor in its place", async () => ((await under()) <= 8) === width < 640);
+    await sheet.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
     await until("its focus", async () => await sheet.evaluate((el) => el.querySelector("input:focus, textarea:focus") !== null));
   };
 
@@ -1216,6 +1217,7 @@ test.concurrent("on a phone the owner searches the history, sees where each task
   await page.getByRole("button", { name: "Open: " + PAST[1].text }).tap();
   await page.getByRole("heading", { name: PAST[1].text }).waitFor();
   await page.getByText(/^Done by Monland, today, \d\d:\d\d$/).waitFor();
+  await page.getByRole("button", { name: /^Spec / }).tap();
   await page.getByText("It says if a refund is due.").waitFor();
   await page.getByRole("button", { name: "Back", exact: true }).tap();
   await until("the search again", async () => (await opens.count()) === 2);
@@ -1292,7 +1294,7 @@ test.concurrent("on a wide screen the list, and the history with its search, sta
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(k.url + "/m/" + k.mon);
   await page.getByRole("textbox", { name: /^Message / }).waitFor();
-  await page.getByRole("complementary", { name: "The mon" }).getByRole("link", { name: "Read and approve" }).click();
+  await page.getByRole("complementary", { name: "The mon" }).getByText("Pick a name").click();
   const beside = () => page.evaluate(() => location.pathname + location.search);
   const title = (name: string) => page.getByRole("heading", { name, level: 1 });
   await title("Pick a name").waitFor();
