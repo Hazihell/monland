@@ -1130,6 +1130,37 @@ for (const width of [390, 700]) {
   });
 }
 
+test.concurrent("what the owner types in a todo item, or in the list, stays as the window gets too narrow for both and wide again", async () => {
+  const k = await Monland.up();
+  await mon_lists(k, { action: "add", items: [{ text: "Write the notes" }] });
+  const page = await phone(k);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(k.url + "/m/" + k.mon + "/todo");
+  const beside = page.getByText("Choose one to see it here.");
+  const add = page.getByPlaceholder("Add a task");
+  await beside.waitFor();
+  await add.fill("Book");
+  await page.setViewportSize({ width: 1200, height: 900 });
+  await beside.waitFor({ state: "detached" });
+  await page.keyboard.type(" the");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await beside.waitFor();
+  await page.keyboard.type(" room");
+  expect(await add.inputValue()).toBe("Book the room");
+
+  await edits(page, "Write the notes");
+  const text = page.getByRole("textbox", { name: "The task" });
+  await text.fill("Write");
+  await page.setViewportSize({ width: 1200, height: 900 });
+  await add.waitFor({ state: "detached" });
+  await page.keyboard.type(" them");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await add.waitFor({ state: "attached" });
+  await page.keyboard.type(" all");
+  expect(await text.inputValue()).toBe("Write them all");
+  await k.kill();
+});
+
 test.concurrent("a change to a todo item that is refused says why where the owner can read it, over the item still open", async () => {
   const k = await Monland.up();
   await mon_lists(k, { action: "add", items: [{ text: "Write the report" }] });

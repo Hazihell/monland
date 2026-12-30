@@ -404,7 +404,6 @@ export function AddonPage({ mon }: { mon: string }): ReactNode {
   const told = useMonland((s) => s.greeted);
   const known = useMonland((s) => s.team.some((m) => m.id === mon));
   const held = useMonland((s) => s.mon === mon && s.loaded);
-  const wide = useMedia(BESIDE);
   useLoaded((s) => (at === null ? undefined : s[at.piece.addon]));
   useHold(mon);
   if (told && at === null && pathname === "/m/" + mon + "/addon/this-pc") {
@@ -420,9 +419,9 @@ export function AddonPage({ mon }: { mon: string }): ReactNode {
   const { piece, rest } = at;
   const base = pathname.slice(0, pathname.length - rest.length);
   const path = rest + searchStr + (hash === "" ? "" : "#" + hash);
-  const list = wide ? list_of(piece, path) : null;
+  const list = list_of(piece, path);
   if (list !== null) {
-    return <Two piece={piece} mon={mon} held={held} base={base} list={list} open={path === list ? null : path} />;
+    return <Listed key={base} piece={piece} mon={mon} held={held} base={base} list={list} open={path === list ? null : path} />;
   }
   return (
     <section key={pathname} className="page barred">
@@ -448,18 +447,28 @@ function list_of({ addon, places }: Piece, path: string): string | null {
 
 type Sided = { piece: Piece; mon: string; held: boolean };
 
-function Two({ piece, mon, held, base, list, open }: Sided & { base: string; list: string; open: string | null }): ReactNode {
+// a page and the list it is of: both on a wide screen, else the one that is
+// open. Each keeps its place in the tree, and so what is typed in it, as the
+// window changes
+function Listed({ piece, mon, held, base, list, open }: Sided & { base: string; list: string; open: string | null }): ReactNode {
+  const wide = useMedia(BESIDE);
   const swaps = useCallback((to: string) => list_of(piece, to) === list && to !== list, [piece, list]);
   const at = place_of(list);
+  const drawn = { piece, mon, held };
+  const back = <Back to={base} label="Back" />;
   return (
-    <section className="page barred not-has-[>.bar]:pb-0!" data-two={base}>
-      <div className="grid min-h-0 flex-1 grid-cols-[27rem_minmax(0,1fr)] grid-rows-[minmax(0,1fr)]">
-        <div className="flex min-h-0 flex-col border-r border-border">
-          <Side key={at} piece={piece} mon={mon} held={held} path={list} within={base} open={open ?? undefined} swaps={swaps} back={at === "" ? <Back to={"/m/" + mon} label="Back to the chat" /> : <Back to={base} label="Back" />} />
-        </div>
-        <div className="flex min-h-0 min-w-0 flex-col">
-          {open === null ? <p className="m-auto text-muted-foreground">Choose one to see it here.</p> : <Side key={place_of(open)} piece={piece} mon={mon} held={held} path={open} list={list} />}
-        </div>
+    <section className={Cn.cn("page barred", wide && "not-has-[>.bar]:pb-0!")} data-two={wide ? base : undefined}>
+      <div className={Cn.cn("grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)]", wide ? "grid-cols-[27rem_minmax(0,1fr)]" : "one grid-cols-[minmax(0,1fr)]")}>
+        {!wide && open !== null ? null : (
+          <div className={Cn.cn("flex min-h-0 min-w-0 flex-col", wide && "border-r border-border")}>
+            <Side key={at} {...drawn} path={list} {...(wide ? { within: base, open: open ?? undefined, swaps } : {})} back={at === "" ? <Back to={"/m/" + mon} label="Back to the chat" /> : back} />
+          </div>
+        )}
+        {!wide && open === null ? null : (
+          <div className="flex min-h-0 min-w-0 flex-col">
+            {open === null ? <p className="m-auto text-muted-foreground">Choose one to see it here.</p> : <Side key={place_of(open)} {...drawn} path={open} {...(wide ? { list } : { back })} />}
+          </div>
+        )}
       </div>
       <MonBar mon={mon} />
     </section>
