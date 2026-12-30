@@ -178,6 +178,11 @@ export function going_said({ submons, commands }: ReturnType<typeof going>): str
   return [[submons, "submon"] as const, [commands, "command"] as const].flatMap(([all, what]) => (all.length === 0 ? [] : n_of(all.length, what))).join(", ");
 }
 
+export function going_and_waiting_said(all: ReturnType<typeof going>): string {
+  const n = all.commands.filter((row) => row.waits === true).length;
+  return going_said(all) + (n === 0 ? "" : ", " + n + (n === 1 ? " waits" : " wait") + " for room");
+}
+
 export function inside(group: Group, id: string): boolean {
   return under(group).some((s) => s.id === id || s.commands.some((row) => row.id === id)) || group.commands.some((row) => row.id === id) || (group.id === id && !("row" in group));
 }

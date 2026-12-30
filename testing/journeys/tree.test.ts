@@ -531,6 +531,11 @@ test.concurrent("a submon's closed line has the name of the one command it runs,
   const w = world(k);
   const page = await open(k, await context(k, PHONE), w, "/m/" + k.mon + "/running");
   await button(page, "2 commands").waitFor();
+  const running = w.page.running;
+  w.page = { ...w.page, running: running.map((row) => (row.id === "Types" ? { ...row, waits: true, use: null } : row)) };
+  await button(page, "2 commands, 1 waits for room").waitFor();
+  w.page = { ...w.page, running };
+  await page.getByRole("button", { name: "2 commands", exact: true }).waitFor();
   end(w, "Browser tests", { $: "exit", code: 0 });
   await button(page, "Types").waitFor();
   end(w, "Types", { $: "exit", code: 0 });

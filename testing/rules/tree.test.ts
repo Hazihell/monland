@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { uses } from "../../lib/figures.ts";
-import { failed, going, going_said, type Group, inside, let_go, type Look, looked, reordered, tree, trouble_said } from "../../lib/tree.ts";
+import { failed, going, going_and_waiting_said, going_said, type Group, inside, let_go, type Look, looked, reordered, tree, trouble_said } from "../../lib/tree.ts";
 import type { SubmonRow } from "../../protocol/app.ts";
 import type { EndedRow, Reading, RunningRow, Shares, Uses } from "../../protocol/command.ts";
 import { mon_id, submon_id } from "../ids.ts";
@@ -207,6 +207,12 @@ test("no mon is trouble when Monland or other programs show more than it does, w
   expect(heavy(share([{ mon: ATLAS, ...use(30.4, 9), submons: [] }], use(4, 1), use(29.6, 2)), [], pc(90)).map((x) => x.id)).toEqual([ATLAS]);
   expect(heavy({ ...use(0, 12), mons: [{ mon: ATLAS, ...use(0, 9), submons: [] }], monland: use(0, 1), others: use(0, 2) }, [], pc(90))).toEqual([]);
   expect(heavy(null, [command("check", ATLAS, null)], pc(90, 0.95))).toEqual([]);
+});
+
+test("a submon says how many of its commands wait for room, a lead its submons' too", () => {
+  const waits = { waits: true };
+  const [lead] = made(null, [command("a", ATLAS, null, { submon: FORM }), command("b", ATLAS, null, { submon: FORM, ...waits }), command("c", ATLAS, null, { submon: LEAD, ...waits })], [crew(ATLAS, alone(LEAD), alone(FORM, { lead: LEAD }))]).mons[0].submons;
+  expect([lead.submons[0], lead].map((group) => going_and_waiting_said(going(group)))).toEqual(["2 commands, 1 waits for room", "1 submon, 3 commands, 2 wait for room"]);
 });
 
 test("a group says what is at work in it, a lead's submons and theirs too, and its trouble: who uses the most, then the newest that failed, and how many more", () => {

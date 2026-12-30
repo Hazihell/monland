@@ -4,7 +4,7 @@ import { cn } from "cn";
 import { type ReactNode, type RefObject, useLayoutEffect, useRef } from "react";
 import { lasted, n_of, uses } from "../../lib/figures.ts";
 import { clock } from "../../lib/time.ts";
-import { going, going_said, type Group, inside, type MonGroup, type Row, type SubmonGroup, submon_live, submon_troubled, type Trouble, trouble_said } from "../../lib/tree.ts";
+import { going, going_and_waiting_said, going_said, type Group, inside, type MonGroup, type Row, type SubmonGroup, submon_live, submon_troubled, type Trouble, trouble_said } from "../../lib/tree.ts";
 import type { SubmonRow } from "../../protocol/app.ts";
 import type { Uses } from "../../protocol/command.ts";
 import { Face } from "./Avatar.tsx";
@@ -168,7 +168,7 @@ function useFocusKept(ref: RefObject<HTMLDivElement | null>): Pick<React.Compone
 
 function line_said(group: Group): string {
   const over = group.commands.filter(ran).length;
-  return works(group) ? going_said(going(group)) : over === 0 ? "Nothing at work" : n_of(over, "command") + " ended";
+  return works(group) ? going_and_waiting_said(going(group)) : over === 0 ? "Nothing at work" : n_of(over, "command") + " ended";
 }
 
 function useTurn(group: Group, { seen }: Drawn): [boolean, (open: boolean) => void] {
@@ -191,7 +191,7 @@ function SubmonNode({ group, drawn, inset }: { group: SubmonGroup; drawn: Drawn;
   const line = cn("flex min-h-11 w-full items-center gap-3 rounded-2xl py-1 text-start text-sm", inset ? "ps-2 pe-3.5" : "ps-4 pe-5.5", marked(group, open, rows, on) && "bg-muted");
   const line_box = useSteady(!open);
   const focus = useFocusKept(line_box);
-  const said = open ? line_said(group) : told.length > 0 ? trouble_said(told) : works(group) ? one?.name ?? going_said(all) : null;
+  const said = open ? line_said(group) : told.length > 0 ? trouble_said(told) : works(group) ? one?.name ?? going_and_waiting_said(all) : null;
   const words = <span className={cn("min-w-0 flex-1 truncate", GREY, w.tool && "font-mono text-xs")}>{w.tool ? w.last : plain(w.last)}</span>;
   return (
     <Collapsible open={open && some} onOpenChange={turn}>
