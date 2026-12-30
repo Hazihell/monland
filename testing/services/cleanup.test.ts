@@ -5,6 +5,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { Cleanup, Submon, Submons } from "../../features/submons/submons.ts";
 import * as config from "../../core/config/config.ts";
+import { Answers } from "../../core/answers/answers.ts";
 import { Owner } from "../../core/auth/auth.ts";
 import { DeviceTools } from "../../core/devices/devices.ts";
 import { Disk } from "../../core/disk/disk.ts";
@@ -189,6 +190,34 @@ test("a refused submon's question answered Keep, marked done, is never asked aga
   expect(Waits.of("mon-i")).toEqual([]);
 });
 
+test("an answered question goes at the next tick, the folders' and a submon's kept one; a submon's answered Archive stays while the submon does", async () => {
+  const mon = mon_add();
+  const kept = submon(mon, repo());
+  const archived = submon(mon, repo());
+  [kept, archived].forEach((s) => fs.writeFileSync(path.join(s.worktree, "draft.txt"), "draft\n"));
+  const notes = path.join(DeviceTools.mon_dir(mon), "notes");
+  fs.mkdirSync(notes, { recursive: true });
+  fs.utimesSync(notes, new Date("2026-01-02T12:00:00Z"), new Date("2026-01-02T12:00:00Z"));
+  const tools = Tools.serve({ note: () => {}, change: () => {}, off: () => [], task_index: () => 0, who: () => "", taken: () => false }, []);
+  const told: string[] = [];
+  Answers.boot({ tools, changed: () => {}, tell: (_, __, text) => {
+    told.push(text);
+    return Promise.resolve(null);
+  } });
+  const key = crypto.randomUUID();
+  Owner.open().query("insert into logins values (?, 'a browser', 0)").run(new Bun.CryptoHasher("sha256").update(key).digest("hex"));
+  tick();
+  const picks: Record<string, string> = { ["submon " + kept.id]: "Keep", ["submon " + archived.id]: "Archive", ["folder " + notes]: "Delete what isn't needed" };
+  const at = "/api/mons/" + mon + "/answers";
+  const answers = Waits.of(mon).map((w) => ({ addon: null, key: w.key, stamp: w.stamp, pick: picks[w.key] }));
+  const res = await Answers.ROUTE.run(new Request("http://127.0.0.1:8788" + at, { method: "POST", headers: { cookie: "monland=" + key, "content-type": "application/json" }, body: JSON.stringify({ id: crypto.randomUUID(), answers }) }), at, tools);
+  expect(res.status).toBe(200);
+  expect(told.join()).toContain(notes + ": not a git worktree, untouched since 2026-01-02\n\nDelete what isn't needed");
+
+  tick();
+  expect(Waits.of(mon).map((w) => w.key)).toEqual(["submon " + archived.id]);
+});
+
 test("the sweep has a submon's repo forget a worktree whose folder was removed by hand", () => {
   const r = repo();
   const live = Submon.add({ id: submon_id(crypto.randomUUID().slice(0, 8)), name: "live", mon: mon_id("mon-d"), repo: r, base: "main", branch: "monland/live", worktree: path.join(path.dirname(r), "live"), provider: "claude", account: "", model: "claude-haiku-7-1", effort: "low", memory: false, write: true, dir: path.join(DIR, "submons", "live-d"), script: null, lead: null, report: "mon", ephemeral: false }, "the task");
@@ -227,7 +256,7 @@ test("the weekly sweep removes a mon's old scratch worktree that is clean and pu
   expect(git(r, "branch", "--list", "scratch/old")).toBe("scratch/old");
   tick();
   expect(fs.existsSync(notes)).toBe(true);
-  expect((await asked(mon)).map((w) => [w.text, w.note])).toEqual([["1 old scratch folder kept: only a clean worktree whose work is on a remote is removed", notes + ": not a git worktree, untouched since 2026-01-02"]]);
+  expect((await asked(mon)).map((w) => [w.text, w.note, w.options])).toEqual([["Clean up 1 old scratch folder? Monland can't tell what in it is still needed.", notes + ": not a git worktree, untouched since 2026-01-02", ["Delete what isn't needed", "Keep"]]]);
 });
 
 test("the sweep spares the worktree of a submon whose record a later version left in a status this one doesn't know", () => {

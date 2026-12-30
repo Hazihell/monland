@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { chromium, type Browser, type BrowserContextOptions, type Page } from "playwright-core";
+import { z } from "zod";
 import { rests } from "../press.ts";
 import { fake, Monland, tag, until } from "../rig.ts";
 import { feature } from "../spec.ts";
@@ -49,7 +50,7 @@ test.concurrent.each(SCREENS)("on %s a spec comes into the chat as its card, by 
   const k = await Monland.up();
   const page = await opened(k, as);
   const calls: string[] = [];
-  page.on("request", (req) => req.method() === "POST" && req.url().includes("/api/addons/todo/") && calls.push(req.url()));
+  page.on("request", (req) => req.method() === "POST" && req.url().includes("/api/addons/todo/") && z.object({ name: z.string() }).parse(req.postDataJSON()).name !== "labels" && calls.push(req.url()));
   const t = tag();
   const [arch, ...screens] = ["1", "2", "3"].map((n) => picture(k, "00000000000000a" + n));
   const spec = { format: "feature", parts: [{ name: "How it works", lines: ["A tap books the room.", "A taken room says by whom."] }, { name: "Architecture", none: "Nothing new runs." }, { name: "Design", lines: ["The list is by the map."], pictures: [arch, ...screens] }] };
@@ -87,12 +88,8 @@ test.concurrent.each(SCREENS)("on %s a spec comes into the chat as its card, by 
   expect(await card.getByRole("button").allTextContents()).toEqual(["Read and answer"]);
 
   await app_call(k, "change", { action: "remove", ids: [1] });
-  await chat_of(page).getByText("Todo 1 is gone.").waitFor();
-  expect(await card.count()).toBe(0);
-
-  await k.api("POST", "/api/addons/todo", { do: "off" });
   await chat_of(page).locator("a[href$='/todo/1']").waitFor();
-  expect(await chat_of(page).getByText("Todo 1 is gone.").count()).toBe(0);
+  expect(await card.count()).toBe(0);
   await k.kill();
 });
 
@@ -109,7 +106,7 @@ test.concurrent("the card of a spec set done without a yes says so, an item with
   const chat = chat_of(page);
   await chat.getByRole("group", { name: "Never built" }).getByText("Not approved", { exact: true }).waitFor();
   expect(await chat.getByRole("group", { name: "Never built" }).getByRole("button").allTextContents()).toEqual(["Open the spec"]);
-  await chat.getByRole("link", { name: "Item 2" }).waitFor();
+  await chat.getByRole("link", { name: "#2 Buy bread" }).waitFor();
   const big = chat.getByRole("group", { name: "Too big" });
   await big.getByText("60 lines.").waitFor();
   expect(await big.getByRole("button").allTextContents()).toEqual(["Read and approve"]);

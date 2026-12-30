@@ -1,9 +1,9 @@
 import type { ServerWebSocket } from "bun";
 import { z } from "zod";
-import { Owner } from "../auth/auth.ts";
+import { Owner, type Open } from "../auth/auth.ts";
 import { Locale } from "../locale/locale.ts";
 import type { Tools } from "../tools/tools.ts";
-import { FRAME, PING, QUIT, TICK, WIRE } from "../../protocol/app.ts";
+import { FRAME, PING, QUIT, TICK, WIRE, type Server } from "../../protocol/app.ts";
 import { err_why } from "../../lib/err.ts";
 import type { DeviceName, LoginHash } from "../../lib/ids.ts";
 import { BUILD, file } from "./files.ts";
@@ -60,16 +60,29 @@ const BUFFER = 2 ** 31 - 1;
 
 export const socks = new Set<Sock>();
 
+function opened(links: Links): Open {
+  return {
+    logins : () => new Set([...socks].map((sock) => sock.data.login)),
+    tell   : (text, but) => socks.forEach((sock) => page(sock) && sock.data.login !== but && sock.send(JSON.stringify({ $: "note", text } satisfies Server))),
+    end    : () => {
+      const kept = Owner.kept();
+      [...socks].filter((sock) => !kept.has(sock.data.login)).forEach((sock) => {
+        socks.delete(sock);
+        links.close(sock, true);
+        sock.close(QUIT, "signed out");
+      });
+    },
+  };
+}
+
 export function serve(port: number, tools: Tools, routes: Route[], links: Links): void {
+  const open = opened(links);
   Bun.serve<Sock["data"]>({
     port,
     hostname           : "127.0.0.1",
     idleTimeout        : 0,
     maxRequestBodySize : Infinity,
-    fetch              : async (req, server) => {
-      const res = await http(req, server, tools, routes, links);
-      return res === undefined ? res : Owner.cookie_renamed(req, res);
-    },
+    fetch              : (req, server) => http(req, server, tools, routes, links, open),
     websocket          : {
       maxPayloadLength         : FRAME,
       backpressureLimit        : BUFFER,
@@ -94,18 +107,10 @@ export function serve(port: number, tools: Tools, routes: Route[], links: Links)
     },
   });
   setInterval(() => {
-    const kept = Owner.kept();
-    Owner.use_open(new Set([...socks].map((sock) => sock.data.login)));
-    socks.forEach((sock) => {
-      if (kept.has(sock.data.login)) {
-        sock.send(TICK);
-        return;
-      }
-      socks.delete(sock);
-      links.close(sock, true);
-      sock.close(QUIT, "signed out");
-    });
-    links.tick(kept);
+    Owner.use_open(open.logins());
+    open.end();
+    socks.forEach((sock) => sock.send(TICK));
+    links.tick(Owner.kept());
   }, PING / 2);
 }
 
@@ -127,8 +132,24 @@ function other_page(req: Request): boolean {
   return origin === "null" || (from !== null && own !== null && from.host !== own.host && site(from.hostname) === site(own.hostname));
 }
 
-async function http(req: Request, server: Bun.Server<Sock["data"]>, tools: Tools, routes: Route[], links: Links): Promise<Response | undefined> {
+// a body still on its way as its browser is signed out never ends
+function lasting(req: Request, owner: boolean): Request {
+  if (req.body === null || !owner) {
+    return req;
+  }
+  const body = req.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({ flush: () => {
+    if (!Owner.is(req)) {
+      throw new Error("signed out");
+    }
+  } }));
+  return new Request(req, { body });
+}
+
+async function http(asked: Request, server: Bun.Server<Sock["data"]>, tools: Tools, routes: Route[], links: Links, open: Open): Promise<Response | undefined> {
+  const owner = Owner.is(asked);
+  const req = lasting(asked, owner);
   const p = new URL(req.url).pathname;
+  const signed_out = () => new Response("sign in first", { status: 401 });
   const away = /^(cross|same)-site$/.test(req.headers.get("sec-fetch-site") ?? "");
   if (away && (req.method !== "GET" || p.startsWith("/api/") || p === "/ws")) {
     return new Response("not from another site", { status: 403 });
@@ -141,7 +162,7 @@ async function http(req: Request, server: Bun.Server<Sock["data"]>, tools: Tools
     return new Response("not a service worker", { status: 403 });
   }
   try {
-    const own = await Owner.http(req);
+    const own = await Owner.http(req, open);
     if (own !== null) {
       return own;
     }
@@ -153,7 +174,7 @@ async function http(req: Request, server: Bun.Server<Sock["data"]>, tools: Tools
       return await route.run(req, p, tools);
     }
     if (!Owner.is(req)) {
-      return new Response("sign in first", { status: 401 });
+      return signed_out();
     }
     if (p === "/ws") {
       const q    = new URL(req.url).searchParams;
@@ -162,14 +183,15 @@ async function http(req: Request, server: Bun.Server<Sock["data"]>, tools: Tools
       const data: Sock["data"] = host === null
         ? { ...link, $: "page", mon: q.get("mon") ?? "", seen: new Set(), active: 0 }
         : { ...link, $: "device", tab: q.get("tab") ?? "", host, device: null, work: q.get("work") ?? "~/.monland/work", scratch: q.get("scratch"), shell: q.get("shell") === "PowerShell" ? "PowerShell" : null, joined: Date.now() };
-      if (!server.upgrade(req, { data })) {
+      if (!server.upgrade(asked, { data })) {
         return new Response("upgrade failed", { status: 400 });
       }
       host === null && Locale.told(q.get("languages"), q.get("zone"));
       return undefined;
     }
-    return route === undefined ? new Response("not found", { status: 404 }) : await route.run(req, p, tools);
+    const res = route === undefined ? new Response("not found", { status: 404 }) : await route.run(req, p, tools);
+    return Owner.is(req) ? res : signed_out();
   } catch (err) {
-    return Response.json({ error: err_why(err) }, { status: 500 });
+    return owner && !Owner.is(req) ? signed_out() : Response.json({ error: err_why(err) }, { status: 500 });
   }
 }

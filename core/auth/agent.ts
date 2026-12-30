@@ -29,6 +29,10 @@ export namespace Agent {
     return (named(BROWSERS) ?? "A browser") + (system === undefined ? "" : " on " + system);
   }
 
+  export function called(what: string): string {
+    return what.replace(/^the device /, "");
+  }
+
   export function handheld(what: string): boolean {
     return / on (iPhone|iPad|Android)$/.test(what);
   }

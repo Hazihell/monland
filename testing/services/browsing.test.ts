@@ -900,11 +900,14 @@ test.concurrent("taps soon after a swipe all land on a page that never stops dra
   await b.call("hand_over", { why: "Pick a place." });
   await b.sees();
   await Bun.sleep(2500);
+  const before = b.n();
   for (let k = 1; k <= 10; k++) {
     b.input({ $: "scroll", x: 0.5, y: 0.9 - 0.02 * k, dx: 0, dy: 0.02 });
     await Bun.sleep(16);
   }
   await Bun.sleep(200);
+  // on a busy computer the first picture of the swipe, which isn't sure of its place, may be the one shown till now
+  await until("a picture sure of its place", () => b.n() >= before + 2);
   for (let k = 0; k < 5; k++) {
     await Bun.sleep(100);
     b.input({ $: "tap", x: 0.2, y: 0.5 });
@@ -3723,11 +3726,11 @@ test.concurrent("a script has no WebRTC, which goes around a proxy, in its page 
   const site = pages();
   const heard: string[] = [];
   const hear = await Bun.udpSocket({ hostname: "127.0.0.1", port: 0, socket: { data: () => void heard.push("udp") } });
-  const tcp = Bun.listen({ hostname: "127.0.0.1", port: hear.port, socket: { open: () => void heard.push("tcp"), data() {} } });
+  const tcp = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { open: () => void heard.push("tcp"), data() {} } });
   await using b = await Browser.up();
   await b.call("open", { url: site.at + "/home" });
   const frames = "document.body.insertAdjacentHTML('beforeend', '<iframe></iframe><iframe srcdoc=x></iframe><iframe src=\"javascript:1\"></iframe><object data=about:blank></object><embed src=about:blank>'); const deep = frames[0].document.createElement('iframe'); frames[0].document.body.append(deep); const all = [window, deep.contentWindow, ...Array.from({ length: frames.length }, (_, k) => frames[k])];";
-  const calls = "for (const w of all) for (const name of ['RTCPeerConnection', 'webkitRTCPeerConnection']) for (const url of ['stun:127.0.0.1:" + hear.port + "', 'turn:127.0.0.1:" + hear.port + "?transport=tcp']) { try { const c = new w[name]({ iceServers: [{ urls: url, username: 'u', credential: 'c' }] }); c.createDataChannel('x'); c.setLocalDescription(); had++; } catch {} }";
+  const calls = "for (const w of all) for (const name of ['RTCPeerConnection', 'webkitRTCPeerConnection']) for (const url of ['stun:127.0.0.1:" + hear.port + "', 'turn:127.0.0.1:" + tcp.port + "?transport=tcp']) { try { const c = new w[name]({ iceServers: [{ urls: url, username: 'u', credential: 'c' }] }); c.createDataChannel('x'); c.setLocalDescription(); had++; } catch {} }";
   expect((await b.call("read", { script: "let had = 0; " + frames + calls + "all.length + ' windows, ' + had + ' calls, ' + typeof WebTransport" })).text).toMatch(/[5-9] windows, 0 calls, undefined/);
   await Bun.sleep(500);
   expect(heard).toEqual([]);

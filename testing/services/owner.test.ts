@@ -2,13 +2,22 @@ import "../home.ts";
 import { afterEach, expect, setSystemTime, spyOn, test } from "bun:test";
 import * as os from "node:os";
 import { z } from "zod";
-import { Owner, Token } from "../../core/auth/auth.ts";
-import type { MonId } from "../../lib/ids.ts";
+import { type Open, Owner, Token } from "../../core/auth/auth.ts";
+import type { ListedLogin } from "../../protocol/app.ts";
+import type { LoginHash, MonId } from "../../lib/ids.ts";
 
 const URL = "http://127.0.0.1:8788/api/mons";
 
+// the notes told to open pages, each with whom it leaves out; and the logins
+// that have something open
+const TOLD: Array<[string, string | null]> = [];
+const LIVE = new Set<LoginHash>();
+const OPEN: Open = { logins: () => LIVE, tell: (text, but) => TOLD.push([text, but]), end: () => {} };
+
 afterEach(() => {
   setSystemTime();
+  TOLD.length = 0;
+  LIVE.clear();
   Owner.open().run("delete from logins; delete from tickets");
 });
 
@@ -21,7 +30,7 @@ function code_new(): string {
 }
 
 function typed(fields: Record<string, string>, cookie = ""): Promise<Response | null> {
-  return Owner.http(new Request("http://127.0.0.1:8788/auth", { method: "POST", headers: { cookie }, body: new URLSearchParams(fields) }));
+  return Owner.http(new Request("http://127.0.0.1:8788/auth", { method: "POST", headers: { cookie }, body: new URLSearchParams(fields) }), OPEN);
 }
 
 function cookie_of(res: Response | null, name = "monland"): string {
@@ -34,46 +43,17 @@ async function signed_in(): Promise<string> {
 
 const wrong = (code: string) => (code === "000000" ? "111111" : "000000");
 
-test("a login's token under the cookie of the app's old name signs nothing in", async () => {
+test("a login's token under the cookie of an earlier name of the app signs nothing in", async () => {
   const value = await signed_in();
   expect(Owner.is(new Request(URL, { headers: { cookie: "monland=" + value } }))).toBe(true);
-  expect(Owner.is(new Request(URL, { headers: { cookie: "montroop=" + value } }))).toBe(false);
+  expect(Owner.is(new Request(URL, { headers: { cookie: "monhive=" + value } }))).toBe(false);
 });
 
-test("a browser signed in under the old monhive cookie stays signed in and gets the monland cookie in its place", async () => {
+test("signing out clears the cookies and the login", async () => {
   const value = await signed_in();
-  for (const cookie of ["monhive=" + value, "monland=not-a-login; monhive=" + value]) {
-    const old = new Request(URL, { headers: { cookie } });
-    expect(Owner.is(old)).toBe(true);
-    expect(Owner.browser(old)).toBe(true);
-    expect(Owner.cookie_renamed(old, new Response("ok")).headers.getSetCookie()).toEqual(["monland=" + value + "; Path=/; HttpOnly; SameSite=Lax; Max-Age=31536000", "monhive=; Path=/; Max-Age=0"]);
-  }
-  const next = new Request(URL, { headers: { cookie: "monland=" + value } });
-  expect(Owner.cookie_renamed(next, new Response("ok")).headers.getSetCookie()).toEqual([]);
-});
-
-test("an old monhive cookie that no login has is turned away and not swapped, and leaves a monland one be", async () => {
-  const old = new Request(URL, { headers: { cookie: "monhive=not-a-login" } });
-  expect(Owner.is(old)).toBe(false);
-  expect(Owner.cookie_renamed(old, new Response("sign in first", { status: 401 })).headers.getSetCookie()).toEqual([]);
-  const both = new Request(URL, { headers: { cookie: "monhive=not-a-login; monland=" + (await signed_in()) } });
-  expect(Owner.is(both)).toBe(true);
-  expect(Owner.cookie_renamed(both, new Response("ok")).headers.getSetCookie()).toEqual([]);
-});
-
-test("signing out clears the cookie, the old one too, and the login", async () => {
-  for (const name of ["monland", "monhive"]) {
-    const value = await signed_in();
-    const res = await Owner.http(new Request("http://127.0.0.1:8788/api/logout", { method: "POST", headers: { cookie: name + "=" + value } }));
-    expect(res?.headers.getSetCookie()).toEqual(["monland=; Path=/; Max-Age=0", "monhive=; Path=/; Max-Age=0", "monland_wait=; Path=/; Max-Age=0"]);
-    expect(Owner.is(new Request(URL, { headers: { cookie: "monland=" + value } }))).toBe(false);
-  }
-});
-
-test("signing out of a browser with a login under each cookie leaves it signed out", async () => {
-  const cookie = "monland=" + (await signed_in()) + "; monhive=" + (await signed_in());
-  await Owner.http(new Request("http://127.0.0.1:8788/api/logout", { method: "POST", headers: { cookie } }));
-  expect(Owner.is(new Request(URL, { headers: { cookie } }))).toBe(false);
+  const res = await Owner.http(new Request("http://127.0.0.1:8788/api/logout", { method: "POST", headers: { cookie: "monland=" + value } }), OPEN);
+  expect(res?.headers.getSetCookie()).toEqual(["monland=; Path=/; Max-Age=0", "monland_wait=; Path=/; Max-Age=0"]);
+  expect(Owner.is(new Request(URL, { headers: { cookie: "monland=" + value } }))).toBe(false);
 });
 
 test("a sign-in code signs one browser in, once, and works no more after 5 wrong ones", async () => {
@@ -99,7 +79,7 @@ const PERSON = { "sec-fetch-mode": "navigate", "sec-fetch-dest": "document" };
 type Seat = { host?: string; agent?: string; cookie?: string; headers?: Record<string, string> };
 
 async function open(path: string, { host = "127.0.0.1:8788", agent = WINDOWS, cookie = "", headers = PERSON }: Seat, form?: Record<string, string>): Promise<Response> {
-  const res = await Owner.http(new Request("http://" + host + path, { method: form === undefined ? "GET" : "POST", headers: { host, "user-agent": agent, cookie, ...headers }, body: form && new URLSearchParams(form) }));
+  const res = await Owner.http(new Request("http://" + host + path, { method: form === undefined ? "GET" : "POST", headers: { host, "user-agent": agent, cookie, ...headers }, body: form && new URLSearchParams(form) }), OPEN);
   return res as Response;
 }
 
@@ -123,7 +103,7 @@ async function asks(seat: Seat = {}, path = "/auth"): Promise<{ res: Response; h
 }
 
 async function computer(what: string, key = crypto.randomUUID().repeat(2)): Promise<{ t: string; code: string; key: string }> {
-  const res = await Owner.http(new Request("http://127.0.0.1:8788/api/login", { method: "POST", body: JSON.stringify({ key, what }) }));
+  const res = await Owner.http(new Request("http://127.0.0.1:8788/api/login", { method: "POST", body: JSON.stringify({ key, what }) }), OPEN);
   const { ticket, code } = z.object({ ticket: z.string(), code: z.string() }).parse(await res?.json());
   return { t: ticket, code, key };
 }
@@ -260,7 +240,7 @@ test("a yes reaches every wait of the key, and one that ended leaves the others"
   const owner = await browser();
   const pc = await asks();
   const gone = new AbortController();
-  const [left, stays] = [Owner.http(new Request("http://127.0.0.1:8788/api/wait", { headers: { cookie: pc.cookie }, signal: gone.signal })), wait(pc.cookie)];
+  const [left, stays] = [Owner.http(new Request("http://127.0.0.1:8788/api/wait", { headers: { cookie: pc.cookie }, signal: gone.signal }), OPEN), wait(pc.cookie)];
   gone.abort();
   expect((await left)?.status).toBe(408);
   const third = wait(pc.cookie);
@@ -425,4 +405,126 @@ test("`monland serve logins` names each login and says when it was last used, wr
   setSystemTime(new Date("2026-12-03T09:18:00Z"));
   await open("/api/me", owner);
   expect((await listed())[0]).toEndWith("last used 2026-12-03 09:18 UTC");
+});
+
+const login = (seat: Seat) => Owner.login_of(new Request(URL, { headers: { cookie: seat.cookie ?? "", ...seat.headers } }));
+
+const LISTED: z.ZodType<ListedLogin[]> = z.array(z.object({
+  id: z.string(), kind: z.enum(["browser", "computer", "unknown"]), name: z.string(), what: z.string(), at: z.number(), let_in_by: z.string(),
+  used: z.number(), address: z.string().nullable(), mine: z.boolean(), open: z.boolean(),
+}));
+
+async function listed(seat: Seat): Promise<ListedLogin[]> {
+  return LISTED.parse(await (await open("/api/logins", seat)).json());
+}
+
+async function post(seat: Seat, path: string, body = {}): Promise<number> {
+  const res = await Owner.http(new Request("http://127.0.0.1:8788/api/logins/" + path, { method: "POST", headers: { host: "127.0.0.1:8788", "user-agent": seat.agent ?? WINDOWS, cookie: seat.cookie ?? "", ...seat.headers }, body: JSON.stringify(body) }), OPEN);
+  return res?.status ?? 401;
+}
+
+async function let_in(owner: Seat, seat: Seat): Promise<Seat> {
+  const { code, cookie } = await asks(seat);
+  await answer(owner, await typed_question(owner, code), code);
+  const at = { ...seat, cookie: cookie.replace("monland_wait", "monland") };
+  await open("/api/me", at);
+  return at;
+}
+
+test("what is signed in: what each is, who let it in, where it was last used, and which one asks, the last used first", async () => {
+  setSystemTime(new Date("2026-12-03T09:12:00Z"));
+  const pc = await browser();
+  setSystemTime(new Date("2026-12-04T10:00:00Z"));
+  const attic = await computer("the device attic-pc");
+  await answer(pc, await typed_question(pc, attic.code), attic.code);
+  const phone = await let_in(pc, { agent: ANDROID, host: HOME, headers: HTTPS });
+  LIVE.add(login(phone));
+  setSystemTime(new Date("2026-12-04T11:00:00Z"));
+  const rows = await listed(pc);
+  expect(rows.map(({ id, ...row }) => ({ ...row, id: /^[a-z0-9]{8}$/.test(id) }))).toEqual([
+    { id: true, kind: "browser", name: "", what: "Chrome on Windows", at: Date.parse("2026-12-03T09:12:00Z"), let_in_by: "monland serve login", used: Date.parse("2026-12-04T11:00:00Z"), address: "http://127.0.0.1:8788", mine: true, open: false },
+    { id: true, kind: "browser", name: "", what: "Chrome on Android", at: Date.parse("2026-12-04T10:00:00Z"), let_in_by: "Chrome on Windows", used: Date.parse("2026-12-04T10:00:00Z"), address: "https://" + HOME, mine: false, open: true },
+    { id: true, kind: "computer", name: "", what: "attic-pc", at: Date.parse("2026-12-04T10:00:00Z"), let_in_by: "Chrome on Windows", used: 0, address: null, mine: false, open: false },
+  ]);
+});
+
+test("a login is named, and signed out by its id once", async () => {
+  const pc = await browser();
+  const phone = await let_in(pc, { agent: ANDROID });
+  const id = (await listed(pc)).find((l) => !l.mine)?.id ?? "";
+  expect(await post(pc, id, { name: "  Kitchen\u202e phone " })).toBe(200);
+  expect((await listed(pc)).find((l) => l.id === id)?.name).toBe("Kitchen phone");
+  await post(pc, id, { name: "\u{1f468}\u200d\u{1f469}\u200d\u{1f467} \u0645\u06cc\u200c\u062e\u0648" });
+  expect((await listed(pc)).find((l) => l.id === id)?.name).toBe("\u{1f468}\u200d\u{1f469}\u200d\u{1f467} \u0645\u06cc\u200c\u062e\u0648");
+  await post(pc, id, { name: "x".repeat(41) });
+  expect((await listed(pc)).find((l) => l.id === id)?.name).toBe("x".repeat(40));
+  expect(await post(pc, id, { name: 7 })).toBe(400);
+  expect(await post(pc, id + "/revoke")).toBe(200);
+  expect(Owner.is(new Request(URL, { headers: { cookie: phone.cookie ?? "" } }))).toBe(false);
+  expect(await post(pc, id + "/revoke")).toBe(404);
+  expect(await post(pc, id, { name: "Kitchen phone" })).toBe(404);
+  expect((await listed(pc)).map((l) => l.mine)).toEqual([true]);
+});
+
+test("signing out all others leaves the one that asks and the computers", async () => {
+  const pc = await browser();
+  await let_in(pc, { agent: ANDROID });
+  await let_in(pc, { agent: IPHONE });
+  const attic = await computer("the device attic-pc");
+  await answer(pc, await typed_question(pc, attic.code), attic.code);
+  expect(await post(pc, "revoke-others")).toBe(200);
+  expect((await listed(pc)).map((l) => [l.what, l.mine]).sort()).toEqual([["Chrome on Windows", true], ["attic-pc", false]]);
+});
+
+test("a login whose kind was never kept is listed as not known, and goes with all others", async () => {
+  const pc = await browser();
+  Owner.open().run("insert into logins values ('of-an-older-version', '', 0)");
+  Owner.open().run("insert into login_facts (login, id) values ('of-an-older-version', 'older')");
+  expect((await listed(pc)).map((l) => [l.kind, l.what, l.mine]).sort()).toEqual([["browser", "Chrome on Windows", true], ["unknown", "Not known", false]]);
+  expect(await post(pc, "revoke-others")).toBe(200);
+  expect((await listed(pc)).map((l) => l.mine)).toEqual([true]);
+});
+
+test("a computer that gives no name that can be shown is a device, not of an unknown kind", async () => {
+  const pc = await browser();
+  const box = await computer("<>");
+  await answer(pc, await typed_question(pc, box.code), box.code);
+  expect((await listed(pc)).map((l) => [l.kind, l.what]).sort()).toEqual([["browser", "Chrome on Windows"], ["computer", "a device"]]);
+});
+
+test("a computer's login, a waiting browser and a stranger neither see nor change what is signed in", async () => {
+  const pc = await browser();
+  const attic = await computer("the device attic-pc");
+  await answer(pc, await typed_question(pc, attic.code), attic.code);
+  const id = (await listed(pc)).find((l) => l.mine)?.id ?? "";
+  const device = { headers: { authorization: "Bearer " + attic.key } };
+  const waits = { cookie: (await asks()).cookie };
+  for (const path of [id, id + "/revoke", "revoke-others"]) {
+    expect(await post(device, path, { name: "x" })).toBe(403);
+    expect(await post(waits, path, { name: "x" })).toBe(401);
+    expect(await post({}, path, { name: "x" })).toBe(401);
+  }
+  expect((await open("/api/logins", device)).status).toBe(403);
+  expect(await Owner.http(new Request("http://127.0.0.1:8788/api/logins"), OPEN)).toBeNull();
+  expect((await listed(pc)).map((l) => [l.what, l.name]).sort()).toEqual([["Chrome on Windows", ""], ["attic-pc", ""]]);
+});
+
+test("the open pages are told of each that gets in, by any way, but for the one that said yes", async () => {
+  const pc = await browser();
+  expect(TOLD.splice(0)).toEqual([["A browser is signed in now. Not you? Sign it out in Settings.", null]]);
+  await let_in(pc, { agent: IPHONE });
+  const attic = await computer("the device attic-pc");
+  await answer(pc, await typed_question(pc, attic.code), attic.code);
+  const refused = await asks({ agent: ANDROID });
+  await answer(pc, await typed_question(pc, refused.code), "");
+  expect(TOLD).toEqual([["Safari on iPhone is signed in now. Not you? Sign it out in Settings.", login(pc)], ["attic-pc is signed in now. Not you? Sign it out in Settings.", login(pc)]]);
+});
+
+test("where it was last used is the address of its latest use, back at one it had used before too", async () => {
+  const at = { ...await browser(), headers: HTTPS };
+  const used = async (host: string) => {
+    await open("/api/me", { ...at, host });
+    return (await listed({ ...at, host }))[0].address;
+  };
+  expect([await used("one.example"), await used("two.example"), await used("one.example")]).toEqual(["https://one.example", "https://two.example", "https://one.example"]);
 });

@@ -29,13 +29,13 @@ test("a manifest's app says that it is experimental, which places it has and whi
   expect(read({ app })).toMatchObject({ app: { places: ["menu", "page"], calls: [{ name: "now", rerun: false }] } });
   const refused: Array<[object, string]> = [
     [{ experimental: undefined }, "app.experimental: the places in the app may still change: say so with \"experimental\": true"],
-    [{ places: ["header"] }, "app.places.0: Invalid option: expected one of \"menu\"|\"page\"|\"head\"|\"lead\"|\"foot\"|\"panel\"|\"submon\"|\"card\"|\"settings\"|\"settings-head\"|\"settings-foot\""],
+    [{ places: ["header"] }, "app.places.0: Invalid option: expected one of \"menu\"|\"page\"|\"head\"|\"lead\"|\"foot\"|\"beside\"|\"panel\"|\"submon\"|\"card\"|\"settings\"|\"settings-head\"|\"settings-foot\""],
     [{ places: ["menu", "menu"] }, "app.places: a place is there twice"],
     [{ file: "../app.tsx" }, "app.file: file is a file's path inside the addon"],
     [{ window: true }, "app: Unrecognized key: \"window\""],
     [{ address: "memory" }, "app.address: Monland has a page at memory itself"],
     [{ address: "birds/all" }, "app.address: an address is 1 to 30 lowercase letters, digits and dashes, a letter first"],
-    [{ address: "birds", places: ["menu"] }, "app: an address, needs, a head, a lead, a foot and a card are of its page: name page in its places too"],
+    [{ address: "birds", places: ["menu"] }, "app: an address, needs, a head, a lead, a foot, a beside and a card are of its page: name page in its places too"],
     [{ places: ["menu", "settings-foot"] }, "app: a settings-head and a settings-foot are of its settings screen: name settings in its places too"],
     [{ calls: [{ name: "keep", info: "K.", input: {}, press: true, rerun: true }] }, "app.calls.0: a call for the user's press can't rerun: a press is for one run"],
   ];

@@ -50,7 +50,8 @@ export type Call = To & { id: string; folders: string[]; stop: AbortSignal };
 
 // what every part drawn in the app is given. state: what put() last gave for
 // this mon or submon, null for nothing; path: what follows the page's address.
-// waits: how many things wait on the user in this mon; visit: only for the page.
+// waits: how many things wait on the user in this mon; visit: only for the page;
+// open: only for a list, the path of the page that stands beside it.
 // Markdown, Waits, Answers and Switch are components
 export type Piece = {
   monland: {
@@ -71,10 +72,11 @@ export type Piece = {
   waits: number;
   submon?: string;
   visit?: { no: number; back: boolean; fresh: boolean };
+  open?: string;
 };
 
 // a line in the user's "Waiting on you"
-export type Wait = { key: string; text: string; since?: number; name?: string; note?: string; about?: string; needs?: string; options?: string[]; path?: string; open?: string; done?: string; answered?: string; check?: true; look?: { name: string; url: string } };
+export type Wait = { key: string; text: string; mark?: string; asks?: string; since?: number; name?: string; note?: string; about?: string; needs?: string; options?: string[]; path?: string; open?: string; done?: string; answered?: string; check?: true; look?: { name: string; url: string } };
 
 // a submon about to start, or with again one that runs or ran already; given:
 // your field of the submon tool, as addon.json has it; none when it was left out

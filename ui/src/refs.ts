@@ -1,4 +1,3 @@
-import "./renamed.ts";
 import { create } from "zustand";
 import type { Piece } from "../../protocol/addon.ts";
 import { parse } from "../../lib/json.ts";

@@ -3,7 +3,7 @@ import { Link, Navigate, RouterContextProvider, useLocation, useRouter, useSearc
 import * as Cva from "class-variance-authority";
 import * as Cn from "cn";
 import * as React from "react";
-import { createElement, Suspense, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from "react";
+import { createElement, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from "react";
 import * as JsxRuntime from "react/jsx-runtime";
 import * as ReactDom from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
@@ -23,6 +23,7 @@ import { Blank } from "./Blank.tsx";
 import { DropdownMenuItem, DropdownMenuSeparator, Item, Separator, Spinner } from "./kit/kit.ts";
 import { Blocks, PROSE } from "./Markdown.tsx";
 import { useKept } from "./kept.ts";
+import { BESIDE, useMedia } from "./media.ts";
 import { note, useMonland } from "./monland.ts";
 import { useHold } from "./Pages.tsx";
 import { Heading } from "./Panel.tsx";
@@ -49,8 +50,10 @@ type Api = {
 // browser's back or forward; fresh: the state is no older copy that a newer
 // one is still to follow
 type Visit = { no: number; back: boolean; fresh: boolean };
-type Part = ComponentType<{ monland: Api; state: unknown; path: string; waits: number; submon?: string; visit?: Visit }>;
-type Module = { css: string } & Partial<Record<(typeof EXPORT)[Place], Part>>;
+type Part = ComponentType<{ monland: Api; state: unknown; path: string; waits: number; submon?: string; visit?: Visit; open?: string }>;
+type Module = { css: string; beside?: (path: string) => unknown } & Partial<Record<(typeof EXPORT)[Drawable], Part>>;
+
+type Drawable = Exclude<Place, "beside">;
 
 type Name = (typeof SHARED)[number];
 
@@ -140,7 +143,7 @@ function is_id(kind: keyof typeof IDS, x: unknown): boolean {
   return typeof x === "string" && IDS[kind].test(x);
 }
 
-const EXPORT = { menu: "Menu", page: "Page", head: "Head", lead: "Lead", foot: "Foot", panel: "Panel", submon: "Submon", card: "Card", settings: "Settings", "settings-head": "SettingsHead", "settings-foot": "SettingsFoot" } as const;
+const EXPORT = { menu: "Menu", page: "Page", head: "Head", lead: "Lead", foot: "Foot", panel: "Panel", submon: "Submon", card: "Card", settings: "Settings", "settings-head": "SettingsHead", "settings-foot": "SettingsFoot" } as const satisfies Record<Drawable, string>;
 
 const EARLY = "What you pressed had only just come there or changed, so nothing was done. Press it again.";
 const AWAY = "You were writing somewhere else, so nothing was done. Click or tap the question first, or press Tab.";
@@ -165,18 +168,27 @@ window.addEventListener("popstate", (ev: PopStateEvent) => {
 }, true);
 
 // a link to where the page is already leaves the address as it was, but loads
-// it again
-function useVisit(): Visit {
+// it again. within: of a list that stays as the page beside it changes, the
+// address both are at
+function useVisit(within?: string): Visit {
   const router = useRouter();
   const [visit, setVisit] = useState(() => ({ no: 1, back: router.state.location.state.__TSR_key === returned }));
-  useEffect(() => router.subscribe("onLoad", ({ fromLocation, toLocation, pathChanged, hrefChanged }) => pathChanged || is_over(fromLocation) || is_over(toLocation) || setVisit(({ no }) => ({ no: no + 1, back: hrefChanged && toLocation.state.__TSR_key === returned }))), [router]);
+  useEffect(() => router.subscribe("onLoad", ({ fromLocation, toLocation, pathChanged, hrefChanged }) => {
+    const left = pathChanged && !(within !== undefined && toLocation.hash !== "" && fromLocation?.pathname.startsWith(within) === true);
+    if (!left && !is_over(fromLocation) && !is_over(toLocation)) {
+      setVisit(({ no }) => ({ no: no + 1, back: hrefChanged && toLocation.state.__TSR_key === returned }));
+    }
+  }), [router, within]);
   const fresh = useMonland((s) => s.greeted || s.offline);
   return { ...visit, fresh };
 }
 
-type Drawing = { piece: Piece; place: Place; mon: string; path?: string; visit?: Visit; submon?: { id: string; state: unknown }; className?: string; wait?: ReactNode; fallback?: ReactNode; frame?: (drawn: ReactNode) => ReactNode; onFirst?: () => void };
+// open: the path of the page beside this one; swaps: whether a path opens
+// there, in the place of what it shows; list: the path of the list beside this
+// page, which going back only leaves the page for
+type Drawing = { piece: Piece; place: Drawable; mon: string; path?: string; visit?: Visit; open?: string; swaps?: (to: string) => boolean; list?: string; submon?: { id: string; state: unknown }; className?: string; wait?: ReactNode; fallback?: ReactNode; frame?: (drawn: ReactNode) => ReactNode; onFirst?: () => void };
 
-export function Drawn({ piece, place, mon, path = "", visit, submon, className, wait = null, fallback = null, frame = (drawn) => drawn, onFirst }: Drawing): ReactNode {
+export function Drawn({ piece, place, mon, path = "", visit, open, swaps, list, submon, className, wait = null, fallback = null, frame = (drawn) => drawn, onFirst }: Drawing): ReactNode {
   const loaded = useLoaded((s) => s[piece.addon]);
   const [crashed, setCrashed] = useState<typeof loaded>(undefined);
   const name = useMonland((s) => s.team.find((m) => m.id === mon)?.name ?? "");
@@ -203,11 +215,15 @@ export function Drawn({ piece, place, mon, path = "", visit, submon, className, 
       void router.navigate({ to: ".", search: (s) => ({ ...s, needs: to === "" ? undefined : 1 }), replace: true });
       return;
     }
+    if (how.back === true && list !== undefined) {
+      void router.navigate({ href: base + list, replace: true });
+      return;
+    }
     if (how.back === true && router.history.canGoBack()) {
       router.history.back();
       return;
     }
-    void router.navigate({ href: base + checked(to), replace: how.replace === true || how.back === true });
+    void router.navigate({ href: base + checked(to), replace: how.replace === true || how.back === true || swaps?.(to) === true });
   }, add: ({ path: to, label, name: its, answer }) => {
     ref_add(mon, { to: page + checked(to), text: label, name: its }, answer);
     void router.navigate({ to: "/m/$mon", params: { mon }, search: needs_of });
@@ -227,7 +243,7 @@ export function Drawn({ piece, place, mon, path = "", visit, submon, className, 
       throw new Error(failure(got));
     }
     return got.data.text;
-  } }), [at, base, page, addon, presses, mon, name, led, router, beside, Waits, Answers, Switch]);
+  } }), [at, base, page, addon, presses, mon, name, led, router, beside, swaps, list, Waits, Answers, Switch]);
   if (loaded === undefined) {
     return wait;
   }
@@ -237,7 +253,7 @@ export function Drawn({ piece, place, mon, path = "", visit, submon, className, 
       console.error("The addon " + piece.addon + "'s " + EXPORT[place] + " crashed:", err);
       place === "menu" && forget(piece.addon);
       setCrashed(loaded);
-    }}><RouterContextProvider router={router}><Part monland={monland} state={submon === undefined ? put : submon.state} path={path} waits={waits} submon={led} visit={visit} /></RouterContextProvider></Apart>,
+    }}><RouterContextProvider router={router}><Part monland={monland} state={submon === undefined ? put : submon.state} path={path} waits={waits} submon={led} visit={visit} open={open} /></RouterContextProvider></Apart>,
   );
 }
 
@@ -397,6 +413,7 @@ export function AddonPage({ mon }: { mon: string }): ReactNode {
   const told = useMonland((s) => s.greeted);
   const known = useMonland((s) => s.team.some((m) => m.id === mon));
   const held = useMonland((s) => s.mon === mon && s.loaded);
+  useLoaded((s) => (at === null ? undefined : s[at.piece.addon]));
   useHold(mon);
   if (told && at === null && pathname === "/m/" + mon + "/addon/this-pc") {
     return <Navigate to="/pc" replace />;
@@ -408,27 +425,82 @@ export function AddonPage({ mon }: { mon: string }): ReactNode {
     const [, , , first, id] = pathname.split("/");
     return <Bare to={"/m/" + mon} title={told ? "Addon" : ""}>{told ? <Absent place="page" its={(x) => (first === "addon" ? x.id === id : x.app?.address === first)} none={first === "addon" && id !== undefined ? "There is no addon " + id + " here." : "There is no such page here."} /> : null}</Bare>;
   }
-  return <Opened key={pathname} {...at} mon={mon} pathname={pathname} after={searchStr + (hash === "" ? "" : "#" + hash)} held={held} />;
+  const { piece, rest } = at;
+  const base = pathname.slice(0, pathname.length - rest.length);
+  const path = rest + searchStr + (hash === "" ? "" : "#" + hash);
+  const list = list_of(piece, path);
+  if (list !== null) {
+    return <Listed key={base} piece={piece} mon={mon} held={held} base={base} list={list} open={path === list ? null : path} />;
+  }
+  return (
+    <section key={pathname} className="page barred">
+      <Side piece={piece} mon={mon} held={held} path={path} back={rest === "" ? <Back to={"/m/" + mon} label="Back to the chat" /> : <Back to={base} label="Back" />} />
+      <MonBar mon={mon} />
+    </section>
+  );
 }
 
-function Opened({ piece, rest, mon, pathname, after, held }: { piece: Piece; rest: string; mon: string; pathname: string; after: string; held: boolean }): ReactNode {
-  const visit = useVisit();
+const place_of = (path: string) => path.replace(/[?#].*/, "");
+
+// the path of the list that stands beside a page, as the addon says
+function list_of({ addon, places }: Piece, path: string): string | null {
+  const module = useLoaded.getState()[addon]?.module;
+  try {
+    const list = places.includes("beside") ? module?.beside?.(path) : null;
+    return typeof list === "string" ? checked(list) : null;
+  } catch (err) {
+    console.error("The addon " + addon + "'s beside failed:", err);
+    return null;
+  }
+}
+
+type Sided = { piece: Piece; mon: string; held: boolean };
+
+// a page and the list it is of: both on a wide screen, else the one that is
+// open. Each keeps its place in the tree, and so what is typed in it, as the
+// window changes
+function Listed({ piece, mon, held, base, list, open }: Sided & { base: string; list: string; open: string | null }): ReactNode {
+  const wide = useMedia(BESIDE);
+  const swaps = useCallback((to: string) => list_of(piece, to) === list && to !== list, [piece, list]);
+  const at = place_of(list);
+  const drawn = { piece, mon, held };
+  const back = <Back to={base} label="Back" />;
+  return (
+    <section className={Cn.cn("page barred", wide && "not-has-[>.bar]:pb-0!")} data-two={wide ? base : undefined}>
+      <div className={Cn.cn("grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)]", wide ? "grid-cols-[27rem_minmax(0,1fr)]" : "one grid-cols-[minmax(0,1fr)]")}>
+        {!wide && open !== null ? null : (
+          <div className={Cn.cn("flex min-h-0 min-w-0 flex-col", wide && "border-r border-border")}>
+            <Side key={at} {...drawn} path={list} {...(wide ? { within: base, open: open ?? undefined, swaps } : {})} back={at === "" ? <Back to={"/m/" + mon} label="Back to the chat" /> : back} />
+          </div>
+        )}
+        {!wide && open === null ? null : (
+          <div className="flex min-h-0 min-w-0 flex-col">
+            {open === null ? <p className="m-auto text-muted-foreground">Choose one to see it here.</p> : <Side key={place_of(open)} {...drawn} path={open} {...(wide ? { list } : { back })} />}
+          </div>
+        )}
+      </div>
+      <MonBar mon={mon} />
+    </section>
+  );
+}
+
+function Side({ piece, mon, held, path, back = null, within, open, swaps, list }: Sided & Pick<Drawing, "open" | "swaps" | "list"> & { path: string; back?: ReactNode; within?: string }): ReactNode {
+  const visit = useVisit(within);
   const loading = <Spinner className="mx-auto mt-10 text-muted-foreground" />;
   const title = <h1>{piece.name}</h1>;
-  const drawn = { piece, mon, path: rest + after };
+  const drawn = { piece, mon, path, swaps, list };
   return (
-    <section className="page barred">
+    <>
       <header className="head">
-        {rest === "" ? <Back to={"/m/" + mon} label="Back to the chat" /> : <Back to={pathname.slice(0, pathname.length - rest.length)} label="Back" />}
+        {back}
         {piece.places.includes("head") ? held ? <Drawn {...drawn} place="head" className="flex min-w-0 flex-1 items-center gap-2" fallback={title} /> : null : title}
       </header>
       {held && piece.places.includes("lead") ? <Drawn {...drawn} place="lead" className="mx-(--gut) px-5.5" /> : null}
       <div className="scroll">
-        {held ? <Drawn {...drawn} place="page" visit={visit} className="px-5.5 pt-1" wait={loading} fallback={<Blank>{"This page of " + piece.name + " stopped working. Open it again to try once more, or turn " + piece.name + " off in Settings."}</Blank>} /> : loading}
+        {held ? <Drawn {...drawn} place="page" visit={visit} open={open} className="px-5.5 pt-1" wait={loading} fallback={<Blank>{"This page of " + piece.name + " stopped working. Open it again to try once more, or turn " + piece.name + " off in Settings."}</Blank>} /> : loading}
       </div>
       {held && piece.places.includes("foot") ? <Drawn {...drawn} place="foot" className="mx-(--gut) px-5.5" /> : null}
-      <MonBar mon={mon} />
-    </section>
+    </>
   );
 }
 

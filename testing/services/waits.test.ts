@@ -9,7 +9,15 @@ test("what the app asks first on a new database is kept", () => {
 });
 
 test("a question's stamp is the same whatever the order of what it is made of, or when it came, and another for other words", () => {
-  const stamp = Waits.stamp({ since: 1, note: "It is done.", text: "Archive it?" } as { since: number });
-  expect(Waits.stamp({ text: "Archive it?", since: 2, note: "It is done." } as { since: number })).toBe(stamp);
-  expect(Waits.stamp({ text: "Archive it?", since: 1, note: "It isn't done." } as { since: number })).not.toBe(stamp);
+  const stamp = Waits.stamp({ since: 1, note: "It is done.", text: "Archive it?" });
+  expect(Waits.stamp({ text: "Archive it?", since: 2, note: "It is done." })).toBe(stamp);
+  expect(Waits.stamp({ text: "Archive it?", since: 1, note: "It isn't done." })).not.toBe(stamp);
+});
+
+test("a question long enough to stand alone keeps its stamp under another title, so an answer to it stays good; a short one asks something else then", () => {
+  const long = "Refunds are shown twice on the bill since the last update. Merge the fix for it before Friday?";
+  const stamp = Waits.stamp({ since: 1, text: long, options: ["Yes", "No"] });
+  expect(Waits.stamp({ since: 1, text: "Merge the refund fix", asks: long, options: ["Yes", "No"] })).toBe(stamp);
+  expect(Waits.stamp({ since: 1, text: "Merge the refund fix", asks: long.replace("Friday", "Monday"), options: ["Yes", "No"] })).not.toBe(stamp);
+  expect(Waits.stamp({ since: 1, text: "Merge the refund fix", asks: "Yes or no?" })).not.toBe(Waits.stamp({ since: 1, text: "Take the shop down", asks: "Yes or no?" }));
 });
