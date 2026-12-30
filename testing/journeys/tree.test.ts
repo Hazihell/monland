@@ -4,7 +4,7 @@ import { parse, rec } from "../../lib/json.ts";
 import type { MonRow, SubmonRow } from "../../protocol/app.ts";
 import { ENDED_ASK, type EndedRow, type OutsideRow, type Reading, type RunningPage, type RunningRow } from "../../protocol/command.ts";
 import { mon_id, submon_id } from "../ids.ts";
-import { dead_once_there } from "../press.ts";
+import { dead_once_there, look, rests } from "../press.ts";
 import { Monland, until } from "../rig.ts";
 
 let browser: Browser;
@@ -143,6 +143,23 @@ async function press_as_it_changes(page: Page, name: string, figure: string): Pr
   return () => got.evaluate(({ promise }) => promise);
 }
 
+// whether a row takes no press in the very moment it comes to stand above another
+async function dead_once_above(page: Page, upper: string, lower: string): Promise<() => Promise<boolean>> {
+  const got = await page.evaluateHandle((names) => {
+    const { promise, resolve } = Promise.withResolvers<boolean>();
+    const watch = new MutationObserver(() => {
+      const [up, low] = names.map((name) => [...document.querySelectorAll("a")].find((a) => a.textContent.startsWith(name)));
+      if (up !== undefined && low !== undefined && up.getBoundingClientRect().top < low.getBoundingClientRect().top) {
+        watch.disconnect();
+        resolve(getComputedStyle(up).pointerEvents === "none");
+      }
+    });
+    watch.observe(document.body, { childList: true, subtree: true });
+    return { promise };
+  }, [upper, lower]);
+  return () => got.evaluate(({ promise }) => promise);
+}
+
 for (const [size, as] of [["phone", PHONE], ["wide screen", DESK]] as const) {
   test.concurrent("on a " + size + " This PC has what uses the most on top as someone comes; then only the numbers change, what comes is last, and a press as they change opens the row it was aimed at; a group opened anew has a new order", async () => {
     const k = await Monland.up();
@@ -209,17 +226,11 @@ for (const [size, as] of [["phone", PHONE], ["wide screen", DESK]] as const) {
     const first = ["booking", "checkout", "mails", "Full check", "Late one"];
     expect(await standing(page)).toEqual(first);
 
-    const seen = async (at: string) => {
-      await page.evaluate((x) => {
-        Object.defineProperty(document, "visibilityState", { configurable: true, get: () => x });
-        document.dispatchEvent(new Event("visibilitychange"));
-      }, at);
-    };
     use_cpu(w, { [k.mon]: 0.95, mails: 0.3, "Late one": 0.21 });
     await link(page, "Late one 9 min ·21% CPU").waitFor();
     expect(await standing(page)).toEqual(first);
-    await seen("hidden");
-    await seen("visible");
+    await look(page, "hidden");
+    await look(page, "visible");
     const second = ["mails", "booking", "checkout", "Late one", "Full check"];
     await until("the new order", async () => (await standing(page)).join() === second.join());
 
@@ -248,6 +259,39 @@ for (const [size, as] of [["phone", PHONE], ["wide screen", DESK]] as const) {
     await back();
     const fourth = ["booking", "checkout", "mails", "Full check", "Late one"];
     await until("the new order", async () => (await standing(page)).join() === fourth.join());
+    await k.kill();
+  }, 60000);
+
+  test.concurrent("on a " + size + " presses are held up as what a submon or a deleted mon runs gets a new order, and as a command that waited starts and has a line more", async () => {
+    const k = await Monland.up();
+    const w = world(k);
+    const row = w.page.running[0];
+    const waits: RunningRow = { ...row, id: "Late one", name: "Late one", last: "line of Late one", waits: true, use: null };
+    w.page = { ...w.page, running: [...w.page.running, waits, ...["Old build", "Old tests"].map((id, i) => ({ ...row, id, name: id, mon: mon_id("deleted"), use: { cpu: 0.2 - i / 10, memory: GB } }))] };
+    const ctx = await context(k, as);
+    await ctx.route("**/api/submons/booking*", (route) => route.fulfill({ json: { id: "booking", name: "booking", mon: k.mon, branch: "", status: "running", archived: false, limited: null, runs: [], messages: [], media: [], timers: [], puts: [], links: [], log: [] } }));
+
+    const submon = await open(k, ctx, w, "/m/" + k.mon + "/s/booking");
+    await button(submon, "2 commands").click();
+    await link(submon, "Types").waitFor();
+    const pc = await open(k, ctx, w, "/pc");
+    await button(pc, "Atlas").click();
+    await button(pc, "A deleted mon").click();
+    await link(pc, "Old tests").waitFor();
+    const back = async (page: Page, cpu: Record<string, number>, upper: string, lower: string) => {
+      await look(page, "hidden");
+      use_cpu(w, cpu);
+      const dead = await dead_once_above(page, upper, lower);
+      await look(page, "visible");
+      return await dead();
+    };
+    expect(await back(pc, { "Old build": 0.01, "Old tests": 0.3 }, "Old tests", "Old build")).toBe(true);
+    await rests(pc);
+
+    const started = await dead_once_there(pc, "line of Late one", "Late one");
+    w.page = { ...w.page, running: w.page.running.map((x) => (x.id === "Late one" ? { ...x, waits: false, use: { cpu: 0.1, memory: GB } } : x)) };
+    expect(await started()).toBe(true);
+    expect(await back(submon, { booking: 0.4, Types: 0.3, "Browser tests": 0.01 }, "Types", "Browser tests")).toBe(true);
     await k.kill();
   }, 60000);
 
@@ -494,6 +538,25 @@ test.concurrent("a submon that failed stands under its closed mon as the page op
   await page.goto(k.url + "/m/" + k.mon + "/running");
   await link(page, "form-with-all-its-fields-checked Failed").waitFor();
   expect(await words(button(page, "1 command"))).toBe("1 command");
+  await page.close();
+  await k.kill();
+}, 60000);
+
+test.concurrent("a mon that a team kept from before lacks stands by what it uses once the server's own team is there", async () => {
+  const k = await Monland.up();
+  const w = world(k);
+  use_cpu(w, { nova: 0.95 });
+  const ctx = await context(k, PHONE);
+  const before = await open(k, ctx, { ...w, mons: w.mons.slice(0, 1) }, "/pc");
+  await before.waitForFunction(() => localStorage.getItem("monland.team")?.includes("booking"));
+  await before.close();
+  await ctx.addInitScript(() => {
+    const find = document.getElementById.bind(document);
+    document.getElementById = (id) => (id === "opening" ? null : find(id));
+  });
+  const page = await open(k, ctx, w, "/pc", (at) => button(at, "Atlas").waitFor());
+  await button(page, "Nova").waitFor();
+  expect(await standing(page)).toEqual(["Nova", "Atlas"]);
   await page.close();
   await k.kill();
 }, 60000);

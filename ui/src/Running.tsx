@@ -18,7 +18,7 @@ import { Dots } from "./Dots.tsx";
 import { EndedToday, Fold, type Open, Rail, Still } from "./Ended.tsx";
 import { useFold } from "./folds.ts";
 import { Button, Item, ItemContent, ItemDescription, ItemMedia, ItemTitle, Spinner } from "./kit/kit.ts";
-import { drawn as drawn_of, drawn_in, type Seen, useLook } from "./look.ts";
+import { drawn as drawn_of, drawn_in, row_drawn, type Seen, useLook } from "./look.ts";
 import { BESIDE, useMedia } from "./media.ts";
 import { act, note, useMonland } from "./monland.ts";
 import { type Page, ran, type Runs, useRunning } from "./running.ts";
@@ -177,7 +177,7 @@ function TeamList({ page, shows: { runs, seen, open, on, beside } }: { page: Pag
   const orphans = seen.rows.filter((r) => !team.some((m) => m.id === r.mon));
   const left = orphans.filter((row) => !ran(row)).length;
   return (
-    <List seen={seen} at={[...parts.map((p) => p.key), ...groups.flatMap((g) => drawn_of(g, seen)), "", ...(orphans.length === 0 ? [] : ["deleted"]), ...outside.map((r) => r.id), "", ...cut_ids(arrival)]}>
+    <List seen={seen} at={[...parts.map((p) => p.key), ...groups.flatMap((g) => drawn_of(g, seen)), "", ...(orphans.length === 0 ? [] : ["deleted", ...(fold === "open" ? orphans.map(row_drawn) : [])]), ...outside.map((r) => r.id), "", ...cut_ids(arrival)]}>
       <Computer pc={page.pc} parts={parts} />
       {groups.length + orphans.length + outside.length === 0 ? <Idle /> : null}
       {groups.map((group) => <MonNode key={group.id} group={group} drawn={drawn} />)}

@@ -5,10 +5,10 @@ import { uses } from "../../lib/figures.ts";
 import { going, going_said } from "../../lib/tree.ts";
 import type { SubmonRow } from "../../protocol/app.ts";
 import { Dots } from "./Dots.tsx";
-import { Down, EndedOf, type Open } from "./Ended.tsx";
+import { Down, EndedOf, type Open, Still } from "./Ended.tsx";
 import { useFold } from "./folds.ts";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./kit/kit.ts";
-import { useLook } from "./look.ts";
+import { drawn_in, useLook } from "./look.ts";
 import type { Runs } from "./running.ts";
 import { Inside } from "./Tree.tsx";
 
@@ -40,8 +40,10 @@ export function SubmonUse({ w, runs }: { w: SubmonRow; runs: Runs }): ReactNode 
             <Down />
           </CollapsibleTrigger>
           <CollapsibleContent className={cn("border-t border-border px-1.5 py-1", PART)}>
-            <Inside group={group} name={w.name} drawn={{ seen, open, on: undefined, again }} inset />
-            {ended === null ? null : <div className="border-t border-border">{ended}</div>}
+            <Still at={drawn_in(group, seen)} by_hand={seen.folds}>
+              <Inside group={group} name={w.name} drawn={{ seen, open, on: undefined, again }} inset />
+              {ended === null ? null : <div className="border-t border-border">{ended}</div>}
+            </Still>
           </CollapsibleContent>
         </Collapsible>
       )}

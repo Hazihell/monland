@@ -24,7 +24,8 @@ const ids = (team: MonRow[]) => team.map((m) => m.id);
 function next(was: Held, page: Page, its: Pick<Held, "arrival" | "sure" | "rows" | "team">, now: number): Held {
   const came = was.arrival !== its.arrival || !was.sure;
   const same_visit = was.arrival === null || was.arrival === its.arrival;
-  const order = same_visit && was.page !== null && page.at - was.page.at < KEEPS_ORDER ? was.look.order : [];
+  const same_team = was.sure || !its.sure;
+  const order = same_visit && same_team && was.page !== null && page.at - was.page.at < KEEPS_ORDER ? was.look.order : [];
   const look = looked(came ? { ...NOTHING, order } : was.look, its.team, its.rows, page, now);
   return {
     ...its,
@@ -85,10 +86,13 @@ export const has_line = (group: SubmonGroup, { arrived }: Seen): boolean => grou
 
 const said_of = (group: SubmonGroup, seen: Seen): string[] => [String(group.row.limited), String(group.row.next), String(has_line(group, seen))];
 
+// one that waits has no line of output yet
+export const row_drawn = (row: Row): string => row.id + (row.waits === true ? " waits" : "");
+
 export function drawn(group: Group, seen: Seen): string[] {
   return [group.id, ...("row" in group ? said_of(group, seen) : []), ...(seen.folds[group.id] === "open" ? drawn_in(group, seen) : troubles_in(group, seen).rows.map((t) => t.id))];
 }
 
 export function drawn_in(group: Group, seen: Seen): string[] {
-  return [...group.submons.flatMap((s) => drawn(s, seen)), ...group.commands.map((row) => row.id), String(has_itself(group, seen))];
+  return [...group.submons.flatMap((s) => drawn(s, seen)), ...group.commands.map(row_drawn), String(has_itself(group, seen))];
 }
