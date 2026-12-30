@@ -87,8 +87,7 @@ function staged({ stage, needs }: Item, to: State | undefined, why: string | und
     return { stage, needs };
   }
   if (to === "waiting") {
-    // after the user's Done it is asked afresh
-    return stage.state === "done" ? { stage: OPEN, needs: { since: now } } : { stage, needs: needs ?? { since: now } };
+    return { stage: stage.state === "done" ? OPEN : stage, needs: needs ?? { since: now } };
   }
   // the user can take back their Done, and is asked again then
   const kept = who === "user" ? needs : undefined;
@@ -128,7 +127,7 @@ function kept(was: Item, { state, options, ask: asked, why, ...given }: Fields, 
   const note = gets_title ? details(was.text, noted) : noted ?? "";
   const ask = asked ?? needs?.ask ?? (gets_title ? was.text : "");
   const picks = options ?? needs?.options ?? [];
-  refuse(by.who === "mon" && was.needs !== needs && needs !== undefined && ask === "" && is_title(rest.text) && (spec === undefined || spec_waits(spec) === null) && "Say what you need from the user, in need: one line, shown under the title.");
+  refuse(by.who === "mon" && was.needs === undefined && needs !== undefined && ask === "" && is_title(rest.text) && (spec === undefined || spec_waits(spec) === null) && "Say what you need from the user, in need: one line, shown under the title.");
   return {
     ...rest, stage: reopened ? OPEN : stage,
     ...(needs === undefined ? {} : { needs: { since: needs.since, ...(ask === "" ? {} : { ask }), ...(picks.length === 0 ? {} : { options: picks }) } }),

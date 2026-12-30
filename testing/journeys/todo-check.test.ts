@@ -175,6 +175,10 @@ for (const width of [390, 1440]) {
     });
     await button(page, "Not right").click();
     await why.fill("Still old.");
+    await mon_lists(k, { action: "update", items: [{ id: 1, state: "doing" }] });
+    await page.getByText("This is being worked on again, so your words weren't sent.").waitFor();
+    expect(await why.inputValue()).toBe("Still old.");
+    await mon_lists(k, { action: "update", items: [released(1, "Now the price too.")] });
     await page.route("**/api/addons/todo/call", async (route) => {
       await route.fetch();
       await route.abort();
