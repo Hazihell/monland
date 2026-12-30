@@ -197,13 +197,13 @@ test("one that is the user's isn't listed again, a timer's service with it", asy
 
 test("a service that a timer of theirs starts isn't listed till it is changed, and its Stop says that the timer can start it again", async () => {
   pc.unit("weekly.timer");
-  pc.unit("weekly.service", { by: "weekly.timer" });
+  pc.unit("weekly.service", { by: "weekly.timer", enabled: true });
   expect(await ask({ $: "mine", id: "user weekly.timer" })).toBeNull();
-  expect(await ask({ $: "mine", id: "user weekly.service" })).toBeNull();
   expect(await names()).toEqual([]);
   fs.appendFileSync(path.join(pc.dir, "--user/config/weekly.service"), "[Service]\nExecStart=/tmp/else\n");
   expect(await names()).toEqual(["weekly.service"]);
   expect(await ask({ $: "stop", id: "user weekly.service" })).toBe("It ended, but weekly.timer can start it again.");
+  expect(pc.read("disabled")).toContain("weekly.service");
   expect(await names()).toEqual([]);
 });
 
@@ -274,7 +274,7 @@ test("what an earlier version didn't look for and is there as this one starts is
   fs.writeFileSync("/etc/cron.hourly/theirs", "#!/bin/sh\n", { mode: 0o755 });
   const own = new Outsiders();
   own.unit("till-restart.service", { scope: "--system", dir: "/run/systemd/system" });
-  const deaf = path.join(own.dir, "deaf");
+  const deaf = path.join(own.dir, "deaf--system");
   fs.writeFileSync(deaf, "");
   const script = `
     const { Lookout } = await import(process.argv[1]);
@@ -289,6 +289,22 @@ test("what an earlier version didn't look for and is there as this one starts is
   const { stdout } = Bun.spawnSync(["bun", "-e", script, path.resolve("core/commands/commands.ts"), deaf], { env: { ...process.env, MONLAND_DIR: at, PATH: own.bin + ":" + process.env.PATH }, stdout: "pipe", stderr: "inherit" });
   ["/etc/cron.hourly/theirs", "/run/systemd/system/till-restart.service"].forEach((file) => fs.rmSync(file));
   expect(JSON.parse(stdout.toString())).toEqual([[], ["till-restart.service"]]);
+});
+
+test("where only the whole computer's systemd answers, a unit of its that is changed is listed", () => {
+  const at = fs.mkdtempSync(path.join(DIR, "no-bus-"));
+  const own = new Outsiders();
+  own.unit("web.service", { scope: "--system" });
+  fs.writeFileSync(path.join(own.dir, "deaf--user"), "");
+  const script = `
+    const { Lookout } = await import(process.argv[1]);
+    const names = async () => (await Lookout.answer({ $: "stop", id: "none" })).rows.map((r) => r.name).filter((name) => name === "web.service");
+    const first = await names();
+    require("node:fs").appendFileSync(process.argv[2], "[Service]\\n");
+    console.log(JSON.stringify([first, await names()]));
+    process.exit(0);`;
+  const { stdout } = Bun.spawnSync(["bun", "-e", script, path.resolve("core/commands/commands.ts"), path.join(own.dir, "--system/config/web.service")], { env: { ...process.env, MONLAND_DIR: at, PATH: own.bin + ":" + process.env.PATH }, stdout: "pipe", stderr: "inherit" });
+  expect(JSON.parse(stdout.toString())).toEqual([[], ["web.service"]]);
 });
 
 test("a line in /etc/cron.d is listed and becomes a comment, and none of a package's file that wasn't edited", async () => {

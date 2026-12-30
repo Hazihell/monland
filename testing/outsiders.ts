@@ -7,7 +7,7 @@ type Unit = { scope?: Scope; state?: string; enabled?: boolean; by?: string; lin
 
 const FAKES = {
   systemctl: `
-[ ! -f "$HERE/deaf" ] || exit 1
+[ ! -f "$HERE/deaf$1" ] || exit 1
 cd "$HERE/$1"; shift
 case "$1 $3" in
   "show UnitPath") echo "\\"$PWD/config\\" \\"$PWD/run/systemd/generator\\" /run/systemd/system" ;;
