@@ -4,7 +4,7 @@ import { cn } from "cn";
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { MON_ID } from "../../lib/ids.ts";
-import type { Piece } from "../../protocol/addon.ts";
+import type { Link as Linked, Piece } from "../../protocol/addon.ts";
 import { Badge } from "./kit/kit.ts";
 import { label_soon, useLabel } from "./labels.ts";
 import { useMonland } from "./monland.ts";
@@ -53,6 +53,13 @@ export function To({ to, ...props }: { to: string } & Omit<LinkComponentProps, "
 
 export function Mark({ text }: { text: string | undefined }): ReactNode {
   return text === undefined ? null : <> <span className="text-xs font-normal whitespace-nowrap text-muted-foreground tabular-nums">{text}</span></>;
+}
+
+// what a submon is for, by its name now where its addon tells it
+export function LinkName({ link, mon }: { link: Linked; mon: string }): ReactNode {
+  const piece = useMonland((s) => s.pieces.find((x) => x.addon === link.addon));
+  const { label, mark } = useLabel(piece === undefined ? null : { piece, mon, path: "/" + link.key }) ?? link;
+  return <>{label}<Mark text={mark} /></>;
 }
 
 export function AddonLink({ to, away, children }: { to: string; away: ReactNode; children: ReactNode }): ReactNode {

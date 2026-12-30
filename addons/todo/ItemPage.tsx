@@ -4,12 +4,13 @@ import { before, near_minute } from "./dates.ts";
 import { draft_of, Edit, NO_DRAFT } from "./Edit.tsx";
 import { history_drop } from "./History.tsx";
 import { Icon, ICONS } from "./icons.tsx";
-import type { File as ItemFile, Shown } from "./item.ts";
+import { spec_stand, spec_waits, type File as ItemFile, type Shown } from "./item.ts";
 import { Blank, Button, Hint, No } from "./kit.tsx";
 import { said, Tick, ToChat } from "./Rows.tsx";
 import { useOpened, useOpening, type Piece } from "./shared.ts";
 import { SpecPart, type Say } from "./SpecPart.tsx";
 import { details_after } from "./title.ts";
+import { Fold, LinkRow, WorkPart } from "./WorkPart.tsx";
 
 type At = { piece: Piece; id: number };
 
@@ -75,12 +76,21 @@ export function ItemPage({ piece, id }: At): ReactNode {
   const opened = useOpened(piece, id);
   const { shown, item, gone, read, send, set } = opened;
   useOpening(piece, id, opened);
+  const asks = item?.spec !== undefined && item.state !== "done" && spec_waits(item.spec) !== null;
+  // stays open as it is answered
+  const [asked, setAsked] = useState(asks);
+  if (asks && !asked) {
+    setAsked(true);
+  }
   const say: Say = (what, yes) => monland.call("answer", { item: id, id: what, yes }).then(() => {}, () => {});
   if (shown === undefined) {
     return gone ? <Blank>This task is gone.</Blank> : null;
   }
   const stands = standing(shown, monland.mon.name);
   const note = details_after(shown.ask, item?.note);
+  const over = shown.state === "done";
+  const work = item?.work ?? [];
+  const spec = item?.spec === undefined || read === null ? null : <SpecPart monland={monland} spec={item.spec} say={say} over={over} bare={!asks} read={read} setRead={(what) => set({ read: what })} />;
   return (
     <>
       <div id={TOP} className="-ms-3 -mt-1 flex scroll-mt-20 items-start">
@@ -94,7 +104,13 @@ export function ItemPage({ piece, id }: At): ReactNode {
       {note === undefined ? null : <div className="mt-3.5 text-pretty wrap-anywhere"><monland.Markdown text={note} /></div>}
       {item?.files === undefined ? null : <div className="mt-3.5 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">{item.files.map((f) => <File key={f.url + f.name} file={f} view={monland.view} />)}</div>}
       <div className="mt-3.5 empty:hidden"><monland.Answers wait={String(id)} /></div>
-      {item?.spec === undefined || read === null ? null : <SpecPart monland={monland} spec={item.spec} say={say} over={item.state === "done"} read={read} setRead={(what) => set({ read: what })} />}
+      {asks ? spec : null}
+      {work.length === 0 || over ? null : <WorkPart monland={monland} work={work} over={false} />}
+      <div className="mt-6 divide-y divide-border border-y border-border empty:hidden">
+        {asks || item?.spec === undefined || spec === null ? null : <Fold name="Spec" end={spec_stand(item.spec, over).says} open={asked}>{spec}</Fold>}
+        {work.length === 0 || !over ? null : <WorkPart monland={monland} work={work} over />}
+        {item?.links?.map((l) => <LinkRow key={l.url} monland={monland} {...l} />)}
+      </div>
     </>
   );
 }

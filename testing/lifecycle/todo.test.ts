@@ -67,7 +67,7 @@ test.concurrent("a mon's open todo items stay in its turns once the turn that ad
 
   await turn(k, t + ": now");
   const now = await sent(t + ": now");
-  expect(now).toContain(inside_json(HEAD + "\n1|doing|" + herons + "\n\n"));
+  expect(now).toContain(inside_json(HEAD + "\n1|doing|" + herons + " (nothing runs)\n\n"));
   expect(now).not.toContain(inside_json("|done|Tell the user"));
 });
 
@@ -251,7 +251,7 @@ test.concurrent("the first start after the update moves each mon's list out of t
   db.run("create table todos (whose text primary key, items text not null, next integer not null)");
   ROWS(k.mon).forEach((r) => db.query("insert into todos values (?, ?, ?)").run(...r));
   await k.start();
-  expect(await until("its list", async () => (await items(k)).length > 0 && await items(k))).toEqual([{ id: 4, text: "Count the herons", state: "doing", topic: "lake" }]);
+  expect(await until("its list", async () => (await items(k)).length > 0 && await items(k))).toEqual([{ id: 4, text: "Count the herons", state: "doing", topic: "lake", work: [] }]);
   expect(db.query("select whose, items, next from todos order by next desc").values()).toEqual(ROWS(k.mon).map((r) => [...r]));
   expect(fs.readdirSync(path.join(k.dir, "addons/todo/data")).filter((name) => name.endsWith(".json"))).toEqual(["mon-" + k.mon + ".json"]);
   db.close();
@@ -289,6 +289,23 @@ test.concurrent("a mon answers while the todo's program is down, with its list a
   expect(await sent(t + ": now")).toContain(inside_json(HEAD + "\n1|open|Rest " + t));
   expect((await items(k)).map((i) => i.text)).toEqual(["Rest " + t]);
 });
+
+test.concurrent("a submon starts with the todo's program hung, and its task is there once that is up again; with the todo off it starts on none, and the tasks are all back after", async () => {
+  const k = await Monland.up();
+  const names = async () => (await items(k)).map((i) => [i.text, i.state]);
+  its(k).forEach((p) => process.kill(p.pid, "SIGSTOP"));
+  const [frozen] = await k.submons({ task: tag() + ": sail", name: "sail", todo: { on: "Sail round the lake", as: "Builder" } });
+  await frozen.status("done");
+  its(k).forEach((p) => kill(p.pid));
+  await until("its task there", async () => JSON.stringify(await names()) === JSON.stringify([["Sail round the lake", "doing"]]), 60000);
+
+  await k.api("POST", "/api/addons/todo", { do: "off" });
+  const [off] = await k.submons({ task: tag() + ": row", name: "row", todo: undefined });
+  await off.status("done");
+  await k.api("POST", "/api/addons/todo", { do: "on" });
+  await until("the tasks back", async () => (await items(k)).length > 0);
+  expect(await names()).toEqual([["Sail round the lake", "doing"]]);
+}, 90000);
 
 test.concurrent("a mon is told to write a spec before a new feature and which formats there are, only when asked or nothing at all, as the user set it", async () => {
   const k = await Monland.up();

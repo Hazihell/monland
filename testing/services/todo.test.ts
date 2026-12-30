@@ -1,99 +1,10 @@
-import { afterAll, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import * as fs from "node:fs";
-import * as os from "node:os";
 import * as path from "node:path";
-import type { Subprocess } from "bun";
 import { z } from "zod";
-import { ROOT } from "../rig.ts";
 import { feature } from "../spec.ts";
+import { folder, mon, Program, THINGS, type Row } from "../todo-program.ts";
 
-const THINGS = z.array(z.record(z.string(), z.unknown()));
-const SAID = z.discriminatedUnion("$", [
-  z.object({ $: z.literal("ready") }),
-  z.object({ $: z.literal("put"), mon: z.string(), submon: z.string().optional(), state: z.object({ items: THINGS, done: z.number().optional() }).nullable(), text: z.string(), waits: THINGS.optional() }),
-  z.object({ $: z.literal("result"), id: z.string(), out: z.object({ text: z.string(), fail: z.boolean(), say: z.string().optional() }) }),
-]);
-type Said = z.infer<typeof SAID>;
-type Put = Extract<Said, { $: "put" }>;
-type Out = Extract<Said, { $: "result" }>["out"];
-type Row = { mon: string; submon?: string; row: { whose: string; items: string; next: number } };
-
-const UP = new Set<Subprocess>();
-afterAll(() => UP.forEach((p) => p.kill(9)));
-
-const folder = () => fs.mkdtempSync(path.join(os.tmpdir(), "todo-"));
-
-class Program {
-  private said: Said[] = [];
-  private heard = 0;
-  private wake = Promise.withResolvers<undefined>();
-  private calls = 0;
-  private p;
-
-  constructor(dir: string) {
-    this.p = Bun.spawn(["bun", path.join(ROOT, "addons/todo/main.ts")], { cwd: dir, stdin: "pipe", stdout: "pipe", stderr: "ignore" });
-    UP.add(this.p);
-    void this.listen();
-  }
-
-  private async listen(): Promise<void> {
-    let rest = "";
-    for await (const some of this.p.stdout.pipeThrough(new TextDecoderStream())) {
-      const lines = (rest + some).split("\n");
-      rest = lines.pop() ?? "";
-      this.said.push(...lines.filter(Boolean).map((line) => SAID.parse(JSON.parse(line))));
-      this.wake.resolve(undefined);
-      this.wake = Promise.withResolvers();
-    }
-  }
-
-  tell(msg: object): void {
-    void this.p.stdin.write(JSON.stringify(msg) + "\n");
-    void this.p.stdin.flush();
-  }
-
-  private async hears(fits: (x: Said) => boolean): Promise<Said> {
-    for (;;) {
-      const at = this.said.findIndex((x, k) => k >= this.heard && fits(x));
-      if (at >= 0) {
-        this.heard = at + 1;
-        return this.said[at];
-      }
-      await this.wake.promise;
-    }
-  }
-
-  async start(mons: object[], old?: Row[]): Promise<this> {
-    this.tell({ $: "hello", protocol: 1, data: ".", settings: {}, saved: [], user: { languages: [], zone: "UTC" }, old });
-    await this.hears((x) => x.$ === "ready");
-    this.tell({ $: "mons", mons });
-    return this;
-  }
-
-  async call(tool: string, input: object, whose: { mon: string; submon?: string } = { mon: "ann" }, folders: string[] = []): Promise<Out> {
-    const id = "c" + ++this.calls;
-    this.tell({ $: "call", id, tool, input, ...whose, folders });
-    const got = await this.hears((x) => x.$ === "result" && x.id === id);
-    return got.$ === "result" ? got.out : { text: "", fail: true };
-  }
-
-  async put(id: string): Promise<Put | undefined> {
-    this.tell({ $: "call", id: "settled", tool: "whole", input: { id: 0 }, mon: "nobody", folders: [] });
-    await this.hears((x) => x.$ === "result" && x.id === "settled");
-    return this.said.findLast((x): x is Put => x.$ === "put" && (x.submon ?? x.mon) === id);
-  }
-
-  ended(): Promise<number> {
-    return this.p.exited;
-  }
-
-  kill(): Promise<number> {
-    this.p.kill(9);
-    return this.p.exited;
-  }
-}
-
-const mon = (id: string, submons: string[] = [], archived = false) => ({ id, name: id[0].toUpperCase() + id.slice(1), archived, submons: submons.map((s) => ({ id: s, name: s, runs: true })) });
 const row = (whose: string, items: object[], next: number, more: { submon?: string } = {}): Row => ({ mon: more.submon === undefined ? whose : "ann", ...more, row: { whose, items: JSON.stringify(items), next } });
 
 const SPEC = { $: "approved", at: 10, lines: [{ n: 1, text: "Open works.", result: { is: "done", proof: "It did.", at: 30 } }], not: "speed", asks: [{ id: "a1", since: 40, why: "Shorter.", n: 1, now: "It opens." }], past: [{ at: 20, n: 1, was: "Open.", now: "Open works." }] };
@@ -114,7 +25,7 @@ const by_id = (items: Array<Record<string, unknown>> = []) => items.toSorted((a,
 test("every list of the old table comes over as it was, with what a later version wrote beside its fields, and the next id goes on from it", async () => {
   const dir = folder();
   const p = await new Program(dir).start([mon("ann", ["5ab"])], [row("ann", ITEMS, 12), row("5ab", [{ id: 1, text: "Read", state: "open", topic: null }], 2, { submon: "5ab" })]);
-  expect((await p.put("ann"))?.state?.items).toEqual([{ ...ITEMS[0], state: "waiting", since: 40 }, ITEMS[1], { ...ITEMS[2], closed: { before: NUMBER } }]);
+  expect((await p.put("ann"))?.state?.items).toEqual([{ ...ITEMS[0], state: "waiting", since: 40, work: [] }, ITEMS[1], { ...ITEMS[2], closed: { before: NUMBER } }]);
   expect((await p.put("5ab"))?.text).toContain("1|open|Read");
   expect(read(dir, "mon-ann.json").items).toEqual(ITEMS);
   expect((await p.call("list", { action: "add", items: [{ text: "Next" }] })).text).toEndWith("\n12|open|Next");
@@ -250,7 +161,7 @@ test("an answer goes to the mon as the user's words, and one to an archived mon 
 test("the user's own edit changes an item's words, topic and state, and nothing else of it", async () => {
   const p = await new Program(folder()).start([mon("ann")], [row("ann", ITEMS, 12)]);
   expect((await p.call("change", { action: "update", items: [{ id: 2, text: "Sign in again", note: "", spec: null, files: null }] })).fail).toBe(false);
-  expect((await p.put("ann"))?.state?.items[0]).toEqual({ ...ITEMS[0], text: "Sign in again", state: "waiting", since: 40 });
+  expect((await p.put("ann"))?.state?.items[0]).toEqual({ ...ITEMS[0], text: "Sign in again", state: "waiting", since: 40, work: [] });
 });
 
 test("a list too heavy to send whole leaves out what the heaviest items hold, which the page then asks for", async () => {
@@ -415,7 +326,7 @@ test("the lists of files move over whole, the files copied to a backup first", a
   before_it(dir);
   const was = fs.readFileSync(path.join(dir, "mon-ann.json"), "utf8");
   const p = await new Program(dir).start([mon("ann")]);
-  expect(by_id((await p.put("ann"))?.state?.items)).toEqual([LONG_AGO[0], { ...LONG_AGO[1], closed: { before: NUMBER } }, LONG_AGO[2], LONG_AGO[3]]);
+  expect(by_id((await p.put("ann"))?.state?.items)).toEqual([LONG_AGO[0], { ...LONG_AGO[1], closed: { before: NUMBER } }, LONG_AGO[2], { ...LONG_AGO[3], work: [] }]);
   expect((await history(p, "refund")).tasks).toMatchObject([{ id: 2, found: { place: "Spec, line 1" } }]);
   expect(fs.readFileSync(path.join(dir, "before-tasks-db/mon-ann.json"), "utf8")).toBe(was);
 });
@@ -435,7 +346,7 @@ test("the version before finds every change in its files, and what it changes, a
   const { since: _, options: __, ...answered } = its(3);
   before_it(dir, [its(4), its(1), its(2), { ...answered, state: "open" }, { id: 5, text: "Added there", state: "open", topic: null }], 6);
   const back = await new Program(dir).start([mon("ann")]);
-  expect((await back.call("list", { action: "show" })).text).toBe("Your todo list, as id|state|title:\n4|doing|Row home\n3|open|[boat] Which name?\n5|open|Added there\n2 more, done, in the history the user sees: show with an id gives one back.");
+  expect((await back.call("list", { action: "show" })).text).toBe("Your todo list, as id|state|title:\n4|doing|Row home (nothing runs)\n3|open|[boat] Which name?\n5|open|Added there\n2 more, done, in the history the user sees: show with an id gives one back.");
   expect((await history(back)).tasks.map((t) => [t.id, t.closed])).toEqual([[1, { by: "mon", at: NUMBER }], [2, { before: NUMBER }]]);
 });
 

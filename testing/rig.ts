@@ -139,6 +139,10 @@ function port(): number {
   throw new Error("no port left");
 }
 
+// a mon's submon is on a task of its list, a lead's on the lead's
+export const ON_A_TASK = { on: "The work at hand", as: "Builder" };
+export const ON_ITS_TASK = { as: "Helper" };
+
 // the mon's chat and summaries run on Monland's own loop, so a turn starts
 // no Claude Code and a usage limit on claude-sub doesn't stop them: work
 // submons (submons()) run Claude Code on claude-sub all
@@ -442,7 +446,7 @@ export class Monland {
   // on its task's options, by default on claude-sub's haiku-7.1
   async submons(...tasks: Json[]): Promise<Submon[]> {
     const t = tag();
-    await fake.next(t + ": start", { what: "tool", calls: [["submon", { action: "start", tasks: tasks.map((task) => ({ model: "haiku-7.1", ...task })) }]] });
+    await fake.next(t + ": start", { what: "tool", calls: [["submon", { action: "start", tasks: tasks.map((task) => ({ model: "haiku-7.1", todo: ON_A_TASK, ...task })) }]] });
     await this.tell(t + ": start");
     return await Promise.all(tasks.map(async (task) => {
       const row = await until("submon " + String(task.name), async () => (await this.listed()).find((x) => x.name === task.name)).catch(async (err: unknown) => {

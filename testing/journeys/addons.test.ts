@@ -8,7 +8,6 @@ import { commit, example, kept, pids } from "../addons.ts";
 import { click_after, double_press_lasts, drawn_late, intro_stays, message_stays, press_once_gone, rests, type Spot } from "../press.ts";
 import { chat, fake, Monland, ROOT, said, tag, until } from "../rig.ts";
 import { off_end, path_of } from "../scroll.ts";
-import { app_call } from "../todo.ts";
 
 let browser: Browser;
 
@@ -664,50 +663,6 @@ test.concurrent("the tap that skips the first visit's intro gives no yes to the 
   expect(await page.locator(".intro:not(.out)").count()).toBe(1);
   await press(await middle(last));
   await page.locator(".intro").waitFor({ state: "detached" });
-  await awake(last);
-  expect(answers.sent).toBe(0);
-  await yes_counts(1);
-  await k.kill();
-});
-
-test.concurrent("a second press on Save in the todo page's editor, one as it goes once a slow save is done, or one just after it has gone gives no yes to the question under it", async () => {
-  const { k, page, press, answers, last, yes_counts } = await four_asked(390);
-  await app_call(k, "change", { action: "add", items: [{ text: "Buy milk" }] });
-  await page.goto(k.url + "/m/" + k.mon + "/todo");
-  const save = page.getByRole("button", { name: "Save" });
-  const save_over_yes = async () => {
-    await page.getByText("Buy milk").click();
-    await save.click({ trial: true });
-    const at = await middle(save);
-    await page.locator("[aria-label='Post d?'] button", { hasText: "Yes" }).evaluate((el, y) => {
-      const { top, bottom } = el.getBoundingClientRect();
-      el.closest(".scroll")?.scrollBy(0, (top + bottom) / 2 - y);
-    }, at.y);
-    await Bun.sleep(700);
-    return at;
-  };
-  const twice = await save_over_yes();
-  const clicked = await click_after(page, twice, 300, "click");
-  await press(twice);
-  await clicked();
-  await save.waitFor({ state: "detached" });
-  await awake(last);
-  expect(answers.sent).toBe(0);
-
-  await page.route("**/api/addons/todo/call", async (route) => {
-    await Bun.sleep(1000);
-    await route.continue();
-  });
-  const slow = await save_over_yes();
-  await page.getByRole("textbox", { name: "Its topic" }).fill("Shop");
-  const again = await click_after(page, slow, 1200, "click");
-  await press(slow);
-  await again();
-  await save.waitFor({ state: "detached" });
-  await save_over_yes();
-  const pressed = await press_once_gone(page, "[role=dialog]", "Yes", 80);
-  await page.keyboard.press("Escape");
-  expect(await pressed()).toBe(true);
   await awake(last);
   expect(answers.sent).toBe(0);
   await yes_counts(1);

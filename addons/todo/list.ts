@@ -2,15 +2,16 @@ import { READS, asked_ids, spec_count, spec_stand, spec_waits, type File, type I
 import { one_line, refuse } from "./line.ts";
 import { spec_answered, spec_changed, spec_told, type Answer, type Given, type Means } from "./spec.ts";
 import { details, details_after, first_sentence, is_title, NO_TITLE } from "./title.ts";
+import { at_work, is_running, type Work } from "./work.ts";
 
 // items: of a mon's done ones, only those a call is about. next: the id the
 // next item gets; an id is never given again, so one a mon or a page still
 // holds can't name an item added since
 export type List = { items: Item[]; next: number };
 
-type Fields = { text?: string; state?: State; topic?: string | null; note?: string; files?: File[]; ask?: string; options?: string[] };
+type Fields = { text?: string; state?: State; topic?: string | null; note?: string; files?: File[]; links?: File[]; ask?: string; options?: string[] };
 
-export type GivenItem = Given & { id?: number; text?: string; state?: State; topic?: string; note?: string | null; need?: string | null; options?: string[] | null; files?: File[] | null };
+export type GivenItem = Given & { id?: number; text?: string; state?: State; topic?: string; note?: string | null; need?: string | null; options?: string[] | null; files?: File[] | null; links?: File[] | null };
 
 export type Args = { action: "show" | "add" | "update" | "move" | "remove"; items?: GivenItem[]; id?: number; to?: number; ids?: number[] };
 
@@ -25,6 +26,9 @@ const OPTIONS = 4;
 const OPTION = 80;
 const FILES = 12;
 const FILE = 80;
+const LINKS = 12;
+const URL_MOST = 2000;
+const OPENS = /^(?:https?:\/\/|\/(?![/\\]))[^\s\\]+$/i;
 const LABEL = 60;
 
 const TOO_LONG = "An item is one line of at most " + LONGEST + " characters: shorten it, or split it.";
@@ -52,7 +56,9 @@ function fields(x: GivenItem, by: By): Fields {
   refuse(files !== undefined && (files.length > FILES || files.some((f) => f.name === "" || f.name.length > FILE)) && "An item has at most " + FILES + " files, each with a name of at most " + FILE + " characters.");
   const lost = files?.find((f) => !by.stored(f.url));
   refuse(lost !== undefined && "A file's url is its /media/ link in the media store: " + lost.url + " isn't there.");
-  return { ...(text === undefined ? {} : { text }), ...(x.state === undefined ? {} : { state: x.state }), ...(topic === undefined ? {} : { topic: topic === "" ? null : topic }), ...(note === undefined ? {} : { note }), ...(files === undefined ? {} : { files }), ...(ask === undefined ? {} : { ask }), ...(options === undefined ? {} : { options }) };
+  const links = x.links === null ? [] : x.links?.map((l) => ({ name: one_line(l.name), url: l.url }));
+  refuse(links !== undefined && (links.length > LINKS || links.some((l) => l.name === "" || l.name.length > FILE || l.url.length > URL_MOST || !OPENS.test(l.url))) && "An item has at most " + LINKS + " links, each with a name of at most " + FILE + " characters and a url, https://… or a page of the app's, such as /m/….");
+  return { ...(text === undefined ? {} : { text }), ...(x.state === undefined ? {} : { state: x.state }), ...(topic === undefined ? {} : { topic: topic === "" ? null : topic }), ...(note === undefined ? {} : { note }), ...(files === undefined ? {} : { files }), ...(links === undefined ? {} : { links }), ...(ask === undefined ? {} : { ask }), ...(options === undefined ? {} : { options }) };
 }
 
 const OPEN: Stage = { state: "open" };
@@ -93,7 +99,7 @@ function kept(was: Item, { state, options, ask: asked, ...given }: Fields, x: Gi
   const over = is_title(was.text) || by.steps === true ? undefined : given.text;
   const gets_title = over !== undefined && is_title(over);
   const text = over === undefined || gets_title ? given.text ?? was.text : typed_over(was, over);
-  const { note: noted, files = [], spec: _, needs: __, ...rest } = { ...was, ...given, text };
+  const { note: noted, files = [], links = [], spec: _, needs: __, ...rest } = { ...was, ...given, text };
   const note = gets_title ? details(was.text, noted) : noted ?? "";
   const ask = asked ?? needs?.ask ?? (gets_title ? was.text : "");
   const picks = options ?? needs?.options ?? [];
@@ -101,13 +107,13 @@ function kept(was: Item, { state, options, ask: asked, ...given }: Fields, x: Gi
   return {
     ...rest, stage: reopened ? OPEN : stage,
     ...(needs === undefined ? {} : { needs: { since: needs.since, ...(ask === "" ? {} : { ask }), ...(picks.length === 0 ? {} : { options: picks }) } }),
-    ...(note === "" ? {} : { note }), ...(files.length === 0 ? {} : { files }), ...(spec === undefined ? {} : { spec }),
+    ...(note === "" ? {} : { note }), ...(files.length === 0 ? {} : { files }), ...(links.length === 0 ? {} : { links }), ...(spec === undefined ? {} : { spec }),
   };
 }
 
 const about = ({ text, note, files, needs }: Item) => JSON.stringify([text, note, files, needs?.ask]);
 
-function added({ items, next }: List, given: GivenItem[], by: By): List {
+export function added({ items, next }: List, given: GivenItem[], by: By): List {
   refuse(given.length === 0 && "add takes items, each with its text.");
   refuse(items.length + given.length > MOST && "The list keeps at most " + MOST + " items: finish or remove some first.");
   const made = given.map((x, k) => {
@@ -199,22 +205,29 @@ function linked(mon: string, { id, text }: Pick<Item, "id" | "text">, at: "#" | 
 }
 
 // a question still without a title is read whole in its place
-function headed({ text, note, needs, stage }: Item): Partial<Pick<Shown, "text" | "note" | "untitled">> {
+function headed({ text, note, needs, stage }: Pick<Item, "text" | "note" | "needs" | "stage">): Partial<Pick<Shown, "text" | "note" | "untitled">> {
   return is_title(text) ? {} : needs !== undefined && needs.ask === undefined && stage.state !== "done" ? { text, untitled: true } : { text: first_sentence(text), note: details(text, note), untitled: true };
 }
 
-export function told(items: Item[], steps = false): Shown[] {
+export const title_of = (item: Item): string => headed(item).text ?? item.text;
+
+// works: who works on a mon's tasks; a submon's own steps have none
+export function told(items: Item[], { steps = false, works }: { steps?: boolean; works?: Map<number, Work[]> } = {}): Shown[] {
   return items.map((item) => {
     const { stage, needs, ...own } = item;
-    const rest = steps ? own : { ...own, ...headed(item) };
+    const work = works?.get(item.id) ?? (stage.state === "doing" && works !== undefined ? [] : undefined);
+    const rest = { ...own, ...(steps ? {} : headed(item)), ...(work === undefined ? {} : { work }) };
     const since = stage.state === "done" ? null : needs?.since ?? (rest.spec === undefined ? null : spec_waits(rest.spec));
     return since === null ? { ...rest, ...stage } : { ...rest, state: "waiting", since, ...(needs?.ask === undefined ? {} : { ask: needs.ask }), ...(needs?.options === undefined ? {} : { options: needs.options }) };
   });
 }
 
 function line(item: Shown): string {
-  return item.id + "|" + item.state + "|" + (item.topic === null ? "" : "[" + item.topic + "] ") + item.text + (item.spec === undefined ? "" : " (spec: " + spec_count(item.spec) + " done)") + (item.ask === undefined ? "" : " (needs: " + item.ask + ")");
+  return item.id + "|" + item.state + "|" + (item.topic === null ? "" : "[" + item.topic + "] ") + item.text + (item.spec === undefined ? "" : " (spec: " + spec_count(item.spec) + " done)") + (item.ask === undefined ? "" : " (needs: " + item.ask + ")")
+    + (item.state === "doing" && item.work?.some(is_running) === false ? " (nothing runs)" : "");
 }
+
+const said_of = ({ role, name, status, line, says }: Work) => "work: " + role + " (" + name + "), " + status + (line === undefined ? "" : ", " + line) + (says === undefined ? "" : ": " + says);
 
 export function list_said(items: Shown[], notes: boolean): string {
   const shown = (i: Shown) => line(i) + (notes && i.state === "waiting" && i.note !== undefined ? "\n" + i.note.replace(/^(?=.)/gm, "  ") : "");
@@ -238,6 +251,8 @@ export function item_said(item: Shown): string {
     line(item),
     ...(item.note === undefined ? [] : [item.note]),
     ...(item.files ?? []).map((f) => "file: " + f.name + " " + f.url),
+    ...(item.links ?? []).map((l) => "link: " + l.name + " " + l.url),
+    ...(item.work ?? []).map(said_of),
     ...(item.spec === undefined ? [] : [spec_told(item.spec)]),
   ].join("\n");
 }
@@ -266,16 +281,15 @@ export function waits_of(items: Shown[]): Wait[] {
   });
 }
 
-// the heaviest go without their note, files, spec and answers, which their
-// waits have, until it fits
+// the heaviest go without what only their page or their waits show, until it fits
 export function state_of(items: Shown[], most = STATE_MOST): { items: Shown[] } {
   const size = (i: Shown) => new TextEncoder().encode(JSON.stringify(i)).length + 1;
   let over = items.reduce((sum, i) => sum + size(i), 0) - most;
   const less = new Map<Shown, Shown>();
   for (const item of over <= 0 ? [] : [...items].sort((a, b) => size(b) - size(a))) {
     if (over > 0) {
-      const { note: _, files: __, options: ___, spec, ...rest } = item;
-      const shown = { ...rest, less: { stand: spec === undefined ? null : spec_stand(spec, item.state === "done") } };
+      const { note: _, files: __, links: ___, options: ____, work, spec, ...rest } = item;
+      const shown = { ...rest, ...(work === undefined ? {} : { work: at_work(work) }), less: { stand: spec === undefined ? null : spec_stand(spec, item.state === "done") } };
       less.set(item, shown);
       over -= size(item) - size(shown);
     }

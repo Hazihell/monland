@@ -234,14 +234,14 @@ function Builder({ monland, text }: { monland: Monland; text: string }): ReactNo
   );
 }
 
-export function SpecPart({ monland, spec, say, over, ...reading }: { monland: Monland; spec: Spec; say: Say; over: boolean } & Reading): ReactNode {
+export function SpecPart({ monland, spec, say, over, bare, ...reading }: { monland: Monland; spec: Spec; say: Say; over: boolean; bare: boolean } & Reading): ReactNode {
   const asks = spec.$ === "approved" ? spec.asks : [];
   const { format } = spec;
   const news = by_part(spec, asks.filter((a) => a.n === null));
   const changes = asks.filter((a) => a.n !== null);
   return (
     <>
-      {format !== undefined && spec.$ === "asked" ? null : (
+      {bare || (format !== undefined && spec.$ === "asked") ? null : (
         <div className="mt-7 flex items-baseline justify-between gap-3">
           <h2 className={NAME}>Spec</h2>
           <span className="text-sm font-semibold tabular-nums">{spec.$ === "approved" ? spec_count(spec) : spec.lines.length + (spec.lines.length === 1 ? " line" : " lines")}</span>

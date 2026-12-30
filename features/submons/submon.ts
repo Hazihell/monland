@@ -37,7 +37,7 @@ const STATUS = z.enum(["running", "done", "failed", "stopped"]);
 const REPORT = z.enum(["mon", "none"]).catch("mon");
 const ADDON = z.string().brand<"AddonId">();
 const LINKED = z.discriminatedUnion("$", [
-  z.object({ $: z.literal("link"), addon: ADDON, key: z.string(), label: z.string() }),
+  z.object({ $: z.literal("link"), addon: ADDON, key: z.string(), label: z.string(), mark: z.string().optional() }),
   z.object({ $: z.literal("owed"), addon: ADDON, given: z.record(z.string(), z.unknown()).optional() }),
 ]);
 const LINKS = Disk.none(Disk.json(z.array(LINKED))).transform((all) => all ?? []).catch([]);
@@ -220,7 +220,7 @@ export namespace Submon {
   }
 
   export function links(s: Submon): Link[] {
-    return s.link.flatMap((l) => (l.$ === "link" ? [{ addon: l.addon, key: l.key, label: l.label }] : []));
+    return s.link.flatMap((l) => (l.$ === "link" ? [{ addon: l.addon, key: l.key, label: l.label, mark: l.mark }] : []));
   }
 
   function linked(since: number): Submon[] {

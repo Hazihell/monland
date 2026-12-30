@@ -6,14 +6,16 @@ import { History } from "./History.tsx";
 import { Icon, ICONS } from "./icons.tsx";
 import { ItemFoot, ItemHead, ItemPage } from "./ItemPage.tsx";
 import type { Shown } from "./item.ts";
-import { Badge, Blank, Dots, useSettled } from "./kit.tsx";
+import { Badge, Blank, Dots, No, useSettled } from "./kit.tsx";
 import { is_history, item_of, item_path, needs_in } from "./lists.ts";
-import { paged, Rows } from "./Rows.tsx";
-import { done_in, useTodo, type Piece } from "./shared.ts";
+import { OVER, Rows, StateMark } from "./Rows.tsx";
+import { done_in, task_in, useTodo, type Piece } from "./shared.ts";
 
 export { SpecCard as Card } from "./Card.tsx";
 export { list_of as beside } from "./lists.ts";
 export { Settings, SettingsFoot, SettingsHead } from "./Settings.tsx";
+
+const paged = (i: Shown) => i.spec !== undefined || i.files !== undefined || i.note !== undefined || i.less !== undefined;
 
 const left_of = (items: Shown[]) => items.filter((i) => i.state !== "done").length;
 
@@ -123,8 +125,17 @@ export function Panel(piece: Piece): ReactNode {
 export function Submon(piece: Piece): ReactNode {
   const [items, send] = useTodo(piece);
   const at = items.find((i) => i.state === "doing") ?? items.find((i) => i.state === "open");
+  const task = task_in(piece.state);
   return (
     <Collapsible.Root className="rounded-2xl border border-border">
+      {task === null ? null : (
+        <div className="relative flex min-h-13 items-center gap-2.5 border-b border-border px-3.5 py-2">
+          <StateMark state={task.state} />
+          <span className="min-w-0 flex-1 font-semibold text-pretty wrap-anywhere"><piece.monland.Markdown line text={task.text} /><No id={task.id} /></span>
+          <Icon d={ICONS.CARET} className="text-muted-foreground" />
+          <button type="button" className={OVER} aria-label={"Open its task: " + task.text} onClick={() => piece.monland.go(item_path(task.id, ""))} />
+        </div>
+      )}
       <Collapsible.Trigger className="group flex min-h-11 w-full items-center gap-2 px-3.5 text-left text-sm">
         <Icon d={ICONS.CHECKS} className="text-act-ink" />
         <span className="min-w-0 flex-1 truncate">{items.length === 0 ? "Todo" : at === undefined ? "All done" : at.text}</span>
