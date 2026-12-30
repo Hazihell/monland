@@ -12,7 +12,7 @@ export type Given = {
   results?: Array<{ line: number; result: Result["is"]; proof: string; picture?: string }>;
 };
 
-export type Answer = { id: string; yes: boolean };
+export type Answer = { id: string; yes?: boolean; words?: string };
 
 // stored: whether a /media/ link is one of a file there is; formats: those of
 // the mon whose spec it is
@@ -24,6 +24,7 @@ const PROOF = 1000;
 const PICTURES = 12;
 const CAPTION = 80;
 const BUILDER = 8000;
+const WORDS = 4000;
 
 const PICTURE = /^\/media\/(?:[^/]+\/)?[0-9a-f]{16}\.(png|jpeg|gif|webp|svg)$/;
 
@@ -147,7 +148,11 @@ export function spec_changed(was: Spec | undefined, given: Given, means: Means):
   return given.asks === undefined ? after : asked(after, given.asks ?? [], means.now);
 }
 
-export function spec_answered(spec: Spec, { id, yes }: Answer, now: number, link: string): { spec: Approved; told: string } {
+function asked_of({ n, now }: Ask, link: string): string {
+  return n === null ? "the line you ask to add to " + link + ": " + now : now === null ? "line " + n + " of " + link + ", which you ask to take out" : "line " + n + " of " + link + ", which you ask to change to: " + now;
+}
+
+export function spec_answered(spec: Spec, { id, yes, words: given = "" }: Answer, now: number, link: string): { spec: Approved; told: string } {
   if (spec.$ === "asked") {
     refuse(id !== spec.id && "The spec changed since you read it: read it again.");
     refuse(!yes && "To turn a spec down, tell its mon what to change.");
@@ -158,15 +163,25 @@ export function spec_answered(spec: Spec, { id, yes }: Answer, now: number, link
   if (ask === undefined) {
     throw new Error("This change isn't asked for any more.");
   }
+  const words = given.trim();
+  refuse(words.length > WORDS && "What you write has at most " + WORDS + " characters.");
+  if (yes === undefined) {
+    refuse(words === "" && "Say yes or no, or write something.");
+    return {
+      spec: { ...spec, asks: spec.asks.map((a) => (a !== ask ? a : { ...a, alone: { words, at: now } })) },
+      told: "About " + asked_of(ask, link) + "\nThis is neither a yes nor a no: nothing in the spec changes, and your ask still waits for my answer. My words: " + words,
+    };
+  }
   const asks = spec.asks.filter((a) => a !== ask);
+  const beside = (says: string) => (words === "" ? "" : "\n" + says + ": " + words);
   if (!yes) {
-    return { spec: { ...spec, asks }, told: ask.n === null ? "No, don't add this line to " + link + ": " + ask.now : "No, keep line " + ask.n + " as it is: " + link };
+    return { spec: { ...spec, asks }, told: (ask.n === null ? "No, don't add this line to " + link + ": " + ask.now : "No, keep line " + ask.n + " as it is: " + link) + beside("Why, or what to do instead") };
   }
   const n = ask.n ?? Math.max(...spec.lines.map((l) => l.n), ...spec.past.map((c) => c.n)) + 1;
   const was = spec.lines.find((l) => l.n === n);
   const change: Change = { at: now, n, ...in_part(ask.n === null ? ask.part : was?.part), was: was?.text ?? null, now: ask.now };
   const told = ask.n === null ? "Yes, add line " + n + " to " + link + ": " + ask.now : ask.now === null ? "Yes, take line " + n + " out: " + link : "Yes, change line " + n + " of " + link + " to: " + ask.now;
-  return { spec: { ...spec, lines: lines_after(spec.lines, change, ask.now), asks, past: [...spec.past, change] }, told };
+  return { spec: { ...spec, lines: lines_after(spec.lines, change, ask.now), asks, past: [...spec.past, change] }, told: told + beside("My note beside the yes, no part of the spec") };
 }
 
 export function spec_told(spec: Spec): string {

@@ -275,6 +275,19 @@ test("a spec of every shape from before there were formats is kept and shown to 
   expect(as_kept(dir)[0]).toMatchObject({ state: "doing", spec: { $: "approved", lines: asked.lines, not: "speed", asks: [], past: [] } });
 });
 
+test("a change asked for by an earlier version takes the user's words, which are there after a restart", async () => {
+  const dir = folder();
+  fs.writeFileSync(path.join(dir, "mon-ann.json"), JSON.stringify({ mon: "ann", items: ITEMS, next: 10, took: null }));
+  const p = await new Program(dir).start([mon("ann")]);
+  const spec = async (from: Program) => (await from.put("ann"))?.state?.items[0].spec;
+  expect(await spec(p)).toEqual(SPEC);
+  const say = "About line 1 of [Todo 2: Sign in](/m/ann/todo#2), which you ask to change to: It opens.\nThis is neither a yes nor a no: nothing in the spec changes, and your ask still waits for my answer. My words: Opens what?";
+  expect(await p.call("answer", { item: 2, id: "a1", words: "Opens what?" })).toEqual({ text: "", fail: false, say });
+  await p.kill();
+  const again = await new Program(dir).start([mon("ann")]);
+  expect(await spec(again)).toEqual({ ...SPEC, asks: [{ ...SPEC.asks[0], alone: { words: "Opens what?", at: expect.any(Number) as unknown } }] });
+});
+
 test("a mon makes, changes and brings back a format, every mon it is for reads it, and it is there after a restart", async () => {
   const dir = folder();
   const first = await new Program(dir).start([mon("ann"), mon("bo")]);

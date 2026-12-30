@@ -31,9 +31,9 @@ function calls(whose: string, body: object): Out {
   });
 }
 
-function says(whose: string, id: string, yes: boolean, on = 1): Out {
+function says(whose: string, id: string, yes: boolean | undefined, on = 1, words?: string): Out {
   return tried(() => {
-    const out = answered(list(whose), whose, { item: on, id, yes }, Date.now());
+    const out = answered(list(whose), whose, { item: on, id, yes, words }, Date.now());
     LISTS.set(whose, out.list);
     return out.told;
   });
@@ -364,6 +364,77 @@ test("a line is added and taken out only by a yes too, and no later line gets th
   expect(yes([{ line: 3, text: null, why: "Not needed." }])).toEqual([3, "Yes, take line 3 out: [Todo 1: Sign in on the phone](/m/c2/todo#1)"]);
   expect(yes([{ part: "How it works", text: "Back closes it.", why: "Left out." }])).toEqual([2, "Yes, add line 4 to [Todo 1: Sign in on the phone](/m/c2/todo#1): Back closes it."]);
   expect(texts("c2")).toEqual(["1 " + LINES[0], "2 " + LINES[1], "4 Back closes it."]);
+});
+
+const ASKS = [{ line: 1, text: "Open fills the window.", why: "Tablets." }, { line: 3, text: null, why: "Not needed." }, { part: "How it works", text: "Back closes it.", why: "Left out." }];
+
+function asks_three(whose: string): string[] {
+  agreed(whose);
+  calls(whose, { action: "update", items: [{ id: 1, asks: ASKS }] });
+  return approved(whose).asks.map((a) => a.id);
+}
+
+test("what the user writes beside a yes reaches the mon as a note, and the line gets the wording asked for and no more", () => {
+  const [change, out, add] = asks_three("x1");
+  const note = "\nMy note beside the yes, no part of the spec: Tablets first.\nThen phones.";
+  expect(says("x1", change, true, 1, " Tablets first.\nThen phones.\n").text).toBe("Yes, change line 1 of [Todo 1: Sign in on the phone](/m/x1/todo#1) to: Open fills the window." + note);
+  expect(says("x1", out, true, 1, "Tablets first.\nThen phones.").text).toBe("Yes, take line 3 out: [Todo 1: Sign in on the phone](/m/x1/todo#1)" + note);
+  expect(says("x1", add, true, 1, "Tablets first.\nThen phones.").text).toBe("Yes, add line 4 to [Todo 1: Sign in on the phone](/m/x1/todo#1): Back closes it." + note);
+  expect(texts("x1")).toEqual(["1 Open fills the window.", "2 " + LINES[1], "4 Back closes it."]);
+});
+
+test("what the user writes beside a no reaches the mon as the reason, and the lines stay", () => {
+  const [change, out, add] = asks_three("x2");
+  const why = "\nWhy, or what to do instead: Say it shorter.";
+  expect(says("x2", change, false, 1, "Say it shorter.").text).toBe("No, keep line 1 as it is: [Todo 1: Sign in on the phone](/m/x2/todo#1)" + why);
+  expect(says("x2", out, false, 1, "Say it shorter.").text).toBe("No, keep line 3 as it is: [Todo 1: Sign in on the phone](/m/x2/todo#1)" + why);
+  expect(says("x2", add, false, 1, "Say it shorter.").text).toBe("No, don't add this line to [Todo 1: Sign in on the phone](/m/x2/todo#1): Back closes it." + why);
+  expect(texts("x2")).toEqual(LINES.map((l, k) => k + 1 + " " + l));
+  expect(approved("x2").asks).toEqual([]);
+});
+
+test("what the user writes alone answers nothing: the mon is told so, the spec and its asks stay, and a yes, a no or more words can follow", () => {
+  const [change, out, add] = asks_three("x3");
+  const no_yes = "\nThis is neither a yes nor a no: nothing in the spec changes, and your ask still waits for my answer. My words: Does it turn?";
+  setSystemTime(new Date("2026-03-01T10:00:00Z"));
+  expect(says("x3", change, undefined, 1, "Does it turn?\n").text).toBe("About line 1 of [Todo 1: Sign in on the phone](/m/x3/todo#1), which you ask to change to: Open fills the window." + no_yes);
+  expect(says("x3", out, undefined, 1, "Does it turn?").text).toBe("About line 3 of [Todo 1: Sign in on the phone](/m/x3/todo#1), which you ask to take out" + no_yes);
+  expect(says("x3", add, undefined, 1, "Does it turn?").text).toBe("About the line you ask to add to [Todo 1: Sign in on the phone](/m/x3/todo#1): Back closes it." + no_yes);
+  expect(texts("x3")).toEqual(LINES.map((l, k) => k + 1 + " " + l));
+  expect(approved("x3")).toMatchObject({ past: [], asks: [change, out, add].map((id) => ({ id, alone: { words: "Does it turn?", at: Date.parse("2026-03-01T10:00:00Z") } })) });
+  expect(item("x3")?.state).toBe("waiting");
+
+  setSystemTime(new Date("2026-03-01T12:00:00Z"));
+  says("x3", change, undefined, 1, "And on a tablet?");
+  setSystemTime();
+  expect(approved("x3").asks.map((a) => a.alone?.words)).toEqual(["And on a tablet?", "Does it turn?", "Does it turn?"]);
+  expect(approved("x3").asks[0].alone?.at).toBe(Date.parse("2026-03-01T12:00:00Z"));
+  expect(says("x3", change, true).fail).toBe(false);
+  expect(says("x3", out, false).fail).toBe(false);
+  expect(texts("x3")[0]).toBe("1 Open fills the window.");
+});
+
+test("words are refused with nothing in them, over 4000 characters, to an ask asked anew with other wording, and alone to a spec not approved yet", () => {
+  agreed("x4");
+  const ask = (text: string) => {
+    calls("x4", { action: "update", items: [{ id: 1, asks: [{ line: 1, text, why: "Clearer." }] }] });
+    return approved("x4").asks[0].id;
+  };
+  const old = ask("Open fills the window.");
+  expect(says("x4", old, undefined, 1, " \n").text).toBe("Say yes or no, or write something.");
+  expect(says("x4", old, true, 1, "x".repeat(4001)).text).toBe("What you write has at most 4000 characters.");
+  expect(says("x4", old, undefined, 1, "x".repeat(4000)).fail).toBe(false);
+  ask("Open fills the glass.");
+  for (const yes of [true, false, undefined]) {
+    expect(says("x4", old, yes, 1, "Fine.").text).toBe("This change isn't asked for any more.");
+  }
+  expect(texts("x4")[0]).toBe("1 " + LINES[0]);
+  expect(approved("x4").asks).toHaveLength(1);
+  expect(approved("x4").asks[0]).not.toHaveProperty("alone");
+
+  calls("x5", { action: "add", items: [{ text: "Sign in", spec: feature(LINES) }] });
+  expect(says("x5", waits("x5"), undefined, 1, "Fine.").fail).toBe(true);
+  expect(item("x5")?.spec?.$).toBe("asked");
 });
 
 test("a change asked for on an item that is done brings it back, waiting on the user", () => {
