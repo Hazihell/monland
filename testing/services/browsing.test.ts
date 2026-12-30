@@ -900,11 +900,14 @@ test.concurrent("taps soon after a swipe all land on a page that never stops dra
   await b.call("hand_over", { why: "Pick a place." });
   await b.sees();
   await Bun.sleep(2500);
+  const before = b.n();
   for (let k = 1; k <= 10; k++) {
     b.input({ $: "scroll", x: 0.5, y: 0.9 - 0.02 * k, dx: 0, dy: 0.02 });
     await Bun.sleep(16);
   }
   await Bun.sleep(200);
+  // on a busy computer the first picture of the swipe, which isn't sure of its place, may be the one shown till now
+  await until("a picture sure of its place", () => b.n() >= before + 2);
   for (let k = 0; k < 5; k++) {
     await Bun.sleep(100);
     b.input({ $: "tap", x: 0.2, y: 0.5 });
