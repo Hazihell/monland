@@ -290,6 +290,60 @@ test.concurrent("an end that is told late still stays in its place, and one that
   await k.kill();
 });
 
+async function silent(page: Page, what: string): Promise<{ asked: number; answers: boolean }> {
+  const its = { asked: 0, answers: false };
+  await page.route(what, async (route) => {
+    its.asked++;
+    if (its.answers) {
+      await route.fallback();
+    }
+  });
+  return its;
+}
+
+for (const [size, as] of [["phone", PHONE], ["wide screen", DESK]] as const) {
+  test.concurrent("on a " + size + " This PC and a mon's Running say so when no answer comes, and show what runs once one does, with nothing pressed", async () => {
+    const k = await Monland.up();
+    const { check } = rows(...await two(k));
+    const opened = await Promise.all(["/pc", "/m/" + k.mon + "/running"].map(async (at) => {
+      let its = { asked: 0, answers: false };
+      const page = await open(k, as, at, async (p) => {
+        await listed(p, { running: [check] });
+        its = await silent(p, "**/api/running?*");
+      });
+      return { page, its };
+    }));
+    for (const { page, its } of opened) {
+      await page.getByText("Can't reach the server. Trying again…").waitFor({ timeout: 20000 });
+      expect(await page.getByText("Nothing runs right now.").count()).toBe(0);
+      its.answers = true;
+    }
+    const [pc, its_running] = opened.map(({ page }) => page);
+    await fold(pc, "Monland").waitFor({ timeout: 20000 });
+    await its_running.getByRole("link", { name: "Full check" }).waitFor({ timeout: 20000 });
+    for (const page of [pc, its_running]) {
+      expect(await page.getByText("Can't reach the server.").count()).toBe(0);
+    }
+    await k.kill();
+  }, 60000);
+}
+
+test.concurrent("coming back to This PC while an answer is overdue asks again at once", async () => {
+  const k = await Monland.up();
+  const { check } = rows(...await two(k));
+  let its = { asked: 0, answers: false };
+  const page = await open(k, PHONE, "/pc", async (p) => {
+    await listed(p, { running: [check] });
+    its = await silent(p, "**/api/running?*");
+  });
+  await until("it asked", () => its.asked > 0);
+  await look(page, "hidden");
+  its.answers = true;
+  await look(page, "visible");
+  await fold(page, "Monland").waitFor({ timeout: 5000 });
+  await k.kill();
+});
+
 test.concurrent("a page hidden while an answer is on its way is a new visit when it comes back: what ended meanwhile isn't kept in the list", async () => {
   const k = await Monland.up();
   const { check, server } = rows(...await two(k));
