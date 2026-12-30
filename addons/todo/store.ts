@@ -175,6 +175,8 @@ function put_list(whose: Whose, next: number, more: Partial<Pick<ListRow, "took"
   DB.query("insert or replace into lists (id, mon, submon, next, took, as_took, seen, gone) values (?, ?, ?, ?, ?, ?, ?, ?)").run(id, whose.mon, whose.submon ?? null, next, now.took, now.as_took, now.seen, now.gone);
 }
 
+const is_as_written = ({ items, wrote = [] }: ListFile): boolean => items.length === wrote.length && items.every((i, k) => i.id === wrote[k][0] && mark_of(i) === wrote[k][1]);
+
 // whether the list changed by it
 function taken(x: ListFile): boolean {
   const { mon, submon, items, next, wrote = [], took, seen, gone } = x;
@@ -188,7 +190,7 @@ function taken(x: ListFile): boolean {
   }
   const marks = new Map(wrote);
   const same = (i: Filed) => marks.get(i.id) === mark_of(i);
-  if (next <= is.next && items.length === wrote.length && items.every((i, k) => i.id === wrote[k][0] && same(i))) {
+  if (next <= is.next && is_as_written(x)) {
     return false;
   }
   const was = rows("(closed is null or id in (select value from json_each(?2)))", id, JSON.stringify([...marks.keys(), ...items.map((i) => i.id)]));
@@ -203,7 +205,7 @@ function taken(x: ListFile): boolean {
 // what this version wrote isn't what was there before it
 const is_ours = (name: string): boolean => {
   const x = parsed(fs.readFileSync(name, "utf8"));
-  return is_loose(x) && x.wrote !== undefined;
+  return is_file(x) && x.wrote !== undefined && is_as_written(x);
 };
 
 function back_up(names: string[]): void {

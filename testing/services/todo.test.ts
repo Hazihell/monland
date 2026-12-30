@@ -476,6 +476,16 @@ test("a move tried again after the version before went on has a backup of what t
   expect(read(dir, "before-tasks-db/mon-ann.json").items).toHaveLength(5);
 });
 
+test("a file the version before changed after a move that failed halfway is backed up as that one left it", async () => {
+  const dir = folder();
+  before_it(dir);
+  await (await new Program(dir).start([mon("ann")])).kill();
+  fs.readdirSync(dir).filter((name) => name.startsWith("tasks.db")).forEach((name) => fs.rmSync(path.join(dir, name)));
+  before_it(dir, [...LONG_AGO, { id: 5, text: "Added since", state: "open", topic: null }], 6);
+  await (await new Program(dir).start([mon("ann")])).put("ann");
+  expect(read(dir, "before-tasks-db/mon-ann.json").items).toHaveLength(5);
+});
+
 test("a file that is ahead of the database, as after a crash between the two, follows it at the next start", async () => {
   const dir = folder();
   const p = await new Program(dir).start([mon("ann")]);

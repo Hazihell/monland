@@ -2,7 +2,35 @@ import type { Item } from "./item.ts";
 
 type Found = { place: string; text: string };
 
-export type Past = Pick<Item, "id" | "text"> & { closed: Extract<Item["stage"], { state: "done" }>["closed"]; found?: Found };
+type Closed = Extract<Item["stage"], { state: "done" }>["closed"];
+
+// one of those looked at may be done no more: it has no closed
+type Seen = Pick<Item, "id" | "text"> & { closed?: Closed; found?: Found };
+
+// open: done no more, but it keeps its place while the page is looked at
+export type Past = Seen & { closed: Closed; open?: true };
+
+export type Page = { tasks: Past[]; more: boolean };
+
+const newer_first = (a: Past, b: Past) => closed_at(b) - closed_at(a) || b.id - a.id;
+
+export function closed_at({ closed }: Past): number {
+  return "at" in closed ? closed.at : closed.before;
+}
+
+// seen: what became of each row asked about, null for one removed
+export type Looked = Page & { seen: Array<[number, Seen | null]> };
+
+// the rows looked at stay where they stood, and those done since join them
+export function looked_at(was: Page, now: Looked): Page {
+  const seen = new Map(now.seen);
+  const here = was.tasks.flatMap((row): Past[] => {
+    const is = seen.get(row.id);
+    return is === undefined ? [row] : is === null ? [] : [{ ...is, closed: row.closed, ...(is.closed === undefined ? { open: true } : {}) }];
+  });
+  const fresh = now.tasks.filter((t) => !was.tasks.some((x) => x.id === t.id));
+  return { tasks: [...here, ...fresh].sort(newer_first), more: was.more && now.more };
+}
 
 const ACCENTS = /\p{M}/gu;
 

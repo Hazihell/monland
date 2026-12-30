@@ -1104,6 +1104,10 @@ test.concurrent("a task done long ago is renamed for good, and the history shows
   await page.reload();
   await until("the first page anew", async () => (await opens.count()) === 50);
   expect((await names()).slice(0, 2)).toEqual(["Task 75", "Task 73"]);
+  await mon_lists(k, { action: "add", items: [{ text: "Done meanwhile", state: "done" }] });
+  await until("the one done meanwhile", async () => (await names())[0] === "Done meanwhile");
+  expect(await names()).toHaveLength(51);
+  expect(await page.getByText(/^Closed by /).count()).toBe(51);
   await k.kill();
 });
 

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { found_in, lit, terms_of, words_of } from "../../addons/todo/history.ts";
+import { found_in, lit, looked_at, terms_of, words_of, type Past } from "../../addons/todo/history.ts";
 import type { Item } from "../../addons/todo/item.ts";
 
 const TASK: Item = {
@@ -38,4 +38,23 @@ test("the words searched for are marked in the text as it is written, accents an
   expect(marked("Cafe\u0301 first", "café")).toBe("[Cafe\u0301] first");
   expect(marked("🎉 Ready", "ready")).toBe("🎉 [Ready]");
   expect(marked("Nothing here", "")).toBe("Nothing here");
+});
+
+const done = (id: number, at: number, text = "Task " + id): Past => ({ id, text, closed: { by: "mon", at } });
+const PAGE = { tasks: [done(3, 30), done(2, 20), done(1, 10)], more: true };
+
+test("rows looked at stay done as newer ones push them out of the newest page, and those stand over them", () => {
+  const now = looked_at(PAGE, { tasks: [done(5, 50), done(4, 40), done(3, 30)], more: true, seen: [[3, done(3, 30)], [2, done(2, 20)], [1, done(1, 10)]] });
+  expect(now).toEqual({ tasks: [done(5, 50), done(4, 40), done(3, 30), done(2, 20), done(1, 10)], more: true });
+});
+
+test("a row looked at keeps its place as it is renamed out of the search, put back on the list or done anew, and goes only once its task is removed", () => {
+  const now = looked_at(PAGE, { tasks: [done(1, 60)], more: false, seen: [[3, done(3, 30, "Renamed")], [2, { id: 2, text: "Task 2" }], [1, done(1, 60)]] });
+  expect(now).toEqual({ tasks: [done(3, 30, "Renamed"), { ...done(2, 20), open: true }, done(1, 10)], more: false });
+  expect(looked_at(PAGE, { tasks: [done(1, 10)], more: false, seen: [[3, null], [2, null], [1, done(1, 10)]] }).tasks).toEqual([done(1, 10)]);
+});
+
+test("rows that came while the newest were asked for stay, and an empty page fills", () => {
+  expect(looked_at(PAGE, { tasks: [done(3, 30)], more: true, seen: [[3, done(3, 30)]] }).tasks).toEqual(PAGE.tasks);
+  expect(looked_at({ tasks: [], more: false }, { tasks: [done(1, 10)], more: false, seen: [] })).toEqual({ tasks: [done(1, 10)], more: false });
 });

@@ -1,7 +1,7 @@
 import { cn } from "cn";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { before, clock, near_day } from "./dates.ts";
-import { lit, terms_of, type Past } from "./history.ts";
+import { closed_at, lit, looked_at, terms_of, type Looked, type Page, type Past } from "./history.ts";
 import { Icon, ICONS } from "./icons.tsx";
 import { Blank, Button } from "./kit.tsx";
 import { history_path, item_of, item_path, search_in } from "./lists.ts";
@@ -9,9 +9,7 @@ import { DoneMark, OpenMark, OVER } from "./Rows.tsx";
 import { done_in, why, type Piece } from "./shared.ts";
 import { shared_state } from "./state.ts";
 
-// left: done no more, but it keeps its place while the page is looked at
-type Row = Past & { left?: true };
-type Got = { mon: string; words: string; tasks: Row[]; more: boolean };
+type Got = Page & { mon: string; words: string };
 
 const TYPING = 150;
 const PAGE = 50;
@@ -24,8 +22,8 @@ export function history_drop(id: number): void {
   LAST.share({ got: got === null ? null : { ...got, tasks: got.tasks.filter((t) => t.id !== id) } });
 }
 
-function by_day(tasks: Row[]): Array<{ day: string; tasks: Row[] }> {
-  const out: Array<{ day: string; tasks: Row[] }> = [];
+function by_day(tasks: Past[]): Array<{ day: string; tasks: Past[] }> {
+  const out: Array<{ day: string; tasks: Past[] }> = [];
   for (const task of tasks) {
     const day = "at" in task.closed ? near_day(task.closed.at) : before(task.closed.before).replace("b", "B");
     const last = out.at(-1);
@@ -36,15 +34,9 @@ function by_day(tasks: Row[]): Array<{ day: string; tasks: Row[] }> {
 
 const who = (closed: Past["closed"], mon: string) => ("at" in closed ? (closed.by === "user" ? "You" : "Closed by " + mon) + ", " + clock(closed.at) : null);
 
-const when = ({ closed }: Past) => ("at" in closed ? closed.at : closed.before);
-
-async function ask(monland: Piece["monland"], words: string, most: number, after?: Past): Promise<Got> {
-  const got: unknown = JSON.parse(await monland.call("history", { search: words, most, ...(after === undefined ? {} : { after: { at: when(after), id: after.id } }) }));
-  return { mon: monland.mon.id, words, ...got as Pick<Got, "tasks" | "more"> };
-}
-
-function in_place(was: Got, now: Got): Got {
-  return { ...was, tasks: was.tasks.map((t) => now.tasks.find((x) => x.id === t.id) ?? { ...t, left: true }) };
+async function ask(monland: Piece["monland"], search: string, most: number, more: { after?: { at: number; id: number }; seen?: number[] } = {}): Promise<Looked> {
+  const got: unknown = JSON.parse(await monland.call("history", { search, most, ...more }));
+  return got as Looked;
 }
 
 export function History({ piece }: { piece: Piece }): ReactNode {
@@ -63,11 +55,11 @@ export function History({ piece }: { piece: Piece }): ReactNode {
     let left = false;
     const timer = setTimeout(() => {
       const was = LAST.now().got;
-      const rows = was?.mon === mon && was.words === words ? was.tasks.length : 0;
-      ask(monland, words, Math.max(rows, PAGE)).then((next) => {
+      const rows = was?.mon === mon && was.words === words ? was.tasks : [];
+      ask(monland, words, Math.max(rows.length, PAGE), { seen: rows.map((t) => t.id) }).then((next) => {
         if (!left) {
           const at = LAST.now().got;
-          LAST.share({ got: at !== null && seen.current === words && at.words === words ? in_place(at, next) : next });
+          LAST.share({ got: { mon, words, ...(at !== null && seen.current === words && at.words === words ? looked_at(at, next) : { tasks: next.tasks, more: next.more }) } });
           seen.current = words;
         }
       }, (err: unknown) => left || monland.note(why(err)));
@@ -83,9 +75,10 @@ export function History({ piece }: { piece: Piece }): ReactNode {
     }
     setBusy(true);
     try {
-      const next = await ask(monland, got.words, PAGE, got.tasks.at(-1));
+      const last = got.tasks.at(-1);
+      const next = await ask(monland, got.words, PAGE, last === undefined ? {} : { after: { at: closed_at(last), id: last.id } });
       const at = LAST.now().got;
-      at?.mon === got.mon && at.words === got.words && LAST.share({ got: { ...next, tasks: [...at.tasks, ...next.tasks.filter((t) => !at.tasks.some((was) => was.id === t.id))] } });
+      at?.mon === got.mon && at.words === got.words && LAST.share({ got: { ...at, more: next.more, tasks: [...at.tasks, ...next.tasks.filter((t) => !at.tasks.some((was) => was.id === t.id))] } });
     } catch (err) {
       monland.note(why(err));
     }
@@ -108,11 +101,11 @@ export function History({ piece }: { piece: Piece }): ReactNode {
       {got === null ? null : got.tasks.length === 0 ? <Blank>{got.words === "" ? "Nothing is done yet." : "No done task has that."}</Blank> : by_day(got.tasks).map(({ day, tasks }) => (
         <section key={day} aria-label={day}>
           <h2 className="px-5.5 pt-3 font-sans text-sm font-semibold text-muted-foreground">{day}</h2>
-          {tasks.map(({ id, text, found, closed, left }) => {
-            const by = left === true ? null : who(closed, monland.mon.name);
+          {tasks.map(({ id, text, found, closed, open: again }) => {
+            const by = again === true ? null : who(closed, monland.mon.name);
             return (
               <div key={id} className={cn("relative mx-1.5 flex items-start rounded-2xl ps-2.5 pe-4 transition-colors duration-100 hover:bg-muted", at === id && "bg-muted")}>
-                {left === true ? <OpenMark /> : <DoneMark />}
+                {again === true ? <OpenMark /> : <DoneMark />}
                 <div className="min-w-0 flex-1 py-2.5 ps-1.5 text-pretty wrap-anywhere">
                   <p><monland.Markdown line text={text} /></p>
                   {found === undefined ? null : <p className="mt-0.5 text-sm">{found.place}: {lit(found.text, terms_of(got.words)).map((part, k) => (part.hit ? <mark key={k} className="rounded-sm bg-act/22 px-0.5 text-foreground">{part.text}</mark> : part.text))}</p>}

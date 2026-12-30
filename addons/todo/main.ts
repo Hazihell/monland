@@ -1,7 +1,8 @@
 import type { CalledOut, Known, ToAddon } from "../../protocol/addon.ts";
 import { brought_back, changed as reformed, dropped, format_said, formats_of, formats_said, is_original, is_shipped, made, recorded, records, rule_of, type Given, type Setup, type When } from "./format.ts";
 import { refuse } from "./line.ts";
-import { found_in, terms_of, type Past } from "./history.ts";
+import { found_in, terms_of } from "./history.ts";
+import type { Item } from "./item.ts";
 import { answered, changed, item_said, list_said, named, next_said, state_of, text_of, told, waits_of, type Args, type By, type GivenItem } from "./list.ts";
 import type { Answer } from "./spec.ts";
 import { adopt, done_last, done_many, id_of, is_readable, load, read, save, set_up, setup, submons_kept, sweep, type Kept, type Whose } from "./store.ts";
@@ -84,11 +85,14 @@ function about_list(call: Call, stored: By["stored"]): CalledOut {
     case "whole":
       return said(JSON.stringify(told(was.items).find((i) => i.id === call.input.id) ?? null));
     case "history": {
-      const { search, most, after } = call.input as { search: string; most: number; after?: { at: number; id: number } };
+      const { search, most, after, seen = [] } = call.input as HistoryArgs;
       const terms = terms_of(search);
       const got = done_last(whose, most + 1, terms, after);
-      const tasks = got.slice(0, most).flatMap((i): Past[] => (i.stage.state !== "done" ? [] : [{ id: i.id, text: i.text, closed: i.stage.closed, found: found_in(i, terms) }]));
-      return said(JSON.stringify({ tasks, more: got.length > most }));
+      const shown = (i: Item) => ({ id: i.id, text: i.text, ...(i.stage.state === "done" ? { closed: i.stage.closed } : {}), found: found_in(i, terms) });
+      return said(JSON.stringify({ tasks: got.slice(0, most).map(shown), more: got.length > most, seen: seen.map((id) => {
+        const item = was.items.find((i) => i.id === id);
+        return [id, item === undefined ? null : shown(item)];
+      }) }));
     }
     case "answer": {
       const archived = MONS.find((m) => m.id === call.mon && m.archived);
@@ -104,9 +108,14 @@ function about_list(call: Call, stored: By["stored"]): CalledOut {
   }
 }
 
+type HistoryArgs = { search: string; most: number; after?: { at: number; id: number }; seen?: number[] };
+
 function ids_in({ tool, input }: Call): number[] {
   if (tool === "whole" || tool === "answer") {
     return [Number(tool === "whole" ? input.id : input.item)];
+  }
+  if (tool === "history") {
+    return (input as HistoryArgs).seen ?? [];
   }
   const { action, id, ids = [], items = [] } = input as Partial<Args>;
   return action === undefined ? [] : [...ids, ...items.flatMap((i) => i.id ?? []), ...(id === undefined ? [] : [id])];
