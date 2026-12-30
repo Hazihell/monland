@@ -6,7 +6,7 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { MON_MARK, SUBMON_MARK } from "../../lib/env.ts";
+import { DATA_DIR, MON_MARK, SUBMON_MARK } from "../../lib/env.ts";
 import { get, parse, str, text_of } from "../../lib/json.ts";
 import type { Use } from "../../protocol/addon.ts";
 import type { Shares, Uses } from "../../protocol/command.ts";
@@ -119,6 +119,8 @@ function look(proc: string, workers: Worker[]): Look {
   };
   const in_a_container = (pid: number) => /^NSpid:\t\d+\t/m.test(text(proc, pid, "status") ?? "");
   const own = (pid: number) => OWN.test(text(proc, pid, "cmdline") ?? "") && !in_a_container(pid);
+  // a mon's command may have started this very Monland again, which runs all the mons' work
+  const here = (pid: number) => pid === process.pid || path.dirname(KEEPS.exec(text(proc, pid, "cmdline") ?? "")?.[1] ?? "") === path.join(DATA_DIR, "commands");
   // a copy of Monland marks what it runs too, with ids that may be of mons here
   const whose = (pid: number): Id | null => {
     const [its, before] = [procs.get(pid), known.get(pid)];
@@ -126,7 +128,8 @@ function look(proc: string, workers: Worker[]): Look {
       return before ?? null;
     }
     const from = whose(its.parent);
-    const got = from === null || from === MONLAND ? marked(pid) ?? from ?? (own(pid) ? MONLAND : null) : from;
+    const theirs = from === MONLAND ? null : from;
+    const got = here(pid) ? MONLAND : theirs ?? marked(pid) ?? from ?? (own(pid) ? MONLAND : null);
     known.set(pid, got);
     return got;
   };

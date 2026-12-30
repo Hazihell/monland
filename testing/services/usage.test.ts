@@ -1,4 +1,4 @@
-import "../home.ts";
+import { DIR } from "../home.ts";
 import { beforeAll, expect, spyOn, test } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -285,4 +285,19 @@ test("a copy of Monland that a mon's command started is the mon's, with all it r
   const brief = (x = { cpu: 0, memory: 0 }) => [Math.round(x.cpu * 1000) / 10, x.memory / MB];
   expect(shares?.mons.map((x) => [x.mon, ...brief(x), ...x.submons.map((s) => [s.submon, ...brief(s)])])).toEqual([[OLA, 7, 70], [KI, 36, 363, [LEAD, 36, 363]]]);
   expect([brief(shares?.monland), brief(shares?.others)]).toEqual([[5, 200], [2, 367]]);
+});
+
+test("without systemd, a server and a device that a mon's command started again take none of the other mons' work to it", async () => {
+  const proc = folder();
+  const KIS = { env: ["MONLAND_MON=ki"] };
+  const procs = (n: number): P[] => [
+    { pid: 60, cpu: n * 10, mb: 5, ...KIS },
+    { pid: process.pid, parent: 60, cpu: n * 10, mb: 100, cmd: ["/usr/bin/monland", "serve"], ...KIS },
+    { pid: 61, parent: 60, cpu: n * 10, mb: 50, cmd: ["/usr/bin/monland", "device"], ...KIS },
+    { pid: 62, parent: 61, cpu: n * 10, mb: 5, cmd: ["/usr/bin/monland", "keep", path.join(DIR, "commands", "x")], ...KIS },
+    { pid: 63, parent: 62, cpu: n * 200, mb: 900, env: ["MONLAND_MON=ola"] },
+    { pid: 64, parent: process.pid, cpu: n * 30, mb: 40, env: ["MONLAND_MON=ki", "MONLAND_SUBMON=0000aaaa"] },
+  ];
+  const got = await between([mon(KI, "Ki"), mon(OLA, "OLA"), submon(LEAD, "lead")], () => computer(proc, 10000, procs(1)), () => computer(proc, 11000, procs(2)), proc);
+  expect(brief(got)).toEqual([["Ki", "Ki", 2, 55], ["OLA", "OLA", 20, 900], ["lead", "Ki", 3, 40]]);
 });
