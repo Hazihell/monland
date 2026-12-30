@@ -491,7 +491,7 @@
       },
       {
         "name": "answer",
-        "info": "The user's yes or no to a spec, or to a change asked for: id is the one they read.",
+        "info": "The user's yes or no to a spec, or to a change asked for: id is the one they read. words: what they wrote beside it, or alone, which answers neither.",
         "input": {
           "type": "object",
           "properties": {
@@ -503,12 +503,14 @@
             },
             "yes": {
               "type": "boolean"
+            },
+            "words": {
+              "type": "string"
             }
           },
           "required": [
             "item",
-            "id",
-            "yes"
+            "id"
           ]
         },
         "press": true

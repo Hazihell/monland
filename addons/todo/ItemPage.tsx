@@ -64,7 +64,7 @@ export function ItemPage({ piece, id }: At): ReactNode {
   const opened = useOpened(piece, id);
   const { shown, item, read, send, set } = opened;
   useOpening(piece, id, opened);
-  const say: Say = (what, yes) => monland.call("answer", { item: id, id: what, yes }).then(() => {}, () => {});
+  const say: Say = (answer) => monland.call("answer", { item: id, ...answer }).then(() => true, () => false);
   if (shown === undefined) {
     return <Blank>This item is gone.</Blank>;
   }
@@ -74,7 +74,7 @@ export function ItemPage({ piece, id }: At): ReactNode {
       {item?.note === undefined ? null : <div className="mt-1 text-pretty wrap-anywhere"><monland.Markdown text={item.note} /></div>}
       {item?.files === undefined ? null : <div className="mt-3.5 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">{item.files.map((f) => <File key={f.url + f.name} file={f} view={monland.view} />)}</div>}
       <div className="mt-3.5 empty:hidden"><monland.Answers wait={String(id)} /></div>
-      {item?.spec === undefined || read === null ? null : <SpecPart monland={monland} spec={item.spec} say={say} over={item.state === "done"} read={read} setRead={(what) => set({ read: what })} />}
+      {item?.spec === undefined || read === null ? null : <SpecPart monland={monland} item={monland.mon.id + "/" + id} spec={item.spec} say={say} over={item.state === "done"} read={read} setRead={(what) => set({ read: what })} />}
     </>
   );
 }

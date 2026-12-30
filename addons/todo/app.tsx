@@ -6,11 +6,13 @@ import { Icon, ICONS } from "./icons.tsx";
 import { ItemFoot, ItemHead, ItemPage } from "./ItemPage.tsx";
 import type { Shown } from "./item.ts";
 import { Badge, Blank, Dots, useSettled } from "./kit.tsx";
-import { paged, Rows } from "./Rows.tsx";
+import { Rows } from "./Rows.tsx";
 import { item_of, useTodo, type Piece } from "./shared.ts";
 
 export { SpecCard as Card } from "./Card.tsx";
 export { Settings, SettingsFoot, SettingsHead } from "./Settings.tsx";
+
+const paged = (i: Shown) => i.spec !== undefined || i.files !== undefined || i.less !== undefined;
 
 const left_of = (items: Shown[]) => items.filter((i) => i.state !== "done").length;
 
