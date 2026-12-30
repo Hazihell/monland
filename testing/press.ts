@@ -12,11 +12,13 @@ export async function rests(page: Page): Promise<void> {
 // where it now is, as it looks at every control there again and again, and for
 // longer than a double press found it no other. On a slow page that is long
 // after it is drawn
-export async function takes_press(what: Locator): Promise<void> {
+// grows: its width changes all the time, its place doesn't
+export async function takes_press(what: Locator, grows = false): Promise<void> {
   await what.scrollIntoViewIfNeeded();
-  const taken = await what.evaluate((el) => new Promise<boolean>((done) => {
+  const taken = await what.evaluate((el, grows) => new Promise<boolean>((done) => {
     const look = document.elementFromPoint.bind(document);
-    const stands = (at: Element | null) => JSON.stringify([el.getBoundingClientRect(), el.getAttribute("data-press"), at !== null && (el.contains(at) || at.contains(el))]);
+    const place = ({ left, top, width, height }: DOMRect) => [left, top, height, grows || width];
+    const stands = (at: Element | null) => JSON.stringify([place(el.getBoundingClientRect()), el.getAttribute("data-press"), at !== null && (el.contains(at) || at.contains(el))]);
     let seen = { as: "", from: 0 };
     document.elementFromPoint = (x, y) => {
       const at = look(x, y);
@@ -34,8 +36,8 @@ export async function takes_press(what: Locator): Promise<void> {
         done(taken);
       }
     }, 50);
-  }));
-  taken || await takes_press(what);
+  }), grows);
+  taken || await takes_press(what, grows);
 }
 
 // clicks what is at this spot, ms after the page's next click, or after its

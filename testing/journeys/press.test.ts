@@ -980,7 +980,10 @@ const ENTER = async (page: Page) => {
 };
 
 test.concurrent.each(SCREENS.flatMap(([on, as]) => ([
-  ["a button beside a clock, with one in its own words", "clock", null],
+  ["a button beside a clock, with one in its own words", "clock", async (page, press) => {
+    await takes_press(page.getByRole("button", { name: /^Approve/ }), true);
+    await press();
+  }],
   ["a button just drawn anew with other words, for what the addon says is the same", "named-anew", async (page) => {
     await page.evaluate(() => window.dispatchEvent(new Event("draw")));
     await page.getByRole("button", { name: "1 s left" }).click();
@@ -996,10 +999,10 @@ test.concurrent.each(SCREENS.flatMap(([on, as]) => ([
   ["Enter in a form whose button is hidden", "hidden", ENTER],
   ["a label with no box of its own", "contents", (page) => page.getByText("Apples").click()],
   ["a button in a shadow root", "shadow", (page) => page.getByRole("button", { name: "Approve" }).click()],
-] as Array<[string, string, ((page: Page) => Promise<void>) | null]>).map(([what, of, how]) => [on, what, of, how, as] as const)))("on %s, %s takes the user's press at once", async (_, __, of, how, as) => {
+] as Array<[string, string, (page: Page, press: () => Promise<void>) => Promise<void>]>).map(([what, of, how]) => [on, what, of, how, as] as const)))("on %s, %s takes the user's press at once", async (_, __, of, how, as) => {
   const { k, page, press, approved } = await asks(as, "/a/" + of, "Apples");
   await rests(page);
-  await (how === null ? press() : how(page));
+  await how(page, press);
   await until("it is approved", async () => (await approved()).length === 1);
   await k.kill();
 });

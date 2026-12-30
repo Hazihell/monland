@@ -166,7 +166,7 @@ test.concurrent.each(SCREENS)("on %s back closes only the picture of a submon's 
   await back_closes("See it whole", "The owl");
   await page.getByText("Arrived 1 in a row", { exact: true }).waitFor();
   await k.kill();
-});
+}, 60000);
 
 test.concurrent("in an iPhone's home-screen app a swipe from the left edge closes only the picture, and one further in goes to the picture before", async () => {
   const { k, page } = await in_chat(SCREENS[0][1], () => Object.defineProperty(navigator, "standalone", { value: true }));

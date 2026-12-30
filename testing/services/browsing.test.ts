@@ -813,7 +813,8 @@ test.concurrent("a tap lands on what the person saw under it, though the page ha
   const landed = (as: string) => site.did.filter((d) => d === as).length;
   // a busy computer shows fewer pictures, and a tap on an old one may press nothing
   for (let k = 0; k < 12 || (k < 100 && landed("right") < 7); k++) {
-    const { x, y, w, h } = b.spot("Password");
+    // while the page moves, the card may lack the field for a moment
+    const { x, y, w, h } = await until("the field on the card", () => b.live().spots.find((s) => s.label === "Password"));
     const { height } = b.live();
     b.input({ $: "tap", x: x + w / 2, y: y + h + 36 / height });
     await Bun.sleep(130);
