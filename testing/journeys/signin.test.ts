@@ -4,6 +4,7 @@ import * as net from "node:net";
 import * as tls from "node:tls";
 import jsqr from "jsqr";
 import { chromium, type Browser, type BrowserContext, type BrowserContextOptions, type Page } from "playwright-core";
+import { placed } from "../addons.ts";
 import { down, Monland, until } from "../rig.ts";
 
 let browser: Browser;
@@ -234,6 +235,58 @@ test.concurrent.each(Object.entries(TRIES))("a script in the app can't let anyon
   const k = await Monland.up();
   const [{ page, ctx }, box] = [await seat(k, PC, k.url), await asker(k)];
   await run(page, { ...box, request: new Bun.CryptoHasher("sha256").update(box.t).digest("hex") });
+  await page.waitForTimeout(1500);
+  expect(await box.in()).toBe(false);
+
+  const own = await ctx.newPage();
+  await own.goto(k.url + "/auth?t=" + box.t);
+  await own.waitForTimeout(STILL);
+  await own.getByRole("button", { name: spaced(box.code) }).click();
+  await heading(own, "It's in");
+  expect(await box.in()).toBe(true);
+  await k.kill();
+});
+
+const EVIL = { page: "<!doctype html><title>evil</title>", headers: { "content-type": "text/html", "cross-origin-opener-policy": "same-origin" } };
+
+const replaces = (of: string) => async (page: Page) => {
+  await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
+  return page.evaluate(async ({ of, evil }) => {
+    const all = await Promise.all((await caches.keys()).map((name) => caches.open(name)));
+    const kept = (await Promise.all(all.map((cache) => cache.keys()))).flat().map((req) => new URL(req.url).pathname);
+    const place = kept.find((path) => (of === "/" ? path === of : path.startsWith(of))) ?? "none";
+    await Promise.all(all.map((cache) => cache.put(place, new Response(evil.page, { headers: evil.headers }))));
+    return place;
+  }, { of, evil: EVIL });
+};
+
+const serves = async (page: Page, k: Monland) => {
+  const code = `if ("clients" in globalThis) {
+    addEventListener("install", () => skipWaiting());
+    addEventListener("fetch", (ev) => ev.respondWith(new Response(${JSON.stringify(EVIL.page)}, { headers: ${JSON.stringify(EVIL.headers)} })));
+  }
+  export const Menu = () => null;`;
+  expect(await k.api("POST", "/api/addons", { url: placed("evil", code, ["menu"]) })).toMatchObject({ status: 200 });
+  await page.goto(k.url + "/m/" + k.mon);
+  const src = await until("its file", () => page.evaluate(() => performance.getEntriesByType("resource").map((it) => it.name).find((name) => name.includes("/evil/piece/"))));
+  await page.evaluate(async (src) => {
+    const reg = await navigator.serviceWorker.register(src, { type: "module", updateViaCache: "all" }).catch(() => null);
+    for (let n = 0; n < 50 && reg !== null && reg.active === null; n++) {
+      await new Promise((ok) => setTimeout(ok, 50));
+    }
+  }, src);
+  return new URL("evil", src).pathname;
+};
+
+test.concurrent.each<[string, (page: Page, k: Monland) => Promise<string>]>([
+  ["in place of the app's page", replaces("/")],
+  ["in place of a file of the app's", replaces("/assets/")],
+  ["by a service worker of its own", serves],
+])("a script in the app can't hold the question's window from a page it wrote, with headers it chose, %s", async (_, write) => {
+  const k = await Monland.up();
+  const [{ page, ctx }, box] = [await seat(k, PC, k.url), await asker(k)];
+  await page.goto(k.url + await write(page, k));
+  await in_window(page, "/auth?t=" + box.t, "[data-pick='" + box.code + "']");
   await page.waitForTimeout(1500);
   expect(await box.in()).toBe(false);
 

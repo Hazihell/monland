@@ -45,6 +45,13 @@ test("no page can hold the app in a frame, however the browser asks for it", asy
   expect([await policy({ "sec-fetch-mode": "navigate" }), await policy({})]).toEqual(["frame-ancestors 'none'", "frame-ancestors 'none'"]);
 });
 
+test("no file but Monland's own can be a service worker", async () => {
+  const status = async (file: string, headers: Record<string, string> = {}) => (await fetch(k.url + file, { headers: { cookie: k.cookie, ...headers } })).status;
+  const script = /src="(\/assets\/[^"]+\.js)"/.exec(await (await fetch(k.url + "/")).text())?.[1] ?? "";
+  const as_worker = { "service-worker": "script" };
+  expect([await status(script), await status(script, as_worker), await status("/sw.js", as_worker)]).toEqual([200, 403, 200]);
+});
+
 test("the sessions' calls answer only the signed-in owner; a malformed sign-in cookie reads as signed out", async () => {
   const stranger = "0".repeat(43);
   for (const [method, p] of CALLS) {
