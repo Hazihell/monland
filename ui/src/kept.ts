@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { asked_name, asked_of } from "../../lib/answers.ts";
-import type { MonRow, Waiting } from "../../protocol/app.ts";
+import type { MonRow, Waiting, Work } from "../../protocol/app.ts";
 import { useMarks } from "./marks.ts";
 import { useMonland } from "./monland.ts";
 
@@ -31,4 +31,19 @@ export function useKept(team: MonRow[], mine: (w: Waiting) => boolean = () => tr
     setSeen({ sure: seen.sure || greeted, all: new Map([...all, ...fresh.toSorted((a, b) => rank(a.w) - rank(b.w)).map((x) => [at(x), x] as const)]) });
   }
   return [...seen.all.values()].map((x) => ({ ...x, waits: live.has(at(x)) })).filter((x) => x.waits || (here(x.w) && team.some((m) => m.id === x.mon)));
+}
+
+type Worked = { mon: string; work: Work };
+
+// those worked on no more keep their row, as what waits does
+export function useWorked(team: MonRow[]): Array<Worked & { on: boolean }> {
+  const greeted = useMonland((s) => s.greeted);
+  const [{ sure, all }, setSeen] = useState<{ sure: boolean; all: ReadonlyMap<string, Worked> }>({ sure: greeted, all: new Map() });
+  const seen = greeted && !sure ? new Map<string, Worked>() : all;
+  const live = new Map(team.flatMap((m) => m.works.map((work) => [m.id + "/" + work.addon + "/" + work.key, { mon: m.id, work }] as const)));
+  const fresh = [...live].filter(([at, x]) => JSON.stringify(seen.get(at)) !== JSON.stringify(x));
+  if (fresh.length > 0 || seen !== all) {
+    setSeen({ sure: sure || greeted, all: new Map([...seen, ...fresh]) });
+  }
+  return [...seen].map(([at, x]) => ({ ...x, on: live.has(at) })).filter((x) => x.on || team.some((m) => m.id === x.mon));
 }

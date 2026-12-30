@@ -20,7 +20,7 @@ import { ThisPc } from "./Running.tsx";
 import { list_set, panel_set, usePrefs } from "./prefs.ts";
 import { Timeline } from "./Timeline.tsx";
 import { Viewer } from "./Viewer.tsx";
-import { Waiting } from "./Waiting.tsx";
+import { show_of, Waiting } from "./Waiting.tsx";
 
 const APP_LOOK = look_of("av:pill.dot.none.pom.19c2a0.2bb3ff", "");
 
@@ -355,7 +355,7 @@ function Lost(): ReactNode {
 }
 
 const root     = createRootRoute({ component: Shell, notFoundComponent: Lost });
-const home     = createRoute({ getParentRoute: () => root, path: "/", component: Home });
+const home     = createRoute({ getParentRoute: () => root, path: "/", validateSearch: show_of, component: Home });
 const chat     = createRoute({ getParentRoute: () => root, path: "/m/$mon", validateSearch: steps_of, component: () => <Chat mon={chat.useParams().mon} /> });
 const fresh    = createRoute({ getParentRoute: () => root, path: "/new", component: () => <MonPage mon={null} /> });
 const edit     = createRoute({ getParentRoute: () => root, path: "/m/$mon/edit", component: () => <MonPage mon={edit.useParams().mon} /> });
@@ -370,7 +370,7 @@ const tree     = createRoute({ getParentRoute: () => root, path: "/m/$mon/tree",
 const claimed  = createRoute({ getParentRoute: () => root, path: "/m/$mon/$place/$", component: () => <AddonPage mon={claimed.useParams().mon} /> });
 const settings = createRoute({ getParentRoute: () => root, path: "/settings", component: Settings });
 const its      = createRoute({ getParentRoute: () => root, path: "/settings/addon/$addon/$", component: () => <AddonSettings addon={its.useParams().addon} /> });
-const waiting  = createRoute({ getParentRoute: () => root, path: "/waiting", component: Waiting });
+const waiting  = createRoute({ getParentRoute: () => root, path: "/waiting", validateSearch: show_of, component: Waiting });
 
 // what reads as another text once parsed stays as it is, such as 12e45 in an addon's link
 function same(text: string): unknown {

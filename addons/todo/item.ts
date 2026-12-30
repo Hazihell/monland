@@ -1,4 +1,5 @@
 import type { Format, Part } from "./format.ts";
+import type { Work } from "./work.ts";
 
 export type State = "open" | "doing" | "waiting" | "check" | "done";
 
@@ -36,7 +37,16 @@ export type Spec = Asked | Approved;
 
 // before: from a list of files, which kept no time: done some time before it
 // was taken over
-type Closed = { by: "user" | "mon"; at: number } | { before: number };
+// why: in the mon's words, why the user has nothing to check; since: when it
+// began to wait for the check the user closed it with
+type Closed = { by: "user" | "mon"; at: number; why?: string; since?: number } | { before: number };
+
+// what the user is told to judge a task by; none of it for one from before
+// there was To check
+export type Check = { changed?: string; where?: string; look?: File; untested?: string; pictures?: File[] };
+
+// request: the answer it came with, which may come again
+type Said = { why: string; at: number; request?: string };
 
 export type Stage = { state: "open" } | { state: "doing"; since?: number } | { state: "check"; since: number } | { state: "done"; closed: Closed };
 
@@ -44,7 +54,10 @@ export type Stage = { state: "open" } | { state: "doing"; since?: number } | { s
 type Needs = { since: number; ask?: string; options?: string[] };
 
 // needs stands beside the stage, which is still there after the answer
-export type Item = { id: number; text: string; topic: string | null; stage: Stage; needs?: Needs; note?: string; files?: File[]; spec?: Spec };
+// check: it went through To check, so only the user closes it; said: each time
+// they found it not right; topic_at: when it got its topic; unheard: what the
+// user wrote of it that its mon hasn't read
+export type Item = { id: number; text: string; topic: string | null; stage: Stage; needs?: Needs; note?: string; files?: File[]; links?: File[]; spec?: Spec; check?: Check; said?: Said[]; topic_at?: number; unheard?: Array<"text" | "note"> };
 
 export type Stand = { says: string; asks: "line" | "change" | null; unapproved?: true };
 
@@ -52,9 +65,14 @@ export const READS = { line: "Read and approve", change: "Read and answer" };
 
 // what the mon and the screens are given: waiting, whatever its stage, while it
 // needs the user. less: the note, files and spec left out, too much to send at
-// each change, but for how the spec stands. untitled: text is what stands in
-// for its title
-export type Shown = Omit<Item, "stage" | "needs"> & { state: State; since?: number; closed?: Closed; ask?: string; options?: string[]; untitled?: true; less?: { stand: Stand | null } };
+// each change, but for how the spec stands and who is at work. untitled: text
+// is what stands in for its title. unread: the user wrote its note,
+// and its mon hasn't read it
+export type Shown = Omit<Item, "stage" | "needs"> & { state: State; since?: number; closed?: Closed; ask?: string; options?: string[]; work?: Work[]; untitled?: true; unread?: true; less?: { stand: Stand | null } };
+
+export function closed_why(closed: Closed | undefined): string | undefined {
+  return closed !== undefined && "at" in closed ? closed.why : undefined;
+}
 
 export function spec_waits(spec: Spec): number | null {
   return spec.$ === "asked" ? spec.since : spec.asks.length === 0 ? null : Math.min(...spec.asks.map((a) => a.since));

@@ -6,7 +6,7 @@ import { z } from "zod";
 import type { ModelsPage } from "../../protocol/app.ts";
 import { get, parse } from "../../lib/json.ts";
 import type { Vendor } from "../../lib/pick.ts";
-import { chat, claude_at, down, fake, kill, Monland, procs, ROOT, tag, until } from "../rig.ts";
+import { chat, claude_at, down, fake, kill, Monland, procs, ROOT, tag, until, ON_A_TASK } from "../rig.ts";
 
 afterAll(down);
 
@@ -162,7 +162,7 @@ test.concurrent.each([
   const pick = "openai-api:gpt-9-vega::slow";
   const k = await Monland.up({ vendors: "openai-api,claude-api", default_model: pick, summary_model: pick }, ROOT, { anthropic: key });
   const t = tag();
-  await fake.next(t + ": start", { what: "tool", calls: [["submon", { action: "start", tasks: [{ task: t + ": waits", name: "waits", model: "opus-7.1", memory: false }] }]] });
+  await fake.next(t + ": start", { what: "tool", calls: [["submon", { action: "start", tasks: [{ todo: ON_A_TASK, task: t + ": waits", name: "waits", model: "opus-7.1", memory: false }] }]] });
   const ws = k.link("&mon=" + k.mon);
   const asked = new Promise<void>((ok) => {
     ws.onmessage = (m) => String(m.data).includes(t + ": waits") && ok();
@@ -235,7 +235,7 @@ test.concurrent("a saved pick its vendor no longer lists is still asked for, and
   expect(note.text).toContain(says);
 
   await fake.next(t + ": sub", { what: "error", kind: "no-model", reset: 0 });
-  await fake.next(t + ": start", { what: "tool", calls: [["submon", { action: "start", tasks: [{ task: t + ": sub", name: "sub", memory: false }] }]] });
+  await fake.next(t + ": start", { what: "tool", calls: [["submon", { action: "start", tasks: [{ todo: ON_A_TASK, task: t + ": sub", name: "sub", memory: false }] }]] });
   await k.tell(t + ": start");
   const row = await until("its submon failed", async () => (await k.listed()).find((x) => x.name === "sub" && x.status === "failed"));
   const page = (await k.api("GET", "/api/submons/" + row.id)).json as { runs: Array<{ why: string }> };

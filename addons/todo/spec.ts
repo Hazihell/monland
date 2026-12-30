@@ -184,6 +184,19 @@ export function spec_answered(spec: Spec, { id, yes, words: given = "" }: Answer
   return { spec: { ...spec, lines: lines_after(spec.lines, change, ask.now), asks, past: [...spec.past, change] }, told: told + beside("My note beside the yes, no part of the spec") };
 }
 
+const parted = ({ name, none, pictures = [] }: Filled, empty: boolean): string[] => [name + ":", ...(none === undefined || !empty ? [] : ["doesn't apply: " + none]), ...pictures.map((p) => "picture: " + p.name + " " + p.url)];
+
+const beside = ({ not, builder }: Spec): string[] => [...(not === undefined ? [] : ["not part of it: " + not]), ...(builder === undefined ? [] : ["for the builder:\n" + builder])];
+
+// what was agreed on, with nothing that changes as it is built
+export function spec_lines(spec: Approved): string {
+  return [
+    "spec, approved by the user, as line|text:",
+    ...by_part(spec, spec.lines).flatMap(({ part, all }) => [...(part === null ? [] : parted(part, all.length === 0)), ...all.map((l) => l.n + "|" + l.text)]),
+    ...beside(spec),
+  ].join("\n");
+}
+
 export function spec_told(spec: Spec): string {
   const asks = spec.$ === "asked" ? [] : spec.asks;
   const ask = (a: Ask) => "\n  asked of the user, no yes yet: " + (a.now === null ? "take it out" : a.now) + " (why: " + a.why + ")";
@@ -192,11 +205,10 @@ export function spec_told(spec: Spec): string {
   return [
     spec.$ === "asked" ? "spec" + format + ", waiting for the user's yes, as line|text:" : "spec" + format + ", approved by the user, as line|result|text:",
     ...by_part(spec, spec.lines).flatMap(({ part, all }, k) => [
-      ...(part === null ? [] : [part.name + ":", ...(part.none === undefined || all.length > 0 ? [] : ["doesn't apply: " + part.none]), ...(part.pictures ?? []).map((p) => "picture: " + p.name + " " + p.url)]),
+      ...(part === null ? [] : parted(part, all.length === 0)),
       ...all.map((l) => l.n + "|" + (spec.$ === "asked" ? "" : (l.result?.is ?? "unchecked") + "|") + l.text + (l.result === undefined ? "" : "\n  proof: " + l.result.proof.replaceAll("\n", "\n  ") + (l.result.picture === undefined ? "" : " " + l.result.picture)) + asks.filter((a) => a.n === l.n).map(ask).join("")),
       ...news[k].all.map((a) => "new line" + ask(a)),
     ]),
-    ...(spec.not === undefined ? [] : ["not part of it: " + spec.not]),
-    ...(spec.builder === undefined ? [] : ["for the builder:\n" + spec.builder]),
+    ...beside(spec),
   ].join("\n");
 }

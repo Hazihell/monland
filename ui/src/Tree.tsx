@@ -7,6 +7,7 @@ import { clock } from "../../lib/time.ts";
 import { going, going_said, type Group, inside, type MonGroup, type Row, type SubmonGroup, submon_live, submon_troubled, type Trouble, trouble_said } from "../../lib/tree.ts";
 import type { SubmonRow } from "../../protocol/app.ts";
 import type { Uses } from "../../protocol/command.ts";
+import { LinkName } from "./AddonLink.tsx";
 import { Face } from "./Avatar.tsx";
 import { Dots } from "./Dots.tsx";
 import { Down, type Open, Rail } from "./Ended.tsx";
@@ -139,7 +140,7 @@ function SubmonHead({ group: { id, row: w, uses: use }, drawn: { seen }, inset }
       <span className={cn("min-w-0 flex-1", !live && !submon_troubled(w, now) && !stoppable && GREY)}>
         <span className="block font-semibold wrap-anywhere in-[.panel]:text-sm">{w.name}</span>
         <span className="block text-sm text-muted-foreground tabular-nums"><Dots parts={parts} /></span>
-        {w.task === "" ? null : <span className="block text-sm/5 text-pretty wrap-anywhere">{w.task}</span>}
+        {w.link === null && w.task === "" ? null : <span className="block text-sm/5 text-pretty wrap-anywhere">{w.link === null ? w.task : <LinkName link={w.link} mon={w.mon} />}</span>}
       </span>
     </>
   );

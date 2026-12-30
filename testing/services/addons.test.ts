@@ -806,6 +806,7 @@ test("the guide's example of background work runs as it is: its notice, and a me
 });
 
 test("the guide's example of starts runs as it is: a start without a trip it knows is refused, one with it has its link, and its runs are kept once each", async () => {
+  await post("/api/addons/todo", { do: "off" });
   const main = await guide("starts");
   const { starts } = parsed(/```json\n([\s\S]*?)```/.exec((await call("addon", { action: "guide", topic: "starts" })).text)?.[1] ?? "") as { starts: object };
   await authored("g-starts", main, ["trips"], { starts });
@@ -817,6 +818,7 @@ test("the guide's example of starts runs as it is: a start without a trip it kno
     Addons.ran([{ addon: addon_id("g-starts"), key: "alps", label: "Trip: alps" }], { submon, run: 1, at: 5, status });
   }
   await until("both kept", async () => (await call("g-starts__trips")).text === '{"alps":["s1 run 1: running at 5","s1 run 1: done at 5"],"coast":[]}');
+  await post("/api/addons/todo", { do: "on" });
 });
 
 test("an addon on the library: a call stopped, an error thrown and a picture reach where they go, a card changed keeps what it does, and an error in a press ends nothing", async () => {

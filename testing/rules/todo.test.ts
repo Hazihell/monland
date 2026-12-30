@@ -102,7 +102,7 @@ test("the fullest list there can be still fits what an addon may show", () => {
 test("the context's block holds the open and doing items, none done, and nothing once none is left", () => {
   plan("m6");
   calls("m6", { action: "update", items: [{ id: 1, state: "done" }] });
-  expect(block("m6")).toBe("Your todo list's open, doing and waiting items, as id|state|title, done ones left out (the tool todo__list changes it):\n2|open|[parser] Test it\n3|doing|Ship it");
+  expect(block("m6")).toBe("Your todo list, as id|state|title, done ones left out (the tool todo__list changes it):\n2|open|[parser] Test it\n3|doing|Ship it");
   calls("m6", { action: "update", items: [{ id: 2, state: "done" }, { id: 3, state: "done" }] });
   expect(block("m6")).toBe("");
 });
@@ -127,7 +127,7 @@ test("a note is optional, at most 3000 characters, \"\" or null clears it, and o
   const added = calls("w2", { action: "add", items: [{ text: "Merge PR 18", state: "waiting", need: "Yes or no?", note: "  Tests pass.\n\n- one\n- two\n" }, { text: "Later", note: "Not now." }] });
   expect(added.text).toBe("Your todo list, as id|state|title:\n1|waiting|Answer the question (needs: Yes or no?)\n2|waiting|Merge PR 18 (needs: Yes or no?)\n3|open|Later");
   expect(calls("w2", { action: "add", items: [{ text: "Long", note: "y".repeat(3000) }] }).fail).toBe(false);
-  expect(block("w2")).toBe("Your todo list's open, doing and waiting items, as id|state|title, done ones left out (the tool todo__list changes it):\n1|waiting|Answer the question (needs: Yes or no?)\n2|waiting|Merge PR 18 (needs: Yes or no?)\n3|open|Later\n4|open|Long");
+  expect(block("w2")).toBe("Your todo list, as id|state|title, done ones left out (the tool todo__list changes it):\n1|waiting|Answer the question (needs: Yes or no?)\n2|waiting|Merge PR 18 (needs: Yes or no?)\n3|open|Later\n4|open|Long");
   expect(calls("w2", { action: "show" }).text).toBe("Your todo list, as id|state|title:\n1|waiting|Answer the question (needs: Yes or no?)\n2|waiting|Merge PR 18 (needs: Yes or no?)\n  Tests pass.\n\n  - one\n  - two\n3|open|Later\n4|open|Long");
   calls("w2", { action: "update", items: [{ id: 2, note: "" }] });
   expect(calls("w2", { action: "show" }).text).toBe("Your todo list, as id|state|title:\n1|waiting|Answer the question (needs: Yes or no?)\n2|waiting|Merge PR 18 (needs: Yes or no?)\n3|open|Later\n4|open|Long");
@@ -207,37 +207,6 @@ test("an item without a title yet takes any other change, its long text or first
   expect(item("t4")?.note).toBe(LONG + "\n\nShorter.");
   calls("t4", { action: "update", items: [{ id: 1, text: "Refunds shown twice", note: "New details." }] });
   expect(item("t4")).toMatchObject({ text: "Refunds shown twice", note: LONG + "\n\nNew details." });
-});
-
-test("a long text of the user's own is kept, for the mon to give it its title", () => {
-  change("t5", { action: "add", items: [{ text: LONG }] }, "user");
-  expect(item("t5")).toMatchObject({ text: "Refunds are shown twice on the card of a guest who paid by link.", note: LONG, untitled: true });
-});
-
-test("the user's long text mended is the text they mended, with what the list didn't show of it, and a short one is its title", () => {
-  const [first, rest] = ["Ask Ana about teh invoices of the hotel in Lisbon that she said she would send me before the end of the month.", " She has them all."];
-  const mended = first.replace("teh", "the");
-  change("t6", { action: "add", items: [{ text: first + rest }] }, "user");
-  change("t6", { action: "update", items: [{ id: 1, text: mended }] }, "user");
-  expect(item("t6")).toMatchObject({ text: mended, note: mended + rest, untitled: true });
-  change("t6", { action: "update", items: [{ id: 1, text: "Ask Ana about the invoices" }] }, "user");
-  expect(item("t6")).toMatchObject({ text: "Ask Ana about the invoices", note: mended + rest });
-});
-
-test("the user's long text mended past 500 characters with what the list didn't show of it is refused", () => {
-  const first = "Ask Ana about the invoices of the hotel in Lisbon that she said she would send me before the end of the month.";
-  store("t9", { text: first + " She has them all in a box, says Bo.".repeat(10) });
-  expect(() => change("t9", { action: "update", items: [{ id: 1, text: first.replace("month.", "month, and about those of the hotel in Porto too.") }] }, "user")).toThrow("at most 500 characters");
-});
-
-test("a question asked after the user ticked the one before done is a new one, with none of its answers", () => {
-  store("t10", { text: "Refund page", needs: { since: 1, ask: "Deploy it?", options: ["Yes", "No"] } });
-  change("t10", { action: "update", items: [{ id: 1, state: "done" }] }, "user");
-  refused("t10", { action: "update", items: [{ id: 1, state: "waiting" }] });
-  calls("t10", { action: "update", items: [{ id: 1, state: "waiting", need: "Which colour?" }] });
-  expect(item("t10")).toMatchObject({ state: "waiting", ask: "Which colour?" });
-  expect(item("t10")?.options).toBeUndefined();
-  expect(item("t10")?.since).toBeGreaterThan(1);
 });
 
 test("a question the user ticked done waits on them again, with its answers, once they take that back; one its mon closed doesn't", () => {
@@ -320,7 +289,7 @@ test("an answer to a changed line leaves what its item waits on the user for", (
 test("the context carries a spec's count and none of its lines, and show with an item's id gives it whole", () => {
   agreed("p3");
   calls("p3", { action: "update", items: [{ id: 1, note: "For the phone.", results: [{ line: 1, result: "done", proof: "It did." }, { line: 2, result: "different", proof: "It closed\nthe chat too." }], asks: [{ line: 3, text: null, why: "Close does it." }, { part: "How it works", text: "Back closes it.", why: "It was left out." }] }] });
-  expect(block("p3")).toBe("Your todo list's open, doing and waiting items, as id|state|title, done ones left out (the tool todo__list changes it):\n1|waiting|Sign in on the phone (spec: 1 of 3 done)");
+  expect(block("p3")).toBe("Your todo list, as id|state|title, done ones left out (the tool todo__list changes it):\n1|waiting|Sign in on the phone (spec: 1 of 3 done)");
   expect(calls("p3", { action: "show", id: 1 }).text).toBe(`1|waiting|Sign in on the phone (spec: 1 of 3 done)
 For the phone.
 spec, in the format Feature, approved by the user, as line|result|text:

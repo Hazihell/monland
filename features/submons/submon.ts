@@ -37,7 +37,7 @@ const STATUS = z.enum(["running", "done", "failed", "stopped"]);
 const REPORT = z.enum(["mon", "none"]).catch("mon");
 const ADDON = z.string().brand<"AddonId">();
 const LINKED = z.discriminatedUnion("$", [
-  z.object({ $: z.literal("link"), addon: ADDON, key: z.string(), label: z.string() }),
+  z.object({ $: z.literal("link"), addon: ADDON, key: z.string(), label: z.string(), mark: z.string().optional() }),
   z.object({ $: z.literal("owed"), addon: ADDON, given: z.record(z.string(), z.unknown()).optional() }),
 ]);
 const LINKS = Disk.none(Disk.json(z.array(LINKED))).transform((all) => all ?? []).catch([]);
@@ -220,7 +220,7 @@ export namespace Submon {
   }
 
   export function links(s: Submon): Link[] {
-    return s.link.flatMap((l) => (l.$ === "link" ? [{ addon: l.addon, key: l.key, label: l.label }] : []));
+    return s.link.flatMap((l) => (l.$ === "link" ? [{ addon: l.addon, key: l.key, label: l.label, mark: l.mark }] : []));
   }
 
   function linked(since: number): Submon[] {
@@ -243,7 +243,7 @@ export namespace Submon {
     const since = "since" in of ? of.since : 0;
     return linked(since).filter((s) => !("submon" in of) || s.id === of.submon).flatMap((s) => {
       const link = links(s).find((l) => l.addon === addon);
-      return link === undefined ? [] : Disk.readable([s.id], runs).flat().flatMap((run) => [run_started(s.id, run), ...run_ended(s.id, run)]).filter((run) => run.at >= since).map((run) => ({ ...run, key: link.key }));
+      return link === undefined ? [] : Disk.readable([s.id], runs).flat().flatMap((run) => [run_started(s.id, run), ...run_ended(s.id, run)]).filter((run) => run.at >= since).map((run) => ({ ...run, ...on_branch(s), key: link.key }));
     }).sort((a, b) => a.at - b.at);
   }
 
@@ -251,9 +251,12 @@ export namespace Submon {
     return { submon, run: n, at: resumed ?? started, status: "running" };
   }
 
+  const on_branch = (s: Submon | null) => (s?.branch == null ? {} : { branch: s.branch });
+
   export function latest_news(id: SubmonId, of: "start" | "end"): Omit<LinkedRun, "key"> | undefined {
     const all = Disk.readable([id], runs).flat();
-    return of === "start" ? all.slice(-1).map((run) => run_started(id, run))[0] : all.flatMap((run) => run_ended(id, run)).at(-1);
+    const news = of === "start" ? all.slice(-1).map((run) => run_started(id, run))[0] : all.flatMap((run) => run_ended(id, run)).at(-1);
+    return news && { ...news, ...on_branch(get(id)) };
   }
 
   function run_ended(submon: SubmonId, run: SubmonRun): Array<Omit<LinkedRun, "key">> {

@@ -6,10 +6,10 @@ import { History } from "./History.tsx";
 import { Icon, ICONS } from "./icons.tsx";
 import { ItemFoot, ItemHead, ItemPage } from "./ItemPage.tsx";
 import type { Shown } from "./item.ts";
-import { Badge, Blank, Dots, useSettled } from "./kit.tsx";
-import { is_history, item_of, item_path, needs_in } from "./lists.ts";
-import { Rows } from "./Rows.tsx";
-import { done_in, useTodo, type Piece } from "./shared.ts";
+import { Badge, Blank, Dots, No, useSettled } from "./kit.tsx";
+import { is_history, item_of, item_path, list_path, only_in, type Only } from "./lists.ts";
+import { OVER, Rows, StateMark } from "./Rows.tsx";
+import { done_in, task_in, useTodo, type Piece } from "./shared.ts";
 
 export { SpecCard as Card } from "./Card.tsx";
 export { list_of as beside } from "./lists.ts";
@@ -38,12 +38,18 @@ const hash_of = (path: string) => /#(.*)$/.exec(path)?.[1] ?? "";
 
 const TOGGLE = "touch-target inline-flex h-9 min-w-9 shrink-0 items-center justify-center gap-1 rounded-3xl bg-transparent px-3 text-sm font-medium whitespace-nowrap text-muted-foreground transition-colors outline-none hover:bg-muted hover:text-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/30 aria-pressed:bg-muted aria-pressed:text-foreground";
 
+// the mons whose list by the chat shows what to check, there again on the way
+// back from a task: the chat's address tells only what needs the owner
+const CHECKS = new Set<string>();
+
 // panel: by the chat, where what waits from elsewhere has its place in the
 // chat already
 function List({ panel, ...piece }: Piece & { panel: boolean }): ReactNode {
   const { monland, state, path, waits, open, visit = { no: 0, back: false, fresh: true } } = piece;
   const [items, send] = useTodo(piece);
-  const needs = needs_in(path);
+  const check = items.filter((i) => i.state === "check").length;
+  const [checks, setChecks] = useState(() => check > 0 && CHECKS.has(monland.mon.id));
+  const only = only_in(path) ?? (panel && checks ? "check" : null);
   const [named, setNamed] = useState<Named>(() => ({ no: visit.no, id: visit.back ? "" : hash_of(path), met: false, back: false }));
   if (named.no !== visit.no) {
     setNamed({ no: visit.no, id: hash_of(path), met: false, back: visit.back });
@@ -70,21 +76,24 @@ function List({ panel, ...piece }: Piece & { panel: boolean }): ReactNode {
   }
   // the user is at something in the list: the page stays
   const stay = () => setNamed((was) => (was.id === "" ? was : { ...was, id: "" }));
-  const pick = (to: string) => {
+  const pick = (to: Only) => {
     stay();
-    monland.go(to === "needs" ? "?needs=1" : "", { replace: true });
+    setChecks(to === "check");
+    to === "check" ? CHECKS.add(monland.mon.id) : CHECKS.delete(monland.mon.id);
+    monland.go(list_path(panel && to === "check" ? null : to), { replace: true });
   };
   return (
     <>
-      <ToggleGroup className="flex w-fit items-center gap-1 px-5.5 pt-1 pb-2" aria-label="Show" value={[needs ? "needs" : "all"]} onValueChange={([to]) => to !== undefined && pick(to)}>
+      <ToggleGroup className="flex w-fit items-center gap-1 px-5.5 pt-1 pb-2" aria-label="Show" value={[only ?? "all"]} onValueChange={([to]) => to !== undefined && pick(to === "all" ? null : to)}>
         <Toggle value="all" className={TOGGLE}>All</Toggle>
-        <Toggle value="needs" className={TOGGLE}>Needs you<Badge>{waits}</Badge></Toggle>
+        <Toggle value="waiting" className={TOGGLE}>Needs you<Badge>{waits}</Badge></Toggle>
+        <Toggle value="check" className={TOGGLE}>To check<Badge>{check}</Badge></Toggle>
       </ToggleGroup>
-      {needs || !panel ? <div className="px-5.5 pt-1 pb-3 empty:hidden"><monland.Waits /></div> : null}
-      <div onClickCapture={stay} onFocusCapture={stay} className={(needs && !settled) || ((arrived || named.no > 1) && !landed) ? "pointer-events-none" : undefined}>
-        <Rows key={needs ? "needs" : "all"} monland={monland} items={items} send={send} needs={needs} list={path} on={open === undefined ? null : item_of(open)} past={done_in(state)} named={named.met ? undefined : lit?.id} met={met} />
+      {only === "waiting" || !panel ? <div className="px-5.5 pt-1 pb-3 empty:hidden"><monland.Waits /></div> : null}
+      <div onClickCapture={stay} onFocusCapture={stay} className={(only !== null && !settled) || ((arrived || named.no > 1) && !landed) ? "pointer-events-none" : undefined}>
+        <Rows key={only} monland={monland} items={items} send={send} only={only} list={path} on={open === undefined ? null : item_of(open)} past={done_in(state)} named={named.met ? undefined : lit?.id} met={met} />
       </div>
-      {needs && waits === 0 ? <Blank>Nothing waits on you.</Blank> : null}
+      {only === "waiting" && waits === 0 ? <Blank>Nothing waits on you.</Blank> : only === "check" && check === 0 ? <Blank>Nothing to check.</Blank> : null}
     </>
   );
 }
@@ -125,11 +134,20 @@ export function Panel(piece: Piece): ReactNode {
 export function Submon(piece: Piece): ReactNode {
   const [items, send] = useTodo(piece);
   const at = items.find((i) => i.state === "doing") ?? items.find((i) => i.state === "open");
+  const task = task_in(piece.state);
   return (
     <Collapsible.Root className="rounded-2xl border border-border">
-      <Collapsible.Trigger className="group flex min-h-11 w-full items-center gap-2 px-3.5 text-left text-sm">
+      {task === null ? null : (
+        <div className="relative flex min-h-13 items-center gap-2.5 border-b border-border px-3.5 py-2">
+          <StateMark state={task.state} />
+          <span className="min-w-0 flex-1 font-semibold text-pretty wrap-anywhere"><piece.monland.Markdown line text={task.text} /><No id={task.id} /></span>
+          <Icon d={ICONS.CARET} className="text-muted-foreground" />
+          <button type="button" className={OVER} aria-label={"Open its task: " + task.text} onClick={() => piece.monland.go(item_path(task.id, ""))} />
+        </div>
+      )}
+      <Collapsible.Trigger className="group flex min-h-11 w-full items-center gap-2 px-3.5 py-2 text-left text-sm">
         <Icon d={ICONS.CHECKS} className="text-act-ink" />
-        <span className="min-w-0 flex-1 truncate">{items.length === 0 ? "Todo" : at === undefined ? "All done" : at.text}</span>
+        <span className="min-w-0 flex-1 text-pretty wrap-anywhere">{items.length === 0 ? "Todo" : at === undefined ? "All done" : at.text}</span>
         {items.length === 0 ? null : <Badge>{items.length - left_of(items)}/{items.length}</Badge>}
         <Icon d={ICONS.CARET} className="text-muted-foreground transition-transform group-aria-expanded:rotate-90" />
       </Collapsible.Trigger>

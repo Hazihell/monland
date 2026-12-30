@@ -2,7 +2,7 @@ import type { Done } from "../lib/import.ts";
 import type { Listed, Offer, SentPick, Vendor } from "../lib/pick.ts";
 import type { DeviceName, MonId, SubmonId, TokenId } from "../lib/ids.ts";
 import type { StoredTimer } from "../lib/timer.ts";
-import type { Ask, AddonId, AddonsPage, Link, Piece, PreviewPage, Put, ShownCard, Wait as Waits } from "./addon.ts";
+import type { Ask, AddonId, AddonsPage, Link, Piece, PreviewPage, Put, ShownCard, Wait as Waits, Working } from "./addon.ts";
 import type { At, By, CommandPage, EndedPage, Going, Opened, OutsideAsk, OutsideSaid, Ran, Reading, RunningPage } from "./command.ts";
 import type { Told } from "./hold.ts";
 import type { Again, Kind, Out, Parked, SignInState, Whose } from "./model.ts";
@@ -21,13 +21,16 @@ export type Live = { kind: Kind; text: string; of?: string };
 // a mon as the chat list shows it: last, its last message's gist;
 // works, its submons; edited: when its settings last changed while this
 // server runs, so a settings page open on it reads them again
-export type MonRow = { id: MonId; name: string; about: string; picture: string; unread: number; last: string; busy: boolean; archived: number; submons?: SubmonRow[]; edited?: number; waiting: Waiting[]; going?: number };
+export type MonRow = { id: MonId; name: string; about: string; picture: string; unread: number; last: string; busy: boolean; archived: number; submons?: SubmonRow[]; edited?: number; waiting: Waiting[]; works: Work[]; going?: number };
+
+// what an addon says the mon works on, as the page of all mons lists it
+export type Work = Pick<Working, "key" | "text" | "mark" | "by"> & { addon: AddonId; to: string };
 
 export type Waiting = { since: number } & (
   | { $: "ask"; ask: Ask }
   | { $: "card"; addon: AddonId; key: string; title: string }
   | { $: "own"; key: string; text: string; noted: boolean; stamp: string; to: string; options?: string[]; say?: string; sent?: Sent }
-  | ({ $: "put"; addon: AddonId; by: string | null; noted: boolean; stamp: string; to?: string; sent?: Sent } & Pick<Waits, "key" | "text" | "mark" | "asks" | "needs" | "about" | "open" | "name" | "options" | "done" | "check" | "look" | "note">)
+  | ({ $: "put"; addon: AddonId; by: string | null; noted: boolean; stamp: string; to?: string; sent?: Sent } & Pick<Waits, "key" | "text" | "mark" | "asks" | "needs" | "about" | "open" | "name" | "options" | "done" | "undone" | "check" | "look" | "note">)
 );
 
 export type Reply = { pick?: string; words?: string };
@@ -42,7 +45,8 @@ export type Replied = { sent: Array<Asked & { at: number }>; left: Asked[]; refu
 // AI service
 export type Limited = "limit" | "offline" | null;
 
-// a submon as the app lists it: task, its first run's message; model
+// a submon as the app lists it: link, what an addon says it is for (null: none
+// did); task, its first run's message; model
 // ("": its account's default) and effort ("": the model's), as names a
 // person reads; until, the reset of the usage limit it waits on; meter,
 // how full its context was at its latest request (null: none yet, or its
@@ -52,7 +56,7 @@ export type Limited = "limit" | "offline" | null;
 // ("": its mon); lead: the id of the lead that started it ("": its mon);
 // next, when its next schedule comes (null: it has none)
 export type SubmonRow = {
-  id: SubmonId; name: string; mon: MonId; lead: SubmonId | ""; branch: string; task: string; model: string; effort: string; script: string;
+  id: SubmonId; name: string; mon: MonId; lead: SubmonId | ""; branch: string; link: Link | null; task: string; model: string; effort: string; script: string;
   status: SubmonStatus; limited: Limited; until: number | null; meter: Meter | null; last: string; tool: boolean; started: number; ended: number | null; at: number; untold: boolean; next: number | null;
 };
 

@@ -8,6 +8,8 @@ import { commit, example, kept, pids } from "../addons.ts";
 import { click_after, double_press_lasts, drawn_late, intro_stays, message_stays, press_once_gone, rests, type Spot } from "../press.ts";
 import { chat, fake, Monland, ROOT, said, tag, until } from "../rig.ts";
 import { off_end, path_of } from "../scroll.ts";
+import { feature } from "../spec.ts";
+import { mon_lists } from "../todo.ts";
 
 let browser: Browser;
 
@@ -2983,19 +2985,25 @@ test.concurrent("what stands under the picture is there only once the picture is
 });
 
 for (const width of [1440, 1920]) {
-  test.concurrent("a press on a question in the list just after Escape closed the edit box beside it gives no yes, at " + width + " px", async () => {
+  test.concurrent("a press on a question in the list just after Escape closed what asks whether to remove the task beside it, or Cancel its form, gives no yes, at " + width + " px", async () => {
     const { k, page, answers, last, yes_counts } = await four_asked(width);
     await k.api("POST", "/api/addons/todo/call", { mon: k.mon, name: "change", input: { action: "add", items: [{ text: "Buy milk" }] } });
+    await mon_lists(k, { action: "update", items: [{ id: 1, spec: feature(["It is free."]) }] });
     await page.goto(k.url + "/m/" + k.mon + "/todo/1");
     await last.scrollIntoViewIfNeeded();
     await page.getByRole("button", { name: "Edit the text" }).click();
-    await page.getByRole("textbox", { name: "The task" }).waitFor();
-    await Bun.sleep(800);
-    const pressed = await press_once_gone(page, "[role=dialog]", "Yes", 80);
-    await page.keyboard.press("Escape");
-    expect(await pressed()).toBe(true);
-    await awake(last);
-    expect(answers.sent).toBe(0);
+    const gives_none = async (box: string, closes: () => Promise<void>) => {
+      await Bun.sleep(800);
+      const pressed = await press_once_gone(page, box, "Yes", 80);
+      await closes();
+      expect(await pressed()).toBe(true);
+      await awake(last);
+      expect(answers.sent).toBe(0);
+    };
+    await page.getByRole("button", { name: "Remove" }).click();
+    await page.getByRole("alertdialog").waitFor();
+    await gives_none("[role=alertdialog]", () => page.keyboard.press("Escape"));
+    await gives_none("form[aria-label='The task']", () => page.getByRole("button", { name: "Cancel" }).click());
     await yes_counts(1);
     await k.kill();
   });

@@ -199,9 +199,9 @@ test("a put is refused, with why, when it can't be shown: for a submon that isn'
   const put = (more: object) => line_answered("raw", { $: "put", mon: "m", ...more });
   const wait = { key: "a", text: "Look" };
   expect(await put({ submon: "ffffffff", text: "x" })).toMatchObject({ ok: false, why: "The mon m has no submon ffffffff." });
-  expect(await put({ submon: LED, waits: [wait] })).toMatchObject({ ok: false, why: "What waits on the user is a mon's, not a submon's." });
+  expect(await put({ submon: LED, waits: [wait] })).toMatchObject({ ok: false, why: "What waits on the user, or is worked on, is a mon's, not a submon's." });
   expect(await put({ waits: [{ ...wait, done: "keep" }] })).toMatchObject({ ok: false, why: "Its addon.json has no app call keep." });
-  expect(await put({ waits: [{ ...wait, path: "/1" }] })).toMatchObject({ ok: false, why: "A wait has a path, but the addon has no page." });
+  expect(await put({ waits: [{ ...wait, path: "/1" }] })).toMatchObject({ ok: false, why: "A wait or a work has a path, but the addon has no page." });
   for (const much of ["x".repeat(320 * 1024), "€".repeat(120 * 1024)]) {
     expect(await put({ state: much })).toMatchObject({ ok: false, why: "A state is 320 KB at most." });
   }

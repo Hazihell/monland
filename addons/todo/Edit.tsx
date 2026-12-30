@@ -2,7 +2,7 @@ import { useId, useRef, type ReactNode, type SyntheticEvent } from "react";
 import { cn } from "cn";
 import type { Shown } from "./item.ts";
 import { Icon, ICONS } from "./icons.tsx";
-import { Button, Field, Hint, Input, Sheet, SheetTitle, Sure, Textarea, useRoomy } from "./kit.tsx";
+import { Button, Field, Hint, Input, Sheet, SheetTitle, Textarea, useRoomy } from "./kit.tsx";
 import type { Send } from "./shared.ts";
 
 // was: what the fields opened with: only what the user changed of it is sent
@@ -15,9 +15,7 @@ export function draft_of(i: Shown): Draft {
   return { id: i.id, ...was, was };
 }
 
-const has_spec = (i: Shown | undefined) => i?.spec !== undefined || i?.less?.stand != null;
-
-export function Edit({ open, draft, set, item, send, close, removed }: { open: boolean; draft: Draft; set: (d: Draft) => void; item: Shown | undefined; send: Send; close: () => void; removed?: () => void }): ReactNode {
+export function Edit({ open, draft, set, send, close }: { open: boolean; draft: Draft; set: (d: Draft) => void; send: Send; close: () => void }): ReactNode {
   const box = useRef<HTMLTextAreaElement>(null);
   const id = useId();
   const roomy = useRoomy();
@@ -35,11 +33,9 @@ export function Edit({ open, draft, set, item, send, close, removed }: { open: b
   const remove = async () => {
     if (await send({ action: "remove", ids: [draft.id] })) {
       close();
-      removed?.();
     }
   };
   const submit = (ev: SyntheticEvent) => { ev.preventDefault(); void save(); };
-  const trash = <Button variant="outline" size="icon-lg" className="me-auto" aria-label="Remove" onClick={has_spec(item) ? undefined : () => void remove()}><Icon d={ICONS.TRASH} /></Button>;
   return (
     <Sheet open={open} close={close} focus={() => box.current}>
       <SheetTitle className="sr-only">Edit the task</SheetTitle>
@@ -53,7 +49,7 @@ export function Edit({ open, draft, set, item, send, close, removed }: { open: b
           </Field>
         </div>
         <div className={roomy ? "flex justify-end gap-2" : "mt-auto flex shrink-0 gap-2 p-4 pt-0 pb-[max(1rem,env(safe-area-inset-bottom))]"}>
-          {has_spec(item) ? <Sure title="Remove this task?" about="Its spec goes with it, its results and older versions too." verb="Remove" yes={() => void remove()}>{trash}</Sure> : <Hint text="Remove">{trash}</Hint>}
+          <Hint text="Remove"><Button variant="outline" size="icon-lg" className="me-auto" aria-label="Remove" onClick={() => void remove()}><Icon d={ICONS.TRASH} /></Button></Hint>
           <Button variant="outline" size="lg" onClick={close}>Cancel</Button>
           <Button type="submit" size="lg" disabled={draft.text.trim() === ""}>Save</Button>
         </div>

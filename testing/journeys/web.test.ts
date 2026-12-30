@@ -3,7 +3,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { chromium, type Browser, type Locator, type Page } from "playwright-core";
 import { drawn } from "../press.ts";
-import { chat, fake, gate, ROOT, said, SUB, tag, Monland, repo, until, waiting } from "../rig.ts";
+import { chat, fake, gate, ROOT, said, SUB, tag, Monland, repo, until, waiting, ON_ITS_TASK } from "../rig.ts";
 import { hold_frames, hold_timers, off_end, path_of } from "../scroll.ts";
 import { replies } from "../reply.ts";
 import { mon_lists } from "../todo.ts";
@@ -108,7 +108,7 @@ test.concurrent("the owner sees in what runs a submon's task, and that it waits 
   await page.goto(k.url + "/m/" + k.mon + "/running");
 
   const row = page.getByRole("link", { name: /^tally/ });
-  await row.getByText("j3: tally the herons").waitFor();
+  await row.getByText("The work at hand").waitFor();
   await row.getByText(/^Usage limit · resets .*\d\d:\d\d$/).waitFor();
   await row.click();
   await page.getByRole("heading", { name: "tally" }).waitFor();
@@ -121,7 +121,7 @@ test.concurrent("the owner sees in what runs a submon's task, and that it waits 
 test.concurrent("the owner sees in what runs a lead's submon under it and what the lead waits on, and goes from the submon's page to the lead's", async () => {
   const k = await Monland.up();
   const t = tag();
-  await fake.next(t + ": lead", { what: "tool", calls: [["submon", { action: "start", tasks: [{ task: t + ": work", name: "jw", model: "haiku-7.1", memory: false }] }], ["schedule", { message: t + ": tick", cron: "0 0 1 1 *", zone: "UTC" }]] });
+  await fake.next(t + ": lead", { what: "tool", calls: [["submon", { action: "start", tasks: [{ todo: ON_ITS_TASK, task: t + ": work", name: "jw", model: "haiku-7.1", memory: false }] }], ["schedule", { message: t + ": tick", cron: "0 0 1 1 *", zone: "UTC" }]] });
   await fake.next(t + ": work", { what: "tool", calls: [["Bash", { command: gate(t) }]] });
   const [lead] = await k.submons({ task: t + ": lead", name: "jl", lead: true, memory: false });
   await until("the lead's run over, its submon at work", async () => (await lead.page()).status === "done" && waiting(t));

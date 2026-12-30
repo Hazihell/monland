@@ -212,6 +212,17 @@ export function Sure({ title, about, verb, yes, children }: { title: string; abo
   );
 }
 
+const TICK_MS = 30e3;
+
+export function useNow(): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), TICK_MS);
+    return () => clearInterval(timer);
+  }, []);
+  return now;
+}
+
 // whether place has been seen as this one for longer than a double tap takes,
 // whose second half is meant for what was there before
 export function useSettled(place: string): boolean {

@@ -8,12 +8,14 @@ export type Piece = {
     call: (name: string, input?: Record<string, unknown>) => Promise<string>;
     go: (path: string, how?: { replace?: boolean; back?: boolean }) => void;
     add: (link: { path: string; label: string; name?: string; answer?: string }) => void;
+    open: (to: { mon: string; submon?: string }) => void;
     view: (picture: HTMLImageElement) => void;
     note: (text: string) => void;
     Markdown: ComponentType<{ text: string; line?: boolean }>;
     Waits: ComponentType;
     Answers: ComponentType<{ wait: string }>;
     Switch: ComponentType;
+    Face: ComponentType<{ submon: string; size: number }>;
   };
   state: unknown;
   path: string;
@@ -23,7 +25,7 @@ export type Piece = {
   open?: string;
 };
 
-type Given = { id?: number; text?: string; topic?: string; state?: Exclude<State, "waiting"> };
+type Given = { id?: number; text?: string; note?: string; topic?: string; state?: Exclude<State, "waiting"> };
 
 export type Send = (args: { action: "add" | "update"; items: Given[] } | { action: "remove"; ids: number[] }) => Promise<boolean>;
 
@@ -35,7 +37,7 @@ type Tick = { list: string; id: number; state: State; over: unknown };
 // ids of what asks for a yes and was there as the page opened, or was read since;
 // null: the page isn't there. whole: an item the state has without its spec, or
 // not at all, done long ago; its item null when there is none
-type Open = { at: string; read: ReadonlySet<string> | null; editing: boolean; whole: { item: Shown | null } | null };
+type Open = { by: symbol; at: string; read: ReadonlySet<string> | null; whole: { item: Shown | null } | null };
 
 type Shared = { ticks: Tick[]; open: Open | null };
 
@@ -81,11 +83,17 @@ export function useTodo({ monland, state, submon }: Piece): [Shown[], Send] {
   return [items, send];
 }
 
+type Task = { id: number; text: string; state: State };
+
+export function task_in(state: unknown): Task | null {
+  return (state as { task?: Task } | null)?.task ?? null;
+}
+
 export function done_in(state: unknown): number {
   return (state as { done?: number } | null)?.done ?? 0;
 }
 
-type Opened = { listed: Shown | undefined; shown: Shown | undefined; item: Shown | undefined; gone: boolean; read: Open["read"]; editing: boolean; send: Send; set: (next: { read?: string; editing?: boolean }) => void };
+type Opened = { listed: Shown | undefined; shown: Shown | undefined; item: Shown | undefined; gone: boolean; read: Open["read"]; send: Send; read_too: (what: string) => void };
 
 // listed: the item as the state has it; shown: the same, or as it was asked
 // for; item: whole, once it is there
@@ -101,11 +109,11 @@ export function useOpened(piece: Piece, id: number): Opened {
     shown: listed ?? got,
     item: listed?.less === undefined ? listed ?? got : got === undefined ? undefined : { ...got, state: listed.state },
     gone: listed === undefined && open?.whole?.item === null,
-    read: open?.read ?? null, editing: open?.editing ?? false,
-    set: ({ read, editing }) => {
+    read: open?.read ?? null,
+    read_too: (what) => {
       const was = SHARED.now().open;
-      if (was?.at === at) {
-        SHARED.share({ open: { ...was, read: read === undefined || was.read === null ? was.read : new Set([...was.read, read]), editing: editing ?? was.editing } });
+      if (was?.at === at && was.read !== null) {
+        SHARED.share({ open: { ...was, read: new Set([...was.read, what]) } });
       }
     },
   };
@@ -116,9 +124,11 @@ export function useOpened(piece: Piece, id: number): Opened {
 export function useOpening({ monland, state }: Piece, id: number, { listed, item }: Opened): void {
   const at = monland.mon.id + "/" + id;
   useLayoutEffect(() => {
-    SHARED.share({ open: { at, read: null, editing: false, whole: null } });
+    const by = Symbol(at);
+    SHARED.share({ open: { by, at, read: null, whole: null } });
+    // the page of the same task that takes this one's place may be there already
     return () => {
-      if (SHARED.now().open?.at === at) {
+      if (SHARED.now().open?.by === by) {
         SHARED.share({ open: null });
       }
     };

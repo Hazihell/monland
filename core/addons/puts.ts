@@ -1,15 +1,15 @@
 import { z } from "zod";
 import { Disk } from "../disk/disk.ts";
 import type { MonId, SubmonId } from "../../lib/ids.ts";
-import type { AddonId, FromAddon, Wait } from "../../protocol/addon.ts";
+import type { AddonId, FromAddon, Wait, Working } from "../../protocol/addon.ts";
 
-type Said = Pick<Extract<FromAddon, { $: "put" }>, "mon" | "submon" | "state" | "waits" | "text">;
+type Said = Pick<Extract<FromAddon, { $: "put" }>, "mon" | "submon" | "state" | "waits" | "works" | "text">;
 
-type Kept = { state: unknown; waits: Array<Wait & { since: number }>; text: string };
+type Kept = { state: unknown; waits: Array<Wait & { since: number }>; works?: Working[]; text: string };
 
 export type Whose = MonId | SubmonId;
 
-const ROW = z.object({ addon: z.string().brand<"AddonId">(), whose: z.string().brand<"MonId">(), kept: Disk.json(z.object({ state: z.unknown(), waits: z.array(z.custom<Kept["waits"][number]>()), text: z.string() })) });
+const ROW = z.object({ addon: z.string().brand<"AddonId">(), whose: z.string().brand<"MonId">(), kept: Disk.json(z.object({ state: z.unknown(), waits: z.array(z.custom<Kept["waits"][number]>()), works: z.array(z.custom<Working>()).optional(), text: z.string() })) });
 
 let ALL: Map<Whose, Map<AddonId, Kept>> | null = null;
 
@@ -23,12 +23,12 @@ export namespace Puts {
     return [...all()].flatMap(([whose, kept]) => (kept.has(addon) ? [whose] : []));
   }
 
-  export function put(addon: AddonId, { mon, submon, state, waits, text }: Said): void {
+  export function put(addon: AddonId, { mon, submon, state, waits, works, text }: Said): void {
     const whose = submon ?? mon;
-    const was = all().get(whose)?.get(addon) ?? { state: null, waits: [], text: "" };
+    const was = all().get(whose)?.get(addon) ?? { state: null, waits: [], works: [], text: "" };
     const since = new Map(was.waits.map((w) => [w.key, w.since]));
-    const now: Kept = { state: state ?? (state === null ? null : was.state), waits: waits?.map((w) => ({ ...w, since: w.since ?? since.get(w.key) ?? Date.now() })) ?? was.waits, text: text ?? was.text };
-    if (now.state === null && now.waits.length === 0 && now.text === "") {
+    const now: Kept = { state: state ?? (state === null ? null : was.state), waits: waits?.map((w) => ({ ...w, since: w.since ?? since.get(w.key) ?? Date.now() })) ?? was.waits, works: works ?? was.works, text: text ?? was.text };
+    if (now.state === null && now.waits.length === 0 && (now.works ?? []).length === 0 && now.text === "") {
       all().get(whose)?.delete(addon);
       Disk.open().query("delete from puts where addon = ? and whose = ?").run(addon, whose);
       return;

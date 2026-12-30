@@ -1,7 +1,7 @@
 import { afterAll, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { chat, down, fake, gate, git, model, shell, Monland, repo, ROOT, said, SUB, tag, until, waiting, write, type Submon } from "../rig.ts";
+import { chat, down, fake, gate, git, model, shell, Monland, repo, ROOT, said, SUB, tag, until, waiting, write, type Submon, ON_A_TASK } from "../rig.ts";
 
 afterAll(down);
 
@@ -167,7 +167,7 @@ test.concurrent("a start with a task whose branch can't be made starts none of i
     [[{ task: t + ": review", repo: r, write: false, branch: "feat/" + t }], "Task 1 (\"" + t + ": review\"): branch needs write true: with write false it works on no branch. Nothing started."],
     [[{ task: t + ": folder", branch: "feat/" + t }], "Task 1 (\"" + t + ": folder\"): branch needs a repo: without one it works in a folder of its own. Nothing started."],
   ];
-  await fake.next(t + ": start", { what: "tool", calls: starts.map(([tasks]) => ["submon", { action: "start", tasks: tasks.map((x) => ({ model: "haiku-7.1", ...x })) }]) });
+  await fake.next(t + ": start", { what: "tool", calls: starts.map(([tasks]) => ["submon", { action: "start", tasks: tasks.map((x) => ({ model: "haiku-7.1", todo: ON_A_TASK, ...x })) }]) });
   await k.tell(t + ": start");
 
   const told = await until("the starts' answers", async () => (await fake.last("(\"" + t + ": ")).map((m) => m.text).join("\n") || null);
@@ -374,7 +374,7 @@ test.concurrent("the submon tool starts every task it's given, however many, and
   const k = await Monland.up();
   const t = tag();
   const names = Array.from({ length: 11 }, (_, n) => "w" + n + "-" + t);
-  await fake.next(t + ": start", { what: "tool", calls: [["submon", { action: "start", tasks: names.map((name) => ({ task: t + ": " + name, name, model: "gpt-9-vega", memory: false })) }]] });
+  await fake.next(t + ": start", { what: "tool", calls: [["submon", { action: "start", tasks: names.map((name) => ({ todo: ON_A_TASK, task: t + ": " + name, name, model: "gpt-9-vega", memory: false })) }]] });
   await fake.next("Started w0-" + t, { what: "tool", calls: [["submon", { action: "list" }]] });
   await k.tell(t + ": start");
 
