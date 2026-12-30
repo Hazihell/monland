@@ -162,9 +162,9 @@ function put(list: string, was: Item[], now: Item[]): void {
 
 // a list the way the version before reads it, for as long as someone may go
 // back to it: wrote tells, item by item, what that one changed since
-function file(id: string): ListFile {
+function file(id: string, most = MOST): ListFile {
   const { next, took, seen, gone, ...row } = row_of(id) as ListRow;
-  const items = rows("id in (select id from tasks where list = ?1 order by closed is not null, closed desc, id desc limit " + MOST + ") order by pos", id).map(filed);
+  const items = rows("id in (select id from tasks where list = ?1 order by closed is not null, closed desc, id desc limit max(?2, (select count(*) from tasks where list = ?1 and closed is null))) order by pos", id, most).map(filed);
   return { ...whose_of({ ...row, next, took, seen, gone }), items, next, took, ...(seen === 0 ? {} : { seen: true as const }), ...(gone === null ? {} : { gone }), wrote: items.map((i) => [i.id, mark_of(i)]) };
 }
 
@@ -193,18 +193,25 @@ function taken(x: ListFile): boolean {
   }
   const was = rows("(closed is null or id in (select value from json_each(?2)))", id, JSON.stringify([...marks.keys(), ...items.map((i) => i.id)]));
   const here = items.flatMap((i) => (same(i) ? was.filter((w) => w.id === i.id) : [unfiled(i, Date.now())]));
-  // one it removed to make room stays in the history
-  const left = was.filter((w) => !items.some((i) => i.id === w.id) && (w.stage.state === "done" || !marks.has(w.id)));
+  // a done one it removed from a full list, to make room, stays in the history
+  const left = was.filter((w) => !items.some((i) => i.id === w.id) && (!marks.has(w.id) || (w.stage.state === "done" && wrote.length >= MOST)));
   put(id, was, [...here, ...left]);
   put_list(whose, Math.max(next, is.next), {});
   return true;
 }
 
+// what this version wrote isn't what was there before it
+const is_ours = (name: string): boolean => {
+  const x = parsed(fs.readFileSync(name, "utf8"));
+  return is_loose(x) && x.wrote !== undefined;
+};
+
 function back_up(names: string[]): void {
-  fs.rmSync(BACKUP + ".new", { recursive: true, force: true });
-  fs.mkdirSync(BACKUP + ".new", { mode: 0o700 });
-  names.forEach((name) => fs.copyFileSync(name, BACKUP + ".new/" + name));
-  fs.renameSync(BACKUP + ".new", BACKUP);
+  fs.mkdirSync(BACKUP, { recursive: true, mode: 0o700 });
+  for (const name of names.filter((n) => !is_ours(n))) {
+    fs.copyFileSync(name, BACKUP + "/" + name + ".new");
+    fs.renameSync(BACKUP + "/" + name + ".new", BACKUP + "/" + name);
+  }
 }
 
 const in_one = (change: () => void): void => DB.transaction(change).immediate();
@@ -218,7 +225,7 @@ export function load(): void {
   const names = fs.readdirSync(".").filter((n) => NAME.test(n));
   DB = new Database("tasks.db", { create: true, strict: true });
   const moved = number_of("select user_version as n from pragma_user_version");
-  if (moved === 0 && names.length > 0 && !fs.existsSync(BACKUP)) {
+  if (moved === 0 && names.length > 0) {
     back_up([...names, SETUP].filter((name) => fs.existsSync(name)));
   }
   in_one(() => {
@@ -227,11 +234,12 @@ export function load(): void {
       DB.run("pragma user_version = 1");
     }
     for (const name of names) {
-      const x = parsed(fs.readFileSync(name, "utf8"));
+      const text = fs.readFileSync(name, "utf8");
+      const x = parsed(text);
       const id = name.replace(/^\w+-|\.json$/g, "");
       if (!is_file(x)) {
         row_of(id) === undefined && hide(id);
-      } else if (taken(x)) {
+      } else if (taken(x) || JSON.stringify(file(id)) !== text) {
         write(name, file(id));
       }
     }
@@ -281,8 +289,8 @@ export function done_many(whose: Whose): number {
   return number_of("select count(*) as n from tasks where list = ? and closed is not null", id_of(whose));
 }
 
-export function done_last(whose: Whose, most: number, terms: string[] = [], from = 0): Item[] {
-  return rows("closed is not null and not exists (select 1 from json_each(?2) where instr(words, value) = 0) order by closed desc, id desc limit ?3 offset ?4", id_of(whose), JSON.stringify(terms), most, from);
+export function done_last(whose: Whose, most: number, terms: string[] = [], after = { at: Number.MAX_SAFE_INTEGER, id: 0 }): Item[] {
+  return rows("closed is not null and (closed, id) < (?4, ?5) and not exists (select 1 from json_each(?2) where instr(words, value) = 0) order by closed desc, id desc limit ?3", id_of(whose), JSON.stringify(terms), most, after.at, after.id);
 }
 
 // Each row is taken once. One an earlier Monland changed since is the newer
@@ -300,7 +308,7 @@ export function adopt(old: Row[]): void {
     }
     if (was?.as_took === 0) {
       const aside = "aside-" + Date.now() + "-" + file_of(whose);
-      write(aside, file(id));
+      write(aside, file(id, Number.MAX_SAFE_INTEGER));
       console.error("An earlier Monland changed the list of " + id + " since: that one is used now, and the one here is kept in " + aside);
     }
     if (is_items(items) && typeof row.next === "number") {

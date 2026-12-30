@@ -8,8 +8,6 @@ import { adopt, done_last, done_many, id_of, is_readable, load, read, save, set_
 
 type Call = Extract<ToAddon, { $: "call" }>;
 
-const PAGE = 50;
-
 // enough for the ones just ticked, which stay where they are until the page
 // is left
 const DONE_SHOWN = 20;
@@ -86,11 +84,11 @@ function about_list(call: Call, stored: By["stored"]): CalledOut {
     case "whole":
       return said(JSON.stringify(told(was.items).find((i) => i.id === call.input.id) ?? null));
     case "history": {
-      const { search, from } = call.input as { search: string; from: number };
+      const { search, most, after } = call.input as { search: string; most: number; after?: { at: number; id: number } };
       const terms = terms_of(search);
-      const got = done_last(whose, PAGE + 1, terms, from);
-      const tasks = got.slice(0, PAGE).flatMap((i): Past[] => (i.stage.state !== "done" ? [] : [{ id: i.id, text: i.text, closed: i.stage.closed, found: found_in(i, terms) }]));
-      return said(JSON.stringify({ tasks, more: got.length > PAGE }));
+      const got = done_last(whose, most + 1, terms, after);
+      const tasks = got.slice(0, most).flatMap((i): Past[] => (i.stage.state !== "done" ? [] : [{ id: i.id, text: i.text, closed: i.stage.closed, found: found_in(i, terms) }]));
+      return said(JSON.stringify({ tasks, more: got.length > most }));
     }
     case "answer": {
       const archived = MONS.find((m) => m.id === call.mon && m.archived);

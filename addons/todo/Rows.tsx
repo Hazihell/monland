@@ -71,6 +71,10 @@ export function DoneMark(): ReactNode {
   return <span className="grid size-11 shrink-0 place-items-center"><span className="grid size-5 place-items-center rounded-full bg-success text-background"><Icon d={ICONS.CHECK} className="size-3.5" /></span></span>;
 }
 
+export function OpenMark(): ReactNode {
+  return <span className="grid size-11 shrink-0 place-items-center"><span className={cn("size-5 rounded-full border-2", TICK.open)} /></span>;
+}
+
 // lies over a whole row and opens it
 export const OVER = "absolute inset-0 rounded-2xl outline-none focus-visible:ring-3 focus-visible:ring-ring/30";
 

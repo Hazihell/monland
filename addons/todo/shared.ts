@@ -113,7 +113,7 @@ export function useOpened(piece: Piece, id: number): Opened {
 
 // the page's own part: opens what the three share, and asks for what the state
 // came without
-export function useOpening({ monland }: Piece, id: number, { listed, item }: Opened): void {
+export function useOpening({ monland, state }: Piece, id: number, { listed, item }: Opened): void {
   const at = monland.mon.id + "/" + id;
   useLayoutEffect(() => {
     SHARED.share({ open: { at, read: null, editing: false, whole: null } });
@@ -129,7 +129,8 @@ export function useOpening({ monland }: Piece, id: number, { listed, item }: Ope
       SHARED.share({ open: { ...open, read: new Set(asked_ids(item.spec)) } });
     }
   }, [at, item]);
-  const lacks = listed === undefined ? "all" : listed.less === undefined ? null : listed;
+  // one the state doesn't have changes with it all the same
+  const lacks = listed === undefined ? state : listed.less === undefined ? null : listed;
   useEffect(() => {
     if (lacks === null) {
       return undefined;

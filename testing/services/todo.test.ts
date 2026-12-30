@@ -162,6 +162,20 @@ test("a list this version can't read is shown to no one and takes no change, and
   expect(kept).toContain("blocked");
 });
 
+test("a long history is laid aside whole when a row an earlier version left can't be read", async () => {
+  const dir = folder();
+  const p = await new Program(dir).start([mon("ann")], [row("ann", [{ id: 1, text: "Sign in", state: "open", topic: null }], 2)]);
+  for (const from of [2, 72]) {
+    const ids = Array.from({ length: 70 }, (_, k) => from + k);
+    await p.call("list", { action: "add", items: ids.map((id) => ({ text: "Task " + id })) });
+    await p.call("list", { action: "update", items: ids.map((id) => ({ id, state: "done" })) });
+  }
+  await p.kill();
+  await (await new Program(dir).start([mon("ann")], [row("ann", [{ id: 1, text: "Sign in", state: "later", topic: null }], 3)])).put("ann");
+  const aside = fs.readdirSync(dir).find((n) => n.startsWith("aside-")) ?? "";
+  expect(read(dir, aside).items).toHaveLength(141);
+});
+
 test("on a full disk a change is refused and the list stays whole, and lists that don't fit come over once there is room", async () => {
   const dir = folder();
   expect(Bun.spawnSync(["mount", "-t", "tmpfs", "-o", "size=1m", "tmpfs", dir]).exitCode).toBe(0);
@@ -341,7 +355,8 @@ test("formats a later version wrote are left as they are, and specs go on in the
 });
 
 const HISTORY = z.object({ tasks: z.array(z.object({ id: z.number(), text: z.string(), closed: z.unknown(), found: z.object({ place: z.string(), text: z.string() }).optional() })), more: z.boolean() });
-const history = async (p: Program, search = "", from = 0, mon = "ann") => HISTORY.parse(JSON.parse((await p.call("history", { search, from }, { mon })).text));
+const CLOSED = z.object({ at: z.number() });
+const history = async (p: Program, search = "", after?: { at: number; id: number }) => HISTORY.parse(JSON.parse((await p.call("history", { search, most: 50, after })).text));
 
 const LONG_AGO = [
   { id: 1, text: "Dig", state: "open", topic: null },
@@ -349,7 +364,11 @@ const LONG_AGO = [
   { id: 3, text: "Which name?", state: "waiting", since: 7, options: ["Ann"], topic: "boat", note: "For the boat." },
   { id: 4, text: "Row", state: "doing", topic: null, files: [{ name: "Plan", url: PICTURE }] },
 ];
-const before_it = (dir: string, items: object[] = LONG_AGO, next = 5) => fs.writeFileSync(path.join(dir, "mon-ann.json"), JSON.stringify({ mon: "ann", items, next, took: null }));
+function before_it(dir: string, items: object[] = LONG_AGO, next = 5): void {
+  const file = path.join(dir, "mon-ann.json");
+  const was = fs.existsSync(file) ? z.looseObject({}).parse(JSON.parse(fs.readFileSync(file, "utf8"))) : { mon: "ann", took: null };
+  fs.writeFileSync(file, JSON.stringify({ ...was, items, next }));
+}
 
 test("a done task leaves the list for the history, with who closed it and when, and its id still gives it whole", async () => {
   const p = await new Program(folder()).start([mon("ann")]);
@@ -378,7 +397,7 @@ test("the history has no limit and is searched by title, note, spec and result, 
   }
   expect((await p.put("ann"))?.state?.done).toBe(600);
   const first = await history(p);
-  const next = await history(p, "", 50);
+  const next = await history(p, "", { at: CLOSED.parse(first.tasks[49].closed).at, id: first.tasks[49].id });
   expect([first.tasks.length, first.more, first.tasks[0].id, next.tasks[0].id]).toEqual([50, true, 600, 550]);
   const zoe = await history(p, "zoe PAID");
   expect(zoe.tasks.map((t) => t.id)).toEqual([551, 451, 351, 251, 151, 51]);
@@ -408,14 +427,69 @@ test("the version before finds every change in its files, and what it changes, a
   const there = read(dir, "mon-ann.json");
   expect(by_id(there.items)).toEqual([{ ...LONG_AGO[0], state: "done" }, LONG_AGO[1], LONG_AGO[2], { ...LONG_AGO[3], text: "Row home" }]);
 
-  // as it writes a list: the fields it doesn't know of an item stay, those of the file go
+  // as it writes a list: the fields it doesn't know stay
   const kept = FILE.parse(JSON.parse(fs.readFileSync(path.join(dir, "mon-ann.json"), "utf8"))).items;
   const its = (id: number) => kept.find((i) => i.id === id) ?? {};
   const { since: _, options: __, ...answered } = its(3);
-  before_it(dir, [{ ...its(4) }, { ...answered, state: "open" }, { id: 5, text: "Added there", state: "open", topic: null }], 6);
+  before_it(dir, [its(4), its(1), its(2), { ...answered, state: "open" }, { id: 5, text: "Added there", state: "open", topic: null }], 6);
   const back = await new Program(dir).start([mon("ann")]);
   expect((await back.call("list", { action: "show" })).text).toBe("Your todo list, as id|state|text:\n4|doing|Row home\n3|open|[boat] Which name?\n5|open|Added there\n2 more, done, in the history the user sees: show with an id gives one back.");
   expect((await history(back)).tasks.map((t) => [t.id, t.closed])).toEqual([[1, { by: "mon", at: NUMBER }], [2, { before: NUMBER }]]);
+});
+
+test("a done task removed in the version before is gone, but for one removed from a full list to make room", async () => {
+  for (const [many, left] of [[99, 98], [130, 130]]) {
+    const dir = folder();
+    const first = await new Program(dir).start([mon("ann")]);
+    for (const some of [90, many - 90]) {
+      await first.call("list", { action: "add", items: Array.from({ length: some }, () => ({ text: "Task", state: "done" })) });
+    }
+    await first.kill();
+    const { items, next } = FILE.parse(JSON.parse(fs.readFileSync(path.join(dir, "mon-ann.json"), "utf8")));
+    before_it(dir, items.filter((i) => i.id !== 95), next);
+    const back = await new Program(dir).start([mon("ann")]);
+    expect((await back.put("ann"))?.state?.done).toBe(left);
+  }
+});
+
+test("every task that isn't done is there for the version before, also past its hundred", async () => {
+  const dir = folder();
+  const p = await new Program(dir).start([mon("ann")]);
+  const add = (n: number) => p.call("list", { action: "add", items: Array.from({ length: n }, (_, k) => ({ text: "Task " + k })) });
+  await add(100);
+  await p.call("list", { action: "update", items: [{ id: 1, state: "done" }] });
+  await add(1);
+  await p.call("change", { action: "update", items: [{ id: 1, state: "open" }] });
+  expect(read(dir, "mon-ann.json").items).toHaveLength(101);
+});
+
+test("a move tried again after the version before went on has a backup of what that one left", async () => {
+  const dir = folder();
+  before_it(dir);
+  fs.mkdirSync(path.join(dir, "tasks.db-journal"));
+  const cut = new Program(dir);
+  cut.tell({ $: "hello", protocol: 1, data: ".", settings: {}, saved: [], user: { languages: [], zone: "UTC" } });
+  expect(await cut.ended()).not.toBe(0);
+  fs.rmdirSync(path.join(dir, "tasks.db-journal"));
+  before_it(dir, [...LONG_AGO, { id: 5, text: "Added since", state: "open", topic: null }], 6);
+  await (await new Program(dir).start([mon("ann")])).put("ann");
+  expect(read(dir, "before-tasks-db/mon-ann.json").items).toHaveLength(5);
+});
+
+test("a file that is ahead of the database, as after a crash between the two, follows it at the next start", async () => {
+  const dir = folder();
+  const p = await new Program(dir).start([mon("ann")]);
+  await p.call("list", { action: "add", items: [{ text: "Sign in" }] });
+  const file = path.join(dir, "mon-ann.json");
+  await p.kill();
+  const db = fs.readFileSync(path.join(dir, "tasks.db"));
+  const later = await new Program(dir).start([mon("ann")]);
+  await later.call("list", { action: "update", items: [{ id: 1, text: "Sign in again" }] });
+  await later.kill();
+  fs.writeFileSync(path.join(dir, "tasks.db"), db);
+  const back = await new Program(dir).start([mon("ann")]);
+  expect((await back.put("ann"))?.state?.items.map((i) => i.text)).toEqual(["Sign in"]);
+  expect(FILE.parse(JSON.parse(fs.readFileSync(file, "utf8"))).items.map((i) => i.text)).toEqual(["Sign in"]);
 });
 
 test("a move cut off halfway leaves the files as they were, and the next start moves them", async () => {

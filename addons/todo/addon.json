@@ -492,21 +492,36 @@
       },
       {
         "name": "history",
-        "info": "The done tasks that have each word of search, the newest first, from the one at from on.",
+        "info": "The done tasks that have each word of search, the newest first, those closed before one if after names it.",
         "input": {
           "type": "object",
           "properties": {
             "search": {
               "type": "string"
             },
-            "from": {
+            "most": {
               "type": "integer",
-              "minimum": 0
+              "minimum": 1
+            },
+            "after": {
+              "type": "object",
+              "properties": {
+                "at": {
+                  "type": "integer"
+                },
+                "id": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "at",
+                "id"
+              ]
             }
           },
           "required": [
             "search",
-            "from"
+            "most"
           ]
         },
         "rerun": true

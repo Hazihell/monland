@@ -1066,6 +1066,46 @@ test.concurrent("a done task opened from the history can be put back on the list
   await k.kill();
 });
 
+test.concurrent("a task done long ago is renamed for good, and the history shows what changed in it once the owner is back, and keeps its rows in place while they look", async () => {
+  const k = await Monland.up();
+  const tasks = Array.from({ length: 75 }, (_, n) => ({ text: "Task " + (n + 1), state: "done" }));
+  await mon_lists(k, { action: "add", items: tasks });
+  const page = await phone(k);
+  await page.goto(k.url + "/m/" + k.mon + "/todo/history");
+  const opens = page.getByRole("button", { name: /^Open: / });
+  const names = () => opens.evaluateAll((els) => els.map((e) => e.getAttribute("aria-label")?.slice(6)));
+  await page.getByRole("button", { name: "Show older ones" }).tap();
+  await until("all of them", async () => (await opens.count()) === 75);
+  await page.getByRole("button", { name: "Open: Task 1", exact: true }).tap();
+  const title = (name: string) => page.getByRole("heading", { name, level: 1, exact: true }).waitFor();
+  await title("Task 1");
+  const edit = page.getByRole("button", { name: "Edit the text" });
+  await edit.tap();
+  await page.getByRole("textbox", { name: "Task" }).fill("Renamed 1");
+  await page.getByRole("button", { name: "Save" }).tap();
+  await title("Renamed 1");
+  await edit.tap();
+  expect(await page.getByRole("textbox", { name: "Task" }).inputValue()).toBe("Renamed 1");
+  await page.getByRole("button", { name: "Cancel" }).tap();
+  await page.getByRole("button", { name: "Back", exact: true }).tap();
+  await until("the new name", async () => (await names()).at(-1) === "Renamed 1");
+  expect(await names()).toHaveLength(75);
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.reload();
+  await until("the first page", async () => (await opens.count()) === 50);
+  await page.getByRole("button", { name: "Open: Task 74" }).click();
+  await page.getByRole("checkbox", { name: "Done: Task 74" }).click();
+  await page.getByRole("checkbox", { name: "Open: Task 74" }).waitFor();
+  await page.getByRole("button", { name: "Show older ones" }).click();
+  await until("all of them again", async () => (await opens.count()) === 75);
+  expect((await names()).slice(0, 3)).toEqual(["Task 75", "Task 74", "Task 73"]);
+  await page.reload();
+  await until("the first page anew", async () => (await opens.count()) === 50);
+  expect((await names()).slice(0, 2)).toEqual(["Task 75", "Task 73"]);
+  await k.kill();
+});
+
 test.concurrent("on a wide screen the list, and the history with its search, stay beside the task opened from them, and back leaves both", async () => {
   const k = await Monland.up();
   await with_past(k);
