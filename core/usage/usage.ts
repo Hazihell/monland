@@ -113,16 +113,20 @@ function look(proc: string, workers: Worker[]): Look {
   }
   const owner = owner_among(workers);
   const known = new Map<number, Id | null>();
+  const marked = (pid: number) => {
+    const environ = text(proc, pid, "environ") ?? "";
+    return owner({ mon: value_of(environ, MON_MARK), submon: value_of(environ, SUBMON_MARK), unit: value_of(environ, UNIT_MARK) });
+  };
   const in_a_container = (pid: number) => /^NSpid:\t\d+\t/m.test(text(proc, pid, "status") ?? "");
   const own = (pid: number) => OWN.test(text(proc, pid, "cmdline") ?? "") && !in_a_container(pid);
-  // one that no mark of its own names is its parent's
+  // a copy of Monland marks what it runs too, with ids that may be of mons here
   const whose = (pid: number): Id | null => {
     const [its, before] = [procs.get(pid), known.get(pid)];
     if (its === undefined || before !== undefined) {
       return before ?? null;
     }
-    const environ = text(proc, pid, "environ") ?? "";
-    const got = owner({ mon: value_of(environ, MON_MARK), submon: value_of(environ, SUBMON_MARK), unit: value_of(environ, UNIT_MARK) }) ?? whose(its.parent) ?? (own(pid) ? MONLAND : null);
+    const from = whose(its.parent);
+    const got = from === null || from === MONLAND ? marked(pid) ?? from ?? (own(pid) ? MONLAND : null) : from;
     known.set(pid, got);
     return got;
   };
@@ -153,7 +157,7 @@ function claim_left_in_units(proc: string, procs: Map<number, Proc>, owner: Owne
     const cgroup = cgroup_of(text_of(get(record, "unit")), path.join(proc, String(keeper)));
     for (const pid of id === null || cgroup === null ? [] : cgroup_pids(cgroup)) {
       const its = procs.get(pid);
-      if (its !== undefined && pid !== keeper && (its.whose === null || its.whose === MONLAND)) {
+      if (its !== undefined && pid !== keeper) {
         its.whose = id;
       }
     }

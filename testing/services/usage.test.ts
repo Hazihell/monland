@@ -251,7 +251,7 @@ test("one look tells what the mons, each of their submons, Monland's own program
   expect(await look(400)).toEqual({ all: [50, 425], mons: [[KI, 18, 65, [LEAD, 5, 20]], [OLA, 2.5, 10]], monland: [5, 350], others: [24.5, 0] });
 });
 
-test("a copy of Monland that a mon's command started is the mon's, with all it runs, also once its marks are cleared or what started it has ended; Monland's own server, device, keepers and holders stay its own, and a copy in a container is another program", async () => {
+test("a copy of Monland that a mon's command started is the mon's, with all it runs, also once its marks are cleared, when they name another of the mons, or when what started it has ended; Monland's own server, device, keepers and holders stay its own, and a copy in a container is another program", async () => {
   const proc = folder();
   const kept = (id: string, its: object) => {
     const dir = path.join(path.dirname(proc), "commands", id);
@@ -260,7 +260,7 @@ test("a copy of Monland that a mon's command started is the mon's, with all it r
   };
   const [tests, left] = [kept("tests", { mon: KI, submon: LEAD }), kept("left", { mon: OLA })];
   const inside = { cgroup: "monland-cmd-tests" };
-  unit("monland-cmd-left.service", 0, 0, [90, 91, 92]);
+  unit("monland-cmd-left.service", 0, 0, [90, 91, 92, 93]);
   const procs = (n: number): P[] => [
     { pid: 60, cpu: n * 10, mb: 100, cmd: ["/usr/bin/monland", "serve"] },
     { pid: 61, cpu: n * 10, mb: 50, cmd: ["/usr/bin/monland", "device"] },
@@ -271,9 +271,11 @@ test("a copy of Monland that a mon's command started is the mon's, with all it r
     { pid: 73, parent: 72, cpu: n * 90, mb: 30, cmd: ["bun", "/src/ops/cli.ts", "keep", "/tmp/commands/x"], ...inside },
     { pid: 74, parent: 71, ids: [1], ...inside },
     { pid: 75, parent: 74, cpu: n * 50, mb: 20, ids: [9], cmd: ["bun", "/src/ops/cli.ts", "hold", "/tmp/submons/b"], ...inside },
+    { pid: 76, parent: 73, cpu: n * 10, mb: 3, env: ["MONLAND_MON=ola"], ...inside },
     { pid: 90, cpu: n * 10, mb: 5, cmd: left, cgroup: "monland-cmd-left" },
     { pid: 91, cpu: n * 40, mb: 60, cmd: ["bun", "/src/ops/cli.ts", "serve", "20801"], cgroup: "monland-cmd-left" },
     { pid: 92, parent: 91, cpu: n * 20, mb: 7, cgroup: "monland-cmd-left" },
+    { pid: 93, cpu: n * 10, mb: 3, env: ["MONLAND_MON=ki"], cgroup: "monland-cmd-left" },
     { pid: 95, cpu: n * 40, mb: 90, ids: [12], cmd: ["bun", "/app/ops/cli.ts", "serve", "8788"] },
   ];
   computer(proc, 10000, procs(1), 1000);
@@ -281,6 +283,6 @@ test("a copy of Monland that a mon's command started is the mon's, with all it r
   computer(proc, 11000, procs(2), 1000);
   const shares = await got;
   const brief = (x = { cpu: 0, memory: 0 }) => [Math.round(x.cpu * 1000) / 10, x.memory / MB];
-  expect(shares?.mons.map((x) => [x.mon, ...brief(x), ...x.submons.map((s) => [s.submon, ...brief(s)])])).toEqual([[OLA, 6, 67], [KI, 35, 360, [LEAD, 35, 360]]]);
-  expect([brief(shares?.monland), brief(shares?.others)]).toEqual([[5, 200], [4, 373]]);
+  expect(shares?.mons.map((x) => [x.mon, ...brief(x), ...x.submons.map((s) => [s.submon, ...brief(s)])])).toEqual([[OLA, 7, 70], [KI, 36, 363, [LEAD, 36, 363]]]);
+  expect([brief(shares?.monland), brief(shares?.others)]).toEqual([[5, 200], [2, 367]]);
 });
