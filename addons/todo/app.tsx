@@ -8,12 +8,14 @@ import { ItemFoot, ItemHead, ItemPage } from "./ItemPage.tsx";
 import type { Shown } from "./item.ts";
 import { Badge, Blank, Dots, useSettled } from "./kit.tsx";
 import { is_history, item_of, item_path, needs_in } from "./lists.ts";
-import { paged, Rows } from "./Rows.tsx";
+import { Rows } from "./Rows.tsx";
 import { done_in, useTodo, type Piece } from "./shared.ts";
 
 export { SpecCard as Card } from "./Card.tsx";
 export { list_of as beside } from "./lists.ts";
 export { Settings, SettingsFoot, SettingsHead } from "./Settings.tsx";
+
+const paged = (i: Shown) => i.spec !== undefined || i.files !== undefined || i.note !== undefined || i.less !== undefined;
 
 const left_of = (items: Shown[]) => items.filter((i) => i.state !== "done").length;
 

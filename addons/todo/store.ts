@@ -60,7 +60,7 @@ function is_spec(x: unknown): boolean {
     && maybe(x.format, (f) => is_loose(f) && is_text(f.id, f.name) && every(f.parts, (p) => is_part(p) && maybe(p.none, is_text) && maybe(p.pictures, is_files)))
     && (x.$ === "asked" ? is_text(x.id) && is_number(x.since)
       : x.$ === "approved" && is_number(x.at)
-        && every(x.asks, (a) => is_text(a.id, a.why) && is_number(a.since) && (a.n === null ? is_text(a.now) : is_number(a.n) && is_text_or_null(a.now)))
+        && every(x.asks, (a) => is_text(a.id, a.why) && is_number(a.since) && maybe(a.alone, (s) => is_loose(s) && is_text(s.words) && is_number(s.at)) && (a.n === null ? is_text(a.now) : is_number(a.n) && is_text_or_null(a.now)))
         && every(x.past, (c) => is_number(c.at, c.n) && is_text_or_null(c.was) && is_text_or_null(c.now)));
 }
 

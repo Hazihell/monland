@@ -3,6 +3,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import type { Subprocess } from "bun";
+import { Database } from "bun:sqlite";
 import { z } from "zod";
 import { ROOT } from "../rig.ts";
 import { feature } from "../spec.ts";
@@ -297,6 +298,38 @@ test("a spec of every shape from before there were formats is kept and shown to 
   expect(as_kept(dir).slice(0, 9)).toEqual(items);
   expect((await p.call("answer", { item: 1, id: "s1", yes: true })).fail).toBe(false);
   expect(as_kept(dir)[0]).toMatchObject({ state: "doing", spec: { $: "approved", lines: asked.lines, not: "speed", asks: [], past: [] } });
+});
+
+test("an ask with words the user sent alone moves into the database and back out to the file unchanged, and forward again after the version before", async () => {
+  const dir = folder();
+  const spec = { ...SPEC, asks: [{ ...SPEC.asks[0], alone: { words: "Opens what?\nThe window?", at: 50 } }, { id: "a2", since: 41, why: "Left out.", n: null, now: "It closes.", alone: { words: "When?", at: 51 } }] };
+  fs.writeFileSync(path.join(dir, "mon-ann.json"), JSON.stringify({ mon: "ann", items: [{ ...ITEMS[0], spec }], next: 10, took: null }));
+  const moved = async (): Promise<unknown> => {
+    const p = await new Program(dir).start([mon("ann")]);
+    const shown = (await p.put("ann"))?.state?.items[0].spec;
+    await p.kill();
+    const db = new Database(path.join(dir, "tasks.db"), { readonly: true });
+    const { body } = z.object({ body: z.string() }).parse(db.query("select body from tasks").get());
+    db.close();
+    return [shown, z.object({ spec: z.unknown() }).parse(JSON.parse(body)).spec, read(dir, "mon-ann.json").items[0].spec];
+  };
+  expect(await moved()).toEqual([spec, spec, spec]);
+  const { items, next } = read(dir, "mon-ann.json");
+  fs.writeFileSync(path.join(dir, "mon-ann.json"), JSON.stringify({ mon: "ann", items: items.map((i) => ({ ...i, topic: "sea" })), next, took: null }));
+  expect(await moved()).toEqual([spec, spec, spec]);
+});
+
+test("a change asked for by an earlier version takes the user's words, which are there after a restart", async () => {
+  const dir = folder();
+  fs.writeFileSync(path.join(dir, "mon-ann.json"), JSON.stringify({ mon: "ann", items: ITEMS, next: 10, took: null }));
+  const p = await new Program(dir).start([mon("ann")]);
+  const spec = async (from: Program) => (await from.put("ann"))?.state?.items[0].spec;
+  expect(await spec(p)).toEqual(SPEC);
+  const say = "About line 1 of [Todo 2: Sign in](/m/ann/todo#2), which you ask to change to: It opens.\nThis is neither a yes nor a no: nothing in the spec changes, and your ask still waits for my answer. My words: Opens what?";
+  expect(await p.call("answer", { item: 2, id: "a1", words: "Opens what?" })).toEqual({ text: "", fail: false, say });
+  await p.kill();
+  const again = await new Program(dir).start([mon("ann")]);
+  expect(await spec(again)).toEqual({ ...SPEC, asks: [{ ...SPEC.asks[0], alone: { words: "Opens what?", at: expect.any(Number) as unknown } }] });
 });
 
 test("a mon makes, changes and brings back a format, every mon it is for reads it, and it is there after a restart", async () => {
