@@ -263,7 +263,7 @@ for (const [size, as] of [["phone", PHONE], ["wide screen", DESK]] as const) {
     await k.kill();
   }, 60000);
 
-  test.concurrent("on a " + size + " presses are held up as what a submon or a deleted mon runs gets a new order, and as a command that waited starts and has a line more", async () => {
+  test.concurrent("on a " + size + " presses are held up as what a submon or a deleted mon runs gets a new order, as a command that waited starts and has a line more, and as a submon's line leads to its first command", async () => {
     const k = await Monland.up();
     const w = world(k);
     const row = w.page.running[0];
@@ -292,6 +292,10 @@ for (const [size, as] of [["phone", PHONE], ["wide screen", DESK]] as const) {
     const started = await dead_once_there(pc, "line of Late one", "Late one");
     w.page = { ...w.page, running: w.page.running.map((x) => (x.id === "Late one" ? { ...x, waits: false, use: { cpu: 0.1, memory: GB } } : x)) };
     expect(await started()).toBe(true);
+    await rests(pc);
+    const leads = await dead_once_there(pc, "Mail build", "Mail build");
+    w.page = { ...w.page, running: [...w.page.running, { ...row, id: "Mail build", name: "Mail build", submon: submon_id("mails"), use: null }] };
+    expect(await leads()).toBe(true);
     expect(await back(submon, { booking: 0.4, Types: 0.3, "Browser tests": 0.01 }, "Types", "Browser tests")).toBe(true);
     await k.kill();
   }, 60000);
@@ -331,10 +335,11 @@ for (const [size, as] of [["phone", PHONE], ["wide screen", DESK]] as const) {
     now_nova({ busy: true });
     await nova.getByText("Answering").waitFor();
     await rests(page);
-    const folds = page.waitForFunction(() => {
-      const row = document.querySelector("section[aria-label=Nova] button");
+    const presses_as = (what: "a" | "button") => page.waitForFunction((tag) => {
+      const row = document.querySelector("section[aria-label=Nova] " + tag);
       return row === null ? null : getComputedStyle(row).pointerEvents;
-    });
+    }, what);
+    const folds = presses_as("button");
     w.page = { ...w.page, running: [...w.page.running, { ...full, id: "Import", name: "Import", mon: mon_id("nova") }] };
     await button(page, "Nova Import 6% CPU").waitFor();
     expect(await (await folds).jsonValue()).toBe("none");
@@ -347,6 +352,16 @@ for (const [size, as] of [["phone", PHONE], ["wide screen", DESK]] as const) {
 
     await page.reload();
     await nova.getByText("Answering").waitFor();
+    await rests(page);
+    await button(page, "Atlas").click();
+    await button(page, "Atlas").click();
+    w.page = { ...w.page, running: [...w.page.running, { ...full, id: "Late one", name: "Late one", mon: mon_id("nova") }] };
+    await button(page, "Nova Late one").waitFor();
+    await look(page, "hidden");
+    w.page = { ...w.page, running: w.page.running.filter((row) => row.id !== "Late one") };
+    const leads = presses_as("a");
+    await look(page, "visible");
+    expect(await (await leads).jsonValue()).toBe("none");
     await rests(page);
     await (as === PHONE ? nova.getByRole("link").tap() : nova.getByRole("link").click());
     await page.waitForURL("**/m/nova");

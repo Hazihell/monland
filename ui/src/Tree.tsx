@@ -12,7 +12,7 @@ import { Dots } from "./Dots.tsx";
 import { Down, type Open, Rail } from "./Ended.tsx";
 import { useFold } from "./folds.ts";
 import { Button, Collapsible, CollapsibleContent, CollapsibleTrigger } from "./kit/kit.ts";
-import { has_itself, has_line, has_more, type Seen, troubles_in, works } from "./look.ts";
+import { has_itself, has_line, has_more, lone_in, type Seen, troubles_in, works } from "./look.ts";
 import { useMonland } from "./monland.ts";
 import { ending, ran, waiting } from "./running.ts";
 import { useSteady } from "./steady.ts";
@@ -181,13 +181,14 @@ function useTurn(group: Group, { seen }: Drawn): [boolean, (open: boolean) => vo
 }
 
 function SubmonNode({ group, drawn, inset }: { group: SubmonGroup; drawn: Drawn; inset: boolean }): ReactNode {
-  const { row: w, submons, commands } = group;
+  const { row: w, submons } = group;
   const { seen, on } = drawn;
   const [open, turn] = useTurn(group, drawn);
   const { rows, told } = troubles_in(group, seen);
   const some = has_more(group);
   const all = going(group);
   const one = submons.length === 0 && all.commands.length === 1 ? all.commands[0] : undefined;
+  const lone = open ? undefined : lone_in(group);
   const line = cn("flex min-h-11 w-full items-center gap-3 rounded-2xl py-1 text-start text-sm", inset ? "ps-2 pe-3.5" : "ps-4 pe-5.5", marked(group, open, rows, on) && "bg-muted");
   const line_box = useSteady(!open);
   const focus = useFocusKept(line_box);
@@ -199,7 +200,7 @@ function SubmonNode({ group, drawn, inset }: { group: SubmonGroup; drawn: Drawn;
       <div ref={line_box} {...focus}>
         {!has_line(group, seen) ? <div className="h-2" /> : some ? null
           : w.last === "" ? <div className={line} /> : <ToSubmon w={w} className={line}><span className={cn("shrink-0", inset ? "w-7" : "w-8")} />{words}</ToSubmon>}
-        {!some ? null : !open && one !== undefined && commands.length === 1 ? <Link {...drawn.open(one.id)} className={line}><Icon small={inset} waits={waiting(one)} /><span className="min-w-0 flex-1 wrap-anywhere">{one.name}</span><Go /></Link>
+        {!some ? null : lone !== undefined ? <Link {...drawn.open(lone.id)} className={line}><Icon small={inset} waits={waiting(lone)} /><span className="min-w-0 flex-1 wrap-anywhere">{lone.name}</span><Go /></Link>
           : <CollapsibleTrigger className={cn(line, "group")}><Icon small={inset} />{said === null ? words : <span className={cn("min-w-0 flex-1 wrap-anywhere", !open && told.length > 0 && RED)}>{said}</span>}<Down /></CollapsibleTrigger>}
       </div>
       <CollapsibleContent><Nested inset={inset}><Inside group={group} name={w.name} drawn={drawn} inset /></Nested></CollapsibleContent>

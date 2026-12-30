@@ -86,13 +86,16 @@ export const has_itself = (group: Group, { look }: Seen): boolean => group.rest 
 // one that had failed as someone came has none while nothing is in it
 export const has_line = (group: SubmonGroup, { arrived }: Seen): boolean => has_more(group) || !arrived.some((t) => t.$ === "failed" && t.id === group.id);
 
-const said_of = (group: SubmonGroup, seen: Seen): string[] => [String(group.row.limited), String(group.row.next), String(has_line(group, seen))];
+// the one command that a closed submon's line names and leads to
+export const lone_in = (group: SubmonGroup): RunningRow | undefined => (group.submons.length === 0 && group.commands.length === 1 ? going(group).commands.at(0) : undefined);
+
+const said_of = (group: SubmonGroup, seen: Seen): string[] => [String(group.row.limited), String(group.row.next), String(has_line(group, seen)), String(lone_in(group)?.id)];
 
 // one that waits has no line of output yet
 export const row_drawn = (row: Row): string => row.id + (row.waits === true ? " waits" : "");
 
 export function drawn(group: Group, seen: Seen): string[] {
-  return [group.id, ...("row" in group ? said_of(group, seen) : [String(has_more(group))]), ...(seen.folds[group.id] === "open" && has_more(group) ? drawn_in(group, seen) : troubles_in(group, seen).rows.map((t) => t.id))];
+  return [group.id, String(has_more(group)), ...("row" in group ? said_of(group, seen) : []), ...(seen.folds[group.id] === "open" && has_more(group) ? drawn_in(group, seen) : troubles_in(group, seen).rows.map((t) => t.id))];
 }
 
 export function drawn_in(group: Group, seen: Seen): string[] {

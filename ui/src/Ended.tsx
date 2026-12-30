@@ -45,9 +45,11 @@ export const Rail = ({ wide = false, children }: { wide?: boolean; children: Rea
 // by_hand: what the user changes themselves, which holds up no press
 export function Still({ at, by_hand, children }: { at: string[]; by_hand?: unknown; children: ReactNode }): ReactNode {
   const place = at.join(" ");
-  const [first, setFirst] = useState({ place, by_hand });
+  const [first, setFirst] = useState<{ place: string | null; by_hand: unknown }>({ place, by_hand });
   if (first.by_hand !== by_hand) {
     setFirst({ place, by_hand });
+  } else if (first.place !== null && first.place !== place) {
+    setFirst({ place: null, by_hand });
   }
   const settled = useSettled(place);
   return <div className={place === first.place || settled ? undefined : "pointer-events-none"}>{children}</div>;
