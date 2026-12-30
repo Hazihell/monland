@@ -1,5 +1,8 @@
+import { Database } from "bun:sqlite";
 import { afterAll, expect, test } from "bun:test";
-import { down, fake, gate, kill, model, shell, Monland, procs, repo, said, tag, until, VIAS, waiting, waiting_pids } from "../rig.ts";
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { chat, down, fake, gate, kill, model, shell, Monland, procs, repo, said, type Submon, tag, until, VIAS, waiting, waiting_pids } from "../rig.ts";
 
 const GONE = "its holder ended before the run did";
 
@@ -137,3 +140,65 @@ for (const via of VIAS) {
     await until("the done wake", async () => await said(k, s.woke("done:")) === 1);
   });
 }
+
+async function cut_off(k: Monland, t: string, name: string, lost: (db: Database, s: Submon) => void): Promise<Submon> {
+  await fake.next(t + ": work", { what: "tool", calls: [["Bash", { command: gate(t) }]] });
+  const [s] = await k.submons({ task: t + ": work", name, repo: repo(), base: "main" });
+  await until("the command running", () => waiting(t));
+  await k.kill();
+  kill(s.holder());
+  waiting_pids(t).forEach(kill);
+  await until("its command gone", () => !waiting(t));
+  const db = new Database(path.join(k.dir, "monland.db"));
+  lost(db, s);
+  db.close();
+  return s;
+}
+
+const emptied = (file: string) => fs.writeFileSync(file, Buffer.alloc(fs.statSync(file).size));
+
+for (const { left, file, says } of [
+  { left: "its files whole", file: null, says: (s: Submon, t: string) => s.woke("lost: ") + "|Its task: " + t + ": work|" + s.dir },
+  { left: "its files empty", file: "submon.json", says: (s: Submon) => "[Submon " + s.id + "] lost: |" + s.dir },
+]) {
+  test.concurrent("a submon whose record a power cut took, with " + left + ", is told to its mon once, with where its files are", async () => {
+    const k = await Monland.up();
+    const t = tag();
+    const s = await cut_off(k, t, "lost", (db, { id, dir }) => {
+      db.query("delete from submon_runs where submon = ?").run(id);
+      db.query("delete from submons where id = ?").run(id);
+      file === null || emptied(path.join(dir, file));
+    });
+    await k.start();
+    const words = says(s, t).split("|");
+    const told = async () => (await chat(k)).filter((m) => m.text.startsWith(words[0]));
+    const [first] = await until("its mon told", async () => (await told()).length > 0 && await told());
+    words.forEach((x) => expect(first.text).toContain(x));
+
+    await k.kill();
+    await k.start();
+    await k.tell(t + ": hello");
+    await until("a turn after the restart", async () => (await fake.seen(t + ": hello")).length > 0);
+    expect(await told()).toHaveLength(1);
+  }, 2 * 30e3);
+}
+
+test.concurrent("a submon whose file a power cut emptied is told to its mon as failed, with why", async () => {
+  const k = await Monland.up();
+  const t = tag();
+  const s = await cut_off(k, t, "emptied", (_, { dir }) => emptied(path.join(dir, "submon.json")));
+  await k.start();
+  expect((await s.status("failed")).runs[0].why).toContain("its record can't be read");
+  await until("its mon told", async () => await said(k, s.woke("failed: its record can't be read")) === 1);
+});
+
+test.concurrent("a submon whose log a power cut shortened goes on: what its next holder tells is taken", async () => {
+  const k = await Monland.up();
+  const t = tag();
+  const s = await cut_off(k, t, "shortened", (db, { id, dir }) => {
+    db.query("update submons set ack = 50 where id = ?").run(id);
+    fs.writeFileSync(path.join(dir, "log.jsonl"), "");
+  });
+  await k.start();
+  expect((await s.status("done")).runs).toMatchObject([{ status: "done", attempts: 2 }]);
+});

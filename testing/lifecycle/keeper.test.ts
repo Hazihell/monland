@@ -5,7 +5,7 @@ import * as path from "node:path";
 import { get, parse } from "../../lib/json.ts";
 import type { Answer } from "../../protocol/app.ts";
 import type { RunningPage } from "../../protocol/command.ts";
-import { chat, down, due, fake, gate, Monland, procs, ROOT, scheduled, SUB, tag, until, waiting } from "../rig.ts";
+import { chat, down, due, fake, gate, Monland, procs, repo, ROOT, scheduled, SUB, tag, until, waiting } from "../rig.ts";
 
 afterAll(down);
 
@@ -431,3 +431,51 @@ test.concurrent("an end the server couldn't take is told again on the same link 
     await server.stop(true);
   }
 });
+
+for (const who of ["a mon's", "a submon's"] as const) {
+  test.concurrent("a server that " + who + " shell command leaves running holds up neither its result nor the line, is listed under that command through a restart of all of Monland, and Stop ends it and tells who ran it", async () => {
+    const k = await Monland.up();
+    const box = await k.device("box");
+    const [t, next] = [tag(), tag()];
+    const calls: Array<[string, unknown]> = [["shell", { device: "box", command: "(" + gate(t) + ") > /dev/null 2>&1 & echo up-" + t, name: "Serve " + t, when: "alone", needs: 0 }]];
+    const then: Array<[string, unknown]> = [["shell", { device: "box", command: "echo next-" + next, name: "Next " + next, when: "alone", needs: 0 }]];
+    const named = (list: Array<[string, unknown]>) => (who === "a mon's" ? list : list.map(([name, input]): [string, unknown] => ["mcp__monland__" + name, input]));
+    await fake.next("up-" + t, { what: "tool", calls: named(then) });
+    await fake.next("next-" + next, { what: "reply", text: "both ran " + t });
+    let submon: string | undefined;
+    if (who === "a mon's") {
+      await fake.next(t + ": go", { what: "tool", calls: named(calls) });
+      await k.tell(t + ": go");
+      await until("both results", async () => (await chat(k)).some((m) => m.kind === "reply" && m.text === "both ran " + t));
+    } else {
+      await fake.next(t + ": work", { what: "tool", calls: named(calls) });
+      const s = await k.work("submon", "worker-" + t, t + ": work", repo());
+      await s.status("done");
+      submon = s.id;
+    }
+
+    const rows = async () => ((await k.api("GET", "/api/running?mon=" + k.mon)).json as RunningPage).running.filter((r) => r.name.includes(t));
+    const [row] = await until("it in the list", async () => (await rows()).length > 0 && await rows());
+    expect(row).toMatchObject({ name: "Serve " + t, left: true, ...(submon === undefined ? {} : { submon }) });
+    expect((await k.api("GET", "/api/ended?ask=" + encodeURIComponent(JSON.stringify({ words: t })))).json).toMatchObject({ rows: [] });
+    expect((await k.state()).bg).toEqual([]);
+
+    await box.kill();
+    await k.kill();
+    await k.start();
+    await k.login();
+    box.start();
+    await until("it listed again, with its use", async () => (await rows()).at(0)?.use != null);
+    expect(waiting(t)).toBe(true);
+    expect(await stop(k, t)).toBeUndefined();
+    await until("it gone", async () => !waiting(t) && (await rows()).length === 0);
+    const over = await until("it among the ended", async () => ((await k.api("GET", "/api/ended?ask=" + encodeURIComponent(JSON.stringify({ words: t })))).json as { rows: Array<{ how: object }> }).rows.at(0));
+    expect(over.how).toEqual({ $: "stopped", by: "owner" });
+    const said = "what your command left running was stopped by the user: (" + gate(t);
+    if (submon === undefined) {
+      await until("its mon told", async () => (await ends(k)).some((x) => x.includes(said)));
+    } else {
+      await until("the submon told", async () => (await fake.last(said)).length > 0);
+    }
+  }, 90e3);
+}

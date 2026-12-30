@@ -135,6 +135,40 @@ for (const [size, as] of [["phone", PHONE], ["wide screen", DESK]] as const) {
   }, 60000);
 }
 
+for (const [size, as] of [["phone", PHONE], ["wide screen", DESK]] as const) {
+  test.concurrent("on a " + size + " a command that ended and left a program running keeps its row and its Stop, says so there and on its page, and says when Stop couldn't end all of it", async () => {
+    const k = await Monland.up();
+    await k.device("box");
+    const t = tag();
+    await fake.next(t + ": go", { what: "tool", calls: [["shell", { device: "box", command: "(" + gate(t) + ") > /dev/null 2>&1 &", name: "Dev server " + t }]] });
+    await k.tell(t + ": go");
+    await until("the command's end told", async () => (await chat(k)).some((m) => m.text.includes("(exit 0 in")));
+    let stuck = true;
+    const page = await open(k, as, "/pc", (p) => p.route("**/api/running**", async (route) => {
+      const got = await route.fetch();
+      const text = await got.text();
+      return route.fulfill({ response: got, body: stuck ? text.replaceAll('"unstopped":false', '"unstopped":true') : text });
+    }));
+    await page.getByRole("button", { name: /^Monland Dev server / }).click({ timeout: 20000 });
+    const row = page.getByRole("link", { name: "Dev server " + t });
+    await until("that Stop couldn't", async () => /^Dev server \w+ \d+ s ·left running ·Stop couldn't end all of it ·[^·]+% CPU ·[^·]+ GB$/.test(words(await row.innerText())));
+    expect(await sideways(page)).toBe(0);
+    await row.click();
+    const story = page.getByRole("list", { name: "What happened to it" });
+    await story.getByText("Stop couldn't end all of it").waitFor();
+    expect(await sideways(page)).toBe(0);
+
+    stuck = false;
+    await until("its page without it", async () => /Started It ended, and what it started still runs$/.test(words(await story.innerText())));
+    await page.getByText("It printed nothing.").waitFor();
+    await page.getByRole("button", { name: "Stop", exact: true }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Stop" }).click();
+    await story.getByText("You stopped it").waitFor();
+    expect(waiting(t)).toBe(false);
+    await k.kill();
+  }, 60000);
+}
+
 function rows(ki: string, ola: string) {
   const now = Date.now();
   const of = (id: string, mon: string, name: string, minutes: number): RunningRow => ({ id, mon: mon_id(mon), name, device: "", since: now - minutes * 60e3, use: { cpu: 0.2, memory: GB }, last: "line of " + id });
