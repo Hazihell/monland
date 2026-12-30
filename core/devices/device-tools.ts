@@ -272,10 +272,13 @@ export namespace DeviceTools {
       Commands.owe_start(id);
       return { text: "(waits for room as job " + job_id(c.id) + "; a message tells you when it starts, and one when it ends)", fail: false };
     }
+    const { asked: since } = Commands.asked_at(c);
+    const waited = since === undefined ? "" : ", after " + lasted(state.since - since) + " in line";
     if (state.$ === "running") {
-      return { text: text + MOVED + Math.round((Date.now() - state.since) / 1000) + " s as job " + job_id(c.id) + ", pid " + Commands.pid(id) + ", output in " + file + "; it reports back when it ends)", fail: false };
+      return { text: text + MOVED + Math.round((Date.now() - state.since) / 1000) + " s as job " + job_id(c.id) + ", pid " + Commands.pid(id) + waited + ", output in " + file + "; it reports back when it ends)", fail: false };
     }
-    return { text: text + "(" + ended(state, c.stays) + (state.how.$ === "cut" ? "" : " in " + ((state.at - state.since) / 1000).toFixed(1) + " s") + (state.unsaved === true ? ", " + UNSAVED : "") + ")", fail: !succeeded(state) };
+    const took = state.unstarted === true ? "" : " in " + ((state.at - state.since) / 1000).toFixed(1) + " s";
+    return { text: text + "(" + ended(state, c.stays) + (state.how.$ === "cut" ? "" : took + waited) + (state.unsaved === true ? ", " + UNSAVED : "") + ")", fail: !succeeded(state) };
   }
 
   export function report(c: Command, end: End): { text: string; ok: boolean } {

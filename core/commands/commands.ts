@@ -230,21 +230,23 @@ export namespace Commands {
 
   export function going(uses: Use[]): Going[] {
     const by = new Map(uses.map((use) => [use.id, use]));
-    return list().flatMap(({ state, since, ...c }) => {
+    return list().flatMap((command) => {
+      const { state, since: _, ...c } = command;
       const { cpu = 0, memory = 0, most, last = "" } = by.get(c.id) ?? {};
-      return state.$ === "ended" ? [] : [{ ...c, since: state.since, ...asked_at(c, since, state), waits: state.$ === "waiting", port: c.stays === true ? port_of(pids(c.id)) : undefined, cpu, memory, most, last }];
+      return state.$ === "ended" ? [] : [{ ...c, since: state.since, ...asked_at(command), waits: state.$ === "waiting", port: c.stays === true ? port_of(pids(c.id)) : undefined, cpu, memory, most, last }];
     });
   }
 
-  export function ran({ state, since, ...c }: Command): Ran | null {
+  export function ran(command: Command): Ran | null {
+    const { state, since: _, ...c } = command;
     if (state.$ !== "ended") {
       return null;
     }
     const { at, how, used, unstarted } = state;
-    return { ...c, since: state.since, ...asked_at(c, since, state), waits: unstarted, at, how, used: used === undefined ? undefined : { cpu: Math.min(1, used.cores / os.availableParallelism()), memory: used.memory } };
+    return { ...c, since: state.since, ...asked_at(command), waits: unstarted, at, how, used: used === undefined ? undefined : { cpu: Math.min(1, used.cores / os.availableParallelism()), memory: used.memory } };
   }
 
-  function asked_at({ when = "now" }: Pick<Command, "when">, asked: number, state: Command["state"]): { asked?: number } {
+  export function asked_at({ when = "now", since: asked, state }: Command): { asked?: number } {
     const waited = state.$ === "waiting" || (state.$ === "ended" && state.unstarted === true) || state.since - asked >= SHOWN;
     return when !== "now" && waited ? { asked } : {};
   }

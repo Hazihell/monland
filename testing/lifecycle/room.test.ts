@@ -101,6 +101,26 @@ test.concurrent("with memory short, a command that chose room waits and its call
   expect([await told(k, "started, after waiting"), await told(k, t + "-done")]).toEqual([1, 1]);
 }, 60e3);
 
+test.concurrent("a call that waited in line before it ran, or before it moved to the background, says how long", async () => {
+  const its = await rig();
+  const { k, load } = its;
+  const t = tag();
+  load.free = 1;
+  const short = call(k, { command: "echo short-" + t, when: "room", timeout: 20 });
+  await until("it in line", async () => (await rows(k)).some((r) => r.waits === true));
+  await Bun.sleep(3000);
+  load.free = 12;
+  expect(await short).toMatch(new RegExp("short-" + t + "\\n\\(exit 0 in 0\\.\\d s, after \\d+ s in line\\)"));
+
+  load.free = 1;
+  const long = call(k, { command: gate(t), when: "room", timeout: 10 });
+  await until("it in line", async () => (await rows(k)).some((r) => r.waits === true));
+  await Bun.sleep(3000);
+  load.free = 12;
+  expect(await long).toMatch(/\(moved to the background after \d+ s as job j\d+, pid \d+, after \d+ s in line, output in /);
+  open(its, t);
+}, 60e3);
+
 test.concurrent("the line keeps its order over a restart of the server and the device: one that wants the computer alone runs with nothing from the line beside it, and none that came later passes it", async () => {
   const its = await rig();
   const { k, load, box } = its;
