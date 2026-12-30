@@ -1032,7 +1032,7 @@ test.concurrent("a todo item is typed on where the caret was as the window gets 
   await page.goto(k.url + "/m/" + k.mon + "/todo");
   await edits(page, "Write the notes");
   const sheet = page.getByRole("dialog", { name: "Edit the task" });
-  const under = async () => 900 - (await sheet.boundingBox().then((at) => (at === null ? 900 : at.y + at.height)));
+  const under = () => sheet.evaluate((el) => innerHeight - el.getBoundingClientRect().bottom);
   const cross = async (width: number) => {
     await page.setViewportSize({ width, height: 900 });
     await until("the editor in its place", async () => ((await under()) <= 8) === width < 640);
@@ -1059,6 +1059,76 @@ test.concurrent("a todo item is typed on where the caret was as the window gets 
   await until("its focus", async () => await sheet.evaluate((el) => el.querySelector("textarea:focus") !== null));
   await k.kill();
 });
+
+test.concurrent("every key typed on a slow screen as the window gets narrow, then wide again, goes into the todo item, and the box still gives the focus back as it closes", async () => {
+  const k = await Monland.up();
+  await mon_lists(k, { action: "add", items: [{ text: "Write the notes", topic: "At work" }] });
+  const page = await phone(k);
+  await page.setViewportSize({ width: 700, height: 900 });
+  await page.goto(k.url + "/m/" + k.mon + "/todo");
+  await edits(page, "Write the notes");
+  const text = page.getByRole("textbox", { name: "The task" });
+  const topic = page.getByRole("textbox", { name: "Its topic" });
+  await until("its focus", async () => await text.evaluate((el) => el === document.activeElement));
+  await page.evaluate(() => {
+    const frame = window.requestAnimationFrame.bind(window);
+    window.requestAnimationFrame = (then) => frame(() => setTimeout(() => then(performance.now()), 2000));
+  });
+  for (const [field, width] of [[text, 390], [topic, 700]] as const) {
+    await field.press("End");
+    const was = await field.elementHandle();
+    await page.setViewportSize({ width, height: 900 });
+    await until("the other box in its place", async () => await was?.evaluate((el) => !el.isConnected));
+    await page.keyboard.type(" as we said");
+  }
+  expect([await text.inputValue(), await topic.inputValue()]).toEqual(["Write the notes as we said", "At work as we said"]);
+
+  await page.keyboard.press("Escape");
+  await until("the focus back on what opened it", async () => await page.getByRole("button", { name: "Edit the text" }).evaluate((el) => el === document.activeElement));
+  await k.kill();
+});
+
+for (const width of [390, 700]) {
+  test.concurrent("the box of a todo item gives the focus back to what opened it however it is closed, and not once the owner is elsewhere, at " + width + " px", async () => {
+    const k = await Monland.up();
+    await mon_lists(k, { action: "add", items: [{ text: "Write the notes" }] });
+    const page = await phone(k);
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(k.url + "/m/" + k.mon + "/todo");
+    await page.getByRole("button", { name: "Open: Write the notes" }).press("Enter");
+    const pencil = page.getByRole("button", { name: "Edit the text" });
+    const text = page.getByRole("textbox", { name: "The task" });
+    const has_focus = (what: Locator) => what.evaluate((el) => el === document.activeElement);
+    const closes: Array<[string, () => Promise<void>]> = [
+      ["Escape", () => page.keyboard.press("Escape")],
+      ["Cancel", () => page.getByRole("button", { name: "Cancel" }).click()],
+      ["Save", async () => {
+        await text.fill("Write all the notes");
+        await page.getByRole("button", { name: "Save" }).click();
+      }],
+      ["a tap outside", () => page.touchscreen.tap(width / 2, 60)],
+    ];
+    for (const [how, close] of closes) {
+      await pencil.click();
+      await until("the box's focus", () => has_focus(text));
+      await rests(page);
+      await close();
+      await text.waitFor({ state: "detached" });
+      await until("the focus back after " + how, () => has_focus(pencil));
+    }
+
+    await pencil.click();
+    await until("the box's focus", () => has_focus(text));
+    await page.keyboard.press("Escape");
+    const tick = page.getByRole("checkbox", { name: /Write all the notes/ });
+    await tick.evaluate((el: HTMLElement) => el.focus());
+    expect(await text.count()).toBe(1);
+    await text.waitFor({ state: "detached" });
+    await rests(page);
+    expect(await has_focus(tick)).toBe(true);
+    await k.kill();
+  });
+}
 
 test.concurrent("a change to a todo item that is refused says why where the owner can read it, over the item still open", async () => {
   const k = await Monland.up();
